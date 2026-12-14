@@ -1,0 +1,19 @@
+# Build context of infra/docker/*.Dockerfile (the repository root). Keep it small, and never
+# send secrets or local state to the image builder.
+.git
+# Any .env file in any folder: Vite would bake VITE_* values into the public app.
+**/.env
+**/.env.*
+!**/.env.example
+**/*.pem
+**/*.key
+**/id_ed25519*
+**/node_modules
+**/target
+**/dist
+**/.dart_tool
+apps/mobile/build
+apps/mobile/ios
+apps/mobile/android
+design
+docs

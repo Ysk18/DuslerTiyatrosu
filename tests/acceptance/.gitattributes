@@ -1,0 +1,2 @@
+# mvnw.cmd is a Windows batch file: CRLF, or cmd.exe can misread its labels.
+*.cmd text eol=crlf

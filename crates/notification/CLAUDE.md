@@ -1,0 +1,97 @@
+# `notification` crate
+
+In-app notifications for matches, messages, invitations, votes and reminders, stored and delivered live.
+
+- **Plan:** T-12 Notifications
+- **Owner:** @tahacali
+- **Layer:** 3 (see the layer graph in `/CLAUDE.md`)
+- **May depend on:** `kernel`, `identity`, `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
+- **Used by:** nobody calls it directly; it listens to events
+
+## Layout
+
+`domain.rs` pure rules (unit tests next to them) · `store.rs` SQL on the `notification` schema only ·
+`service.rs` use cases, the only door other crates use · `http.rs` routes + `ApiDoc`. Split a
+file into a folder (`store/`, `http/`) when it grows; keep the four roles.
+
+Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
+
+## Owns
+
+- Schema `notification`: `notifications`, one row per recipient (kind, actor, target, room,
+  counter, event key, read mark). Migrations: `db/migrations/*_notification_*.sql`.
+- Routes: `GET /api/notifications?page=` (`&unread=true`: only unread), `GET /api/notifications/unread`,
+  `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`.
+- Jobs: `delete_older_than(now)` (90 days, FR-12.8), called hourly from `services/api/src/main.rs`.
+- Events: listens to `MatchRequested`, `MatchRequestWithdrawn` (deletes the target's unread
+  request notice, #136), `MatchApproved`, `DirectMessageSent`, `RoomModeratorAppointed`,
+  `RoomMemberRemoved`, `RoomMemberLeft`, `RoomClosed`, `ContentRemoved`, `SpoilerMarked` (a
+  `spoiler_marked` notice to the author, target `room`, key per message, no actor; FR-11.17),
+  `SpoilerMarkRemoved` (deletes that notice while unread), `ScreeningNotice` and
+  `VerificationDecided` (the applicant's `verification_*` notice, no actor, target
+  `verification` = the application id) and `ReleaseUpcoming` (a `release_reminder` to each
+  watcher, target `film`; the TMDB id is in `target_id`'s low 64 bits and in the view's `film`;
+  key `release:{film}:{day in Istanbul}`, once even after it was read; FR-06.7, #220) and
+  `ReportsReviewed` (a `report_reviewed` notice to each reporter, no actor, target `report` =
+  the queue item, never the content; key `report_reviewed:{item}`; FR-15.8)
+  (`services/api/src/jobs.rs`, `notify_from_events`).
+- Port: `ReleaseWatchers` (`src/release.rs`): who has a film on their watchlist and its title.
+  `services/api` implements it with profile and catalog (`adapters.rs`,
+  `WatchlistReleaseWatchers`).
+- Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
+  message) with `NotificationFrame { notification, unread }`; `notification.read` with
+  `NotificationReadFrame { id | null, unread }`; `notification.deleted` with
+  `NotificationDeletedFrame { ids, unread }` when notices are deleted (below). All are schemas
+  in the contract.
+- Web: the bell and `/notifications` in `apps/web/src/features/notification/` (design,
+  section 8).
+- App: the bell's counter, the notification center (M-NOTIF-01) and the in-app banner
+  (M-NOTIF-02) in `apps/mobile/lib/features/notification/` (design, section 9).
+
+## Public API
+
+- `NotificationService::new(db, identity, verification, hub)`, then
+  `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped).
+- `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
+- `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
+  `mark_all_read(actor)`, `delete_older_than(now)`.
+- Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
+  `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`,
+  `ReleaseWatchers`, `ReleasedFilm`.
+
+## Adding a notification
+
+1. The publishing area puts the recipients into the event (`notification` is below `chat` and
+   `screenings`, so it never asks them who is in a room).
+2. Add the kind to `NotificationKind`, its text to `domain::text`, a `match` arm in
+   `handle_event`, and the kind to the `CHECK` list in a new migration.
+3. A test in `tests/notifications.rs`: the expected users get one notice of the right kind,
+   nobody else does (FR-12.1).
+
+## Rules for this area
+
+- Store the notification, then publish it to `realtime::Topic::User(id)`.
+- Check `identity` before sending: no notifications from a blocked or suspended user.
+- Handlers must be idempotent: the same event can arrive twice. One unread notice per
+  recipient and `event_key` (partial unique index); only `direct_message` combines.
+- Blocks and current suspensions are filtered on every read (`policy.blocked_with`,
+  `policy.suspended_now`); leaving or closing a room and removed content delete the notices
+  they hide (design B2). Tests: `tests/blocks.rs`. Every delete that a user can see goes out
+  as `notification.deleted` to that user's connections (`announce_deleted`), so open lists
+  and bells follow without a reload (`tests/notifications.rs`, "Live deletes"); the 90-day
+  cleanup sends nothing.
+- The text is written when read (`domain::text`) from the current username; nothing but ids
+  and the removal reason is stored.
+
+## Using identity
+
+Contract defined in `docs/superpowers/specs/2026-11-07-identity-auth-design.md` (§10–11, §20);
+available once identity's auth-core is on `develop`.
+
+- Handlers take `actor: kernel::Actor` (login required; add `security(("bearer" = []))` to the
+  `#[utoipa::path]`) or `actor: Option<Actor>` (anonymous allowed). Never parse tokens.
+- Reference users only by `UserId` (`REFERENCES identity.users(id)`); usernames can change.
+- Tests: create users with `identity::testing::register_and_verify` (dev-dependency
+  `identity = { workspace = true, features = ["test-util"] }`) or the seeded demo users.
+- Before delivering: skip when `policy.is_blocked(sender, recipient)` or
+  `policy.is_suspended(sender)`. Live delivery goes through `realtime` (see its `CLAUDE.md`).

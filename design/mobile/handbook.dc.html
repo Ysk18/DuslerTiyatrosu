@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<style>body{margin:0;background:#0D0A0A;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="max-width:1200px;margin:0 auto;padding:56px 32px 120px;display:flex;flex-direction:column;gap:64px">
+<header style="display:flex;flex-direction:column;gap:14px;max-width:820px">
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · HANDBOOK · CONSISTENCY PASS, SCREEN MAP, TOKENS, COMPONENTS</span>
+  <h1 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:72px;line-height:.9;text-transform:uppercase">The projection booth</h1>
+  <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">One place for the whole mobile app: what changed in the consistency pass, how the screens connect, the final tokens and every component with its variants and states.</p>
+  <div style="display:flex;gap:10px;flex-wrap:wrap"><a href="../tokens/solaris.tokens.json" style="height:44px;padding:0 16px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:inline-flex;align-items:center;font-weight:600;font-size:14px;text-decoration:none">solaris-tokens.json</a><a href="design-system.dc.html" style="height:44px;padding:0 16px;border-radius:12px;border:1px solid #3D302E;display:inline-flex;align-items:center;font-weight:600;font-size:14px;color:#F5EDE7;text-decoration:none">Design system</a><a href="app.dc.html" style="height:44px;padding:0 16px;border-radius:12px;border:1px solid #3D302E;display:inline-flex;align-items:center;font-weight:600;font-size:14px;color:#F5EDE7;text-decoration:none">Clickable prototype</a></div>
+</header>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+  <h2 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">1 · What changed</h2>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:12px">
+    <sc-for list="{{ changes }}" as="c" hint-placeholder-count="6"><div style="padding:16px;border-radius:14px;background:#161110;display:flex;flex-direction:column;gap:6px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:{{ c.color }}">{{ c.tag }}</span><span style="font-weight:600;font-size:15px">{{ c.title }}</span><span style="font-size:14px;line-height:20px;color:#C5B7AF">{{ c.text }}</span></div></sc-for>
+  </div>
+  <h3 style="margin:16px 0 0;font-size:17px">Rules now applied everywhere</h3>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:8px 24px"><sc-for list="{{ rules }}" as="r" hint-placeholder-count="8"><div style="display:grid;grid-template-columns:150px 1fr;gap:12px;padding:10px 0;border-bottom:1px solid #1F1817;font-size:14px;line-height:20px"><span style="font-weight:600">{{ r.k }}</span><span style="color:#C5B7AF">{{ r.v }}</span></div></sc-for></div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+  <h2 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">2 · Screen map</h2>
+  <p style="margin:0;font-size:14px;line-height:20px;color:#9A8B84">Launch decides Welcome or Home. Four tabs are the roots; everything else is pushed with a back button. Overlays (sheets, banners, toasts) can sit on any screen.</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px">
+    <sc-for list="{{ map }}" as="a" hint-placeholder-count="8"><div style="padding:16px;border-radius:14px;background:#161110;border-top:3px solid {{ a.color }};display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ a.title }}</span><span style="font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">{{ a.kind }}</span></div>
+      <sc-for list="{{ a.screens }}" as="s" hint-placeholder-count="4"><div style="display:flex;flex-direction:column;gap:2px"><a href="{{ s.href }}" style="font-weight:600;font-size:14px;color:#F5EDE7;text-decoration:none">{{ s.name }}</a><span style="font-size:12px;line-height:17px;color:#9A8B84">→ {{ s.to }}</span></div></sc-for>
+    </div></sc-for>
+  </div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+  <h2 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">3 · Tokens</h2>
+  <p style="margin:0;font-size:14px;line-height:20px;color:#9A8B84">The single source for Flutter and the React web app. Each key maps to <span style="font-family:'IBM Plex Mono',monospace;color:#F5EDE7">--color-surface-0</span> in the Tailwind v4 <span style="font-family:'IBM Plex Mono',monospace;color:#F5EDE7">@theme</span> and to <span style="font-family:'IBM Plex Mono',monospace;color:#F5EDE7">SolarisColors.surface0</span> in a Flutter ThemeExtension. Added in this pass: success, warning and danger containers, verified-container and verified-ink, scrim, poster-scrim, the sheet radius, and reveal duration.</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:8px"><sc-for list="{{ swatches }}" as="w" hint-placeholder-count="12"><div style="border-radius:10px;overflow:hidden;border:1px solid #3D302E"><div style="display:flex;height:40px"><div style="flex:1;background:{{ w.d }}"></div><div style="flex:1;background:{{ w.l }}"></div></div><div style="padding:8px 10px;background:#161110;font:500 11px/15px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ w.k }}</div></div></sc-for></div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:16px">
+  <h2 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">4 · Component inventory</h2>
+  <div style="display:flex;flex-direction:column;border-top:1px solid #3D302E">
+    <div style="display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,1fr) 180px;gap:16px;padding:10px 0;border-bottom:1px solid #3D302E;font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84"><span>COMPONENT</span><span>VARIANTS</span><span>STATES</span><span>DESIGNED IN</span></div>
+    <sc-for list="{{ comps }}" as="c" hint-placeholder-count="12"><div style="display:grid;grid-template-columns:200px minmax(0,1fr) minmax(0,1fr) 180px;gap:16px;padding:12px 0;border-bottom:1px solid #1F1817;font-size:13px;line-height:19px"><span style="font-weight:600;font-size:14px">{{ c.n }}</span><span style="color:#C5B7AF">{{ c.v }}</span><span style="color:#C5B7AF">{{ c.s }}</span><a href="{{ c.href }}" style="font-size:12px">{{ c.f }}</a></div></sc-for>
+  </div>
+</section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const F = {ds:'Solaris Design System.dc.html',app:'Solaris App.dc.html',auth:'Solaris Auth and Security.dc.html',priv:'Solaris Privacy and Safety.dc.html',ver:'Solaris Verified Accounts.dc.html',disc:'Solaris Film Discovery.dc.html',diary:'Solaris Watch Diary.dc.html',edit:'Solaris Cinema Editing.dc.html',chat:'Solaris Chat.dc.html',mn:'Solaris Movie Night and Events.dc.html',notif:'Solaris Notifications and App-wide.dc.html',home:'Solaris Home Directions.dc.html'};
+class Component extends DCLogic {
+  renderVals() {
+    const changes = [
+      {tag:'NAVIGATION · ALL FILES',color:'#FF6A63',title:'Four tabs, bell in the app bar',text:'The bottom bar is now Home, Search, Rooms (with an unread badge) and Profile in the prototype and all nine canvases. "Alerts" is gone from the bar.'},
+      {tag:'APP BARS',color:'#FF6A63',title:'Bell on tab roots only',text:'The bell with its counter was added to the Home frames (Home directions 1a–1c, Auth A5/B4, Discovery C1/G2, Movie Night C5/C6), the Search frames, the Rooms tab, and my own profile, where it sits next to Settings. Pushed screens keep back plus their own actions.'},
+      {tag:'PROTOTYPE',color:'#FF6A63',title:'Notifications became a pushed screen',text:'The bell opens Notifications with back and "Mark all as read". The Rooms badge clears when the room is opened. Share left the profile app bar (it is in ⋯ and Edit), so Settings and the bell sit together.'},
+      {tag:'NOTIFICATION FRAMES',color:'#F0B44C',title:'No tab highlighted',text:'The notification frames in Discovery G1 and Movie Night F1 no longer highlight a tab, because Notifications is a pushed screen now.'},
+      {tag:'TOKENS',color:'#5CC98F',title:'Semantic containers and scrims named',text:'Colors used ad hoc in later canvases (success, warning and danger containers, verified label, scrim, poster scrim) are now named tokens in solaris-tokens.json.'},
+      {tag:'OPEN · YOUR CALL',color:'#C5B7AF',title:'Titles on posters',text:'The prototype and Design System put titles on posters over a scrim; the later canvases put them below. Both pass AA. I recommend "below" everywhere except the Movie Night card and the swipe card.'},
+    ];
+    const rules = [
+      {k:'App bars',v:'Tab roots: title or wordmark plus bell (Profile also Settings). Pushed: back, title, at most two actions. Forms: close (×) plus the primary action on the right or docked.'},
+      {k:'Back',v:'System back = app bar back. With unsaved input, a "Discard?" sheet. Sheets close on scrim tap and back.'},
+      {k:'Bottom sheets',v:'surface-3, 20 radius, drag handle, display-font title, actions stacked: primary or destructive first, then Cancel.'},
+      {k:'One primary',v:'A single velvet button per screen or sheet. Destructive actions use the outline style. Report and Unblock are never destructive.'},
+      {k:'States',v:'Loading = skeleton in the target layout. Empty = outlined frame plus display title plus one action. Error = "The reel slipped" plus Try again. Not found = one screen for everything.'},
+      {k:'Blue tick',v:'Right after the name with a 4 dp gap; 14 dp in chat, 16 in lists, 20 in app bars, 26 on profiles; on posters it sits on a dark disc.'},
+      {k:'Spoilers',v:'spoiler-veil at 85% over a 6–7 px blur, label "Spoiler: {film}". Screen readers never get the hidden text. Revealing is per reader.'},
+      {k:'Posters',v:'Always 2:3. S 72, M 104, L 140 (wide); grids use fractions. Any text on a poster sits on poster-scrim or a dark tab.'},
+      {k:'Type',v:'Display caps only for titles and section heads; Instrument Sans for reading; Plex Mono only for data and eyebrows.'},
+      {k:'Spacing',v:'16 dp screen gutters, 12 dp between cards, 24 dp between sections, 48 dp minimum targets.'},
+      {k:'Dates',v:'Relative when recent (Now, 5 min, Yesterday), absolute with the day name for events (Fri 21:00, 12 Dec 2026), always in the device time zone.'},
+      {k:'Motion',v:'Every animation has a reduced-motion version: no shimmer, no sweep, crossfades instead of slides.'},
+    ];
+    const S = (name,to,href) => ({name,to,href});
+    const map = [
+      {title:'Launch',kind:'ENTRY',color:'#9A8B84',screens:[S('Splash','Welcome (logged out) or Home',F.notif),S('Welcome','Log in · Create account · Google',F.auth)]},
+      {title:'Auth',kind:'FLOW',color:'#9A8B84',screens:[S('Create account','Check your inbox',F.auth),S('Log in','Home · Forgot password',F.auth),S('Forgot password','Check your inbox (reset)',F.auth),S('Choose username','Home (first Google sign-in)',F.auth),S('Suspended · Session expired','Log out · Log in',F.auth)]},
+      {title:'Home',kind:'TAB',color:'#FF6A63',screens:[S('Home','Film · Ticket → Event detail · Film twins · Coming Soon · Notifications',F.app),S('Coming Soon','Film page',F.disc),S('Film twins','Visited cinema · Request / Approve',F.app),S('Notifications','Each target',F.notif)]},
+      {title:'Search',kind:'TAB',color:'#FF6A63',screens:[S('Search','Filters sheet · Person · Film',F.disc),S('Person page','Film page',F.disc)]},
+      {title:'Rooms',kind:'TAB',color:'#FF6A63',screens:[S('Rooms / Messages','Room · Conversation · Discover · Create room · Join with code',F.chat),S('Room','Room info · Movie Night · Film Event · Report / Block',F.chat),S('Room info','Members · Invite codes · Removed users · Leave',F.chat),S('Conversation','Their cinema · Movie Night',F.chat)]},
+      {title:'Profile',kind:'TAB',color:'#FF6A63',screens:[S('My cinema','Edit cinema · Lists · Diary · Watchlist · Year in film (web) · Settings',F.edit),S('Diary','Entry detail → Edit',F.diary),S('Watchlist','Log sheet',F.diary),S('Lists','List detail · Edit list',F.edit)]},
+      {title:'Film',kind:'PUSHED',color:'#C5B7AF',screens:[S('Film page','Log sheet · Review editor · Add to list · Where to watch → platform · Region · Person',F.diary),S('Visited cinema','List · Report · Block',F.edit)]},
+      {title:'Together',kind:'PUSHED',color:'#C5B7AF',screens:[S('Movie Night detail','Swipe → Result → Countdown → Live',F.mn),S('Film Event detail','Maps · Ticket link · Home ticket card',F.mn)]},
+      {title:'Settings',kind:'PUSHED',color:'#C5B7AF',screens:[S('Settings hub','Account · Privacy · Blocked · Verified · Region · About · Rules (web) · Terms (web) · Log out',F.notif),S('Privacy','Preview as Visitor / Logged in / Match',F.priv),S('Verified account','Intro → Form → Status',F.ver)]},
+      {title:'Anywhere',kind:'OVERLAYS',color:'#5AA9FF',screens:[S('Report sheet · Block sheet','Thanks / toast',F.priv),S('Not found · Offline · Error · Rate limited','Back · Retry',F.notif),S('Live notification banner','Target',F.notif)]},
+    ];
+    const swatches = [['surface-0','#0D0A0A','#FBF7F4'],['surface-2','#1F1817','#EAE1DA'],['surface-3','#2A201F','#DED2CA'],['ink-1','#F5EDE7','#1C1413'],['ink-3','#9A8B84','#6E605A'],['velvet','#B3202B','#A51C26'],['velvet-ink','#FF6A63','#A51C26'],['velvet-container','#3A1417','#F7DAD7'],['success','#5CC98F','#1E7A4B'],['warning','#F0B44C','#8A5A00'],['danger','#FF8A5C','#B23A12'],['verified','#5AA9FF','#1F6FD1'],['verified-container','#112640','#DCEBFF'],['spoiler-veil','#2B2140','#E6DEFA']].map(([k,d,l]) => ({k,d,l}));
+    const C = (n,v,s,f) => ({n,v,s,f:f,href:F[f]||'#'});
+    const comps = [
+      C('Poster card','S · M · L · grid fraction · no-poster placeholder','Default · watched check · my rating · unreleased date tag · pressed','ds'),
+      C('Shelf','Poster row with ledge · title + sort/filter chips','Loading · empty (own: hint; visitor: hidden)','ds'),
+      C('Rating input','Inline row · large (log sheet)','Empty · half · full · disabled · announced as an adjustable slider','diary'),
+      C('Review card','Default · spoiler · long (clamped) · mine','Blurred · revealed · ⋯ menu (Report / Edit)','diary'),
+      C('User chip','Inline name · avatar row · member row','Verified tick · role badge (Owner / Room mod / MOD)','ds'),
+      C('Blue tick','14 · 16 · 20 · 26 dp · on-poster disc','Tap → explainer sheet','ver'),
+      C('Credential label','Film club · Independent cinema · Festival · Critic','—','ver'),
+      C('Match badge','Ring (56–64) · pill','≥ 60% velvet · < 60% neutral','ds'),
+      C('Chat bubble','Other · own · system · date · new-messages divider · deleted','Spoiler blurred · sending · failed + retry · long-press highlight','chat'),
+      C('Composer','Room · conversation · live chat','Empty · typing · spoiler tagged · counter near limit · refused · locked','chat'),
+      C('Ticket card','Film Event (room) · Home ticket · status summary · invite code','Upcoming · going · has ticket · today · changed · cancelled · started','mn'),
+      C('Movie Night card','Voting · result · live · ended (compact) · cancelled','Time-changed badge · join disabled + reason','mn'),
+      C('Countdown','Film leader (days / hours / minutes / seconds) · inline chip','Reduced motion: number only, updates each minute','mn'),
+      C('Swipe card','Candidate card with YES / NO stamps','Dragging · voted · done summary','mn'),
+      C('Bottom navigation','4 tabs','Active bar + filled icon · Rooms unread badge','notif'),
+      C('App bar','Tab root (wordmark / title + bell) · pushed (back) · form (× + action)','Bell count · saving indicator','notif'),
+      C('Notification row','Avatar · poster · icon (17 types)','Unread dot · combined messages · rules link','notif'),
+      C('Buttons','Primary · secondary · ghost · destructive','Pressed · loading · disabled · countdown','ds'),
+      C('Text field','Single line · multi-line with counter · URL · code (mono) · password','Default · focus · error · read-only · checking · success','auth'),
+      C('Strength meter','4 bars + label + estimator hint','0–4','auth'),
+      C('Chips / filters','Filter · removable active · suggestion','Selected (check) · disabled','disc'),
+      C('Segmented control','Rooms/Messages · privacy level (3) · layout toggle','Selected (check + fill) · limited by profile','priv'),
+      C('Bottom sheet','Menu · confirmation · picker · report · search','Scrim · drag handle · keyboard aware','priv'),
+      C('Popup menu','⋯ menus','Destructive item · disabled item','priv'),
+      C('Banner','Info · warning · danger · success · live notification · connection','Dismissible · with action','notif'),
+      C('Toast','Default · with action (Undo / View)','Auto-hide 3–6 s','ds'),
+      C('Empty state','Outlined frame + title + one action','Own vs visitor wording','ds'),
+      C('Error state','"The reel slipped" + Try again','Network · server','notif'),
+      C('Skeleton','Poster row · list rows · film details','Shimmer · static (reduced motion)','ds'),
+      C('Keyboard placeholder','E-mail · URL · text · visible-password · numeric','With autofill strip','auth'),
+      C('App icon','iOS · Android adaptive · monochrome','—','notif'),
+    ];
+    return {changes,rules,map,swatches,comps};
+  }
+}
+</script>
+</body>
+</html>

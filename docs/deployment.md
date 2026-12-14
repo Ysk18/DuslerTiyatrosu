@@ -1,0 +1,347 @@
+# Deployment (staging and production)
+
+Owner: @akifdundar (WBS-16.2 CI/CD & staging, WBS-16.7 production). Architecture: one VM runs
+Caddy, the API and the web app; PostgreSQL and file storage are on Supabase (ADR 0004,
+`docs/architecture.md`).
+
+## Status
+
+**The staging VM exists but nothing is deployed yet.** It was created on 2026-12-07 as
+`solaris-staging.swedencentral.cloudapp.azure.com` (ADR 0025, ADR 0031), with the Supabase
+project `solaris-staging` in Stockholm. The first deploy waits for the server's `.env` and
+the GitHub settings (steps 3 and 5 below). Until then pull requests are tested only by CI,
+and every push to `develop` still builds and pushes the images.
+
+## How it works
+
+```
+push to develop ──► .github/workflows/deploy.yml
+                      ├─ image api  (infra/docker/api.Dockerfile)  ─┐
+                      ├─ image web  (infra/docker/web.Dockerfile)  ─┴─► ghcr.io/ysk18/duslertiyatrosu/{api,web}
+                      └─ staging (only when STAGING_HOST is set): copy infra/deploy/compose.yaml,
+                         docker compose pull + up -d, then GET https://<host>/api/health
+
+VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:3000)  +  api (Rust)
+                  .env holds the settings and secrets; the database is on Supabase
+```
+
+- **`api` image:** the server plus `catalog_import`, `grant_admin` and `staging_demo_seed`; migrations run at
+  startup. Built on distroless (no shell, package manager or system tools), runs as uid 65532,
+  port 3000, not published on the host.
+- **`web` image:** Caddy with the built web app and `infra/caddy/Caddyfile`. Caddy gets the
+  Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers
+  (a Content-Security-Policy and COOP among them, "Content security policy" below), overwrites
+  `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
+- **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
+  rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server.
+- **Pull requests** that change the images or the workflow build them without pushing.
+
+## Setting up the server (once)
+
+1. **Keys:** make a new SSH key pair only for GitHub Actions, outside the repository
+   (`ssh-keygen -t ed25519 -f solaris-deploy -N '' -C solaris-deploy`; in Windows PowerShell
+   write `-N '""'`, or it asks for a passphrase). Your own key
+   (`~/.ssh/id_ed25519.pub`) is for the admin account; the script refuses the same key twice.
+2. **VM:** run the script in **Azure Cloud Shell** (portal → the `>_` button → Bash), which
+   is already logged in and has the Azure CLI; on Windows, PowerShell cannot run it, and Git
+   Bash can change the Linux paths it sends. Upload `solaris-deploy.pub` and your own public
+   key there (Manage files → Upload), `git clone` the repository, choose the paying
+   subscription (`az account set --subscription <name>`), then from the repository root:
+
+   ```sh
+   DNS_LABEL=solaris-staging DEPLOY_KEY=~/solaris-deploy.pub ADMIN_KEY=~/my-key.pub infra/azure/create-vm.sh
+   ```
+
+   Paste it as one line: settings on a line of their own do not reach the script.
+   It creates the resource group `solaris-staging` with the VM (`Standard_B2ts_v2`, Ubuntu
+   24.04), a static IP named `<DNS_LABEL>.<region>.cloudapp.azure.com` and a firewall with
+   only 22, 80 and 443 open. On first boot `infra/azure/cloud-init.yaml` installs Docker and
+   Compose, creates the `deploy` user (in the `docker` group, no sudo, the deploy key only) and
+   `/opt/solaris`, turns SSH passwords and root login off, turns Docker's userland proxy off
+   (step 8) and sets nightly security updates. The script waits for that and prints the
+   GitHub values of step 5. `LOCATION` (default `swedencentral`) should be the Azure region
+   nearest the Supabase project; other settings are at the top of the script. Before creating
+   anything it checks that the size can be used in that region on this subscription. A new
+   subscription does not get every size everywhere: list what it may use with
+   `az vm list-skus --location <region> --resource-type virtualMachines -o table` (a
+   `NotAvailableForSubscription` restriction rules the size out). Even an allowed size can fail
+   with `AllocationFailed` when Azure has no free capacity; the message names sizes to try. If
+   it stops halfway, delete what it made with `az group delete --name solaris-staging` and run
+   it again.
+
+3. **Settings:** log in as the admin (`ssh solaris-admin@<host>`), create the file with
+   `sudo install -m 600 -o deploy -g deploy /dev/null /opt/solaris/.env`, and fill it in from
+   `infra/deploy/.env.example` with `sudoedit /opt/solaris/.env`. It never goes into the
+   repository, and `SMTP_URL` must use port 465 or 587: Azure blocks outgoing port 25.
+4. **Deploy key:** done in steps 1 and 2; the public half is in
+   `~deploy/.ssh/authorized_keys`. Keep the private half only in the `STAGING_SSH_KEY` secret
+   and delete the local copy after step 5.
+5. **GitHub** (repository settings; the `staging` environment, with "Deployment branches"
+   limited to `develop`, so no other branch can deploy):
+   - variables `STAGING_HOST` (the DNS name) and `STAGING_USER` (`deploy`);
+   - secrets `STAGING_SSH_KEY` (the private key) and `STAGING_KNOWN_HOSTS` (the line the
+     script prints, so the workflow refuses a different server; the script reads the host key
+     through Azure, not with `ssh-keyscan` over the network).
+6. **First deploy:** run the Deploy workflow (Actions → Deploy → Run workflow) and check
+   `https://<host>/api/health`.
+7. **First catalogue:** as the admin. The admin is not in the `docker` group and
+   `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
+   and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
+   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server. If
+   `solaris-api-1` is not running, `tag` is empty and the command stops instead of falling back
+   to `develop`.
+
+   ```sh
+   tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
+   sudo env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
+     'cd /opt/solaris && docker compose run -d --name solaris-import api catalog_import'
+   sudo docker logs -f solaris-import
+   ```
+
+   The import takes an hour or more. It runs in the background, so a dropped SSH session does
+   not stop it; `Ctrl+C` only stops following the log. It ends with a line
+   `films: …, details: …, details failed: …, people: …`; then remove the container with
+   `sudo docker rm solaris-import`. To stop it early: `sudo docker stop solaris-import`, then
+   `sudo docker rm solaris-import` too, or the next run's `--name` is already in use.
+   It is safe to run again; it updates what is there.
+
+   Then make the first Admin (ADR 0021) with an e-mail that has signed up and been verified:
+
+   ```sh
+   sudo env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
+     'cd /opt/solaris && docker compose run --rm api grant_admin <email>'
+   ```
+
+   `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`.
+
+8. **Check the client address:** after logging in once, the API log
+   (`sudo docker logs solaris-api-1`) must show your own IP,
+   not `172.30.0.1`. If it shows the Docker gateway, Docker's userland proxy is in the way (for
+   example on IPv6):
+   check that `/etc/docker/daemon.json` has `"userland-proxy": false` (cloud-init writes it),
+   restart Docker, and check again. Otherwise every visitor shares one rate limit (ADR 0015).
+9. **Before the address is shared:** check that the request limits fit the audience ("Request
+   limits" below). Everyone behind one address, a campus network or the demo room, shares one
+   budget. Also open the site once in a browser and look at the console for blocked content
+   ("Content security policy" below).
+
+## The host
+
+Azure, paid as you go (ADR 0025). The VM must:
+
+- accept HTTPS (ports 80 and 443) from outside the campus network, for the web and mobile apps;
+- keep WebSocket connections open for minutes (chat, Movie Nights, `/ws`);
+- reach Supabase's PostgreSQL pooler, Supabase Storage, TMDB and an SMTP server (ADR 0014);
+- run Docker, with an administrator account for us;
+- serve a host name with TLS (ADR 0013, ADR 0014): Azure's own name for staging (ADR 0025);
+- stay up until the codebase deadline (2026-12-25) and the demo.
+
+**Cost:** about USD 14 a month (`Standard_B2ts_v2`, the IP and the disk; prices in ADR
+0031). The VM costs money every hour it exists, whether anyone uses it or not.
+
+- **Budget alert:** in the Azure portal, Cost Management → Budgets → Add, on the subscription:
+  USD 50 a month, with e-mail alerts at 80 % and 100 % to the subscription owner. A budget only
+  warns; it does not stop anything.
+- **Changing the size:** `az vm resize -g solaris-staging -n solaris-staging --size <size>`
+  (the VM restarts; the IP, the host key and the certificates stay).
+- **After the demo:** `az group delete --name solaris-staging` deletes the VM, the disk and the
+  IP, and the cost stops. Supabase is not affected.
+
+## Checklist for staging
+
+Do these while setting staging up; each one has a row in `docs/security.md`.
+
+1. **Supabase project** with PostgreSQL 17, in the region nearest the VM (Stockholm,
+   eu-north-1, for `swedencentral`). `DATABASE_URL` is the **Session pooler** string with
+   `sslmode=require`, so the connection is always encrypted (SEC-OPS-01).
+2. **Data API off** (Project Settings → Data API), and `REVOKE ALL` on every area schema from the
+   `anon` and `authenticated` roles (SEC-42). Do this in the setup, not in a migration: these
+   roles do not exist in the local database. The SQL is in "Database role for the API" below,
+   after the first deploy.
+3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
+   role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
+4. **Photo storage:** a private Storage bucket for profile photos (issue #52), and its S3
+   connection in `.env`: `S3_ENDPOINT` (`https://<project-ref>.storage.supabase.co/storage/v1/s3`),
+   `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all five or none). Without
+   them the API logs a warning at startup and keeps photos in its memory (`MemoryPhotoStore`):
+   they are lost at every restart or deploy, and each active user can hold up to about 50 MB of
+   memory until the hourly sweep (SEC-PROF-06, #99). Do not open staging with the memory store.
+5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
+   repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
+   keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
+   `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
+6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
+   (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
+7. **Deploy pipeline:** done in the repository (`.github/workflows/deploy.yml`, "How it works"
+   above); it starts deploying once `STAGING_HOST` and the secrets are set. Production (`main`,
+   WBS-16.7) reuses it with its own environment.
+8. **First catalogue:** run `yarn catalog:import` against the staging database once.
+9. **No demo seed:** never run `yarn db:seed` or `yarn db:reset` against staging or production.
+   The seeded accounts, admins included, share a public password; `scripts/db-seed.sh` refuses
+   any host but a local one unless `SEED_ANY_DATABASE=yes` is set (SEC-OPS-07). Create the
+   first admin with `yarn admin:grant` instead. For demo accounts on staging, see the next step.
+10. **Demo accounts (staging only, WBS-17.4):** after the first catalogue and the first Admin,
+    load the seed's 31 demo users (ada … gizem, demo01–demo24) with their ratings, diary and
+    watchlist, and a password the team chooses (SEC-OPS-11). No seeded staff account is made;
+    deniz's blue tick and gizem's suspension name the real Admin. Keep `DEMO_PASSWORD` as the
+    `staging` environment secret and share it inside the team only, never in the repository, an
+    issue, a PR or an AI tool. On the server, type the password without echo, then run:
+
+    ```sh
+    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
+    read -rs DEMO_PASSWORD && export DEMO_PASSWORD
+    sudo --preserve-env=DEMO_PASSWORD env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
+      'cd /opt/solaris && docker compose run --rm -e DEMO_PASSWORD api staging_demo_seed <admin email>'
+    unset DEMO_PASSWORD
+    ```
+
+    It refuses unless `SITE_ADDRESS` names staging, so it never runs in production. A film the
+    demo ratings use but the catalogue lacks stops the run and changes nothing. To rotate a
+    leaked password, run it again with a new one: it changes only the password and ends the demo
+    accounts' sessions. A live connection (`/ws`) already open stays until it reconnects; the
+    REST requests stop at once. A demo account given a staff role on staging is rotated too and
+    named in a warning: demote it after the demo. If someone on staging already has one of the
+    31 usernames (for example `deniz` or `demo05`), the run stops with "demo users (010 ...)" and
+    changes nothing: rename or delete that account first.
+
+11. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
+    the date they were checked.
+
+## Database role for the API
+
+The API connects as `solaris_api`, not as Supabase's `postgres` (SEC-OPS-02, ADR 0031). It
+runs the migrations itself at startup, so it creates the area schemas and owns them. Run the
+SQL in the Supabase SQL Editor, which runs as `postgres`.
+
+**Before the first deploy.** Make the password with `openssl rand -hex 32` (letters and
+digits only, so it needs no escaping in `DATABASE_URL`), put it in place of `<password>`,
+run, and then delete the query from the SQL Editor: it holds the password.
+
+```sql
+-- Extensions the migrations use. Installing one needs more rights than the API has, so
+-- postgres installs them; the migrations' CREATE EXTENSION IF NOT EXISTS then does nothing.
+CREATE EXTENSION IF NOT EXISTS citext  WITH SCHEMA extensions;
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
+CREATE ROLE solaris_api LOGIN PASSWORD '<password>';
+GRANT CREATE ON DATABASE postgres TO solaris_api;  -- the migrations create the area schemas
+GRANT USAGE ON SCHEMA extensions TO solaris_api;   -- citext and pg_trgm
+
+-- sqlx keeps _sqlx_migrations in the first schema of the search path: give the role its own
+-- schema, so nothing lands in public (the schema the Data API serves). Supabase's postgres is
+-- not a superuser, so it joins the role for the moment it takes to make the schema.
+GRANT solaris_api TO postgres;
+CREATE SCHEMA solaris_api AUTHORIZATION solaris_api;
+REVOKE solaris_api FROM postgres;
+ALTER ROLE solaris_api SET search_path = solaris_api, extensions;
+```
+
+`DATABASE_URL` is the Session pooler string from Connect, with the user changed to
+`solaris_api.<project ref>` and the password to the one above, plus `?sslmode=require`.
+
+**After the first deploy** (the API has created its schemas), take every right on them away
+from Supabase's `anon` and `authenticated` roles, then check:
+
+```sql
+REVOKE ALL ON SCHEMA identity, catalog, profile, moderation, recommender, notification, chat,
+  screenings, solaris_api FROM anon, authenticated;
+REVOKE ALL ON ALL TABLES IN SCHEMA identity, catalog, profile, moderation, recommender,
+  notification, chat, screenings, solaris_api FROM anon, authenticated;
+
+-- Every row: owner solaris_api, both columns false.
+SELECT n.nspname, n.nspowner::regrole AS owner,
+       has_schema_privilege('anon', n.oid, 'USAGE') AS anon,
+       has_schema_privilege('authenticated', n.oid, 'USAGE') AS authenticated
+FROM pg_namespace n
+WHERE n.nspname IN ('identity', 'catalog', 'profile', 'moderation', 'recommender',
+                    'notification', 'chat', 'screenings', 'solaris_api')
+ORDER BY 1;
+
+-- solaris_api._sqlx_migrations, not public._sqlx_migrations.
+SELECT to_regclass('solaris_api._sqlx_migrations'), to_regclass('public._sqlx_migrations');
+```
+
+## Request limits
+
+`services/api/src/limits.rs` limits every request to `/api` and `/ws`, on top of each route's
+own limit (ADR 0028, SEC-OPS-09, SEC-OPS-10). The defaults need no setting. To change one, add
+it to `/opt/solaris/.env`:
+
+| Variable                    | Default | What                                                                                                                    |
+| --------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `API_RATE_LIMIT_PER_MINUTE` | 1200    | Requests a minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together. Over it: `429` with `Retry-After` |
+| `API_MAX_BODY_BYTES`        | 65536   | Largest request body. Over it: `413 payload_too_large`. The photo upload keeps its own 5 MB                             |
+| `API_REQUEST_TIMEOUT_SECS`  | 30      | Longest time a request may take, body included (photo upload: 120 s). Over it: `503 timeout`                            |
+
+An empty value keeps the default; anything but a whole number above 0 stops the API at start.
+The budget counts the visitor's address only when Caddy's `X-Real-IP` is trusted
+(`TRUSTED_PROXIES`, step 8): if it shows the Docker gateway, every visitor shares one budget.
+
+## Content security policy
+
+The production Caddyfile sends a `Content-Security-Policy` and
+`Cross-Origin-Opener-Policy: same-origin-allow-popups` (ADR 0028, SEC-OPS-06):
+
+- **The web app** may load only its own files. The exceptions are Google Identity Services
+  (`https://accounts.google.com/gsi/client`, frames and requests under `/gsi/`, the
+  `/gsi/style` stylesheet), TMDB images (`https://image.tmdb.org`), `blob:` images (the photo
+  crop) and its own WebSocket. No inline script or style, no `eval`, no framing. Profile photos
+  come from the API, so they need no storage host.
+- **`/api/docs`** (Swagger UI) has its own policy: the pinned `swagger-ui-dist` files on
+  unpkg and its one inline script, allowed by its SHA-256.
+- **Checking it:** `scripts/check-caddy-headers.sh apps/web/dist` (after
+  `yarn workspace @solaris/web build`) runs Caddy's image with the Caddyfile and
+  `SITE_ADDRESS=:80` and checks every header. It also fails on inline script or style in the
+  built HTML, and on a docs hash that no longer matches `services/api/src/openapi.rs`. CI runs
+  it in the web job.
+- **Adding an external host** (an image CDN, a script, an API the browser calls): add it to
+  the matching directive in `infra/caddy/Caddyfile` and to the expectations in the check
+  script, in the same PR. Development has no CSP (`Caddyfile.dev`: Vite's hot reload injects
+  inline scripts), so a missing host shows up only on staging, as a console error.
+- **Google sign-in:** the staging and production origins must also be added to the web OAuth
+  client in Google Cloud ([Google sign-in](#google-sign-in)).
+
+## Google sign-in
+
+Google sign-in needs no secret: the clients get an ID token from Google and the API checks it
+against Google's public keys (identity auth spec, sections 8.3 and 27). The OAuth **client
+secret is never used**: do not put it in a variable, a file or a prompt.
+
+- **API:** `GOOGLE_CLIENT_IDS` = the web id and the iOS id, comma-separated (the values are in
+  `infra/deploy/.env.example` and `.devcontainer/compose.yaml`). Unset or empty: the Google
+  routes answer `404` and the API logs a warning at startup.
+- **Web:** the web client id is built into the bundle from `apps/web/env.public.json`
+  (`VITE_GOOGLE_CLIENT_ID`). A `VITE_GOOGLE_CLIENT_ID` set in the build environment wins; an
+  empty one hides the Google buttons.
+- **Google Cloud console** (OAuth client "Web"): add the staging and production origins
+  (`https://<SITE_ADDRESS>`) to **Authorized JavaScript origins** before opening the site; today
+  only `http://localhost:8080` and `http://localhost` are there. The consent screen asks only for
+  `openid`, `email` and `profile`.
+- **Android:** the app sends the web id as `serverClientId` (Credential Manager), so tokens from
+  Android carry the web id. Google still needs an **Android OAuth client** with the package name
+  and the SHA-1 of the signing key in the same project, or the picker fails; it is not created
+  yet (PR of auth-google). Its id goes nowhere in the code.
+- **iOS:** the iOS id and its reversed URL scheme are in `apps/mobile/ios/Runner/Info.plist`.
+- **Content-Security-Policy:** the production policy already allows Google Identity Services
+  and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups` (ADR 0028,
+  [Content security policy](#content-security-policy)). Keep both if the policy changes, or the
+  Google button stops working.
+
+## Image scan
+
+The image job scans both images with Trivy before it pushes them (SEC-OPS-05): a HIGH or
+CRITICAL vulnerability that has a fix stops the deploy. Ignored findings, each with its reason
+and the date it was checked, are in `.trivyignore`. Findings without a fix are reported in the
+job log only; on 2026-11-22 that was a denial of service in the JWK parsing of Caddy's ACME
+client (go-jose), which only the certificate authority could trigger. The base images
+(`caddy:2-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, so their fixes
+arrive with the next push to `develop`.
+
+## Dependency audit
+
+`.github/workflows/audit.yml` (SEC-50) runs `cargo audit`, `yarn npm audit` and Google's
+OSV-Scanner on the Flutter app's `apps/mobile/pubspec.lock` on every pull request, on pushes to
+`develop` and `main`, and weekly. Rust dependencies, the JS dependencies that ship to users and
+every Dart package must be clean. A finding in JS development tools is reported but does not
+fail the run. Ignored Rust advisories, each with its reason, are in `.cargo/audit.toml`. Dart
+ones would go to `apps/mobile/osv-scanner.toml`.

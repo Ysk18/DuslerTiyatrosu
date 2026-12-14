@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=block">
+<style>body{margin:0;background:#070505;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}*{scrollbar-width:none}*::-webkit-scrollbar{display:none}input,textarea{font-family:inherit}@property --sweep{syntax:'<angle>';inherits:false;initial-value:0deg}@keyframes solSweep{from{--sweep:0deg}to{--sweep:360deg}}@keyframes solShimmer{0%{background-position:-240px 0}100%{background-position:240px 0}}@keyframes solToast{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}@keyframes solPulse{0%,100%{opacity:1}50%{opacity:.3}}@keyframes solSheet{from{transform:translateY(100%)}to{transform:none}}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:32px 16px;box-sizing:border-box">
+<div style="position:relative;width:{{ W }};height:{{ H }};background:#0D0A0A;border-radius:32px;overflow:hidden;box-shadow:0 0 0 10px #000,0 30px 80px rgba(0,0,0,.7);display:flex;flex-direction:column;flex:none">
+  <div style="height:24px;flex:none;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font:600 12px 'Instrument Sans',sans-serif;background:#0D0A0A;position:relative;z-index:3"><span>21:04</span><span style="display:flex;gap:4px"><span class="material-symbols-rounded" style="font-size:16px">signal_cellular_alt</span><span class="material-symbols-rounded" style="font-size:16px">wifi</span><span class="material-symbols-rounded" style="font-size:16px">battery_full</span></span></div>
+  <div style="position:relative;flex:1;min-height:0;overflow:hidden">
+
+<sc-if value="{{ is.home }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px 0 16px"><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:28px;letter-spacing:.08em">SOLARIS</span><div onClick="{{ home.openMatch }}" aria-label="Find your film twin" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">join_inner</span></div><div onClick="{{ openNotif }}" role="button" aria-label="{{ bellLabel }}" style="position:relative;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><sc-if value="{{ bellHas }}"><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ bellCount }}</span></sc-if></div></div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding-bottom:24px">
+    <div style="padding:4px 16px 0;display:flex;flex-direction:column;gap:2px"><span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">FRI 13 NOV · ISTANBUL</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;line-height:36px;text-transform:uppercase">Good evening, Ece</span></div>
+    <sc-if value="{{ home.hasTicket }}" hint-placeholder-val="{{ true }}">
+    <div style="padding:16px 16px 0">
+      <div onClick="{{ home.openTicket }}" style="position:relative;display:flex;border-radius:14px;background:#1F1817;box-shadow:0 2px 6px rgba(0,0,0,.45);cursor:pointer" style-hover="background:#2A201F">
+        <div style="flex:1;min-width:0;padding:16px;display:flex;flex-direction:column;gap:6px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">FILM EVENT · TOMORROW</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;line-height:24px;text-transform:uppercase">About Dry Grasses + talk</span><span style="font-size:13px;color:#C5B7AF">Kadıköy Sineması · 4 going</span></div>
+        <div style="position:relative;width:0;border-left:2px dashed #3D302E;margin:14px 0"><div style="position:absolute;top:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div><div style="position:absolute;bottom:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div></div>
+        <div style="width:80px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px"><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">SAT</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:36px">14</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">19:30</span></div>
+      </div>
+    </div>
+    </sc-if>
+    <div style="display:flex;flex-direction:column;gap:10px;padding:24px 16px 0">
+      <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:30px;text-transform:uppercase">Movie Nights</span>
+      <div onClick="{{ home.openNight }}" role="button" aria-label="Movie Night in Slow Cinema Club, voting open, closes Thursday 23:00" style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:linear-gradient(135deg,#2A0E12,#3A1417);cursor:pointer"><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="align-self:flex-start;height:22px;padding:0 6px;border-radius:4px;background:#F0B44C;color:#0D0A0A;display:flex;align-items:center;gap:4px;font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.06em"><span class="material-symbols-rounded" style="font-size:14px">how_to_vote</span>VOTE NOW · CLOSES THU 23:00</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;line-height:22px;text-transform:uppercase">Sunday double feature?</span><span style="font-size:13px;color:#C5B7AF">Slow Cinema Club · 6 of 7 voted</span></div><span style="height:44px;padding:0 14px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;font-weight:600;font-size:14px;flex:none">Vote</span></div>
+      <div onClick="{{ home.openNight }}" role="button" aria-label="Movie Night with Deniz: Perfect Days, starts Friday 21:00" style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:14px;background:#1F1817;cursor:pointer"><div style="width:40px;height:60px;border-radius:3px;flex:none;background:repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 120),oklch(0.36 0.09 140))"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:3px"><span style="font:600 10px 'IBM Plex Mono',monospace;letter-spacing:.06em;color:#F0B44C">RESULT · WITH DENIZ</span><span style="font-size:15px;font-weight:600">Perfect Days</span><span style="font-size:13px;color:#C5B7AF">Fri 21:00 · starts in 2 d 21 h</span></div><span class="material-symbols-rounded" style="color:#9A8B84">chevron_right</span></div>
+    </div>
+    <div style="padding:16px 16px 0"><div onClick="{{ home.openMatch }}" role="button" aria-label="2 match requests waiting. Review" style="display:flex;align-items:center;gap:12px;padding:12px;border-radius:14px;background:#161110;cursor:pointer"><div style="display:flex"><span style="width:32px;height:32px;border-radius:50%;background:oklch(0.55 0.1 160);box-shadow:0 0 0 2px #161110"></span><span style="width:32px;height:32px;border-radius:50%;background:oklch(0.55 0.1 100);box-shadow:0 0 0 2px #161110;margin-left:-8px"></span></div><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">2 match requests</span><span style="font-size:13px;color:#C5B7AF">Mert and Zeynep want to be film twins</span></div><span style="height:44px;padding:0 12px;border-radius:12px;border:1px solid #3D302E;display:flex;align-items:center;font-weight:600;font-size:14px;box-sizing:border-box">Review</span></div></div>
+    <div style="display:flex;flex-direction:column;gap:12px;padding-top:24px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:0 4px 0 16px"><div style="display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:30px;text-transform:uppercase">For you</span><span style="font-size:13px;color:#9A8B84">Because you loved Aftersun</span></div><div onClick="{{ goSearch }}" style="height:48px;padding:0 12px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;cursor:pointer">See all</div></div>
+      <div style="display:flex;flex-direction:column">
+        <div style="display:flex;gap:10px;overflow-x:auto;padding:0 16px">
+          <sc-for list="{{ home.forYou }}" as="p" hint-placeholder-count="4"><div onClick="{{ p.open }}" style="position:relative;width:104px;height:156px;border-radius:4px;overflow:hidden;flex:none;cursor:pointer;background:{{ p.bg }};box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)"><sc-if value="{{ p.watched }}"><div style="position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(13,10,10,.82);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:16px;color:#5CC98F">check</span></div></sc-if><div style="position:absolute;left:0;right:0;bottom:0;padding:8px;background:linear-gradient(transparent,rgba(10,6,6,.9));display:flex;flex-direction:column;gap:3px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:15px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#F5EDE7">{{ p.sub }}</span></div></div></sc-for>
+        </div>
+        <div style="height:6px;margin:0 0 0 16px;background:linear-gradient(#3D302E,#1F1817);box-shadow:0 6px 12px rgba(0,0,0,.6)"></div>
+      </div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:12px;padding-top:24px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;padding:0 4px 0 16px"><div style="display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:30px;text-transform:uppercase">Coming soon</span><span style="font-size:13px;color:#9A8B84">Turkish release dates</span></div></div>
+      <div style="display:flex;gap:10px;overflow-x:auto;padding:0 16px">
+        <sc-for list="{{ home.soon }}" as="p" hint-placeholder-count="4"><div onClick="{{ p.open }}" style="display:flex;flex-direction:column;gap:6px;flex:none;width:104px;cursor:pointer"><div style="display:flex;align-items:baseline;gap:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:22px">{{ p.day }}</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ p.mon }}</span></div><div style="position:relative;width:104px;height:156px;border-radius:4px;overflow:hidden;background:{{ p.bg }}"><sc-if value="{{ p.inWatch }}"><div style="position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(13,10,10,.82);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:16px;color:#FF6A63;font-variation-settings:'FILL' 1">bookmark</span></div></sc-if><div style="position:absolute;left:0;right:0;bottom:0;padding:8px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:15px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div><span style="font-size:12px;color:#C5B7AF">{{ p.where }}</span><sc-if value="{{ p.inWatch }}"><span style="font:600 10px 'IBM Plex Mono',monospace;color:#FF6A63">FROM YOUR WATCHLIST</span></sc-if></div></sc-for>
+      </div>
+    </div>
+      </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.search }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 16px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;text-transform:uppercase;flex:1">Search</span><div onClick="{{ openNotif }}" role="button" aria-label="{{ bellLabel }}" style="position:relative;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><sc-if value="{{ bellHas }}"><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ bellCount }}</span></sc-if></div></div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding:0 16px 24px;display:flex;flex-direction:column;gap:12px">
+    <div style="height:52px;border-radius:12px;background:#161110;border:1px solid #75645E;display:flex;align-items:center;gap:8px;padding:0 6px 0 13px" style-focus-within="border-color:#FF6A63"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">search</span><input value="{{ search.q }}" onChange="{{ search.onQ }}" placeholder="Films, directors, people" aria-label="Search films" style="flex:1;min-width:0;height:48px;background:transparent;border:0;outline:0;color:#F5EDE7;font-size:15px"></input></div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px">
+      <sc-for list="{{ search.chips }}" as="c" hint-placeholder-count="6"><div onClick="{{ c.toggle }}" style="height:36px;margin:6px 0;padding:0 14px;border-radius:999px;border:1px solid {{ c.border }};background:{{ c.bg }};color:{{ c.color }};display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:600;cursor:pointer;box-sizing:border-box"><sc-if value="{{ c.on }}"><span class="material-symbols-rounded" style="font-size:18px;margin-left:-4px">check</span></sc-if>{{ c.label }}</div></sc-for>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">{{ search.count }}</span><div style="height:36px;padding:0 10px 0 14px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;color:#C5B7AF">Turkey<span class="material-symbols-rounded" style="font-size:18px">expand_more</span></div></div>
+    <sc-if value="{{ search.none }}" hint-placeholder-val="{{ false }}"><div style="padding:40px 12px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center"><div style="width:56px;height:40px;border:2px solid #75645E;border-radius:4px"></div><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Nothing on the bill</span><span style="font-size:14px;color:#C5B7AF">No films match these filters.</span><div onClick="{{ search.clear }}" style="height:48px;display:flex;align-items:center;font-weight:600;color:#FF6A63;cursor:pointer">Clear filters</div></div></sc-if>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px">
+      <sc-for list="{{ search.results }}" as="p" hint-placeholder-count="9"><div onClick="{{ p.open }}" style="display:flex;flex-direction:column;gap:6px;cursor:pointer"><div style="position:relative;aspect-ratio:2/3;border-radius:4px;overflow:hidden;background:{{ p.bg }}"><sc-if value="{{ p.watched }}"><div style="position:absolute;top:5px;right:5px;width:22px;height:22px;border-radius:50%;background:rgba(13,10,10,.82);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:15px;color:#5CC98F">check</span></div></sc-if><div style="position:absolute;left:0;right:0;bottom:0;padding:6px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:13px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div><span style="font-size:12px;color:#9A8B84">{{ p.sub }}</span></div></sc-for>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.rooms }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px 0 16px"><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;text-transform:uppercase">Rooms</span><div onClick="{{ rooms.openJoin }}" aria-label="Join with code" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">vpn_key</span></div><div onClick="{{ openNotif }}" role="button" aria-label="{{ bellLabel }}" style="position:relative;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><sc-if value="{{ bellHas }}"><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ bellCount }}</span></sc-if></div></div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding:0 16px 24px;display:flex;flex-direction:column">
+    <div onClick="{{ rooms.openJoin }}" style="height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:15px;cursor:pointer;margin-bottom:12px"><span class="material-symbols-rounded" style="font-size:20px">vpn_key</span>Join with invite code</div>
+    <sc-for list="{{ rooms.list }}" as="r" hint-placeholder-count="4">
+      <div onClick="{{ r.open }}" style="display:flex;align-items:center;gap:12px;min-height:72px;border-bottom:1px solid #2A201F;cursor:pointer">
+        <div style="width:48px;height:48px;border-radius:10px;flex:none;background:{{ r.bg }};display:grid;place-items:center;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:20px;color:#fff">{{ r.initials }}</div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:15px">{{ r.name }}</span><span style="display:flex;align-items:center;gap:4px;font-size:12px;color:#9A8B84"><span class="material-symbols-rounded" style="font-size:14px">{{ r.icon }}</span>{{ r.meta }}</span><span style="font-size:13px;color:#C5B7AF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ r.last }}</span></div>
+        <sc-if value="{{ r.unread }}"><span style="min-width:24px;height:24px;padding:0 6px;box-sizing:border-box;border-radius:12px;background:#B3202B;color:#FFF4F0;display:grid;place-items:center;font:600 12px 'IBM Plex Mono',monospace">{{ r.unread }}</span></sc-if>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.notif }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div onClick="{{ back }}" aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Notifications</span><sc-if value="{{ bellHas }}"><span onClick="{{ markAll }}" style="height:48px;padding:0 12px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;cursor:pointer">Mark all as read</span></sc-if></div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding:0 16px 24px">
+    <sc-for list="{{ notif.list }}" as="n" hint-placeholder-count="5">
+      <div onClick="{{ n.open }}" style="display:flex;gap:12px;padding:14px 0;border-bottom:1px solid #2A201F;cursor:pointer">
+        <div style="width:40px;height:40px;border-radius:50%;flex:none;background:{{ n.bg }};display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:{{ n.color }}">{{ n.icon }}</span></div>
+        <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;line-height:20px;color:#F5EDE7">{{ n.text }}</span><span style="font-size:12px;color:#9A8B84">{{ n.when }}</span></div>
+        <sc-if value="{{ n.unread }}"><span style="width:8px;height:8px;margin-top:6px;border-radius:50%;background:#FF6A63;flex:none"></span></sc-if>
+      </div>
+    </sc-for>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.lobby }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px">
+    <sc-if value="{{ lobby.isMe }}"><span style="flex:1;padding-left:12px;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;text-transform:uppercase">My cinema</span><div onClick="{{ lobby.onSettings }}" aria-label="Settings" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">settings</span></div><div onClick="{{ openNotif }}" role="button" aria-label="{{ bellLabel }}" style="position:relative;width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none" style-hover="background:#1F1817"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><sc-if value="{{ bellHas }}"><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ bellCount }}</span></sc-if></div></sc-if>
+    <sc-if value="{{ lobby.isOther }}"><div onClick="{{ back }}" aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ lobby.first }}'s cinema</span><div onClick="{{ lobby.openMenu }}" aria-label="More" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">more_vert</span></div></sc-if>
+  </div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding-bottom:24px">
+    <div style="padding:8px 16px 20px;display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;background:radial-gradient(260px 160px at 50% 0,rgba(179,32,43,.28),transparent)">
+      <div style="width:84px;height:84px;border-radius:50%;background:{{ lobby.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:28px;color:#fff;box-shadow:0 0 0 3px #0D0A0A,0 0 0 5px #B3202B">{{ lobby.initials }}</div>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:32px;line-height:32px;text-transform:uppercase">{{ lobby.name }}</span><sc-if value="{{ lobby.verified }}"><span class="material-symbols-rounded" aria-label="Verified" style="font-size:22px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if></div>
+      <span style="font-size:14px;color:#9A8B84">@{{ lobby.handle }}</span>
+      <span style="font-size:14px;line-height:20px;color:#C5B7AF;max-width:280px">{{ lobby.bio }}</span>
+      <span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">{{ lobby.stats }}</span>
+      <sc-if value="{{ lobby.isOther }}">
+        <div style="display:flex;align-items:center;gap:12px;margin-top:8px"><div style="width:56px;height:56px;border-radius:50%;background:{{ lobby.ring }};display:grid;place-items:center"><div style="width:46px;height:46px;border-radius:50%;background:#0D0A0A;display:grid;place-items:center;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:20px">{{ lobby.match }}</div></div><span style="font-size:14px;font-weight:600;text-align:left;line-height:18px">Taste match<br><span style="font-weight:400;color:#9A8B84">{{ lobby.sharedLine }}</span></span></div>
+        <div style="display:flex;gap:8px;width:100%;margin-top:8px">
+          <sc-if value="{{ lobby.reqNone }}"><div onClick="{{ lobby.onRequest }}" style="flex:1;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">join_inner</span>Request match</div></sc-if>
+          <sc-if value="{{ lobby.reqSent }}"><div onClick="{{ lobby.onCancel }}" style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px;color:#F0B44C">schedule</span>Requested</div></sc-if>
+          <sc-if value="{{ lobby.reqMutual }}"><div style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px"><span class="material-symbols-rounded" style="font-size:20px;color:#5CC98F">check_circle</span>Film twins</div></sc-if>
+          <sc-if value="{{ lobby.canMessage }}"><div onClick="{{ lobby.onMessage }}" style="flex:1;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">chat</span>Message</div></sc-if>
+          <sc-if value="{{ lobby.cantMessage }}"><div aria-disabled="true" style="flex:1;height:48px;border-radius:12px;background:#1F1817;color:#75645E;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px"><span class="material-symbols-rounded" style="font-size:20px">lock</span>Message</div></sc-if>
+        </div>
+        <sc-if value="{{ lobby.cantMessage }}"><span style="font-size:12px;color:#9A8B84">Messages open once you both approve the match.</span></sc-if>
+      </sc-if>
+    </div>
+    <div style="margin:0 16px;padding:14px 12px 16px;border-radius:14px;background:linear-gradient(#1F1817,#161110);display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Now showing</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">FOUR FAVORITES</span></div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding-top:6px;background:radial-gradient(120% 60% at 50% 0,rgba(255,226,200,.10),transparent 70%)">
+        <sc-for list="{{ lobby.favorites }}" as="p" hint-placeholder-count="4"><div onClick="{{ p.open }}" style="position:relative;aspect-ratio:2/3;border-radius:4px;overflow:hidden;background:{{ p.bg }};box-shadow:0 10px 20px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1);cursor:pointer"><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for>
+      </div>
+    </div>
+    <sc-if value="{{ lobby.hasSoon }}">
+    <div style="display:flex;flex-direction:column;gap:10px;padding-top:24px">
+      <div style="padding:0 16px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Watchlist</span><span style="font-size:12px;color:#9A8B84">Newest first</span></div>
+      <div style="display:flex;gap:10px;overflow-x:auto;padding:0 16px">
+        <sc-for list="{{ lobby.soon }}" as="p" hint-placeholder-count="3"><div onClick="{{ p.open }}" style="position:relative;width:72px;height:108px;border-radius:4px;flex:none;overflow:hidden;background:{{ p.bg }};cursor:pointer"><sc-if value="{{ p.wlSoon }}"><span aria-label="Coming soon, {{ p.day }} {{ p.mon }}" style="position:absolute;top:6px;left:6px;right:6px;padding:2px 4px;border-radius:3px;background:#2B2111;border:1px solid #5A4418;font:600 9px/12px 'IBM Plex Mono',monospace;color:#F0B44C">SOON · {{ p.day }} {{ p.mon }}</span></sc-if><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for>
+      </div>
+    </div>
+    </sc-if>
+    <sc-for list="{{ lobby.shelves }}" as="s" hint-placeholder-count="2">
+      <div style="display:flex;flex-direction:column;gap:10px;padding-top:24px">
+        <div style="padding:0 16px;display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ s.title }}</span><span style="font-size:12px;color:#9A8B84">{{ s.sub }}</span></div>
+        <div style="display:flex;flex-direction:column">
+          <div style="display:flex;gap:8px;overflow-x:auto;padding:0 16px">
+            <sc-for list="{{ s.items }}" as="p" hint-placeholder-count="5"><div onClick="{{ p.open }}" style="position:relative;width:72px;height:108px;border-radius:4px;flex:none;overflow:hidden;background:{{ p.bg }};cursor:pointer"><sc-if value="{{ p.myRating }}"><span style="position:absolute;top:5px;left:5px;display:flex;align-items:center;gap:1px;padding:1px 4px;border-radius:3px;background:rgba(13,10,10,.85);font:600 11px 'IBM Plex Mono',monospace"><span class="material-symbols-rounded" style="font-size:12px;color:#FF6A63;font-variation-settings:'FILL' 1">star</span>{{ p.myRating }}</span></sc-if><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for>
+          </div>
+          <div style="height:6px;margin-left:16px;background:linear-gradient(#3D302E,#1F1817);box-shadow:0 6px 12px rgba(0,0,0,.6)"></div>
+        </div>
+      </div>
+    </sc-for>
+    <div style="display:flex;flex-direction:column;gap:10px;padding:24px 16px 0">
+      <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Lists</span>
+      <sc-for list="{{ lobby.lists }}" as="l" hint-placeholder-count="3">
+        <div onClick="{{ l.open }}" style="display:flex;align-items:center;gap:14px;min-height:64px;cursor:pointer">
+          <div style="position:relative;width:72px;height:56px;flex:none"><div style="position:absolute;left:0;top:4px;width:36px;height:52px;border-radius:3px;background:{{ l.c3 }}"></div><div style="position:absolute;left:18px;top:2px;width:36px;height:54px;border-radius:3px;background:{{ l.c2 }};box-shadow:-4px 0 8px rgba(0,0,0,.5)"></div><div style="position:absolute;left:36px;top:0;width:36px;height:56px;border-radius:3px;background:{{ l.c1 }};box-shadow:-4px 0 8px rgba(0,0,0,.5)"></div></div>
+          <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:15px">{{ l.title }}</span><span style="font-size:12px;color:#9A8B84">{{ l.count }}</span></div>
+          <span class="material-symbols-rounded" style="font-size:22px;color:#9A8B84">chevron_right</span>
+        </div>
+      </sc-for>
+    </div>
+    <div style="padding:20px 16px 0">
+      <div onClick="{{ lobby.onStats }}" style="display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;background:#3A1417;cursor:pointer">
+        <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:36px;color:#FF6A63">2026</span>
+        <div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:15px">{{ lobby.statsTitle }}</span><span style="font-size:13px;color:#C5B7AF">{{ lobby.statsLine }}</span></div>
+        <span class="material-symbols-rounded" style="font-size:22px">arrow_forward</span>
+      </div>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.film }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="flex:1;min-height:0;overflow-y:auto;padding-bottom:24px">
+    <div style="position:relative;height:220px;background:{{ film.backdrop }}"><span style="position:absolute;right:12px;bottom:84px;font:500 11px 'IBM Plex Mono',monospace;color:rgba(255,255,255,.75)">backdrop still</span><div style="position:absolute;left:0;right:0;bottom:0;height:120px;background:linear-gradient(transparent,#0D0A0A)"></div></div>
+    <div style="position:relative;margin-top:-84px;padding:0 16px;display:flex;gap:14px;align-items:flex-end">
+      <div style="position:relative;width:104px;height:156px;border-radius:4px;overflow:hidden;flex:none;background:{{ film.bg }};box-shadow:0 10px 24px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1)"><sc-if value="{{ film.logged }}"><div style="position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(13,10,10,.82);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:16px;color:#5CC98F">check</span></div></sc-if></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px;padding-bottom:2px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:32px;line-height:30px;text-transform:uppercase;text-wrap:balance">{{ film.title }}</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">{{ film.meta }}</span><span style="font-size:13px;color:#C5B7AF">Directed by <span style="color:#F5EDE7;font-weight:600">{{ film.director }}</span></span></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;padding:14px 16px 0"><sc-for list="{{ film.genres }}" as="g" hint-placeholder-count="2"><span style="height:28px;padding:0 10px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;font-size:12px;font-weight:600;color:#C5B7AF">{{ g }}</span></sc-for></div>
+    <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;padding:16px 16px 0">
+      <div onClick="{{ film.onLog }}" style="height:64px;border-radius:12px;background:{{ film.logBg }};display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;color:{{ film.logColor }}"><span class="material-symbols-rounded" style="font-size:22px;font-variation-settings:'FILL' {{ film.logFill }}">{{ film.logIcon }}</span><span style="font-size:12px;font-weight:600">{{ film.logLabel }}</span></div>
+      <div onClick="{{ film.onReview }}" style="height:64px;border-radius:12px;background:#2A201F;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px">rate_review</span><span style="font-size:12px;font-weight:600">{{ film.reviewLabel }}</span></div>
+      <div onClick="{{ film.onWatch }}" style="height:64px;border-radius:12px;background:#2A201F;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer;color:{{ film.watchColor }}"><span class="material-symbols-rounded" style="font-size:22px;font-variation-settings:'FILL' {{ film.watchFill }}">bookmark</span><span style="font-size:12px;font-weight:600">{{ film.watchLabel }}</span></div>
+    </div>
+    <div style="margin:8px 16px 0;padding:8px 8px 8px 12px;border-radius:12px;background:#161110;display:flex;align-items:center;gap:4px">
+      <div style="display:flex;flex-direction:column;gap:2px;width:64px;flex:none"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">RATE</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;line-height:24px">{{ film.ratingLabel }}</span></div>
+      <div role="slider" aria-label="Your rating" aria-valuemin="0" aria-valuemax="5" aria-valuenow="{{ film.rating }}" style="display:flex;flex:1;justify-content:flex-end">
+        <sc-for list="{{ film.stars }}" as="s" hint-placeholder-count="5"><div onClick="{{ s.tap }}" style="width:48px;height:48px;display:grid;place-items:center;cursor:pointer"><span class="material-symbols-rounded" style="font-size:30px;color:{{ s.color }};font-variation-settings:'FILL' {{ s.fill }}">{{ s.icon }}</span></div></sc-for>
+      </div>
+    </div>
+    <p style="margin:0;padding:16px 16px 0;font-size:15px;line-height:22px;color:#C5B7AF;text-wrap:pretty">{{ film.synopsis }}</p>
+    <div style="display:flex;flex-direction:column;gap:10px;padding:24px 16px 0">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Where to watch</span><div onClick="{{ film.openCountry }}" style="height:36px;margin:6px 0;padding:0 8px 0 12px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600;cursor:pointer"><span class="material-symbols-rounded" style="font-size:16px;color:#C5B7AF">public</span>{{ film.countryName }}<span class="material-symbols-rounded" style="font-size:18px">expand_more</span></div></div>
+      <sc-if value="{{ film.upcoming }}"><div style="display:flex;align-items:center;gap:12px;padding:14px;border-radius:12px;background:#161110"><span class="material-symbols-rounded" style="font-size:24px;color:#FF6A63">event_upcoming</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:14px">{{ film.release }}</span><span style="font-size:12px;color:#9A8B84">Not streaming yet in {{ film.countryName }}</span></div><div onClick="{{ film.onTickets }}" style="height:48px;display:flex;align-items:center;gap:4px;font-weight:600;font-size:14px;color:#FF6A63;cursor:pointer">Tickets<span class="material-symbols-rounded" style="font-size:16px">open_in_new</span></div></div></sc-if>
+      <sc-if value="{{ film.released }}">
+        <span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">STREAM</span>
+        <div style="display:flex;gap:12px;flex-wrap:wrap"><sc-for list="{{ film.streams }}" as="s" hint-placeholder-count="2"><div onClick="{{ s.open }}" style="display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;cursor:pointer"><div style="width:52px;height:52px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:grid;place-items:center;font:600 12px 'IBM Plex Mono',monospace">{{ s.abbr }}</div><span style="font-size:11px;line-height:14px;color:#C5B7AF;text-align:center">{{ s.name }}</span></div></sc-for></div>
+        <span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84;margin-top:4px">RENT OR BUY</span>
+        <div style="display:flex;gap:12px;flex-wrap:wrap"><sc-for list="{{ film.rents }}" as="s" hint-placeholder-count="2"><div onClick="{{ s.open }}" style="display:flex;flex-direction:column;align-items:center;gap:4px;width:64px;cursor:pointer"><div style="width:52px;height:52px;border-radius:12px;background:#1F1817;border:1px solid #3D302E;display:grid;place-items:center;font:600 12px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ s.abbr }}</div><span style="font-size:11px;line-height:14px;color:#C5B7AF;text-align:center">{{ s.name }}</span></div></sc-for></div>
+      </sc-if>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;padding-top:24px">
+      <span style="padding:0 16px;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Cast</span>
+      <div style="display:flex;gap:14px;overflow-x:auto;padding:0 16px"><sc-for list="{{ film.cast }}" as="c" hint-placeholder-count="3"><div style="width:72px;flex:none;display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center"><div style="width:64px;height:64px;border-radius:50%;background:{{ c.bg }};display:grid;place-items:center;font-weight:700;font-size:18px;color:#fff">{{ c.initials }}</div><span style="font-size:12px;line-height:16px">{{ c.name }}</span></div></sc-for></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;padding-top:24px">
+      <div style="padding:0 16px;display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Also liked</span><span style="font-size:12px;color:#9A8B84">By people who loved {{ film.title }}</span></div>
+      <div style="display:flex;gap:8px;overflow-x:auto;padding:0 16px"><sc-for list="{{ film.also }}" as="p" hint-placeholder-count="5"><div onClick="{{ p.open }}" style="position:relative;width:72px;height:108px;border-radius:4px;flex:none;overflow:hidden;background:{{ p.bg }};cursor:pointer"><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for></div>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:10px;padding:24px 16px 0">
+      <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Reviews</span><span style="display:flex;align-items:center;gap:2px;font:600 12px 'IBM Plex Mono',monospace;color:#C5B7AF"><span class="material-symbols-rounded" style="font-size:14px;color:#FF6A63;font-variation-settings:'FILL' 1">star</span>{{ film.avg }} AVG</span></div>
+      <sc-for list="{{ film.reviews }}" as="r" hint-placeholder-count="3">
+        <div onClick="{{ r.reveal }}" style="position:relative;padding:14px;border-radius:12px;background:#1F1817;display:flex;flex-direction:column;gap:8px;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:50%;background:{{ r.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff">{{ r.initials }}</div><span style="font-weight:600;font-size:14px">{{ r.name }}</span><sc-if value="{{ r.verified }}"><span class="material-symbols-rounded" style="font-size:15px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if><span style="display:flex;margin-left:auto"><sc-for list="{{ r.stars }}" as="s" hint-placeholder-count="5"><span class="material-symbols-rounded" style="font-size:15px;color:{{ s.color }};font-variation-settings:'FILL' {{ s.fill }}">{{ s.icon }}</span></sc-for></span></div>
+          <p style="margin:0;font-size:14px;line-height:20px;filter:{{ r.blur }};transition:{{ r.trans }}">{{ r.text }}</p>
+          <span style="font-size:12px;color:#9A8B84">{{ r.meta }}</span>
+          <sc-if value="{{ r.blurred }}"><div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(43,33,64,.72);font-weight:600;font-size:14px;color:#C9B8FF;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">visibility_off</span>Spoiler · tap to reveal</div></sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+  <div onClick="{{ back }}" aria-label="Back" style="position:absolute;top:4px;left:4px;width:48px;height:48px;display:grid;place-items:center;cursor:pointer"><span style="width:40px;height:40px;border-radius:50%;background:rgba(13,10,10,.72);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.match }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div onClick="{{ back }}" aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><span style="flex:1;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Film twins</span></div>
+  <div style="flex:1;min-height:0;overflow-y:auto;padding:0 16px 24px;display:flex;flex-direction:column;gap:20px">
+    <div style="display:flex;flex-direction:column;gap:6px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:44px;line-height:40px;text-transform:uppercase">Find your film twin</span><span style="font-size:14px;line-height:20px;color:#C5B7AF">Matched on your 412 logged films, 38 reviews and four favorites. Both sides approve before messages open.</span></div>
+    <sc-if value="{{ match.hasIncoming }}">
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">WANTS TO MATCH WITH YOU</span>
+      <sc-for list="{{ match.incoming }}" as="u" hint-placeholder-count="1">
+        <div style="padding:12px;border-radius:14px;background:#1F1817;border:1px solid #3D302E;display:flex;flex-direction:column;gap:12px">
+          <div onClick="{{ u.open }}" style="display:flex;align-items:center;gap:10px;cursor:pointer"><div style="width:40px;height:40px;border-radius:50%;background:{{ u.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff">{{ u.initials }}</div><div style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">{{ u.name }}</span><span style="font-size:12px;color:#9A8B84">{{ u.sharedLine }}</span></div><span style="padding:2px 8px;border-radius:999px;background:#3A1417;font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ u.match }}</span></div>
+          <div style="display:flex;gap:8px"><div onClick="{{ u.decline }}" style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Decline</div><div onClick="{{ u.approve }}" style="flex:1;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">check</span>Approve</div></div>
+        </div>
+      </sc-for></div>
+    </sc-if>
+    <sc-if value="{{ match.hasTop }}">
+    <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">YOUR CLOSEST MATCH</span>
+    <div style="padding:16px;border-radius:16px;background:#1F1817;display:flex;flex-direction:column;gap:14px;box-shadow:0 2px 6px rgba(0,0,0,.45)">
+      <div onClick="{{ match.top.open }}" style="display:flex;align-items:center;gap:12px;cursor:pointer"><div style="width:52px;height:52px;border-radius:50%;background:{{ match.top.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:18px;color:#fff">{{ match.top.initials }}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="display:flex;align-items:center;gap:4px;font-weight:600;font-size:16px">{{ match.top.name }}<sc-if value="{{ match.top.verified }}"><span class="material-symbols-rounded" style="font-size:17px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if></span><span style="font-size:13px;color:#9A8B84">@{{ match.top.handle }}</span></div><div style="width:60px;height:60px;border-radius:50%;background:{{ match.top.ring }};display:grid;place-items:center;flex:none"><div style="width:50px;height:50px;border-radius:50%;background:#1F1817;display:grid;place-items:center;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:20px">{{ match.top.match }}</div></div></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">SHARED FAVORITES</span><div style="display:flex;gap:8px"><sc-for list="{{ match.top.shared }}" as="p" hint-placeholder-count="3"><div onClick="{{ p.open }}" style="position:relative;width:72px;height:108px;border-radius:4px;overflow:hidden;flex:none;background:{{ p.bg }};cursor:pointer"><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for></div></div>
+      <div style="display:flex;flex-direction:column;gap:8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">LOVED BY THEM, NOT SEEN BY YOU</span><div style="display:flex;gap:8px"><sc-for list="{{ match.top.unseen }}" as="p" hint-placeholder-count="3"><div onClick="{{ p.open }}" style="position:relative;width:72px;height:108px;border-radius:4px;overflow:hidden;flex:none;background:{{ p.bg }};cursor:pointer"><div style="position:absolute;left:0;right:0;bottom:0;padding:5px;background:linear-gradient(transparent,rgba(10,6,6,.9));font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:12px;line-height:.95;text-transform:uppercase;color:#fff">{{ p.title }}</div></div></sc-for></div></div>
+      <div style="display:flex;gap:8px">
+        <div onClick="{{ match.top.open }}" style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Visit cinema</div>
+        <sc-if value="{{ match.top.reqNone }}"><div onClick="{{ match.top.request }}" style="flex:1;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">join_inner</span>Request</div></sc-if>
+        <sc-if value="{{ match.top.reqSent }}"><div onClick="{{ match.top.cancel }}" style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px;color:#F0B44C">schedule</span>Requested</div></sc-if>
+        <sc-if value="{{ match.top.reqMutual }}"><div style="flex:1;height:48px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px"><span class="material-symbols-rounded" style="font-size:20px;color:#5CC98F">check_circle</span>Twins</div></sc-if>
+      </div>
+    </div></div>
+    </sc-if>
+    <div style="display:flex;flex-direction:column"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84;padding-bottom:4px">MORE MATCHES</span>
+      <sc-for list="{{ match.others }}" as="u" hint-placeholder-count="3">
+        <div style="display:flex;align-items:center;gap:12px;min-height:68px;border-bottom:1px solid #2A201F">
+          <div onClick="{{ u.open }}" style="flex:1;min-width:0;display:flex;align-items:center;gap:12px;cursor:pointer"><div style="width:40px;height:40px;border-radius:50%;background:{{ u.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:14px;color:#fff;flex:none">{{ u.initials }}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="display:flex;align-items:center;gap:4px;font-weight:600;font-size:15px">{{ u.name }}<sc-if value="{{ u.verified }}"><span class="material-symbols-rounded" style="font-size:16px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if></span><span style="font-size:12px;color:#9A8B84">{{ u.sharedLine }}</span></div><span style="padding:2px 8px;border-radius:999px;background:#3A1417;font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ u.match }}</span></div>
+          <div onClick="{{ u.action }}" style="height:48px;min-width:96px;padding:0 12px;box-sizing:border-box;border-radius:12px;border:1px solid {{ u.btnBorder }};background:{{ u.btnBg }};color:{{ u.btnColor }};display:flex;align-items:center;justify-content:center;font-weight:600;font-size:14px;cursor:pointer">{{ u.btnLabel }}</div>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.chat }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px;border-bottom:1px solid #2A201F"><div onClick="{{ back }}" aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><div onClick="{{ chat.openInfo }}" style="flex:1;min-width:0;display:flex;align-items:center;gap:10px;cursor:pointer"><div style="width:36px;height:36px;border-radius:8px;background:{{ chat.room.bg }};display:grid;place-items:center;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:16px;color:#fff;flex:none">{{ chat.room.initials }}</div><div style="min-width:0;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ chat.room.name }}</span><span style="display:flex;align-items:center;gap:3px;font-size:12px;color:#9A8B84"><span class="material-symbols-rounded" style="font-size:13px">{{ chat.room.icon }}</span>{{ chat.room.meta }}</span></div></div><div onClick="{{ chat.openInfo }}" aria-label="Room info" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">info</span></div></div>
+  <div onClick="{{ chat.openNight }}" style="flex:none;display:flex;align-items:center;gap:10px;min-height:52px;padding:0 8px 0 14px;background:#3A1417;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px;color:#FF6A63">movie</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600;font-size:14px">Movie Night · tonight 21:00</span><span style="display:flex;align-items:center;gap:6px;font-size:12px;color:#C5B7AF"><span style="width:6px;height:6px;border-radius:50%;background:#FF6A63;animation:{{ pulse }}"></span>{{ chat.nightLine }}</span></div><span class="material-symbols-rounded" style="font-size:22px">chevron_right</span></div>
+  <div ref="{{ chatRef }}" style="flex:1;min-height:0;overflow-y:auto;padding:12px 12px 8px;display:flex;flex-direction:column;gap:10px">
+    <sc-for list="{{ chat.msgs }}" as="m" hint-placeholder-count="6">
+      <sc-if value="{{ m.isSys }}"><div style="display:flex;align-items:center;gap:10px;padding:4px 0;font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.04em;color:#C5B7AF;text-transform:uppercase;text-align:center"><div style="flex:1;height:1px;background:#3D302E"></div><span style="max-width:240px">{{ m.text }}</span><div style="flex:1;height:1px;background:#3D302E"></div></div></sc-if>
+      <sc-if value="{{ m.isOther }}"><div style="display:flex;gap:8px;align-items:flex-end;max-width:84%"><div onClick="{{ m.openUser }}" style="width:32px;height:32px;border-radius:50%;flex:none;background:{{ m.avatarBg }};display:grid;place-items:center;font-weight:700;font-size:12px;color:#fff;cursor:pointer">{{ m.initials }}</div><div style="display:flex;flex-direction:column;gap:4px;min-width:0"><span style="display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#C5B7AF">{{ m.name }}<sc-if value="{{ m.verified }}"><span class="material-symbols-rounded" style="font-size:14px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></sc-if><sc-if value="{{ m.isMod }}"><span style="padding:1px 6px;border-radius:4px;background:#3A1417;font:600 11px 'IBM Plex Mono',monospace;color:#FF6A63">MOD</span></sc-if></span><div onClick="{{ m.reveal }}" style="position:relative;border-radius:16px 16px 16px 4px;background:#1F1817;overflow:hidden"><div style="padding:10px 14px;font-size:14px;line-height:20px;filter:{{ m.blur }};transition:{{ m.trans }}">{{ m.text }}</div><sc-if value="{{ m.blurred }}"><div style="position:absolute;inset:0;display:flex;align-items:center;gap:6px;padding:0 12px;background:rgba(43,33,64,.8);font-size:13px;font-weight:600;color:#C9B8FF;cursor:pointer"><span class="material-symbols-rounded" style="font-size:18px">visibility_off</span>{{ m.spoilerLabel }}</div></sc-if></div></div></div></sc-if>
+      <sc-if value="{{ m.isMine }}"><div style="align-self:flex-end;max-width:80%;display:flex;flex-direction:column;align-items:flex-end;gap:4px"><sc-if value="{{ m.spoiler }}"><span style="display:flex;align-items:center;gap:4px;font-size:11px;font-weight:600;color:#C9B8FF"><span class="material-symbols-rounded" style="font-size:14px">visibility_off</span>Sent as spoiler</span></sc-if><div style="padding:10px 14px;border-radius:16px 16px 4px 16px;background:#3A1417;font-size:14px;line-height:20px">{{ m.text }}</div></div></sc-if>
+    </sc-for>
+  </div>
+  <div style="flex:none;display:flex;align-items:center;gap:4px;padding:8px 4px 8px;border-top:1px solid #2A201F;background:#161110">
+    <div onClick="{{ chat.openPlus }}" aria-label="Start Movie Night or Film Event" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none"><span class="material-symbols-rounded" style="font-size:26px;color:#FF6A63">add_circle</span></div>
+    <div style="flex:1;min-width:0;height:44px;border-radius:22px;background:#0D0A0A;border:1px solid {{ chat.fieldBorder }};display:flex;align-items:center;padding:0 4px 0 14px"><input value="{{ chat.draft }}" onChange="{{ chat.onDraft }}" onKeyDown="{{ chat.onKey }}" placeholder="{{ chat.placeholder }}" aria-label="Message" style="flex:1;min-width:0;height:40px;background:transparent;border:0;outline:0;color:#F5EDE7;font-size:14px"></input><div onClick="{{ chat.toggleSpoiler }}" aria-label="Mark as spoiler" aria-pressed="{{ chat.spoilerOn }}" style="width:40px;height:40px;display:grid;place-items:center;border-radius:50%;cursor:pointer;background:{{ chat.spoilerBg }}"><span class="material-symbols-rounded" style="font-size:20px;color:{{ chat.spoilerColor }}">visibility_off</span></div></div>
+    <div onClick="{{ chat.send }}" aria-label="Send" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer;flex:none"><span style="width:40px;height:40px;border-radius:50%;background:#B3202B;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:#FFF4F0">send</span></span></div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ is.night }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;display:flex;flex-direction:column">
+  <div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><div onClick="{{ back }}" aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center;border-radius:50%;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></div><div style="flex:1;display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;line-height:22px;text-transform:uppercase">Movie Night</span><span style="font-size:12px;color:#9A8B84">Slow Cinema Club · 21:00</span></div><span style="margin-right:12px;height:28px;padding:0 10px;border-radius:999px;background:#1F1817;display:flex;align-items:center;gap:6px;font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">{{ night.phaseTag }}</span></div>
+
+  <sc-if value="{{ night.isVote }}">
+  <div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:4px 16px 12px;gap:12px">
+    <div style="display:flex;align-items:center;justify-content:space-between"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">{{ night.progress }}</span><div style="display:flex;gap:4px"><sc-for list="{{ night.dots }}" as="d" hint-placeholder-count="5"><span style="width:18px;height:4px;border-radius:2px;background:{{ d.c }}"></span></sc-for></div></div>
+    <div style="position:relative;flex:1;min-height:0">
+      <sc-if value="{{ night.hasNext }}"><div style="position:absolute;inset:0 14px;border-radius:14px;background:{{ night.next.bg }};transform:translateY(14px) scale(.94);opacity:.55"></div></sc-if>
+      <sc-if value="{{ night.hasCard }}">
+      <div onPointerDown="{{ night.down }}" onPointerMove="{{ night.move }}" onPointerUp="{{ night.up }}" onPointerCancel="{{ night.up }}" style="position:absolute;inset:0;border-radius:14px;overflow:hidden;background:{{ night.card.bg }};transform:{{ night.transform }};transition:{{ night.transition }};touch-action:none;cursor:grab;user-select:none;box-shadow:0 18px 40px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1)">
+        <div style="position:absolute;top:18px;left:18px;padding:4px 10px;border:3px solid #5CC98F;border-radius:8px;transform:rotate(-12deg);font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:32px;color:#5CC98F;background:rgba(13,10,10,.6);opacity:{{ night.yesOp }}">YES</div>
+        <div style="position:absolute;top:18px;right:18px;padding:4px 10px;border:3px solid #FF8A5C;border-radius:8px;transform:rotate(12deg);font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:32px;color:#FF8A5C;background:rgba(13,10,10,.6);opacity:{{ night.noOp }}">NO</div>
+        <div style="position:absolute;left:0;right:0;bottom:0;padding:60px 16px 16px;background:linear-gradient(transparent,rgba(10,6,6,.95));display:flex;flex-direction:column;gap:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:38px;text-transform:uppercase;color:#fff">{{ night.card.title }}</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#F5EDE7">{{ night.card.meta }}</span><span style="font-size:13px;color:#C5B7AF">{{ night.card.where }}</span></div>
+      </div>
+      </sc-if>
+    </div>
+    <div style="display:flex;justify-content:center;gap:32px">
+      <div onClick="{{ night.no }}" aria-label="Vote no" style="width:64px;height:64px;border-radius:50%;border:2px solid #FF8A5C;display:grid;place-items:center;cursor:pointer" style-hover="background:#2A201F"><span class="material-symbols-rounded" style="font-size:30px;color:#FF8A5C">close</span></div>
+      <div onClick="{{ night.yes }}" aria-label="Vote yes" style="width:64px;height:64px;border-radius:50%;background:#B3202B;display:grid;place-items:center;cursor:pointer"><span class="material-symbols-rounded" style="font-size:30px;color:#FFF4F0">check</span></div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;min-height:40px;padding:0 12px;border-radius:12px;background:#161110;font-size:13px;color:#C5B7AF"><span style="width:8px;height:8px;border-radius:50%;background:#FF6A63;animation:{{ pulse }}"></span><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">LIVE</span>{{ night.liveLine }}</div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ night.isResults }}">
+  <div style="flex:1;min-height:0;overflow-y:auto;padding:8px 16px 16px;display:flex;flex-direction:column;gap:16px">
+    <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:38px;text-transform:uppercase">The votes are in</span>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <sc-for list="{{ night.results }}" as="r" hint-placeholder-count="5">
+        <div style="display:flex;flex-direction:column;gap:4px"><div style="display:flex;justify-content:space-between;font-size:14px"><span style="font-weight:600;color:{{ r.color }}">{{ r.title }}</span><span style="font:600 12px 'IBM Plex Mono',monospace;color:{{ r.color }}">{{ r.pct }}</span></div><div style="height:8px;border-radius:4px;background:#1F1817;overflow:hidden"><div style="height:100%;width:{{ r.pct }};background:{{ r.bar }};border-radius:4px"></div></div></div>
+      </sc-for>
+    </div>
+    <div style="position:relative;display:flex;border-radius:14px;background:#1F1817">
+      <div style="flex:1;min-width:0;padding:16px;display:flex;flex-direction:column;gap:4px"><span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">TONIGHT'S FEATURE</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;line-height:26px;text-transform:uppercase">{{ night.winner.title }}</span><span style="font-size:13px;color:#C5B7AF">{{ night.winner.where }}</span></div>
+      <div style="position:relative;width:0;border-left:2px dashed #3D302E;margin:14px 0"><div style="position:absolute;top:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div><div style="position:absolute;bottom:-24px;left:-11px;width:20px;height:20px;border-radius:50%;background:#0D0A0A"></div></div>
+      <div style="width:76px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:30px">21:00</span><span style="font:600 11px 'IBM Plex Mono',monospace;color:#C5B7AF">18 SEATS</span></div>
+    </div>
+    <span style="font-size:13px;line-height:18px;color:#9A8B84">Everyone presses play on their own service when the leader hits zero. Solaris keeps the chat in step, not the video.</span>
+    <div onClick="{{ night.startCountdown }}" style="height:52px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:16px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px">timer</span>Start countdown</div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ night.isCountdown }}">
+  <div style="flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;padding:16px">
+    <span style="font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.12em;color:#C5B7AF">{{ night.winner.title }} · STARTING IN</span>
+    <div role="timer" aria-live="polite" aria-label="{{ night.countLabel }}" style="position:relative;width:288px;height:216px;border:2px solid #C5B7AF;border-radius:12px;overflow:hidden;background:#161110">
+      {{ night.sweep }}
+      <div style="position:absolute;left:0;right:0;top:50%;height:1px;background:#9A8B84"></div>
+      <div style="position:absolute;top:0;bottom:0;left:50%;width:1px;background:#9A8B84"></div>
+      <div style="position:absolute;left:50%;top:50%;width:176px;height:176px;margin:-88px 0 0 -88px;border-radius:50%;border:3px solid #F5EDE7;box-sizing:border-box"></div>
+      <div style="position:absolute;left:50%;top:50%;width:140px;height:140px;margin:-70px 0 0 -70px;border-radius:50%;border:1px solid #C5B7AF;box-sizing:border-box"></div>
+      <div style="position:absolute;inset:0;display:grid;place-items:center;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:112px;line-height:1;color:#F5EDE7">{{ night.count }}</div>
+    </div>
+    <span style="font-size:15px;line-height:22px;color:#C5B7AF;text-align:center;max-width:260px">{{ night.playHint }}</span>
+    <div onClick="{{ night.skip }}" style="height:48px;padding:0 16px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;cursor:pointer">Skip countdown</div>
+  </div>
+  </sc-if>
+
+  <sc-if value="{{ night.isLive }}">
+  <div style="flex:1;min-height:0;display:flex;flex-direction:column">
+    <div style="flex:none;margin:0 16px;padding:12px 14px;border-radius:14px;background:#1F1817;display:flex;align-items:center;gap:12px"><div style="width:40px;height:60px;border-radius:3px;background:{{ night.winner.bg }};flex:none"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:2px"><span style="display:flex;align-items:center;gap:6px;font:600 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63"><span style="width:6px;height:6px;border-radius:50%;background:#FF6A63;animation:{{ pulse }}"></span>NOW SHOWING</span><span style="font-weight:600;font-size:15px">{{ night.winner.title }}</span><span style="font-size:12px;color:#9A8B84">{{ night.watching }}</span></div><span style="font:600 14px 'IBM Plex Mono',monospace">{{ night.elapsed }}</span></div>
+    <div ref="{{ liveRef }}" style="flex:1;min-height:0;overflow-y:auto;padding:12px 16px;display:flex;flex-direction:column;gap:8px">
+      <sc-for list="{{ night.live }}" as="m" hint-placeholder-count="4"><div style="display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:20px"><span style="font:500 11px/20px 'IBM Plex Mono',monospace;color:#9A8B84;flex:none;width:40px">{{ m.t }}</span><span style="color:#C5B7AF"><span style="font-weight:600;color:{{ m.color }}">{{ m.name }}</span> {{ m.text }}</span></div></sc-for>
+    </div>
+    <div style="flex:none;display:flex;align-items:center;gap:4px;padding:8px 4px 8px 12px;border-top:1px solid #2A201F;background:#161110">
+      <div style="flex:1;min-width:0;height:44px;border-radius:22px;background:#0D0A0A;border:1px solid #3D302E;display:flex;align-items:center;padding:0 14px"><input value="{{ night.draft }}" onChange="{{ night.onDraft }}" onKeyDown="{{ night.onKey }}" placeholder="Say something, no spoilers" aria-label="Live chat message" style="flex:1;min-width:0;height:40px;background:transparent;border:0;outline:0;color:#F5EDE7;font-size:14px"></input></div>
+      <div onClick="{{ night.send }}" aria-label="Send" style="width:48px;height:48px;display:grid;place-items:center;cursor:pointer"><span style="width:40px;height:40px;border-radius:50%;background:#B3202B;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:#FFF4F0">send</span></span></div>
+      <div onClick="{{ night.leave }}" aria-label="Leave Movie Night" style="width:48px;height:48px;display:grid;place-items:center;cursor:pointer"><span class="material-symbols-rounded" style="font-size:24px;color:#FF8A5C">logout</span></div>
+    </div>
+  </div>
+  </sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ st.show }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:0;right:0;top:56px;bottom:0;background:#0D0A0A;z-index:5;overflow:hidden">
+  <sc-if value="{{ st.loading }}"><div aria-busy="true" aria-label="Loading" style="padding:8px 16px;display:flex;flex-direction:column;gap:14px">
+    <div style="height:28px;width:55%;border-radius:4px;background:linear-gradient(90deg,#1F1817 0,#2A201F 50%,#1F1817 100%) no-repeat;background-size:240px 100%;background-color:#1F1817;animation:{{ st.anim }}"></div>
+    <div style="height:96px;border-radius:14px;background:linear-gradient(90deg,#1F1817 0,#2A201F 50%,#1F1817 100%) no-repeat;background-size:240px 100%;background-color:#1F1817;animation:{{ st.anim }}"></div>
+    <div style="height:22px;width:35%;border-radius:4px;background:#1F1817"></div>
+    <div style="display:flex;gap:10px"><div style="width:104px;height:156px;border-radius:4px;flex:none;background:linear-gradient(90deg,#1F1817 0,#2A201F 50%,#1F1817 100%) no-repeat;background-size:240px 100%;background-color:#1F1817;animation:{{ st.anim }}"></div><div style="width:104px;height:156px;border-radius:4px;flex:none;background:linear-gradient(90deg,#1F1817 0,#2A201F 50%,#1F1817 100%) no-repeat;background-size:240px 100%;background-color:#1F1817;animation:{{ st.anim }}"></div><div style="width:104px;height:156px;border-radius:4px;flex:none;background:linear-gradient(90deg,#1F1817 0,#2A201F 50%,#1F1817 100%) no-repeat;background-size:240px 100%;background-color:#1F1817;animation:{{ st.anim }}"></div></div>
+    <div style="display:flex;gap:12px;align-items:center"><div style="width:40px;height:40px;border-radius:50%;background:#1F1817;flex:none"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px"><div style="height:12px;width:70%;border-radius:4px;background:#1F1817"></div><div style="height:12px;width:45%;border-radius:4px;background:#1F1817"></div></div></div>
+    <div style="display:flex;gap:12px;align-items:center"><div style="width:40px;height:40px;border-radius:50%;background:#1F1817;flex:none"></div><div style="flex:1;display:flex;flex-direction:column;gap:8px"><div style="height:12px;width:60%;border-radius:4px;background:#1F1817"></div><div style="height:12px;width:40%;border-radius:4px;background:#1F1817"></div></div></div>
+  </div></sc-if>
+  <sc-if value="{{ st.empty }}"><div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 32px;text-align:center"><div style="width:72px;height:52px;border:2px solid #75645E;border-radius:4px;margin-bottom:6px"></div><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:28px;text-transform:uppercase">{{ st.title }}</span><span style="font-size:15px;line-height:22px;color:#C5B7AF">{{ st.body }}</span><sc-if value="{{ st.hasCta }}"><div onClick="{{ st.onCta }}" style="margin-top:8px;height:48px;padding:0 20px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;font-weight:600;font-size:15px;cursor:pointer">{{ st.cta }}</div></sc-if></div></sc-if>
+  <sc-if value="{{ st.error }}"><div role="alert" style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:0 32px;text-align:center"><span class="material-symbols-rounded" style="font-size:48px;color:#FF8A5C">cloud_off</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:28px;text-transform:uppercase">The reel slipped</span><span style="font-size:15px;line-height:22px;color:#C5B7AF">We couldn't load {{ st.what }}. Check your connection and try again.</span><div onClick="{{ st.onRetry }}" style="margin-top:8px;height:48px;padding:0 20px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:20px">refresh</span>Try again</div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ sh.any }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;justify-content:flex-end">
+  <div onClick="{{ closeSheet }}" style="position:absolute;inset:0;background:rgba(5,3,3,.7)"></div>
+  <div style="position:relative;background:#2A201F;border-radius:20px 20px 0 0;padding:8px 16px 20px;box-shadow:0 -12px 40px rgba(0,0,0,.65);display:flex;flex-direction:column;gap:4px;animation:{{ sheetAnim }}">
+    <div style="width:36px;height:4px;border-radius:2px;background:#75645E;align-self:center;margin-bottom:8px"></div>
+    <sc-if value="{{ sh.country }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase;padding-bottom:4px">Where are you watching?</span><sc-for list="{{ countries }}" as="c" hint-placeholder-count="4"><div onClick="{{ c.pick }}" style="min-height:52px;display:flex;align-items:center;gap:12px;cursor:pointer;border-bottom:1px solid #3D302E"><span style="width:32px;font:600 12px 'IBM Plex Mono',monospace;color:#9A8B84">{{ c.code }}</span><span style="flex:1;font-size:15px">{{ c.name }}</span><sc-if value="{{ c.on }}"><span class="material-symbols-rounded" style="font-size:22px;color:#FF6A63">check</span></sc-if></div></sc-for></sc-if>
+    <sc-if value="{{ sh.review }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Review {{ film.title }}</span><span style="font-size:13px;color:#9A8B84;padding-bottom:6px">Your rating: {{ film.ratingLabel }}</span><textarea value="{{ rv.draft }}" onChange="{{ rv.onDraft }}" placeholder="What stayed with you?" aria-label="Review" style="height:120px;resize:none;padding:12px 14px;border-radius:12px;background:#161110;border:1px solid #75645E;color:#F5EDE7;font-size:15px;line-height:22px;outline:0;box-sizing:border-box"></textarea><div onClick="{{ rv.toggleSpoiler }}" role="switch" aria-checked="{{ rv.spoiler }}" style="min-height:52px;display:flex;align-items:center;gap:12px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px;color:#C9B8FF">visibility_off</span><span style="flex:1;font-size:15px">Contains spoilers</span><div style="width:44px;height:26px;border-radius:13px;background:{{ rv.trackBg }};position:relative"><div style="position:absolute;top:3px;left:{{ rv.knobLeft }};width:20px;height:20px;border-radius:50%;background:#F5EDE7;transition:{{ rv.trans }}"></div></div></div><div onClick="{{ rv.post }}" style="height:48px;border-radius:12px;background:{{ rv.btnBg }};color:{{ rv.btnColor }};display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Post review</div></sc-if>
+    <sc-if value="{{ sh.plus }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase;padding-bottom:4px">Plan something</span><div onClick="{{ chat.openNight }}" style="min-height:64px;display:flex;align-items:center;gap:14px;cursor:pointer;border-bottom:1px solid #3D302E"><span class="material-symbols-rounded" style="font-size:26px;color:#FF6A63">live_tv</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">Start a Movie Night</span><span style="font-size:13px;color:#C5B7AF">Vote on films, count down, watch together online</span></div></div><div onClick="{{ chat.planEvent }}" style="min-height:64px;display:flex;align-items:center;gap:14px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:26px;color:#FF6A63">confirmation_number</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">Plan a Film Event</span><span style="font-size:13px;color:#C5B7AF">Meet at a real cinema. Tickets via external link</span></div></div></sc-if>
+    <sc-if value="{{ sh.info }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ chat.room.name }}</span><span style="font-size:14px;color:#C5B7AF;padding-bottom:8px">{{ chat.room.kind }} room · {{ chat.room.meta }}</span><div style="display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:12px;background:#161110"><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">INVITE CODE</span><span style="font:600 22px 'IBM Plex Mono',monospace;letter-spacing:.08em">{{ chat.room.code }}</span></div><div onClick="{{ chat.copyCode }}" style="height:48px;padding:0 14px;border-radius:12px;background:#2A201F;border:1px solid #3D302E;display:flex;align-items:center;gap:6px;font-weight:600;font-size:14px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:18px">content_copy</span>Copy</div></div><div style="min-height:52px;display:flex;align-items:center;gap:12px;margin-top:4px"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">shield_person</span><span style="flex:1;font-size:15px">Moderator: Deniz Aydın</span></div></sc-if>
+    <sc-if value="{{ sh.menu }}"><div onClick="{{ lobby.onShare }}" style="min-height:52px;display:flex;align-items:center;gap:14px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px">ios_share</span><span style="font-size:15px">Share cinema</span></div><div onClick="{{ lobby.onReport }}" style="min-height:52px;display:flex;align-items:center;gap:14px;cursor:pointer"><span class="material-symbols-rounded" style="font-size:22px">flag</span><span style="font-size:15px">Report {{ lobby.first }}</span></div><div onClick="{{ lobby.askBlock }}" style="min-height:52px;display:flex;align-items:center;gap:14px;cursor:pointer;color:#FF8A5C"><span class="material-symbols-rounded" style="font-size:22px">block</span><span style="font-size:15px;font-weight:600">Block {{ lobby.first }}</span></div></sc-if>
+    <sc-if value="{{ sh.block }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;text-transform:uppercase">Block {{ lobby.first }}?</span><span style="font-size:15px;line-height:22px;color:#C5B7AF;padding-bottom:12px">They won't see your cinema, reviews or messages, and theirs disappear for you. They aren't notified.</span><div style="display:flex;gap:8px"><div onClick="{{ closeSheet }}" style="flex:1;height:48px;border-radius:12px;background:#1F1817;border:1px solid #3D302E;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Cancel</div><div onClick="{{ lobby.confirmBlock }}" style="flex:1;height:48px;border-radius:12px;border:1.5px solid #FF8A5C;color:#FF8A5C;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Block</div></div></sc-if>
+    <sc-if value="{{ sh.join }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Join a room</span><span style="font-size:14px;color:#C5B7AF;padding-bottom:8px">Ask a member for the invite code. Try SLW-4821.</span><span style="font-size:12px;font-weight:600;color:{{ jn.labelColor }}">Invite code</span><div style="height:52px;border-radius:12px;background:#161110;border:{{ jn.border }};display:flex;align-items:center;padding:0 13px;box-sizing:border-box"><input value="{{ jn.code }}" onChange="{{ jn.onCode }}" placeholder="e.g. SLW-4821" aria-label="Invite code" style="flex:1;min-width:0;height:48px;background:transparent;border:0;outline:0;color:#F5EDE7;font:500 16px 'IBM Plex Mono',monospace;letter-spacing:.06em;text-transform:uppercase"></input></div><sc-if value="{{ jn.hasErr }}"><span style="display:flex;align-items:center;gap:4px;font-size:12px;color:#FF8A5C"><span class="material-symbols-rounded" style="font-size:16px">error</span>{{ jn.err }}</span></sc-if><div onClick="{{ jn.submit }}" style="margin-top:10px;height:48px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px;cursor:pointer">Join room</div></sc-if>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ hasToast }}" hint-placeholder-val="{{ false }}">
+<div role="status" style="position:absolute;left:12px;right:12px;bottom:12px;z-index:20;display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 4px 4px 16px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55);animation:{{ toastAnim }}"><span class="material-symbols-rounded" style="font-size:20px;color:{{ toast.color }}">{{ toast.icon }}</span><span style="flex:1;font-size:14px;line-height:20px;padding:8px 0">{{ toast.text }}</span><sc-if value="{{ toast.hasAction }}"><div onClick="{{ toast.onAction }}" style="height:48px;padding:0 12px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;cursor:pointer">{{ toast.action }}</div></sc-if></div>
+</sc-if>
+
+  </div>
+  <sc-if value="{{ showNav }}" hint-placeholder-val="{{ true }}">
+  <div role="tablist" style="height:72px;flex:none;display:flex;background:#161110;border-top:1px solid #3D302E">
+    <sc-for list="{{ nav }}" as="n" hint-placeholder-count="5"><div role="tab" aria-selected="{{ n.active }}" onClick="{{ n.go }}" style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:{{ n.color }};cursor:pointer"><div style="position:absolute;top:0;width:28px;height:3px;border-radius:0 0 3px 3px;background:{{ n.bar }}"></div><div style="position:relative"><span class="material-symbols-rounded" style="font-size:24px;font-variation-settings:'FILL' {{ n.fill }}">{{ n.icon }}</span><sc-if value="{{ n.badge }}"><span style="position:absolute;top:-3px;right:-8px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ n.badge }}</span></sc-if></div><span style="font-size:12px;font-weight:600">{{ n.label }}</span></div></sc-for>
+  </div>
+  </sc-if>
+</div>
+<div style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84;text-align:center;max-width:480px;line-height:18px">SOLARIS PROTOTYPE · {{ sizeLabel }} · TWEAKS: SIZE, SCREEN STATE, REDUCED MOTION</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props="{&quot;size&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;360×800&quot;,&quot;390×844&quot;],&quot;default&quot;:&quot;360×800&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;screenState&quot;:{&quot;editor&quot;:&quot;enum&quot;,&quot;options&quot;:[&quot;content&quot;,&quot;loading&quot;,&quot;empty&quot;,&quot;error&quot;],&quot;default&quot;:&quot;content&quot;,&quot;tsType&quot;:&quot;string&quot;},&quot;reducedMotion&quot;:{&quot;editor&quot;:&quot;boolean&quot;,&quot;default&quot;:false,&quot;tsType&quot;:&quot;boolean&quot;}}">
+const pbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 ${h}),oklch(0.36 0.09 ${(h+20)%360}))`;
+const bdbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 2px,transparent 2px 10px),linear-gradient(180deg,oklch(0.52 0.1 ${h}),oklch(0.3 0.06 ${(h+20)%360}))`;
+const avbg = h => `oklch(0.52 0.1 ${h})`;
+const F = {
+  pastlives:{t:'Past Lives',y:2023,d:'Celine Song',r:106,g:['Romance','Drama'],h:30,cast:['Greta Lee','Teo Yoo','John Magaro'],s:'Two childhood friends from Seoul meet again in New York after twenty-four years and one marriage, and try to name what they are to each other.'},
+  aftersun:{t:'Aftersun',y:2022,d:'Charlotte Wells',r:102,g:['Drama'],h:200,cast:['Paul Mescal','Frankie Corio','Celia Rowlson-Hall'],s:'A woman looks back at a summer holiday in Turkey with her young father, piecing together the man she only half saw at eleven.'},
+  perfectdays:{t:'Perfect Days',y:2023,d:'Wim Wenders',r:124,g:['Drama'],h:120,cast:['Kōji Yakusho','Tokio Emoto','Arisa Nakano'],s:'A Tokyo toilet cleaner keeps a gentle routine of cassettes, books and trees, until small visits from his past start to shift it.'},
+  fallenleaves:{t:'Fallen Leaves',y:2023,d:'Aki Kaurismäki',r:81,g:['Comedy','Romance'],h:300,cast:['Alma Pöysti','Jussi Vatanen','Janne Hyytiäinen'],s:'Two lonely people in Helsinki keep almost finding each other, between lost phone numbers, bad jobs and one zombie film.'},
+  winter:{t:'Winter Sleep',y:2014,d:'Nuri Bilge Ceylan',r:196,g:['Drama'],h:60,tr:1,cast:['Haluk Bilginer','Melisa Sözen','Demet Akbağ'],s:'A retired actor runs a hotel in snowbound Cappadocia, and long winter conversations expose what his comfort costs the people around him.'},
+  drygrasses:{t:'About Dry Grasses',y:2023,d:'Nuri Bilge Ceylan',r:197,g:['Drama'],h:80,tr:1,cast:['Deniz Celiloğlu','Merve Dizdar','Musab Ekici'],s:'An art teacher waiting for a transfer out of a remote Anatolian village is caught up in an accusation, and in his own bitterness.'},
+  anatolia:{t:'Once Upon a Time in Anatolia',y:2011,d:'Nuri Bilge Ceylan',r:157,g:['Crime','Drama'],h:40,tr:1,cast:['Muhammet Uzuner','Yılmaz Erdoğan','Taner Birsel'],s:'Over one night, a convoy of police, a doctor and a prosecutor search the steppe for a buried body.'},
+  decision:{t:'Decision to Leave',y:2022,d:'Park Chan-wook',r:138,g:['Mystery','Romance'],h:170,cast:['Park Hae-il','Tang Wei','Lee Jung-hyun'],s:'A sleepless detective investigating a death on a mountain falls for the dead man\'s widow.'},
+  mood:{t:'In the Mood for Love',y:2000,d:'Wong Kar-wai',r:98,g:['Romance','Drama'],h:10,cast:['Tony Leung','Maggie Cheung','Rebecca Pan'],s:'Two neighbours in 1962 Hong Kong discover their spouses are having an affair, and carefully refuse to become one.'},
+  paris:{t:'Paris, Texas',y:1984,d:'Wim Wenders',r:147,g:['Drama'],h:350,cast:['Harry Dean Stanton','Nastassja Kinski','Dean Stockwell'],s:'A man walks out of the desert after four years and sets out to find the wife and son he left behind.'},
+  zone:{t:'The Zone of Interest',y:2023,d:'Jonathan Glazer',r:105,g:['Drama','History'],h:140,cast:['Christian Friedel','Sandra Hüller'],s:'A commandant and his family build a garden life next to the wall of Auschwitz.'},
+  anatomy:{t:'Anatomy of a Fall',y:2023,d:'Justine Triet',r:151,g:['Thriller','Drama'],h:250,cast:['Sandra Hüller','Swann Arlaud','Milo Machado-Graner'],s:'A writer stands trial for her husband\'s death, with their partially sighted son as the key witness.'},
+  mustang:{t:'Mustang',y:2015,d:'Deniz Gamze Ergüven',r:97,g:['Drama'],h:330,tr:1,cast:['Güneş Şensoy','Doğa Doğuşlu','Tuğba Sunguroğlu'],s:'Five orphaned sisters in a village on the Black Sea coast push back as their house slowly becomes a prison.'},
+  burning:{t:'Burning',y:2018,d:'Lee Chang-dong',r:148,g:['Mystery','Drama'],h:50,cast:['Yoo Ah-in','Steven Yeun','Jeon Jong-seo'],s:'A young delivery worker reconnects with a girl from his village, until a charming stranger enters their lives.'},
+  lantern:{t:'The Lantern Keeper',y:2026,d:'Ayla Demir',r:118,g:['Drama'],h:15,up:'27 Nov',day:'27',mon:'NOV',where:'In cinemas',s:'Sample upcoming title. A lighthouse keeper on the Aegean takes in a stranded film crew for one winter.'},
+  northbound:{t:'Northbound',y:2026,d:'Jonas Berg',r:104,g:['Thriller'],h:230,up:'4 Dec',day:'04',mon:'DEC',where:'MUBI',s:'Sample upcoming title. A night train, a missing passenger and nine hours to the border.'},
+  saltyear:{t:'Salt Year',y:2026,d:'Lea Moreau',r:96,g:['Comedy'],h:90,up:'12 Dec',day:'12',mon:'DEC',where:'Netflix',s:'Sample upcoming title. Three sisters inherit a failing salt farm and one very old donkey.'},
+  glass:{t:'Glass Harbour',y:2026,d:'Kemal Sarı',r:131,g:['Drama'],h:280,up:'19 Dec',day:'19',mon:'DEC',where:'In cinemas',tr:1,s:'Sample upcoming title. An Izmir dockworker\'s last week before the port is automated.'},
+  copper:{t:'Copper Moon',y:2027,d:'Ines Ward',r:112,g:['Mystery'],h:190,up:'9 Jan',day:'09',mon:'JAN',where:'Prime Video',s:'Sample upcoming title. A planetarium guide finds a message hidden in an old star show.'},
+};
+const IDS = Object.keys(F);
+const U = {
+  me:{n:'Ece Yılmaz',hd:'ecewatches',v:1,h:20,bio:'Slow cinema, loud popcorn. ITU film club.',st:'412 FILMS · 38 REVIEWS · 6 LISTS',fav:['aftersun','pastlives','winter','mood'],soon:['saltyear','pastlives','glass','perfectdays','lantern'],shelves:[['Watched in 2026','212 films',['perfectdays','burning','anatolia','mustang','aftersun','pastlives']],['Rewatched','14 films',['mood','winter','aftersun','pastlives']]],lists:[['Turkish new wave',18,['winter','anatolia','mustang']],['Rainy Sunday',24,['fallenleaves','mood','perfectdays']],['Films that ruined me',9,['aftersun','pastlives','burning']]],yr:'212 films · 318 hours · top genre Drama'},
+  deniz:{n:'Deniz Aydın',hd:'denizfilm',v:1,h:300,m:94,bio:'Kaurismäki apologist. I run Slow Cinema Club.',st:'655 FILMS · 121 REVIEWS · 14 LISTS',fav:['perfectdays','fallenleaves','decision','paris'],shared:['aftersun','perfectdays','mood'],unseen:['fallenleaves','decision','paris'],soon:['copper','saltyear']},
+  mert:{n:'Mert Kaya',hd:'mertkareler',v:0,h:160,m:87,bio:'Shoots on 16mm, mostly badly.',st:'290 FILMS · 44 REVIEWS · 5 LISTS',fav:['anatolia','burning','zone','aftersun'],shared:['aftersun','anatolia'],unseen:['zone','drygrasses'],soon:['glass']},
+  selin:{n:'Selin Er',hd:'selin.er',v:0,h:30,m:81,bio:'Romcoms and Romanian New Wave, no in-between.',st:'188 FILMS · 20 REVIEWS · 3 LISTS',fav:['pastlives','mustang','anatomy','mood'],shared:['pastlives','mood'],unseen:['anatomy','fallenleaves'],soon:['saltyear']},
+  can:{n:'Can Öztürk',hd:'canframes',v:0,h:220,m:76,bio:'Frame-by-frame guy.',st:'341 FILMS · 12 REVIEWS · 2 LISTS',fav:['decision','burning','paris','winter'],shared:['winter'],unseen:['decision','paris'],soon:['northbound']},
+  zeynep:{n:'Zeynep Arslan',hd:'zeynepsees',v:1,h:100,m:72,bio:'Festival programmer. Opinions are my own.',st:'1,204 FILMS · 310 REVIEWS · 40 LISTS',fav:['drygrasses','zone','fallenleaves','mustang'],shared:['mustang'],unseen:['drygrasses','zone'],soon:['lantern','glass']},
+};
+const ini = n => n.split(' ').map(w => w[0]).join('').slice(0,2).toUpperCase();
+const PLAT = {MUBI:'MUBI',Netflix:'NFX','Prime Video':'PV','Disney+':'D+','HBO Max':'HBO',TOD:'TOD',Tabii:'TAB',Exxen:'EXX',Gain:'GAIN','TV+':'TV+','Apple TV':'TV','Google Play':'GP',WOW:'WOW',Joyn:'JOYN','BFI Player':'BFI','BBC iPlayer':'iP',Max:'MAX',Hulu:'HULU','Criterion Channel':'CC'};
+const COUNTRIES = [['TR','Turkey',['MUBI','Netflix','Prime Video','Disney+','HBO Max','TOD','Tabii','Exxen','Gain','TV+']],['DE','Germany',['MUBI','Netflix','Prime Video','WOW','Joyn']],['GB','United Kingdom',['MUBI','Netflix','BFI Player','BBC iPlayer','Prime Video']],['US','United States',['Max','Netflix','Hulu','Criterion Channel','Prime Video']]];
+const CAND = ['fallenleaves','perfectdays','winter','decision','pastlives'];
+const BASE = {fallenleaves:9,perfectdays:7,winter:3,decision:6,pastlives:8};
+const INIT_MSGS = [
+  {id:1,sys:1,text:'Deniz created a Movie Night for tonight, 21:00'},
+  {id:2,u:'deniz',text:'Voting is open until 20:45. Five candidates, swipe away.'},
+  {id:3,u:'selin',text:'Can we please not do a three-hour Ceylan on a weeknight'},
+  {id:4,u:'can',spoiler:1,film:'Aftersun',text:'The last shot in the airport hallway is the whole film.'},
+  {id:5,u:'me',text:'Winter Sleep is 196 minutes of pure joy. Voting yes.'},
+  {id:6,sys:1,text:'Zeynep joined with an invite code'},
+  {id:7,u:'mert',text:'Fallen Leaves is 81 minutes. Just saying.'},
+];
+const LIVE_SCRIPT = {3:['selin','the radio news in the background every single time'],7:['mert','Kaurismäki deadpan is unmatched'],12:['deniz','that dog deserves its own film'],18:['zeynep','the karaoke scene, I am not okay'],25:['can','cinema poster cameo on the left, look']};
+const ROOMS = [
+  {id:'slow',n:'Slow Cinema Club',priv:1,mem:48,code:'SLW-4821',h:0,last:'Mert: Fallen Leaves is 81 minutes. Just saying.',unread:3},
+  {id:'itu',n:'İTÜ Sinema Kulübü',priv:0,mem:73,code:'ITU-1952',h:220,last:'Zeynep: Thursday screening moved to 19:00',unread:0},
+  {id:'kadikoy',n:'Kadıköy Film Society',priv:0,mem:100,code:'KDK-0034',h:140,last:'Room is full · 100/100',unread:0},
+  {id:'ceylan',n:'Ceylan Marathon',priv:1,mem:6,code:'NBC-2014',h:60,last:'You: Anatolia next Sunday?',unread:0},
+];
+
+class Component extends DCLogic {
+  state = {
+    tab:'home', stack:[], sheet:null, toast:null, forced:null, notifSeen:false,
+    ratings:{aftersun:4.5,pastlives:4,winter:5,mood:4.5,perfectdays:4,burning:3.5}, logged:{aftersun:1,pastlives:1,winter:1,mood:1,perfectdays:1,anatolia:1,mustang:1,burning:1}, watch:{lantern:1,northbound:1,glass:1,decision:1},
+    country:'TR', revealed:{}, msgs:INIT_MSGS, draft:'', spoilerOn:false, q:'', chips:{},
+    reqs:{deniz:'none',selin:'none',can:'none',zeynep:'none',mert:'incoming'}, blocked:{}, myReviews:{}, rvDraft:'', rvSpoiler:false,
+    code:'', codeErr:null,
+    night:{phase:'vote',idx:0,votes:{},dx:0,anim:false,dragging:false,others:11,count:8,elapsed:0,live:[],draft:''},
+  };
+  chatEl = null; liveEl = null; lastLen = 0; lastLive = 0;
+  chatRef = el => { this.chatEl = el; if (el) el.scrollTop = el.scrollHeight; };
+  liveRef = el => { this.liveEl = el; };
+  componentDidMount() { this.iv = setInterval(this.tick, 1000); }
+  componentWillUnmount() { clearInterval(this.iv); clearTimeout(this.tt); }
+  componentDidUpdate(pp) {
+    if (pp.screenState !== this.props.screenState && this.state.forced) this.setState({forced:null});
+    if (this.chatEl && this.state.msgs.length !== this.lastLen) { this.lastLen = this.state.msgs.length; this.chatEl.scrollTop = this.chatEl.scrollHeight; }
+    if (this.liveEl && this.state.night.live.length !== this.lastLive) { this.lastLive = this.state.night.live.length; this.liveEl.scrollTop = this.liveEl.scrollHeight; }
+  }
+  get rm() { return !!this.props.reducedMotion || (typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches); }
+  setNight = p => this.setState(s => ({night:{...s.night,...p}}));
+  tick = () => {
+    const n = this.state.night;
+    if (n.phase === 'vote' && n.others < 17 && Math.random() < .3) this.setNight({others:n.others+1});
+    else if (n.phase === 'countdown') { if (n.count <= 1) this.setNight({phase:'live',elapsed:0,live:[{t:'00:00',u:'deniz',text:'Press play. Enjoy, everyone.'}]}); else this.setNight({count:n.count-1}); }
+    else if (n.phase === 'live') { const e = n.elapsed+1; const sc = LIVE_SCRIPT[e]; const live = sc && !this.state.blocked[sc[0]] ? [...n.live,{t:this.fmt(e).slice(3),u:sc[0],text:sc[1]}] : n.live; this.setNight({elapsed:e,live}); }
+  };
+  fmt = s => [Math.floor(s/3600),Math.floor(s/60)%60,s%60].map(x => String(x).padStart(2,'0')).join(':');
+  toast = (text,opt={}) => { clearTimeout(this.tt); this.setState({toast:{text,icon:opt.icon||'check_circle',color:opt.color||'#5CC98F',action:opt.action,onAction:opt.onAction}}); this.tt = setTimeout(() => this.setState({toast:null}), opt.ms||3200); };
+  route() { const s = this.state.stack; return s.length ? s[s.length-1] : {name:this.state.tab}; }
+  go = r => this.setState(s => ({stack:[...s.stack,r],sheet:null}));
+  back = () => this.setState(s => ({stack:s.stack.slice(0,-1),sheet:null}));
+  setTab = t => this.setState({tab:t,stack:[],sheet:null});
+  openFilm = id => () => this.go({name:'film',id});
+  openUser = id => () => id === 'me' ? this.setTab('profile') : this.go({name:'user',id});
+  P = (id, extra) => { const f = F[id]; const r = this.state.ratings[id]; return {id,title:f.t,bg:pbg(f.h),open:this.openFilm(id),watched:!!this.state.logged[id],myRating:r?String(r):null,sub:f.up?f.up:String(f.y),day:f.day,mon:f.mon,where:f.where,inWatch:!!this.state.watch[id],...extra}; };
+  setRating = (id,v) => { const logged = {...this.state.logged,[id]:1}; this.setState({ratings:{...this.state.ratings,[id]:v},logged}); this.toast(`Rated ${v} · logged as watched`,{icon:'star',color:'#FF6A63'}); };
+  request = id => () => { this.setState(s => ({reqs:{...s.reqs,[id]:'sent'}})); this.toast(`Request sent to ${U[id].n.split(' ')[0]}`,{icon:'schedule',color:'#F0B44C'}); if (id === 'deniz') setTimeout(() => { if (this.state.reqs.deniz === 'sent') { this.setState(s => ({reqs:{...s.reqs,deniz:'mutual'}})); this.toast('Deniz approved. You are film twins, messages are open.',{icon:'join_inner',color:'#FF6A63',ms:4000}); } }, 4500); };
+  cancelReq = id => () => { this.setState(s => ({reqs:{...s.reqs,[id]:'none'}})); this.toast('Request withdrawn',{icon:'undo',color:'#C5B7AF'}); };
+  vote = yes => { const n = this.state.night; if (n.anim || n.idx >= CAND.length) return; const id = CAND[n.idx];
+    const adv = () => { const votes = {...this.state.night.votes,[id]:yes}; const idx = this.state.night.idx+1; this.setNight({votes,idx,dx:0,anim:false,dragging:false,phase:idx>=CAND.length?'results':'vote'}); };
+    if (this.rm) adv(); else { this.setNight({dx:yes?420:-420,anim:true,dragging:false}); setTimeout(adv, 380); } };
+  down = e => { if (this.state.night.anim) return; this.dx0 = e.clientX; e.currentTarget.setPointerCapture && e.currentTarget.setPointerCapture(e.pointerId); this.setNight({dragging:true}); };
+  move = e => { if (!this.state.night.dragging) return; this.setNight({dx:e.clientX-this.dx0}); };
+  up = () => { const n = this.state.night; if (!n.dragging) return; if (n.dx > 90) this.vote(true); else if (n.dx < -90) this.vote(false); else this.setNight({dx:0,dragging:false}); };
+  sendChat = () => { const t = this.state.draft.trim(); if (!t) return; this.setState(s => ({msgs:[...s.msgs,{id:Date.now(),u:'me',text:t,spoiler:s.spoilerOn?1:0}],draft:'',spoilerOn:false})); };
+  sendLive = () => { const n = this.state.night; const t = n.draft.trim(); if (!t) return; this.setNight({live:[...n.live,{t:this.fmt(n.elapsed).slice(3),u:'me',text:t}],draft:''}); };
+
+  renderVals() {
+    const S = this.state, rm = this.rm, route = this.route(), name = route.name, B = S.blocked;
+    const big = this.props.size === '390×844';
+    const is = {home:name==='home',search:name==='search',rooms:name==='rooms',notif:name==='notif',lobby:name==='profile'||name==='user',film:name==='film',match:name==='match',chat:name==='chat',night:name==='night'};
+    const showNav = !is.chat && !is.night;
+    const tabBadge = S.notifSeen ? 0 : 3;
+    const roomUnread = S.roomsSeen ? 0 : 3;
+    const nav = [['home','home','Home'],['search','search','Search'],['rooms','forum','Rooms'],['profile','person','Profile']].map(([id,icon,label]) => { const a = S.tab===id; return {icon,label,active:a?'true':'false',fill:a?1:0,color:a?'#F5EDE7':'#9A8B84',bar:a?'#B3202B':'transparent',badge:id==='rooms'&&roomUnread?String(roomUnread):null,go:() => a ? this.setState({stack:[],sheet:null}) : this.setTab(id)}; });
+
+    const ui = S.forced || this.props.screenState || 'content';
+    const COPY = {home:['Welcome to Solaris','Rate 10 films, set up your cinema, then join a room. Your Home fills up as you go.','Rate films',() => this.setTab('search')],search:['Nothing on the bill','No films match this search yet.','Clear search',() => this.setState({q:'',chips:{},forced:'content'})],rooms:['No rooms yet','Join with an invite code or start a room with friends.','Join with code',() => this.setState({sheet:'join',forced:'content'})],notif:['All quiet','Match requests, replies and reminders will appear here.',null],profile:['An empty lobby','Pick four favorites to light up your cinema.','Choose favorites',() => this.setTab('search')],user:['Lobby closed','This cinema has no public films yet.',null],film:['No details yet','This film is not in the catalogue yet.',null],match:['No twins yet','Log at least 10 films to start matching. You have logged 4.','Log films',() => this.setTab('search')],chat:['No messages yet','Say hello, or start a Movie Night for the room.','Start a Movie Night',() => this.setState({forced:'content'},() => this.go({name:'night'}))],night:['No candidates','Add films to the vote to get started.',null]};
+    const WHAT = {home:'your home',search:'search results',rooms:'your rooms',notif:'notifications',profile:'your cinema',user:'this cinema',film:'this film',match:'your matches',chat:'this room',night:'the Movie Night'};
+    const c = COPY[name] || COPY.home;
+    const st = {show:ui!=='content',loading:ui==='loading',empty:ui==='empty',error:ui==='error',anim:rm?'none':'solShimmer 1.4s linear infinite',title:c[0],body:c[1],cta:c[2],hasCta:!!c[2],onCta:c[3],what:WHAT[name],onRetry:() => { this.setState({forced:'loading'}); setTimeout(() => this.setState({forced:'content'}), 1200); }};
+
+    const home = {
+      hasTicket:true, openTicket:this.openFilm('drygrasses'), openMatch:() => this.go({name:'match'}),
+      forYou:['fallenleaves','decision','zone','anatomy','drygrasses','paris'].map(id => this.P(id)),
+      soon:['lantern','northbound','saltyear','glass','copper'].map(id => this.P(id)), openNight:() => this.go({name:'night'}),
+    };
+
+    const CH = [['drama','Drama'],['romance','Romance'],['comedy','Comedy'],['mystery','Mystery'],['turkish','Turkish'],['soon','Coming soon']];
+    const q = S.q.trim().toLowerCase();
+    const results = IDS.filter(id => { const f = F[id]; if (q && !(f.t.toLowerCase().includes(q) || f.d.toLowerCase().includes(q))) return false; for (const [k] of CH) if (S.chips[k]) { if (k==='turkish' && !f.tr) return false; if (k==='soon' && !f.up) return false; if (!['turkish','soon'].includes(k) && !f.g.map(x => x.toLowerCase()).includes(k)) return false; } return true; }).map(id => this.P(id,{sub:F[id].up?F[id].up:F[id].d.split(' ').slice(-1)[0]+' · '+F[id].y}));
+    const search = {q:S.q,onQ:e => this.setState({q:e.target.value}),results,none:results.length===0,count:`${results.length} FILMS`,clear:() => this.setState({q:'',chips:{}}),
+      chips:CH.map(([k,label]) => { const on = !!S.chips[k]; return {label,on,bg:on?'#3A1417':'transparent',border:on?'#FF6A63':'#75645E',color:on?'#F5EDE7':'#C5B7AF',toggle:() => this.setState(s => ({chips:{...s.chips,[k]:!s.chips[k]}}))}; })};
+
+    const roomObj = r => ({...r,name:r.n,initials:ini(r.n),bg:avbg(r.h),icon:r.priv?'lock':'public',kind:r.priv?'Private':'Public',meta:`${r.priv?'Private':'Public'} · ${r.mem}/100${r.mem>=100?' · full':''}`});
+    const rooms = {openJoin:() => this.setState({sheet:'join',code:'',codeErr:null}),list:ROOMS.map(r => ({...roomObj(r),last:r.last,unread:r.unread?String(r.unread):null,open:() => { if (r.id==='slow') this.setState({roomsSeen:true}); this.go({name:'chat',id:r.id}); }}))};
+
+    const notif = {list:[
+      {u:'mert',icon:'join_inner',text:'Mert Kaya wants to be film twins · 87%',when:'12 min ago',unread:1,open:() => this.go({name:'match'})},
+      {u:'deniz',icon:'live_tv',text:'Deniz started a Movie Night vote in Slow Cinema Club',when:'40 min ago',unread:1,open:() => this.go({name:'night'})},
+      {icon:'confirmation_number',text:'Reminder: About Dry Grasses + talk is tomorrow at 19:30',when:'2 h ago',unread:1,open:this.openFilm('drygrasses')},
+      {u:'selin',icon:'favorite',text:'Selin liked your review of Past Lives',when:'Yesterday',open:this.openFilm('pastlives')},
+      {icon:'event_upcoming',text:'The Lantern Keeper opens in Turkish cinemas on 27 Nov',when:'2 days ago',open:this.openFilm('lantern')},
+    ].filter(n => !n.u || !B[n.u]).map(n => ({...n,unread:!S.notifSeen && !!n.unread,bg:n.icon==='join_inner'||n.icon==='live_tv'?'#3A1417':'#1F1817',color:n.icon==='join_inner'||n.icon==='live_tv'?'#FF6A63':'#C5B7AF'}))};
+
+    const uid = name === 'user' ? route.id : 'me'; const u = U[uid] || U.me; const isMe = uid === 'me';
+    const rq = S.reqs[uid];
+    const otherShelves = [['Watched in 2026',`${(u.st||'').split(' ')[0]} films logged`,[...(u.fav||[]),...(u.unseen||[])].slice(0,6)],['Rewatched','8 films',(u.shared||[]).concat(u.fav||[]).slice(0,4)]];
+    const otherLists = [['Late-night Korea',31,['decision','burning','pastlives']],['Kaurismäki completist',19,['fallenleaves','paris','perfectdays']]];
+    const lobby = {isMe,isOther:!isMe,name:u.n,first:u.n.split(' ')[0],handle:u.hd,verified:!!u.v,bio:u.bio,stats:u.st,initials:ini(u.n),avatarBg:avbg(u.h),
+      favorites:u.fav.map(id => this.P(id)),soon:(u.soon||[]).map(id => this.P(id,{wlSoon:!!F[id].day})),hasSoon:!!(u.soon||[]).length,
+      shelves:(isMe?u.shelves:otherShelves).map(([title,sub,items]) => ({title,sub,items:items.map(id => this.P(id))})),
+      lists:(isMe?u.lists:otherLists).map(([title,n,cv]) => ({title,count:`${n} films`,c1:pbg(F[cv[0]].h),c2:pbg(F[cv[1]].h),c3:pbg(F[cv[2]].h),open:() => this.toast(`${title}: list view comes in the next round`,{icon:'list',color:'#C5B7AF'})})),
+      statsTitle:isMe?'Your year in film':`${u.n.split(' ')[0]}'s year in film`,statsLine:isMe?u.yr:'See their 2026 in numbers',onStats:() => this.toast('Yearly stats screen comes in the next round',{icon:'bar_chart',color:'#C5B7AF'}),
+      match:u.m?u.m+'%':'',ring:`conic-gradient(#FF6A63 0 ${u.m||0}%,#2A201F 0)`,sharedLine:u.shared?`${u.shared.length} shared favorites`:'',
+      reqNone:rq==='none',reqSent:rq==='sent'||rq==='incoming',reqMutual:rq==='mutual',canMessage:rq==='mutual',cantMessage:!isMe&&rq!=='mutual',
+      onRequest:this.request(uid),onCancel:this.cancelReq(uid),onMessage:() => this.toast('Private messages come in the next round',{icon:'chat',color:'#C5B7AF'}),
+      openMenu:() => this.setState({sheet:'menu'}),askBlock:() => this.setState({sheet:'block'}),
+      onReport:() => { this.setState({sheet:null}); this.toast(`Report sent. Our team will review ${u.n.split(' ')[0]}'s cinema.`,{icon:'flag',color:'#F0B44C'}); },
+      onShare:() => { this.setState({sheet:null}); this.toast('Link copied',{icon:'link',color:'#C5B7AF'}); },
+      onSettings:() => this.toast('Settings and privacy come in the next round',{icon:'settings',color:'#C5B7AF'}),
+      confirmBlock:() => { const first = u.n.split(' ')[0]; this.setState(s => ({blocked:{...s.blocked,[uid]:1},sheet:null,stack:s.stack.filter(r => !(r.name==='user'&&r.id===uid))})); this.toast(`${first} is blocked`,{icon:'block',color:'#FF8A5C',action:'Undo',onAction:() => { this.setState(s => { const b = {...s.blocked}; delete b[uid]; return {blocked:b,toast:null}; }); }}); },
+    };
+
+    const fid = name === 'film' ? route.id : 'pastlives'; const f = F[fid]; const r = S.ratings[fid] || 0;
+    const cn = COUNTRIES.find(x => x[0]===S.country); const idx = IDS.indexOf(fid);
+    const plat = n => ({name:n,abbr:PLAT[n]||n.slice(0,3).toUpperCase(),open:() => this.toast(`Opens ${n} outside Solaris`,{icon:'open_in_new',color:'#C5B7AF'})});
+    const starRow = (v,size) => [1,2,3,4,5].map(i => ({icon:v>=i?'star':v>=i-.5?'star_half':'star',fill:v>=i-.5?1:0,color:v>=i-.5?'#FF6A63':'#9A8B84'}));
+    const mine = S.myReviews[fid];
+    const baseReviews = [['mert',4,0,'Quiet, patient and completely devastating in the last ten minutes.','12 likes · 3 days ago'],['selin',3.5,1,'When the ending folds back onto the opening scene, everything finally clicks into place.','8 likes · 5 days ago'],['zeynep',5,0,'Saw it twice at a festival screening. The second time I only watched the backgrounds.','31 likes · 2 weeks ago']].filter(x => !B[x[0]]);
+    const rvList = (mine ? [['me',mine.rating,mine.spoiler,mine.text,'Just now',1]] : []).concat(baseReviews);
+    const film = {title:f.t,meta:`${f.y} · ${f.r} MIN`,director:f.d,genres:f.g,bg:pbg(f.h),backdrop:bdbg(f.h),synopsis:f.s,logged:!!S.logged[fid],
+      logBg:S.logged[fid]?'#123322':'#2A201F',logColor:S.logged[fid]?'#5CC98F':'#F5EDE7',logIcon:S.logged[fid]?'check_circle':'add_circle',logFill:S.logged[fid]?1:0,logLabel:S.logged[fid]?'Watched':'Log',
+      onLog:() => { const was = !!S.logged[fid]; const logged = {...S.logged}; if (was) delete logged[fid]; else logged[fid]=1; this.setState({logged}); this.toast(was?'Removed from your diary':'Logged to your diary · today',{icon:was?'remove_circle':'check_circle',color:was?'#C5B7AF':'#5CC98F'}); },
+      reviewLabel:mine?'Edit review':'Review',onReview:() => this.setState({sheet:'review',rvDraft:mine?mine.text:'',rvSpoiler:mine?!!mine.spoiler:false}),
+      watchFill:S.watch[fid]?1:0,watchColor:S.watch[fid]?'#FF6A63':'#F5EDE7',watchLabel:S.watch[fid]?'On watchlist':'Watchlist',
+      onWatch:() => { const was = !!S.watch[fid]; const toggle = () => this.setState(s => { const w = {...s.watch}; if (w[fid]) delete w[fid]; else w[fid]=1; return {watch:w}; }); toggle(); this.toast(was?'Removed from watchlist':'Added to watchlist',{icon:'bookmark',color:'#FF6A63',action:'Undo',onAction:() => { toggle(); this.setState({toast:null}); }}); },
+      rating:String(r),ratingLabel:r?String(r):'–',
+      stars:[1,2,3,4,5].map(i => ({icon:r>=i?'star':r>=i-.5?'star_half':'star',fill:r>=i-.5?1:0,color:r>=i-.5?'#FF6A63':'#9A8B84',tap:() => this.setRating(fid, r===i ? i-.5 : i)})),
+      countryName:cn[1],openCountry:() => this.setState({sheet:'country'}),upcoming:!!f.up,released:!f.up,release:f.up?`${f.where==='In cinemas'?'In Turkish cinemas':'On '+f.where} from ${f.up}`:'',
+      onTickets:() => this.toast('Opens the cinema\'s ticket page outside Solaris',{icon:'open_in_new',color:'#C5B7AF'}),
+      streams:[cn[2][idx%cn[2].length],cn[2][(idx+3)%cn[2].length]].filter((v,i,a) => a.indexOf(v)===i).map(plat),rents:['Apple TV','Google Play'].map(plat),
+      cast:(f.cast||['Cast to be announced']).map((n,i) => ({name:n,initials:f.cast?ini(n):'?',bg:avbg((f.h+60*(i+1))%360)})),
+      also:IDS.filter(x => x!==fid && !F[x].up).sort((a,b) => ((IDS.indexOf(a)*7+idx)%11)-((IDS.indexOf(b)*7+idx)%11)).slice(0,6).map(id => this.P(id)),
+      avg:(3.6+(idx%5)*.2).toFixed(1),
+      reviews:rvList.map(([who,rt,sp,text,meta,isMine],i) => { const key = fid+':'+who; const blurred = !!sp && !isMine && !S.revealed[key]; const usr = who==='me'?U.me:U[who]; return {name:isMine?'You':usr.n,initials:ini(usr.n),avatarBg:avbg(usr.h),verified:!!usr.v,stars:starRow(rt),text,meta:isMine&&sp?'Marked as spoiler · '+meta:meta,blurred,blur:blurred?'blur(6px)':'none',trans:rm?'none':'filter 160ms cubic-bezier(.2,0,0,1)',reveal:() => blurred && this.setState(s => ({revealed:{...s.revealed,[key]:1}}))}; }),
+    };
+    const countries = COUNTRIES.map(([code,n]) => ({code,name:n,on:code===S.country,pick:() => this.setState({country:code,sheet:null})}));
+    const rv = {draft:S.rvDraft,onDraft:e => this.setState({rvDraft:e.target.value}),spoiler:S.rvSpoiler?'true':'false',toggleSpoiler:() => this.setState({rvSpoiler:!S.rvSpoiler}),trackBg:S.rvSpoiler?'#6B5CA8':'#3D302E',knobLeft:S.rvSpoiler?'21px':'3px',trans:rm?'none':'left 160ms',
+      btnBg:S.rvDraft.trim()?'#B3202B':'#1F1817',btnColor:S.rvDraft.trim()?'#FFF4F0':'#75645E',
+      post:() => { const t = S.rvDraft.trim(); if (!t) return; this.setState({myReviews:{...S.myReviews,[fid]:{text:t,spoiler:S.rvSpoiler,rating:r||4}},sheet:null,logged:{...S.logged,[fid]:1}}); this.toast('Review posted',{icon:'rate_review',color:'#5CC98F'}); }};
+
+    const mUser = (id) => { const x = U[id]; const s = S.reqs[id]; return {id,name:x.n,handle:x.hd,initials:ini(x.n),avatarBg:avbg(x.h),verified:!!x.v,match:x.m+'%',ring:`conic-gradient(#FF6A63 0 ${x.m}%,#2A201F 0)`,sharedLine:`${x.shared.length} shared favorites · ${x.unseen.length} to discover`,open:this.openUser(id),
+      shared:x.shared.map(f => this.P(f)),unseen:x.unseen.map(f => this.P(f)),reqNone:s==='none',reqSent:s==='sent',reqMutual:s==='mutual',request:this.request(id),cancel:this.cancelReq(id),
+      btnLabel:s==='none'?'Request':s==='sent'?'Requested':'Twins',btnBg:s==='none'?'#B3202B':'#2A201F',btnBorder:s==='none'?'#B3202B':'#3D302E',btnColor:s==='none'?'#FFF4F0':s==='sent'?'#F0B44C':'#5CC98F',action:s==='none'?this.request(id):s==='sent'?this.cancelReq(id):this.openUser(id)}; };
+    const incoming = ['mert'].filter(id => S.reqs[id]==='incoming' && !B[id]).map(id => ({...mUser(id),approve:() => { this.setState(s => ({reqs:{...s.reqs,[id]:'mutual'}})); this.toast(`You and ${U[id].n.split(' ')[0]} are film twins. Messages are open.`,{icon:'join_inner',color:'#FF6A63'}); },decline:() => { this.setState(s => ({reqs:{...s.reqs,[id]:'none'}})); this.toast('Request declined. They are not notified.',{icon:'close',color:'#C5B7AF'}); }}));
+    const pool = ['deniz','selin','can','zeynep','mert'].filter(id => !B[id] && S.reqs[id] !== 'incoming');
+    const match = {hasIncoming:incoming.length>0,incoming,hasTop:pool.length>0,top:pool.length?mUser(pool[0]):mUser('selin'),others:pool.slice(1).map(mUser)};
+
+    const room = roomObj(ROOMS.find(x => x.id === (route.id || 'slow')) || ROOMS[0]);
+    const n = S.night;
+    const chat = {room,draft:S.draft,onDraft:e => this.setState({draft:e.target.value}),onKey:e => { if (e.key==='Enter') this.sendChat(); },send:this.sendChat,
+      spoilerOn:S.spoilerOn?'true':'false',toggleSpoiler:() => this.setState({spoilerOn:!S.spoilerOn}),spoilerBg:S.spoilerOn?'#2B2140':'transparent',spoilerColor:S.spoilerOn?'#C9B8FF':'#9A8B84',fieldBorder:S.spoilerOn?'#C9B8FF':'#3D302E',placeholder:S.spoilerOn?'Spoiler message, blurred for others':'Message',
+      openInfo:() => this.setState({sheet:'info'}),openPlus:() => this.setState({sheet:'plus'}),openNight:() => this.setState({sheet:null},() => this.go({name:'night'})),
+      planEvent:() => { this.setState(s => ({sheet:null,msgs:[...s.msgs,{id:Date.now(),sys:1,text:'Ece started planning a Film Event'}]})); this.toast('Film Event setup comes in the next round',{icon:'confirmation_number',color:'#C5B7AF'}); },
+      copyCode:() => { this.setState({sheet:null}); this.toast(`Invite code ${room.code} copied`,{icon:'content_copy',color:'#C5B7AF'}); },
+      nightLine:n.phase==='vote'?`Voting open · ${n.others+(n.idx>=CAND.length?1:0)} of 18 voted`:n.phase==='results'?'Votes are in':n.phase==='countdown'?'Countdown running':'Now showing',
+      msgs:S.msgs.filter(m => !m.u || !B[m.u]).map(m => { if (m.sys) return {isSys:true,text:m.text}; if (m.u==='me') return {isMine:true,text:m.text,spoiler:!!m.spoiler}; const x = U[m.u]; const blurred = !!m.spoiler && !S.revealed['m'+m.id]; return {isOther:true,name:x.n,initials:ini(x.n),avatarBg:avbg(x.h),verified:!!x.v,isMod:m.u==='deniz',text:m.text,blurred,blur:blurred?'blur(6px)':'none',trans:rm?'none':'filter 160ms cubic-bezier(.2,0,0,1)',spoilerLabel:`Spoiler · ${m.film} · tap to reveal`,openUser:this.openUser(m.u),reveal:() => blurred && this.setState(s => ({revealed:{...s.revealed,['m'+m.id]:1}}))}; })};
+
+    const tally = CAND.map(id => ({id,yes:BASE[id]+(n.votes[id]?1:0)})); const voters = 12;
+    const win = tally.reduce((a,b) => b.yes>a.yes?b:a); const lead = n.idx>0 ? win : tally[0];
+    const card = n.idx < CAND.length ? F[CAND[n.idx]] : null; const next = n.idx+1 < CAND.length ? F[CAND[n.idx+1]] : null;
+    const wf = F[win.id];
+    const night = {phaseTag:{vote:'VOTING',results:'RESULTS',countdown:'COUNTDOWN',live:'LIVE'}[n.phase],isVote:n.phase==='vote',isResults:n.phase==='results',isCountdown:n.phase==='countdown',isLive:n.phase==='live',
+      progress:`CANDIDATE ${Math.min(n.idx+1,CAND.length)} OF ${CAND.length}`,dots:CAND.map((_,i) => ({c:i<n.idx?'#FF6A63':i===n.idx?'#F5EDE7':'#3D302E'})),
+      hasCard:!!card,hasNext:!!next,card:card?{title:card.t,bg:pbg(card.h),meta:`${card.y} · ${card.r} MIN · ${card.d.toUpperCase()}`,where:`Streaming on ${['MUBI','Netflix','MUBI','Prime Video','MUBI'][n.idx]} in Turkey`}:{},next:next?{bg:pbg(next.h)}:{},
+      transform:`translateX(${n.dx}px) rotate(${n.dx/22}deg)`,transition:n.dragging||rm?'none':'transform 400ms cubic-bezier(.05,.7,.1,1)',yesOp:String(Math.max(0,Math.min(1,n.dx/90))),noOp:String(Math.max(0,Math.min(1,-n.dx/90))),
+      down:this.down,move:this.move,up:this.up,yes:() => this.vote(true),no:() => this.vote(false),
+      liveLine:`${n.others} of 18 voted · leading: ${F[lead.id].t}`,
+      results:tally.slice().sort((a,b) => b.yes-a.yes).map(t => ({title:F[t.id].t,pct:Math.round(t.yes/voters*100)+'%',color:t.id===win.id?'#F5EDE7':'#C5B7AF',bar:t.id===win.id?'#B3202B':'#3D302E'})),
+      winner:{title:wf.t,bg:pbg(wf.h),where:`${wf.r} min · on MUBI in Turkey`},
+      startCountdown:() => this.setNight({phase:'countdown',count:8}),skip:() => this.setNight({phase:'live',elapsed:0,live:[{t:'00:00',u:'deniz',text:'Press play. Enjoy, everyone.'}]}),
+      count:String(n.count),countLabel:`Starting in ${n.count} seconds`,playHint:n.count<=3?'Get ready to press play on MUBI.':'Open MUBI and pause on the first frame. Press play at zero.',
+      sweep:React.createElement('div',{key:'sw'+n.count,style:{position:'absolute',left:'50%',top:'50%',width:320,height:320,margin:'-160px 0 0 -160px',borderRadius:'50%',background:'conic-gradient(rgba(245,237,231,.16) 0 var(--sweep),transparent 0)',animation:rm?'none':'solSweep 1s linear forwards'}}),
+      elapsed:this.fmt(n.elapsed),watching:`${14 - Object.keys(B).length} watching · chat only, no video`,
+      live:n.live.filter(m => !B[m.u]).map(m => ({t:m.t,name:m.u==='me'?'You':U[m.u].n.split(' ')[0],color:m.u==='me'?'#FF6A63':'#F5EDE7',text:m.text})),
+      draft:n.draft,onDraft:e => this.setNight({draft:e.target.value}),onKey:e => { if (e.key==='Enter') this.sendLive(); },send:this.sendLive,
+      leave:() => { this.setNight({phase:'vote',idx:0,votes:{},dx:0,live:[],elapsed:0}); this.back(); this.toast('You left the Movie Night',{icon:'logout',color:'#C5B7AF'}); }};
+
+    const codeOk = /^[A-Z]{3}-\d{4}$/;
+    const jn = {code:S.code,onCode:e => this.setState({code:e.target.value.toUpperCase(),codeErr:null}),hasErr:!!S.codeErr,err:S.codeErr,border:S.codeErr?'2px solid #FF8A5C':'1px solid #75645E',labelColor:S.codeErr?'#FF8A5C':'#C5B7AF',
+      submit:() => { const c = S.code.trim(); if (!codeOk.test(c)) return this.setState({codeErr:'Codes have 3 letters, a dash and 4 digits'}); const r = ROOMS.find(x => x.code===c); if (!r) return this.setState({codeErr:'No room uses this code'}); if (r.mem>=100) return this.setState({codeErr:'This room is full (100 / 100).'}); this.setState({sheet:null}); this.go({name:'chat',id:r.id}); }};
+
+    const sh = {any:!!S.sheet,country:S.sheet==='country',review:S.sheet==='review',plus:S.sheet==='plus',info:S.sheet==='info',menu:S.sheet==='menu',block:S.sheet==='block',join:S.sheet==='join'};
+    const t = S.toast;
+    const bellN = S.notifSeen ? 0 : 3;
+    return {openNotif:() => this.go({name:'notif'}),markAll:() => { this.setState({notifSeen:true}); this.toast('You’re all caught up',{icon:'done_all',color:'#5CC98F'}); },bellHas:bellN>0,bellCount:String(bellN),bellLabel:bellN?`Notifications, ${bellN} unread`:'Notifications',W:big?'390px':'360px',H:big?'844px':'800px',sizeLabel:big?'390 × 844':'360 × 800',is,showNav,nav,st,home,search,rooms,notif,lobby,film,countries,rv,match,chat,night,jn,sh,
+      back:this.back,goSearch:() => this.setTab('search'),closeSheet:() => this.setState({sheet:null}),chatRef:this.chatRef,liveRef:this.liveRef,
+      pulse:rm?'none':'solPulse 1.6s ease-in-out infinite',sheetAnim:rm?'none':'solSheet 240ms cubic-bezier(.05,.7,.1,1)',toastAnim:rm?'none':'solToast 240ms cubic-bezier(.05,.7,.1,1)',
+      hasToast:!!t,toast:t?{...t,hasAction:!!t.action}:{}};
+  }
+}
+</script>
+</body>
+</html>

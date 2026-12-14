@@ -1,0 +1,4 @@
+# The Caddyfile is baked into the image instead of bind-mounted: bind mounts of host files
+# do not work when the repo is cloned into a container volume.
+FROM caddy:2-alpine
+COPY Caddyfile.dev /etc/caddy/Caddyfile

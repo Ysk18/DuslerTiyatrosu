@@ -1,0 +1,136 @@
+//! Messages: send, history and delete (FR-11.8–FR-11.11).
+
+use kernel::{Actor, AppError, DomainEvent, MessageId, Role, RoomId, UserId};
+use moderation::{ContentKind, ContentRef};
+use uuid::Uuid;
+
+use super::{ChatService, MessageGoneFrame, timeline_item};
+use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
+use crate::store;
+
+impl ChatService {
+    /// A member sends a text message to `room` (FR-11.8), optionally tagged as a spoiler with
+    /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
+    /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
+    /// `MessageSent` is published and the frame goes to the room (design D6). In a private
+    /// conversation `DirectMessageSent` follows, naming the other user for the notification. At
+    /// most 30 messages a minute per user (design D12).
+    pub async fn send(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        message: NewMessage,
+    ) -> Result<TimelineItem, AppError> {
+        self.limits.send.check(&actor.id.to_string())?;
+        let membership = self.ensure_member(actor.id, room).await?;
+        let text = domain::message_text(&message.text)?;
+        let id = Uuid::now_v7();
+        let target = ContentRef {
+            kind: ContentKind::Message,
+            id,
+        };
+        self.moderation.screen(actor.id, target, text).await?;
+
+        let spoiler = message
+            .spoiler
+            .map(|spoiler| (true, spoiler.film.map(|film| film.0)));
+        store::insert_message(&self.db, id, room.0, actor.id.0, text, spoiler)
+            .await
+            .map_err(|error| match &error {
+                sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
+                    AppError::Validation("Unknown film.".into())
+                }
+                _ => AppError::from(error),
+            })?;
+
+        let item = self.item(id).await?;
+        self.events.publish(DomainEvent::MessageSent {
+            room,
+            message: MessageId(id),
+            author: actor.id,
+        });
+        if membership.kind == RoomKind::Direct {
+            let other = self
+                .members(room)
+                .await?
+                .into_iter()
+                .find(|m| *m != actor.id);
+            if let Some(recipient) = other {
+                self.events.publish(DomainEvent::DirectMessageSent {
+                    room,
+                    message: MessageId(id),
+                    author: actor.id,
+                    recipient,
+                });
+            }
+        }
+        // Members blocked with the author, in either direction, do not get it live (FR-11.13).
+        // The message is stored and announced already: if the blocks cannot be read, nobody
+        // gets it live (the clients see it when they reload) and the sender still gets an answer,
+        // so a retry does not send it twice.
+        match self.identity.policy().blocked_with(actor.id).await {
+            Ok(blocked) => {
+                let blocked: Vec<UserId> = blocked.into_iter().collect();
+                self.push_item(item.clone(), &blocked).await;
+            }
+            Err(error) => tracing::error!(?error, "could not read the blocks of a live message"),
+        }
+        Ok(item)
+    }
+
+    /// One page of the room's timeline for a member: the 50 newest items before `before`
+    /// (the id of the oldest item already shown), newest first (FR-11.9). Removed messages are
+    /// missing, except for Moderators and Admins (FR-15.6), and so are the messages of users
+    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]).
+    pub async fn history(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        before: Option<MessageId>,
+    ) -> Result<Vec<TimelineItem>, AppError> {
+        self.ensure_member(actor.id, room).await?;
+        let staff = actor.role >= Role::Moderator;
+        let hidden = self.hidden_authors(actor).await?;
+        let before = before.map(|id| id.0);
+        store::history(&self.db, room.0, before, staff, &hidden, HISTORY_PAGE)
+            .await?
+            .into_iter()
+            .map(timeline_item)
+            .collect()
+    }
+
+    /// The author deletes their own message, or the owner or a room moderator deletes any
+    /// message in their room (FR-11.10). The others then see "message deleted". Deleting a
+    /// deleted message is `Ok`; cards go with their Movie Night or Film Event.
+    pub async fn delete_message(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        message: MessageId,
+    ) -> Result<(), AppError> {
+        let membership = self.ensure_member(actor.id, room).await?;
+        let item = match store::item(&self.db, message.0).await? {
+            Some(row) if row.room_id == room.0 && !row.removed => timeline_item(row)?,
+            _ => return Err(AppError::NotFound),
+        };
+        match item.content {
+            ItemContent::Deleted => return Ok(()),
+            ItemContent::Card { .. } => {
+                return Err(AppError::Validation(
+                    "A card goes when its Movie Night or Film Event is cancelled.".into(),
+                ));
+            }
+            ItemContent::Text { .. } => {}
+        }
+        if item.author != Some(actor.id) && !membership.role.can_moderate() {
+            return Err(AppError::Forbidden);
+        }
+        store::delete_message(&self.db, message.0, actor.id.0).await?;
+        self.push(
+            room,
+            "chat.message_deleted",
+            &MessageGoneFrame { room, id: message },
+        );
+        Ok(())
+    }
+}

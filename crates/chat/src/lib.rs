@@ -1,0 +1,22 @@
+//! Public and private rooms, invite codes, room moderators, messages with spoiler tags, private messages between matches.
+//!
+//! Plan tasks: T-11. See `CLAUDE.md` in this crate for the rules.
+
+mod counts;
+mod domain;
+mod http;
+mod service;
+mod store;
+#[cfg(feature = "test-util")]
+pub mod testing;
+
+pub use counts::ChatCounts;
+pub use domain::{
+    ACTIVE_INVITES_PER_ROOM, ChatUser, HISTORY_PAGE, INVITE_VALID_DAYS, Invite, ItemContent,
+    MESSAGE_MAX, Member, Membership, MyRoom, NewMessage, NewRoom, OpenedConversation,
+    PUBLIC_ROOMS_PAGE, PublicRoom, REMOVALS_PAGE, ROOM_MEMBER_LIMIT, ROOMS_PER_USER, RoomCard,
+    RoomDetails, RoomKind, RoomRole, SPOILER_MARK_THRESHOLD, SPOILER_MARK_WINDOW_DAYS, Spoiler,
+    TimelineItem,
+};
+pub use http::{ApiDoc, router};
+pub use service::{AccountDeletion, ChatService, MessageSource, RoomAccess, RoomSource};

@@ -1,0 +1,70 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  type GoogleButtonText,
+  googleClientId,
+  loadGoogle,
+  prepareGoogle,
+  releaseGoogle,
+} from './google.ts';
+
+/**
+ * C-GOOGLE-BUTTON: Google's own "Sign in with Google" button (dark theme pill, as the design
+ * asks), drawn by Google Identity Services in a Google frame. `onCredential` gets the ID token.
+ * Nothing is shown when no client id is configured or the script cannot load
+ * (`onUnavailable`). Google does not tell the page when the user closes its window, so there is
+ * no "cancelled" state on the web.
+ */
+export default function GoogleButton({
+  testId,
+  text = 'signin_with',
+  onCredential,
+  onUnavailable,
+}: {
+  testId: string;
+  text?: GoogleButtonText;
+  onCredential: (credential: string) => void;
+  onUnavailable?: () => void;
+}) {
+  const clientId = googleClientId();
+  const parent = useRef<HTMLDivElement>(null);
+  const [failed, setFailed] = useState(false);
+  // The latest props, for the callback GIS keeps.
+  const latest = useRef({ onCredential, onUnavailable });
+  useEffect(() => {
+    latest.current = { onCredential, onUnavailable };
+  });
+
+  useEffect(() => {
+    if (!clientId) return;
+    let active = true;
+    const handler = (credential: string) => latest.current.onCredential(credential);
+    loadGoogle().then(
+      (id) => {
+        if (!active || !parent.current) return;
+        prepareGoogle(id, clientId, handler);
+        id.renderButton(parent.current, {
+          type: 'standard',
+          theme: 'filled_black',
+          size: 'large',
+          shape: 'pill',
+          text,
+          logo_alignment: 'center',
+          // Google draws 200–400 px; fill the column like the other buttons.
+          width: Math.max(200, Math.min(400, parent.current.offsetWidth || 400)),
+        });
+      },
+      () => {
+        if (!active) return;
+        setFailed(true);
+        latest.current.onUnavailable?.();
+      },
+    );
+    return () => {
+      active = false;
+      releaseGoogle(handler);
+    };
+  }, [clientId, text]);
+
+  if (!clientId || failed) return null;
+  return <div ref={parent} data-testid={testId} className="flex min-h-11 justify-center" />;
+}

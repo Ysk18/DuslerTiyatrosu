@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<meta name="design_doc_mode" content="canvas">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800;900&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=IBM+Plex+Mono:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,300..600,0..1,0&amp;display=block">
+<style>body{margin:0;background:#1a1414;color:#F5EDE7;font-family:'Instrument Sans',sans-serif;-webkit-font-smoothing:antialiased}a{color:#FF6A63}a:hover{color:#FF8F89}</style>
+<script src="anchors.js"></script>
+</helmet>
+<div style="padding:56px 56px 120px;display:flex;flex-direction:column;gap:72px;width:max-content">
+
+<header style="display:flex;flex-direction:column;gap:14px;max-width:840px">
+  <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · WATCH DIARY · 360×800 · DARK</span>
+  <h1 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:80px;line-height:.9;text-transform:uppercase">Before the credits fade</h1>
+  <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">Logging takes one thumb and one tap. The sheet opens with today's date, and everything else is optional. The film page and the cinema profile extend the ones in the <a href="app.dc.html">app prototype</a>. Flows read left to right; red arrows are user actions.</p>
+  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84;text-wrap:pretty">Parts of the brief arrived cut off. I assumed: a review belongs to one diary entry, and the film page shows the newest review per person. Removing a rating keeps the review, shown without stars. The Rewatch toggle is on by default when the film is already in the diary.</p>
+</header>
+
+<sc-for list="{{ rows }}" as="r" hint-placeholder-count="2">
+<section style="display:flex;flex-direction:column;gap:20px">
+  <div style="display:flex;align-items:baseline;gap:14px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:4px 8px;border-radius:4px;background:#F5EDE7;color:#0D0A0A">{{ r.key }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:36px;text-transform:uppercase">{{ r.title }}</span><span style="font-size:14px;color:#9A8B84">{{ r.desc }}</span></div>
+  <div style="display:flex;align-items:flex-start;gap:24px">
+  <sc-for list="{{ r.items }}" as="it" hint-placeholder-count="4">
+    <sc-if value="{{ it.isArrow }}"><div style="width:136px;flex:none;display:flex;flex-direction:column;align-items:center;gap:8px;padding-top:400px"><span style="font:500 11px/15px 'IBM Plex Mono',monospace;color:#C5B7AF;text-align:center;max-width:116px">{{ it.label }}</span><div style="display:flex;align-items:center;width:100%;padding:0 6px;box-sizing:border-box"><div style="flex:1;height:2px;background:#B3202B"></div><span class="material-symbols-rounded" style="font-size:22px;color:#B3202B;margin-left:-8px;font-variation-settings:'FILL' 1">play_arrow</span></div></div></sc-if>
+    <sc-if value="{{ it.isGap }}"><div style="width:40px;flex:none"></div></sc-if>
+    <sc-if value="{{ it.isFrame }}">
+    <div style="flex:none;width:360px;display:flex;flex-direction:column;gap:12px">
+      <div style="display:flex;align-items:flex-start;gap:8px;min-height:36px"><span style="font:600 11px 'IBM Plex Mono',monospace;padding:3px 7px;border-radius:5px;background:#3A1417;color:#FF6A63;flex:none">{{ it.id }}</span><span style="font-size:13px;font-weight:600;line-height:18px;text-wrap:pretty;min-width:0">{{ it.title }}</span></div>
+      <div style="position:relative;width:360px;height:{{ it.h }};background:#0D0A0A;border-radius:28px;overflow:hidden;box-shadow:0 0 0 8px #050404,0 24px 60px rgba(0,0,0,.6);display:flex;flex-direction:column">
+        <div style="height:24px;flex:none;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font:600 12px 'Instrument Sans',sans-serif;position:relative;z-index:3;background:#0D0A0A"><span>22:41</span><span style="display:flex;gap:4px"><span class="material-symbols-rounded" style="font-size:16px">signal_cellular_alt</span><span class="material-symbols-rounded" style="font-size:16px">wifi</span><span class="material-symbols-rounded" style="font-size:16px">battery_full</span></span></div>
+        <div style="position:relative;flex:1;min-height:0;display:flex;flex-direction:column;overflow:hidden">
+
+<sc-if value="{{ it.hasBar }}"><div style="height:56px;flex:none;display:flex;align-items:center;padding:0 4px"><sc-if value="{{ it.bar.back }}"><div aria-label="Back" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">{{ it.bar.backIcon }}</span></div></sc-if><span style="flex:1;padding-left:{{ it.bar.pad }};font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ it.bar.title }}</span><sc-if value="{{ it.bar.hasAction }}"><span style="height:48px;padding:0 14px;display:flex;align-items:center;font-weight:600;font-size:15px;color:{{ it.bar.actionColor }}">{{ it.bar.action }}</span></sc-if><sc-if value="{{ it.bar.bell }}"><span role="button" aria-label="Settings" style="width:48px;height:48px;display:grid;place-items:center;flex:none"><span class="material-symbols-rounded" style="font-size:24px">settings</span></span><span role="button" aria-label="Notifications, 3 unread" style="position:relative;width:48px;height:48px;display:grid;place-items:center;flex:none"><span class="material-symbols-rounded" style="font-size:24px">notifications</span><span style="position:absolute;top:8px;right:6px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">3</span></span></sc-if><sc-if value="{{ it.bar.more }}"><div aria-label="More options" style="width:48px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">more_vert</span></div></sc-if></div></sc-if>
+
+<sc-if value="{{ it.isFilm }}">
+<div style="flex:1;min-height:0;overflow:hidden;position:relative"><div style="display:flex;flex-direction:column;padding-bottom:24px;margin-top:{{ it.scroll }}">
+  <div style="position:relative;height:190px;background:repeating-linear-gradient(135deg,rgba(255,255,255,.05) 0 2px,transparent 2px 10px),linear-gradient(180deg,oklch(0.52 0.1 30),oklch(0.3 0.06 50))"><div style="position:absolute;left:0;right:0;bottom:0;height:110px;background:linear-gradient(transparent,#0D0A0A)"></div></div>
+  <div style="position:relative;margin-top:-80px;padding:0 16px;display:flex;gap:14px;align-items:flex-end"><div style="position:relative;width:104px;height:156px;border-radius:4px;flex:none;background:{{ it.poster }};box-shadow:0 10px 24px rgba(0,0,0,.6)"><sc-if value="{{ it.watched }}"><span aria-label="Watched" style="position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:50%;background:rgba(13,10,10,.85);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:16px;color:#5CC98F">check</span></span></sc-if></div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:32px;line-height:30px;text-transform:uppercase">Past Lives</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">2023 · 106 MIN</span><span style="font-size:13px;color:#C5B7AF">Directed by <span style="color:#FF6A63;font-weight:600;text-decoration:underline;text-underline-offset:3px">Celine Song</span></span></div></div>
+  <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;padding:16px 16px 0">
+    <div style="height:56px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:15px;box-shadow:{{ it.logRing }}"><span class="material-symbols-rounded" style="font-size:22px">add_circle</span>Log</div>
+    <div style="height:56px;border-radius:12px;background:{{ it.rateBg }};display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:14px;color:{{ it.rateColor }}"><span class="material-symbols-rounded" style="font-size:20px;font-variation-settings:'FILL' {{ it.rateFill }}">star</span>{{ it.rateLabel }}</div>
+    <div style="height:56px;border-radius:12px;background:#2A201F;display:flex;align-items:center;justify-content:center;gap:6px;font-weight:600;font-size:14px;color:{{ it.wlColor }}"><span class="material-symbols-rounded" style="font-size:20px;font-variation-settings:'FILL' {{ it.wlFill }}">bookmark</span>{{ it.wlLabel }}</div>
+  </div>
+  <sc-if value="{{ it.inlineRate }}"><div style="margin:8px 16px 0;padding:6px 8px 6px 14px;border-radius:12px;background:#161110;display:flex;align-items:center"><div style="width:52px;display:flex;flex-direction:column"><span style="font:500 10px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">YOUR RATING NOW</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;line-height:24px">{{ it.rateVal }}</span></div><div role="slider" aria-label="Your rating" aria-valuetext="{{ it.rateAria }}" style="flex:1;display:flex;justify-content:flex-end"><sc-for list="{{ it.stars }}" as="s" hint-placeholder-count="5"><span style="width:52px;height:48px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:32px;color:{{ s.color }};font-variation-settings:'FILL' {{ s.fill }}">{{ s.icon }}</span></span></sc-for></div></div></sc-if>
+  <sc-if value="{{ it.hasLogs }}"><div style="margin:12px 16px 0;min-height:52px;padding:0 4px 0 14px;border-radius:12px;background:#161110;display:flex;align-items:center;gap:10px"><span class="material-symbols-rounded" style="font-size:20px;color:#5CC98F">history</span><span style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;line-height:19px">{{ it.logsLine }}</span><span style="font-size:12px;line-height:16px;color:#9A8B84">The rating above is your current one. Each diary entry keeps the rating you gave that time.</span></span><span class="material-symbols-rounded" style="width:40px;text-align:center;font-size:22px;color:#9A8B84">chevron_right</span></div></sc-if>
+  <p style="margin:0;padding:16px 16px 0;font-size:15px;line-height:22px;color:#C5B7AF">Two childhood friends from Seoul meet again in New York after twenty-four years and try to name what they are to each other.</p>
+  <div style="padding:22px 16px 0;display:flex;flex-direction:column;gap:12px">
+    <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Ratings</span>
+    <div style="display:flex;align-items:flex-end;gap:16px"><div style="display:flex;flex-direction:column"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:48px;line-height:44px">4.1</span><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">SOLARIS AVG</span></div><div role="img" aria-label="Rating distribution, most ratings at 4 and 4.5 stars" style="flex:1;height:56px;display:flex;align-items:flex-end;gap:3px"><sc-for list="{{ it.hist }}" as="b" hint-placeholder-count="10"><span style="flex:1;height:{{ b }};background:#3D302E;border-radius:2px 2px 0 0"></span></sc-for></div></div>
+    <div style="display:flex;justify-content:space-between;font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84;margin-top:-6px"><span>2,318 RATINGS</span><span>½ ★ → ★★★★★</span></div>
+  </div>
+  <div style="padding:22px 16px 0;display:flex;flex-direction:column;gap:10px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Reviews</span><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">NEWEST FIRST</span></div>
+    <sc-for list="{{ it.reviews }}" as="rv" hint-placeholder-count="3"><div style="position:relative;padding:6px 4px 12px 14px;border-radius:12px;background:#1F1817;display:flex;flex-direction:column;gap:6px;overflow:hidden">
+      <div style="display:flex;align-items:center;gap:8px"><div style="width:28px;height:28px;border-radius:50%;background:{{ rv.bg }};display:grid;place-items:center;font-weight:700;font-size:11px;color:#fff;flex:none">{{ rv.ini }}</div><span style="font-weight:600;font-size:14px">{{ rv.name }}</span><span style="margin-left:auto;font:600 12px 'IBM Plex Mono',monospace;color:#FF6A63">{{ rv.stars }}</span><div aria-label="Review options" style="width:44px;height:44px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">more_horiz</span></div></div>
+      <p style="margin:0;padding-right:10px;font-size:14px;line-height:20px;filter:{{ rv.blur }};overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical">{{ rv.text }}</p>
+      <sc-if value="{{ rv.long }}"><span style="height:32px;display:flex;align-items:center;font-weight:600;font-size:13px;color:#FF6A63">Read more</span></sc-if>
+      <span style="font-size:12px;color:#9A8B84">{{ rv.meta }}</span>
+      <sc-if value="{{ rv.spoiler }}"><div style="position:absolute;left:0;right:0;top:40px;bottom:0;display:flex;align-items:center;justify-content:center;gap:8px;background:rgba(43,33,64,.78);font-weight:600;font-size:14px;color:#C9B8FF"><span class="material-symbols-rounded" style="font-size:20px">visibility_off</span>Spoiler · tap to show</div></sc-if>
+    </div></sc-for>
+  </div>
+</div>
+<div aria-label="Back" style="position:absolute;top:4px;left:4px;width:48px;height:48px;display:grid;place-items:center"><span style="width:40px;height:40px;border-radius:50%;background:rgba(13,10,10,.72);display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:24px">arrow_back</span></span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isEditor }}">
+<div style="flex:1;min-height:0;display:flex;flex-direction:column;padding:0 16px;gap:12px">
+  <div style="display:flex;align-items:center;gap:12px"><div style="width:36px;height:54px;border-radius:3px;background:{{ it.poster }};flex:none"></div><div style="display:flex;flex-direction:column"><span style="font-weight:600;font-size:15px">Past Lives <span style="color:#9A8B84;font-weight:400">2023</span></span><span style="font-size:13px;color:#C5B7AF">Watched today · <span style="color:#FF6A63">{{ it.stars }}</span></span></div></div>
+  <div style="flex:1;min-height:0;padding:12px 14px;border-radius:12px;background:#161110;border:{{ it.edBorder }};font-size:16px;line-height:25px;overflow:hidden">{{ it.text }}<span style="display:inline-block;width:2px;height:20px;background:#FF6A63;vertical-align:-4px;margin-left:1px"></span></div>
+  <sc-if value="{{ it.hasRefusal }}"><div role="alert" style="display:flex;gap:10px;padding:12px 14px;border-radius:12px;background:#2E1810;border:1px solid #5E2E1C"><span class="material-symbols-rounded" style="font-size:20px;color:#FF8A5C">error</span><div style="display:flex;flex-direction:column;gap:2px"><span style="font-size:14px;font-weight:600">This review can't be saved yet</span><span style="font-size:13px;line-height:18px;color:#C5B7AF">{{ it.refusal }} Your text is still here, so you can edit it and save again.</span></div></div></sc-if>
+  <div style="display:flex;justify-content:flex-end"><span style="font:600 11px 'IBM Plex Mono',monospace;color:{{ it.countColor }}">{{ it.count }}</span></div>
+  <div role="switch" aria-checked="{{ it.spoilerOn }}" style="display:flex;align-items:center;gap:12px;min-height:56px;padding:4px 14px;border-radius:12px;background:#161110"><span class="material-symbols-rounded" style="font-size:22px;color:#C9B8FF">visibility_off</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">Contains spoilers</span><span style="font-size:12px;line-height:16px;color:#9A8B84">Readers see it blurred until they tap to show it.</span></div><div style="width:44px;height:26px;border-radius:13px;background:{{ it.trackBg }};position:relative;flex:none"><div style="position:absolute;top:3px;left:{{ it.knob }};width:20px;height:20px;border-radius:50%;background:#F5EDE7"></div></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isDiary }}">
+<sc-if value="{{ it.hasFilters }}"><div style="flex:none;display:flex;gap:8px;padding:0 16px 8px;align-items:center;overflow:hidden"><span style="height:36px;margin:6px 0;padding:0 8px 0 12px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;gap:2px;font-size:14px;font-weight:600;flex:none">{{ it.year }}<span class="material-symbols-rounded" style="font-size:18px">expand_more</span></span><div role="radiogroup" aria-label="Month" style="display:flex;gap:6px"><sc-for list="{{ it.months }}" as="m" hint-placeholder-count="5"><span role="radio" aria-checked="{{ m.checked }}" style="height:36px;margin:6px 0;padding:0 12px;border-radius:999px;border:{{ m.border }};background:{{ m.bg }};color:{{ m.color }};box-sizing:border-box;display:inline-flex;align-items:center;gap:4px;font-size:14px;font-weight:600;flex:none"><sc-if value="{{ m.on }}"><span class="material-symbols-rounded" style="font-size:16px;margin-left:-4px">check</span></sc-if>{{ m.label }}</span></sc-for></div></div></sc-if>
+<div style="flex:1;min-height:0;overflow:hidden;padding:0 16px">
+  <sc-for list="{{ it.groups }}" as="g" hint-placeholder-count="2"><div style="display:flex;flex-direction:column;padding-bottom:12px">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;padding:8px 0 6px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">{{ g.title }}</span><span style="font:500 11px 'IBM Plex Mono',monospace;color:#9A8B84">{{ g.count }}</span></div>
+    <sc-for list="{{ g.entries }}" as="e" hint-placeholder-count="3"><div style="display:flex;align-items:stretch;gap:10px;min-height:88px;background:{{ e.hl }};border-radius:8px">
+      <div aria-hidden="true" style="width:12px;flex:none;background:#161110;border-radius:3px;background-image:repeating-linear-gradient(180deg,transparent 0 5px,#3D302E 5px 11px,transparent 11px 16px);background-size:6px 16px;background-repeat:repeat-y;background-position:center"></div>
+      <div style="width:36px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:26px">{{ e.day }}</span><span style="font:600 10px 'IBM Plex Mono',monospace;color:#9A8B84">{{ e.wd }}</span></div>
+      <div style="width:48px;height:72px;align-self:center;border-radius:3px;flex:none;background:{{ e.bg }}"></div>
+      <div style="flex:1;min-width:0;display:flex;flex-direction:column;justify-content:center;gap:3px;border-bottom:1px solid #1F1817"><span style="font-weight:600;font-size:15px;line-height:19px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ e.title }} <span style="font-weight:400;color:#9A8B84">{{ e.year }}</span></span><span style="display:flex;align-items:center;gap:8px"><span aria-label="Rating in this log: {{ e.stars }}" style="font:600 12px 'IBM Plex Mono',monospace;color:{{ e.starColor }}">{{ e.stars }}</span><sc-if value="{{ e.rewatch }}"><span class="material-symbols-rounded" role="img" aria-label="Rewatch" style="font-size:16px;color:#C5B7AF">replay</span></sc-if><sc-if value="{{ e.review }}"><span class="material-symbols-rounded" role="img" aria-label="Has review" style="font-size:16px;color:#C5B7AF">notes</span></sc-if></span></div>
+      <div aria-label="Entry options" style="width:40px;flex:none;display:grid;place-items:center;border-bottom:1px solid #1F1817"><span class="material-symbols-rounded" style="font-size:20px;color:#9A8B84">more_vert</span></div>
+    </div></sc-for>
+  </div></sc-for>
+  <sc-if value="{{ it.hasEmpty }}"><div style="padding:80px 16px 0;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center"><div style="width:44px;height:72px;border-radius:4px;background:#161110;background-image:repeating-linear-gradient(180deg,transparent 0 5px,#3D302E 5px 11px,transparent 11px 16px);background-size:6px 16px;background-repeat:repeat-y;background-position:4px 0;box-shadow:inset -4px 0 0 #161110;margin-bottom:6px"></div><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:28px;text-transform:uppercase">{{ it.empty.title }}</span><span style="font-size:15px;line-height:22px;color:#C5B7AF">{{ it.empty.text }}</span><sc-if value="{{ it.empty.hasCta }}"><div style="margin-top:6px;height:48px;padding:0 20px;border-radius:12px;background:{{ it.empty.ctaBg }};border:{{ it.empty.ctaBorder }};color:{{ it.empty.ctaColor }};box-sizing:border-box;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px">{{ it.empty.cta }}</div></sc-if></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isEntry }}">
+<div style="flex:1;min-height:0;overflow:hidden;padding:0 16px;display:flex;flex-direction:column;gap:16px">
+  <div style="display:flex;gap:14px"><div style="width:104px;height:156px;border-radius:4px;flex:none;background:{{ it.poster }}"></div><div style="flex:1;display:flex;flex-direction:column;gap:6px;padding-top:4px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;line-height:28px;text-transform:uppercase">Past Lives</span><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">2023 · CELINE SONG</span><span style="height:40px;display:flex;align-items:center;gap:4px;font-weight:600;font-size:14px;color:#FF6A63">Film page<span class="material-symbols-rounded" style="font-size:18px">chevron_right</span></span></div></div>
+  <div style="border-radius:14px;background:#161110;overflow:hidden">
+    <div style="min-height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid #0D0A0A"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">calendar_today</span><span style="flex:1;font-size:14px;color:#C5B7AF">Watched</span><span style="font-size:15px;font-weight:600">Fri 13 Nov 2026</span></div>
+    <div style="min-height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid #0D0A0A"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">star</span><span style="flex:1;font-size:14px;color:#C5B7AF">Rating in this log</span><span style="font:600 15px 'IBM Plex Mono',monospace;color:{{ it.rateColor }}">{{ it.rating }}</span></div><div style="min-height:44px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid #0D0A0A"><span class="material-symbols-rounded" style="font-size:20px;color:#9A8B84">history</span><span style="flex:1;font-size:13px;color:#9A8B84">Your current rating for this film</span><span style="font:600 13px 'IBM Plex Mono',monospace;color:#C5B7AF">★★★★ 4</span></div>
+    <div style="min-height:52px;display:flex;align-items:center;gap:12px;padding:0 14px"><span class="material-symbols-rounded" style="font-size:20px;color:#C5B7AF">replay</span><span style="flex:1;font-size:14px;color:#C5B7AF">Rewatch</span><span style="font-size:15px;font-weight:600">Yes · 2nd time</span></div>
+  </div>
+  <div style="display:flex;flex-direction:column;gap:8px"><div style="display:flex;align-items:center;gap:8px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Your review</span><span style="height:22px;padding:0 6px;border-radius:5px;background:#2B2140;display:flex;align-items:center;gap:3px;font:600 10px 'IBM Plex Mono',monospace;color:#C9B8FF"><span class="material-symbols-rounded" style="font-size:13px">visibility_off</span>SPOILER</span></div><p style="margin:0;font-size:15px;line-height:23px">The bar scene does more than any dialogue could. And the last walk to the taxi, when she finally turns back and cries in Arthur's arms, I lost it completely.</p><span style="font-size:12px;color:#9A8B84">Others see this review blurred until they tap it.</span></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isWatch }}">
+<div style="flex:none;display:flex;justify-content:space-between;align-items:center;padding:0 16px 8px"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#C5B7AF">{{ it.count }}</span><span style="height:36px;margin:6px 0;padding:0 8px 0 12px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;gap:4px;font-size:13px;font-weight:600"><span class="material-symbols-rounded" style="font-size:18px">sort</span>{{ it.sort }}<span class="material-symbols-rounded" style="font-size:18px">expand_more</span></span></div>
+<div style="flex:1;min-height:0;overflow:hidden;padding:0 16px">
+  <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 10px"><sc-for list="{{ it.films }}" as="p" hint-placeholder-count="6"><div style="display:flex;flex-direction:column;gap:3px;min-width:0;opacity:{{ p.op }}">
+    <div style="position:relative;aspect-ratio:2/3;border-radius:4px;overflow:hidden;background:{{ p.bg }}"><sc-if value="{{ p.up }}"><span style="position:absolute;top:5px;left:5px;padding:2px 5px;border-radius:3px;background:#0D0A0A;font:600 10px 'IBM Plex Mono',monospace;color:#F5EDE7">{{ p.up }}</span></sc-if></div>
+    <span style="font-size:13px;line-height:17px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ p.title }}</span>
+    <span style="font-size:12px;color:#9A8B84">{{ p.sub }}</span>
+    <div style="display:flex;margin:0 -6px"><span aria-label="{{ p.logAria }}" style="width:48px;height:40px;display:grid;place-items:center;border-radius:10px;background:{{ p.logBg }}"><span class="material-symbols-rounded" style="font-size:20px;color:{{ p.logColor }}">add_circle</span></span><span aria-label="More options" style="width:48px;height:40px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:20px;color:#9A8B84">more_horiz</span></span></div>
+  </div></sc-for></div>
+  <sc-if value="{{ it.hasEmpty }}"><div style="padding:80px 8px 0;display:flex;flex-direction:column;align-items:center;gap:10px;text-align:center"><span class="material-symbols-rounded" style="font-size:44px;color:#75645E">bookmark</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:28px;text-transform:uppercase">Nothing saved yet</span><span style="font-size:15px;line-height:22px;color:#C5B7AF">Bookmark films you want to see. Unreleased ones remind you on release day.</span><div style="display:flex;gap:8px;margin-top:6px"><div style="height:48px;padding:0 16px;border-radius:12px;background:#1F1817;border:1px solid #3D302E;box-sizing:border-box;display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px"><span class="material-symbols-rounded" style="font-size:20px">search</span>Search</div><div style="height:48px;padding:0 16px;border-radius:12px;background:#B3202B;color:#FFF4F0;display:flex;align-items:center;gap:6px;font-weight:600;font-size:15px"><span class="material-symbols-rounded" style="font-size:20px">event_upcoming</span>Coming soon</div></div></div></sc-if>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isProfile }}">
+<div style="flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column;gap:18px;padding-top:4px">
+  <div style="display:flex;align-items:center;gap:12px;padding:0 16px"><div style="width:56px;height:56px;border-radius:50%;background:oklch(0.52 0.1 20);display:grid;place-items:center;font-weight:700;font-size:20px;color:#fff;box-shadow:0 0 0 2px #0D0A0A,0 0 0 4px #B3202B">EY</div><div style="display:flex;flex-direction:column"><span style="display:flex;align-items:center;gap:4px;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:24px;text-transform:uppercase">Ece Yılmaz<span class="material-symbols-rounded" style="font-size:18px;color:#5AA9FF;font-variation-settings:'FILL' 1">verified</span></span><span style="font:500 11px 'IBM Plex Mono',monospace;color:#C5B7AF">412 FILMS · 38 REVIEWS</span></div></div>
+  <div style="display:flex;flex-direction:column;gap:10px"><div style="display:flex;justify-content:space-between;align-items:center;padding:0 16px"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:22px;text-transform:uppercase">Watched</span><div style="display:flex;gap:6px"><span style="height:36px;padding:0 6px 0 10px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;font-size:12px;font-weight:600">2026<span class="material-symbols-rounded" style="font-size:16px">expand_more</span></span><span style="height:36px;padding:0 6px 0 10px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;gap:2px;font-size:12px;font-weight:600"><span class="material-symbols-rounded" style="font-size:16px">sort</span>{{ it.sort }}<span class="material-symbols-rounded" style="font-size:16px">expand_more</span></span></div></div>
+    <div style="display:flex;flex-direction:column"><div style="display:flex;gap:8px;padding:0 16px;overflow:hidden"><sc-for list="{{ it.shelf }}" as="p" hint-placeholder-count="5"><div style="position:relative;width:72px;height:108px;border-radius:4px;flex:none;background:{{ p.bg }}"><span style="position:absolute;top:5px;left:5px;padding:1px 4px;border-radius:3px;background:rgba(13,10,10,.85);font:600 10px 'IBM Plex Mono',monospace;color:#FF6A63">{{ p.r }}</span></div></sc-for></div><div style="height:6px;margin-left:16px;background:linear-gradient(#3D302E,#1F1817);box-shadow:0 6px 12px rgba(0,0,0,.6)"></div></div>
+  </div>
+  <div style="margin:0 16px;border-radius:14px;background:#161110;overflow:hidden">
+    <div style="min-height:60px;display:flex;align-items:center;gap:14px;padding:0 8px 0 16px;border-bottom:1px solid #0D0A0A"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">menu_book</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">Diary</span><span style="font-size:12px;color:#9A8B84">212 entries in 2026</span></div><span class="material-symbols-rounded" style="width:40px;text-align:center;font-size:22px;color:#9A8B84">chevron_right</span></div>
+    <div style="min-height:60px;display:flex;align-items:center;gap:14px;padding:0 8px 0 16px"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">bookmark</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px;font-weight:600">Watchlist</span><span style="font-size:12px;color:#9A8B84">27 films · 4 unreleased</span></div><span class="material-symbols-rounded" style="width:40px;text-align:center;font-size:22px;color:#9A8B84">chevron_right</span></div>
+  </div>
+  <div role="link" aria-label="Year in film, opens in browser" style="margin:0 16px;display:flex;align-items:center;gap:14px;padding:16px;border-radius:14px;background:#3A1417;box-shadow:{{ it.yearRing }}"><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:900;font-size:40px;line-height:36px;color:#FF6A63">2026</span><div style="flex:1;display:flex;flex-direction:column;gap:2px"><span style="font-weight:600;font-size:15px">Your year in film</span><span style="display:flex;align-items:center;gap:4px;font-size:13px;color:#C5B7AF">Opens in browser<span class="material-symbols-rounded" style="font-size:15px">open_in_new</span></span></div></div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.isBrowser }}">
+<div style="flex:none;height:56px;display:flex;align-items:center;gap:8px;padding:0 8px;background:#1F1F1F"><span class="material-symbols-rounded" style="font-size:22px;color:#E3E3E3;width:40px;text-align:center">close</span><div style="flex:1;height:36px;border-radius:18px;background:#2C2C2C;display:flex;align-items:center;gap:6px;padding:0 12px;font-size:13px;color:#E3E3E3"><span class="material-symbols-rounded" style="font-size:16px">lock</span>solaris.app/@ecewatches/2026</div><span class="material-symbols-rounded" style="font-size:22px;color:#E3E3E3;width:40px;text-align:center">more_vert</span></div>
+<div style="flex:1;margin:12px;border-radius:12px;background:repeating-linear-gradient(135deg,#1F1817 0 2px,transparent 2px 10px);display:grid;place-items:center;text-align:center;padding:0 32px;font:500 11px/17px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">WEB STATISTICS PAGE<br>SYSTEM BROWSER / CUSTOM TAB<br>DESIGNED WITH THE WEB APP</div>
+</sc-if>
+
+          <sc-if value="{{ it.hasNav }}"><div style="height:72px;flex:none;display:flex;background:#161110;border-top:1px solid #3D302E"><sc-for list="{{ it.nav }}" as="n" hint-placeholder-count="5"><div style="position:relative;flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:{{ n.color }}"><div style="position:absolute;top:0;width:28px;height:3px;border-radius:0 0 3px 3px;background:{{ n.bar }}"></div><span style="position:relative;display:inline-flex"><span class="material-symbols-rounded" style="font-size:24px;font-variation-settings:'FILL' {{ n.fill }}">{{ n.icon }}</span><sc-if value="{{ n.badge }}"><span aria-label="{{ n.badge }} unread" style="position:absolute;top:-4px;right:-10px;min-width:18px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:#B3202B;color:#FFF4F0;font:600 10px/16px 'IBM Plex Mono',monospace;text-align:center">{{ n.badge }}</span></sc-if></span><span style="font-size:12px;font-weight:600">{{ n.label }}</span></div></sc-for></div></sc-if>
+          <sc-if value="{{ it.hasKb }}"><div style="flex:none;height:276px;background:#1A1414;display:flex"><div style="flex:1;margin:8px;border-radius:8px;background:repeating-linear-gradient(135deg,#241C1B 0 2px,transparent 2px 10px);display:grid;place-items:center;font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#9A8B84">{{ it.kb }}</div></div></sc-if>
+          <sc-if value="{{ it.hasMenu }}"><div style="position:absolute;inset:0;z-index:5"><div style="position:absolute;inset:0;background:rgba(5,3,3,.4)"></div><div role="menu" style="position:absolute;top:{{ it.menu.top }};right:{{ it.menu.right }};width:220px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55);padding:6px 0"><sc-for list="{{ it.menu.items }}" as="mi" hint-placeholder-count="2"><div role="menuitem" style="min-height:48px;display:flex;align-items:center;gap:14px;padding:0 16px;color:{{ mi.color }}"><span class="material-symbols-rounded" style="font-size:22px">{{ mi.icon }}</span><span style="font-size:15px">{{ mi.label }}</span></div></sc-for></div></div></sc-if>
+          <sc-if value="{{ it.hasToast }}"><div role="status" style="position:absolute;left:12px;right:12px;bottom:{{ it.toastBottom }};z-index:7;display:flex;align-items:center;gap:12px;min-height:48px;padding:4px 4px 4px 16px;border-radius:12px;background:#2A201F;box-shadow:0 8px 24px rgba(0,0,0,.55)"><span class="material-symbols-rounded" style="font-size:20px;color:{{ it.toast.color }};font-variation-settings:'FILL' 1">{{ it.toast.icon }}</span><span style="flex:1;font-size:14px;line-height:20px;padding:6px 0">{{ it.toast.text }}</span><sc-if value="{{ it.toast.hasAction }}"><span style="height:48px;padding:0 12px;display:flex;align-items:center;font-weight:600;font-size:14px;color:#FF6A63;white-space:nowrap">{{ it.toast.action }}</span></sc-if></div></sc-if>
+
+<sc-if value="{{ it.hasLog }}">
+<div style="position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;justify-content:flex-end">
+  <div style="position:absolute;inset:0;background:rgba(5,3,3,.72)"></div>
+  <div role="dialog" aria-label="Log film" style="position:relative;background:#2A201F;border-radius:20px 20px 0 0;padding:8px 16px 16px;display:flex;flex-direction:column;gap:12px;box-shadow:0 -12px 40px rgba(0,0,0,.65)">
+    <div style="width:36px;height:4px;border-radius:2px;background:#75645E;align-self:center"></div>
+    <div style="display:flex;align-items:center;gap:12px"><div style="width:44px;height:66px;border-radius:3px;flex:none;background:{{ it.log.bg }}"></div><div style="flex:1;min-width:0;display:flex;flex-direction:column"><span style="font:500 11px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">{{ it.log.eyebrow }}</span><span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;line-height:26px;text-transform:uppercase">{{ it.log.title }}</span><span style="font-size:13px;color:#9A8B84">{{ it.log.year }}</span></div><span role="button" aria-label="Watch date: {{ it.log.date }}. Change" style="height:40px;padding:0 10px 0 12px;border-radius:999px;background:{{ it.log.dateBg }};border:1px solid {{ it.log.dateBorder }};display:flex;align-items:center;gap:4px;font-size:14px;font-weight:600;flex:none"><span class="material-symbols-rounded" style="font-size:18px">calendar_today</span>{{ it.log.date }}</span></div>
+    <sc-if value="{{ it.log.hasBanner }}"><div role="alert" style="display:flex;gap:10px;padding:10px 12px;border-radius:12px;background:{{ it.log.banner.bg }};border:1px solid {{ it.log.banner.border }}"><span class="material-symbols-rounded" style="font-size:20px;color:{{ it.log.banner.color }}">{{ it.log.banner.icon }}</span><span style="font-size:13px;line-height:18px;color:#F5EDE7">{{ it.log.banner.text }}</span></div></sc-if>
+    <div style="display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 0"><div role="slider" aria-label="Rating" aria-valuetext="{{ it.log.aria }}" style="display:flex"><sc-for list="{{ it.log.stars }}" as="s" hint-placeholder-count="5"><span style="position:relative;width:56px;height:56px;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:46px;color:{{ s.color }};font-variation-settings:'FILL' {{ s.fill }}">{{ s.icon }}</span><sc-if value="{{ it.log.showHalves }}"><span style="position:absolute;left:28px;top:6px;bottom:6px;border-left:1px dashed #9A8B84"></span></sc-if></span></sc-for></div><span style="font-size:13px;color:{{ it.log.rlColor }}">{{ it.log.ratingLine }}</span></div>
+    <div role="switch" aria-checked="{{ it.log.rewatch }}" style="display:flex;align-items:center;gap:12px;min-height:48px;padding:0 4px"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">replay</span><span style="flex:1;font-size:15px">Rewatch</span><div style="width:44px;height:26px;border-radius:13px;background:{{ it.log.rwTrack }};position:relative"><div style="position:absolute;top:3px;left:{{ it.log.rwKnob }};width:20px;height:20px;border-radius:50%;background:#F5EDE7"></div></div></div>
+    <div style="display:flex;align-items:center;gap:12px;min-height:52px;padding:0 4px 0 4px;border-top:1px solid #3D302E"><span class="material-symbols-rounded" style="font-size:22px;color:#C5B7AF">rate_review</span><div style="flex:1;display:flex;flex-direction:column"><span style="font-size:15px">{{ it.log.reviewLabel }}</span><sc-if value="{{ it.log.hasReviewSub }}"><span style="font-size:12px;color:#9A8B84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px">{{ it.log.reviewSub }}</span></sc-if></div><span class="material-symbols-rounded" style="font-size:22px;color:#9A8B84">chevron_right</span></div>
+    <div style="display:flex;gap:8px"><sc-if value="{{ it.log.canDelete }}"><div aria-label="Delete entry" style="width:48px;height:52px;border-radius:12px;border:1.5px solid #FF8A5C;box-sizing:border-box;display:grid;place-items:center"><span class="material-symbols-rounded" style="font-size:22px;color:#FF8A5C">delete</span></div></sc-if><div style="flex:1;height:52px;border-radius:12px;background:{{ it.log.btnBg }};color:#FFF4F0;display:flex;align-items:center;justify-content:center;gap:8px;font-weight:600;font-size:16px"><sc-if value="{{ it.log.spin }}"><span style="width:18px;height:18px;border-radius:50%;border:2px solid #FFF4F0;border-right-color:transparent;box-sizing:border-box"></span></sc-if>{{ it.log.btn }}</div></div>
+  </div>
+</div>
+</sc-if>
+
+<sc-if value="{{ it.hasSheet }}">
+<div style="position:absolute;inset:0;z-index:6;display:flex;flex-direction:column;justify-content:flex-end">
+  <div style="position:absolute;inset:0;background:rgba(5,3,3,.72)"></div>
+  <div role="dialog" style="position:relative;background:#2A201F;border-radius:20px 20px 0 0;padding:8px 20px 20px;display:flex;flex-direction:column;gap:12px;box-shadow:0 -12px 40px rgba(0,0,0,.65)">
+    <div style="width:36px;height:4px;border-radius:2px;background:#75645E;align-self:center"></div>
+    <span style="font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:26px;line-height:28px;text-transform:uppercase">{{ it.sheet.title }}</span>
+    <sc-if value="{{ it.sheet.hasText }}"><span style="font-size:15px;line-height:22px;color:#C5B7AF">{{ it.sheet.text }}</span></sc-if>
+    <sc-if value="{{ it.sheet.isCal }}">
+      <div style="display:flex;gap:8px"><span style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;font-size:14px;font-weight:600">Today</span><span style="height:36px;padding:0 14px;border-radius:999px;border:1px solid #75645E;display:inline-flex;align-items:center;font-size:14px;font-weight:600">Yesterday</span></div>
+      <div style="display:flex;justify-content:space-between;align-items:center"><span aria-label="Previous month" class="material-symbols-rounded" style="width:48px;height:48px;display:grid;place-items:center;font-size:22px">chevron_left</span><span style="font-weight:600;font-size:16px">November 2026</span><span aria-label="Next month, unavailable" class="material-symbols-rounded" style="width:48px;height:48px;display:grid;place-items:center;font-size:22px;color:#75645E">chevron_right</span></div>
+      <div role="grid" style="display:grid;grid-template-columns:repeat(7,1fr);row-gap:2px;text-align:center"><sc-for list="{{ it.sheet.wd }}" as="w" hint-placeholder-count="7"><span style="height:24px;font:600 11px 'IBM Plex Mono',monospace;color:#9A8B84">{{ w }}</span></sc-for><sc-for list="{{ it.sheet.days }}" as="d" hint-placeholder-count="35"><span role="gridcell" aria-disabled="{{ d.dis }}" style="height:44px;display:grid;place-items:center"><span style="width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:14px;font-weight:{{ d.w }};background:{{ d.bg }};color:{{ d.c }};box-shadow:{{ d.ring }};text-decoration:{{ d.td }}">{{ d.n }}</span></span></sc-for></div>
+      <span style="font-size:12px;color:#9A8B84">Future dates aren't available.</span>
+    </sc-if>
+    <sc-for list="{{ it.sheet.actions }}" as="d" hint-placeholder-count="2"><div style="height:48px;border-radius:12px;background:{{ d.bg }};color:{{ d.color }};border:{{ d.border }};box-sizing:border-box;display:flex;align-items:center;justify-content:center;font-weight:600;font-size:15px">{{ d.label }}</div></sc-for>
+  </div>
+</div>
+</sc-if>
+
+        </div>
+      </div>
+      <div style="display:flex;flex-direction:column;gap:5px;padding:0 4px"><sc-for list="{{ it.notes }}" as="n" hint-placeholder-count="2"><span style="font:400 11px/16px 'IBM Plex Mono',monospace;color:#9A8B84">· {{ n }}</span></sc-for></div>
+    </div>
+    </sc-if>
+  </sc-for>
+  </div>
+</section>
+</sc-for>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+const pbg = h => `repeating-linear-gradient(135deg,rgba(255,255,255,.06) 0 2px,transparent 2px 9px),linear-gradient(165deg,oklch(0.64 0.13 ${h}),oklch(0.36 0.09 ${(h+20)%360}))`;
+const av = h => `oklch(0.52 0.1 ${h})`;
+const NAV = a => [['home','Home'],['search','Search'],['forum','Rooms'],['person','Profile']].map(([icon,label]) => { const on = label===a; return {icon,label,fill:on?1:0,color:on?'#F5EDE7':'#9A8B84',bar:on?'#B3202B':'transparent',badge:label==='Rooms'?'15':''}; });
+const starArr = v => [1,2,3,4,5].map(i => ({icon:v>=i?'star':v>=i-.5?'star_half':'star',fill:v>=i-.5?1:0,color:v>=i-.5?'#FF6A63':'#75645E'}));
+const starTxt = v => v ? '★'.repeat(Math.floor(v)) + (v%1?'½':'') : 'No rating';
+const B = (label,v) => ({label,bg:v==='d'?'transparent':v==='s'?'#1F1817':'#B3202B',color:v==='d'?'#FF8A5C':v==='s'?'#F5EDE7':'#FFF4F0',border:v==='d'?'1.5px solid #FF8A5C':v==='s'?'1px solid #3D302E':'none'});
+const TONE = {danger:['#2E1810','#5E2E1C','#FF8A5C'],info:['#1F1817','#3D302E','#C5B7AF']};
+const BN = (t,icon,text) => ({bg:TONE[t][0],border:TONE[t][1],color:TONE[t][2],icon,text});
+const fr = (id,title,kind,o={}) => { const x = {isFrame:true,id,title,h:o.h||'800px',notes:o.notes||[],...o}; x['is'+kind] = true;
+  x.hasBar=!!o.bar; if (o.bar) x.bar = {back:true,backIcon:'arrow_back',pad:'0',more:false,hasAction:!!o.bar.action,actionColor:'#FF6A63',...o.bar,bell:o.bar.title==='My cinema'}; if (o.bar&&o.bar.back===false) x.bar.pad='12px';
+  x.hasNav=!!o.nav; if (o.nav) x.nav = NAV(o.nav); x.hasKb=!!o.kb; x.hasMenu=!!o.menu; x.hasToast=!!o.toast; x.toastBottom=o.toastBottom||'16px'; if (o.toast) x.toast={...o.toast,hasAction:!!o.toast.action};
+  x.hasLog=!!o.log; x.hasSheet=!!o.sheet; if (o.sheet) x.sheet = {actions:[],...o.sheet,hasText:!!o.sheet.text,isCal:!!o.sheet.days};
+  return x; };
+const ar = l => ({isArrow:true,label:l}); const gap = {isGap:true};
+const PL = pbg(30);
+const log = (o={}) => { const r = o.r||0; return {bg:o.bg||PL,title:o.title||'Past Lives',year:o.year||'2023 · Celine Song',eyebrow:o.eyebrow||'LOG FILM',date:o.date||'Today',dateBg:o.dateHl?'#3A1417':'#1F1817',dateBorder:o.dateHl?'#FF6A63':'#3D302E',
+  stars:starArr(r),aria:r?`${r} stars, adjustable`:'Not rated, adjustable',showHalves:!!o.halves,ratingLine:o.rl||(r?`${r} stars · helps your matches and recommendations`:'Tap or drag to rate · optional'),rlColor:r?'#C5B7AF':'#9A8B84',
+  rewatch:o.rw?'true':'false',rwTrack:o.rw?'#B3202B':'#3D302E',rwKnob:o.rw?'21px':'3px',reviewLabel:o.review?'Edit review':'Add a review',hasReviewSub:!!o.review,reviewSub:o.review||'',
+  canDelete:!!o.del,btn:o.btn||'Save',btnBg:o.spin?'#8E1A22':'#B3202B',spin:!!o.spin,hasBanner:!!o.banner,banner:o.banner||{}}; };
+const HIST = ['4%','6%','8%','14%','22%','34%','52%','78%','96%','62%'];
+const RV = [
+  {ini:'MK',bg:av(160),name:'Mert Kaya',stars:'★★★★',text:'Quiet, patient and completely devastating in the last ten minutes.',meta:'2 hours ago',blur:'none',spoiler:false,long:false},
+  {ini:'SE',bg:av(30),name:'Selin Er',stars:'★★★½',text:'When she turns back at the taxi everything lands at once.',meta:'Yesterday',blur:'blur(6px)',spoiler:true,long:false},
+  {ini:'ZA',bg:av(100),name:'Zeynep Arslan',stars:'★★★★★',text:"Song directs like a playwright who trusts silence more than lines. The three-way bar conversation is staged so that the camera always sits with the person left out, and the film keeps returning to that idea: someone is always translating, always standing slightly outside. Teo Yoo's stillness is extraordinary.",meta:'3 days ago',blur:'none',spoiler:false,long:true},
+];
+const filmF = (id,title,o={}) => { const r = o.r||0; return fr(id,title,'Film',{poster:PL,scroll:o.scroll||'0px',watched:!!o.watched,logRing:o.logRing?'0 0 0 3px #FF6A63':'none',rateBg:o.inlineRate?'#3A1417':'#2A201F',rateColor:r?'#FF6A63':'#F5EDE7',rateFill:r?1:0,rateLabel:r?`${r}`:'Rate',
+  wlFill:o.wl?1:0,wlColor:o.wl?'#FF6A63':'#F5EDE7',wlLabel:o.wl?'Saved':'Watchlist',inlineRate:!!o.inlineRate,rateVal:r?String(r):'–',rateAria:`${r} stars, adjustable`,stars:starArr(r),hasLogs:!!o.logs,logsLine:o.logs||'',hist:HIST,reviews:RV,...o}); };
+const ED = 'The bar scene does more than any dialogue could. And the last walk to the taxi, when she finally turns back';
+const editor = (id,title,o={}) => fr(id,title,'Editor',{bar:{backIcon:'close',title:'Review',action:'Save'},poster:PL,stars:'★★★★½',text:o.text||ED,count:o.count||'',countColor:o.countColor||'#9A8B84',spoilerOn:o.sp?'true':'false',trackBg:o.sp?'#6B5CA8':'#3D302E',knob:o.sp?'21px':'3px',edBorder:o.refusal?'2px solid #FF8A5C':'2px solid #FF6A63',hasRefusal:!!o.refusal,refusal:o.refusal||'',kb:o.kb===false?null:'TEXT KEYBOARD · SENTENCE CASE',...o});
+const E = (day,wd,title,year,h,r,o={}) => ({day,wd,title,year,bg:pbg(h),stars:starTxt(r),starColor:r?'#FF6A63':'#9A8B84',rewatch:!!o.rw,review:!!o.rv,hl:o.hl?'#1F1817':'transparent'});
+const NOV = [E('13','FRI','Past Lives','2023',30,4.5,{rw:true,rv:true,hl:false}),E('08','SUN','Fallen Leaves','2023',300,4,{rv:true}),E('03','TUE','Past Lives','2023',30,4.5),E('01','SUN','Decision to Leave','2022',170,3.5)];
+const OCT = [E('29','THU','Perfect Days','2023',120,5,{rv:true}),E('24','SAT','Once Upon a Time in Anatolia','2011',40,4),E('19','MON','Burning','2018',50,0)];
+const monthChips = sel => ['All','Nov','Oct','Sep','Aug'].map(label => { const on = label===sel; return {label,on,checked:on?'true':'false',border:on?'1.5px solid #FF6A63':'1px solid #75645E',bg:on?'#3A1417':'transparent',color:on?'#F5EDE7':'#C5B7AF'}; });
+const diary = (id,title,o={}) => fr(id,title,'Diary',{bar:{title:o.barTitle||'Diary',more:false},hasFilters:o.filters!==false,year:'2026',months:monthChips(o.month||'All'),groups:o.groups||[{title:'November 2026',count:'4 ENTRIES',entries:NOV},{title:'October 2026',count:'11 ENTRIES',entries:OCT}],hasEmpty:!!o.empty,empty:o.empty?{...o.empty,hasCta:!!o.empty.cta,ctaBg:'#B3202B',ctaBorder:'none',ctaColor:'#FFF4F0'}:{},...o});
+const W = (title,sub,h,up,o={}) => ({title,sub,bg:pbg(h),up:up||'',logAria:`Log ${title}`,logBg:o.hl?'#3A1417':'transparent',logColor:o.hl?'#FF6A63':'#C5B7AF',op:o.gone?'0':'1'});
+const WL = [W('Past Lives','2023',30,'',{}),W('Salt Year','12 Dec 2026',90,'12 DEC'),W('Decision to Leave','2022',170),W('Northbound','4 Dec 2026',230,'4 DEC'),W('Paris, Texas','1984',350),W('Glass Harbour','19 Dec 2026',280,'19 DEC')];
+const CAL = (() => { const days = []; for (let i=0;i<6;i++) days.push({n:'',dis:'true',bg:'transparent',c:'transparent',ring:'none',w:400,td:'none'}); for (let d=1; d<=30; d++) { const fut = d>13, sel = d===8, today = d===13; days.push({n:String(d),dis:fut?'true':'false',bg:sel?'#B3202B':'transparent',c:fut?'#75645E':sel?'#FFF4F0':'#F5EDE7',ring:today&&!sel?'inset 0 0 0 1.5px #FF6A63':'none',w:today||sel?700:400,td:fut?'line-through':'none'}); } return days; })();
+const shelf = ['★★★★½','★★★★','★★★★½','★★★½','★★★★★'].map((r,i) => ({r,bg:pbg([30,300,30,170,120][i])}));
+class Component extends DCLogic {
+  renderVals() {
+    const rows = [
+      {key:'A',title:'Log, rate, review',desc:'Film page → Log → rate → add a review → mark spoiler → Save → removed from watchlist',items:[
+        filmF('A1','M-FILM-01.log-is-the-primary-action · Film page · Log is the primary action',{wl:true,logRing:true,notes:['Log is the filled primary; Rate and Watchlist sit beside it','Also opens from a poster long-press anywhere and from the quick + action']}),
+        ar('Log'),
+        filmF('A2','M-DIARY-01.date-only · Log sheet · date only',{wl:true,log:log({}),notes:['Opens with Today; one tap on Save logs it','Poster, title and year on top so it is clear what is logged','Everything except the date is optional']}),
+        ar('Tap 4th star twice → 4.5'),
+        filmF('A3','M-DIARY-01.rated-4-5 · Rated 4.5',{wl:true,log:log({r:4.5,halves:true}),notes:['Each star has two 28 dp halves inside a 56 dp tall control (dashed line shown for spec only)','Tap a star = full; tap again = half; drag across to scrub','Screen reader: slider "4.5 stars, adjustable", swipe up/down by 0.5']}),
+        ar('Add a review'),
+        editor('A4','M-DIARY-02.spoiler-on · Review editor · spoiler on',{sp:true,count:'',notes:['Full screen, opened from the sheet; the keyboard opens at once','The counter stays hidden until 4,500 characters','Close (×) with unsaved text asks before discarding (F2)']}),
+        ar('Save review, then Save'),
+        filmF('A5','M-DIARY-01.saved · Saved',{watched:true,wl:false,r:4.5,logs:'You watched this 2 times, last today',toast:{icon:'check_circle',color:'#5CC98F',text:'Logged. Removed from your watchlist.',action:'View in diary'},notes:['Logging a watchlist film removes it from the watchlist automatically','Save moment: the poster gets a check badge with a short stamp (240 ms); reduced motion: badge only']}),
+      ]},
+      {key:'B',title:'Diary',desc:'Diary → filter by month → entry detail → Edit',items:[
+        diary('B1','M-DIARY-04 · Diary',{nav:'Profile',notes:['Newest first, grouped by month inside the chosen year','Each entry is a film frame: date, poster, title, year, stars, and rewatch and review icons','Tap opens the entry; ⋯ gives Edit and Delete']}),
+        ar('Nov'),
+        diary('B2','M-DIARY-04.filtered-november · Filtered · November',{nav:'Profile',month:'Nov',groups:[{title:'November 2026',count:'4 ENTRIES',entries:NOV.map((e,i) => i===0?{...e,hl:'#1F1817'}:e)}],notes:['Year dropdown plus month chips; both are radio groups']}),
+        ar('Tap Past Lives'),
+        fr('B3','M-DIARY-03.entry-detail · Entry detail','Entry',{bar:{title:'Diary entry',more:true},poster:PL,rating:'★★★★½  4.5',rateColor:'#FF6A63',notes:['The owner sees their own spoiler review unblurred, with a Spoiler label','⋯ has Edit and Delete; the film page is one tap away']}),
+        ar('Edit'),
+        fr('B4','M-DIARY-03.edit-entry · Edit entry','Entry',{bar:{title:'Diary entry',more:true},poster:PL,rating:'★★★★½  4.5',rateColor:'#FF6A63',log:log({eyebrow:'EDIT ENTRY',r:4.5,rw:true,review:ED,del:true,btn:'Save changes',date:'Fri 13 Nov'}),notes:['The same sheet in edit mode, with a destructive Delete next to Save']}),
+      ]},
+      {key:'C',title:'Watchlist',desc:'Watchlist → Log → removed',items:[
+        fr('C1','M-DIARY-05 · Watchlist','Watch',{bar:{title:'Watchlist'},count:'27 FILMS · 4 UNRELEASED',sort:'Date added',films:WL.map((f,i) => i===0?{...f,logBg:'#3A1417',logColor:'#FF6A63'}:f),notes:['Sort: date added, release date or title','Unreleased films carry a release-date tag on the poster','Each film: Log (+) and ⋯ (Remove), both 48 dp and labelled']}),
+        ar('Log Past Lives'),
+        fr('C2','M-DIARY-01.log-from-watchlist · Log from watchlist','Watch',{bar:{title:'Watchlist'},count:'27 FILMS · 4 UNRELEASED',sort:'Date added',films:WL,log:log({}),notes:['The same log sheet; Save with only the date']}),
+        ar('Save'),
+        fr('C3','M-DIARY-01.removed-automatically · Removed automatically','Watch',{bar:{title:'Watchlist'},count:'26 FILMS · 4 UNRELEASED',sort:'Date added',films:WL.slice(1),toast:{icon:'check_circle',color:'#5CC98F',text:'Logged. Removed from your watchlist.',action:'View in diary'},notes:['The grid closes the gap with a 240 ms move; reduced motion: instant']}),
+        gap,
+        fr('C4','M-DIARY-01.remove-menu · Remove · ⋯ menu','Watch',{bar:{title:'Watchlist'},count:'27 FILMS · 4 UNRELEASED',sort:'Release date',films:WL,menu:{top:'300px',right:'120px',items:[{icon:'add_circle',label:'Log film',color:'#F5EDE7'},{icon:'movie',label:'Film page',color:'#F5EDE7'},{icon:'bookmark_remove',label:'Remove',color:'#F5EDE7'}]},notes:['Remove is not destructive styling; an undo toast follows']}),
+      ]},
+      {key:'D',title:'Profile and Year in film',desc:'Profile → Year in film → web statistics page',items:[
+        fr('D1','M-PROFILE-02.cinema-profile-additions · Cinema profile additions','Profile',{bar:{title:'My cinema',back:false},nav:'Profile',sort:'Date watched',shelf,yearRing:'0 0 0 2px #FF6A63',notes:['Watched shelf: sort by date watched, rating or release year; filter by year','Diary and Watchlist entries','Year in film says "Opens in browser" (yearly stats are web only)']}),
+        ar('Your year in film'),
+        fr('D2','M-PROFILE-02.web-statistics · Web statistics','Browser',{notes:['Opens in a Custom Tab / SFSafariViewController','Close returns to the profile']}),
+      ]},
+      {key:'E',title:'Log states',desc:'Date picker, saving, saved, failed, rewatch default',items:[
+        filmF('E1','M-DIARY-01.date-picker-no-future · Date picker · no future',{wl:true,log:log({dateHl:true}),sheet:{title:'Watched on',wd:['M','T','W','T','F','S','S'],days:CAL},notes:['Today is outlined; future days are dimmed, struck through and not selectable','Next month is disabled while viewing the current month','Quick chips: Today and Yesterday']}),
+        gap,
+        filmF('E2','M-DIARY-01.saving · Saving',{wl:true,log:log({r:4.5,date:'Sun 8 Nov',spin:true,btn:'Saving'}),notes:['The sheet stays open; inputs lock']}),
+        gap,
+        filmF('E3','M-DIARY-01.failed · Failed',{wl:true,log:log({r:4.5,date:'Sun 8 Nov',btn:'Try again',banner:BN('danger','cloud_off',"Couldn't save. Your rating and date are still here.")}),notes:['The sheet stays open with everything kept']}),
+        gap,
+        filmF('E4','M-DIARY-01.already-in-diary-rewatch-on · Already in diary · rewatch on',{watched:true,r:4.5,log:log({r:4.5,rw:true,rl:'Your rating is 4.5 · changing it updates the film, not just this log'}),notes:['Rewatch is on by default when the film has diary entries','One current rating per film: the stars show it and changing it updates everywhere']}),
+      ]},
+      {key:'F',title:'Review states',desc:'Content filter refusal, discard, near the limit, rating removed',items:[
+        editor('F1','M-DIARY-02.content-filter-refusal · Content filter refusal',{text:'Full scene breakdown here: watchfree-cinema.example/past-lives',refusal:'It contains a link to a blocked site.',notes:['The reason sits right under the text; nothing is cleared','Save works again once the text changes']}),
+        gap,
+        editor('F2','M-DIARY-02.discard · Discard?',{kb:false,sheet:{title:'Discard this review?',text:"You'll lose what you wrote.",actions:[B('Discard','d'),B('Keep writing','s')]},notes:['Shown on × or system back with unsaved text']}),
+        gap,
+        editor('F3','M-DIARY-02.near-the-limit · Near the limit',{count:'4,912 / 5,000',countColor:'#F0B44C',notes:['The counter appears at 4,500 and turns warning at 4,900','At 5,000 typing stops and the counter says "Limit reached"']}),
+        gap,
+        fr('F4','M-DIARY-02.rating-removed-review-kept · Rating removed, review kept','Entry',{bar:{title:'Diary entry',more:true},poster:PL,rating:'No rating',rateColor:'#9A8B84',toast:{icon:'info',color:'#C5B7AF',text:'Rating removed. Your review stays.',action:'Undo'},notes:['The review stays public, shown without stars','The rating leaves matching and recommendations']}),
+      ]},
+      {key:'G',title:'Delete and empty states',desc:'Confirmation, undo, first-time, empty watchlist, visitor, no matches',items:[
+        diary('G1','M-DIARY-04.delete-confirmation · Delete confirmation',{nav:'Profile',sheet:{title:'Delete this entry?',text:'Past Lives, watched 13 Nov 2026, and its review will be removed from your diary. Your rating for the film stays.',actions:[B('Delete entry','d'),B('Cancel','s')]},notes:['Delete is destructive; the rating is per film, so it stays']}),
+        ar('Delete entry'),
+        diary('G2','M-DIARY-04.deleted-undo · Deleted · undo',{nav:'Profile',groups:[{title:'November 2026',count:'3 ENTRIES',entries:NOV.slice(1)},{title:'October 2026',count:'11 ENTRIES',entries:OCT}],toast:{icon:'delete',color:'#C5B7AF',text:'Entry deleted',action:'Undo'},toastBottom:'84px',notes:['Undo for 6 s, then deleted on the server']}),
+        gap,
+        diary('G3','M-DIARY-04.first-time-diary · First-time diary',{nav:'Profile',filters:false,groups:[],empty:{title:'Your first reel',text:'Log a film you saw recently. It only takes a date.',cta:'Log a film'},notes:['The CTA opens search with "Log" as the action']}),
+        gap,
+        diary('G4','M-DIARY-04.month-with-no-entries · Month with no entries',{nav:'Profile',month:'Sep',groups:[],empty:{title:'Nothing in September',text:'No films logged in September 2026.',cta:'Show all months'},notes:['Filters stay visible so it is easy to change']}),
+        gap,
+        diary('G5',"M-DIARY-04.visited-user-no-entries · Visited user, no entries",{barTitle:"Deniz's diary",filters:false,groups:[],empty:{title:'No entries yet',text:"Deniz hasn't logged any films."},notes:['Only reachable when the privacy level allows it','If it does not, the Diary entry is simply missing from their cinema']}),
+        gap,
+        fr('G6','M-DIARY-05.empty-watchlist · Empty watchlist','Watch',{bar:{title:'Watchlist'},count:'0 FILMS',sort:'Date added',films:[],hasEmpty:true,notes:['Points to Search and Coming soon']}),
+      ]},
+      {key:'H',title:'Film page additions',desc:'Inline rate, previous logs, average, reviews',items:[
+        filmF('H1','M-FILM-01.film-page-full-length · Film page (full length)',{h:'1480px',watched:true,r:4.5,logs:'You watched this 2 times, last on 3 Nov',notes:['Previous logs line opens the diary filtered to this film','Solaris average with a half-star distribution (10 bars) and the count','Reviews newest first; spoilers blurred; long reviews clamp to 4 lines with Read more','⋯ on each review: Report (existing sheet)']}),
+        gap,
+        filmF('H2','M-FILM-01.rate-inline · Rate inline',{watched:true,r:3.5,inlineRate:true,logs:'You watched this 2 times, last on 3 Nov',notes:['Rate expands an inline row without logging a new entry','Tap the current value again to clear the rating']}),
+      ]},
+    ];
+    return {rows};
+  }
+}
+</script>
+</body>
+</html>

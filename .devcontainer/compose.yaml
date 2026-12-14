@@ -1,0 +1,69 @@
+name: dusler-tiyatrosu
+
+services:
+  workspace:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    command: sleep infinity
+    # Tiny init (tini) as PID 1: reaps finished processes and forwards signals, so closed
+    # terminals do not leave zombie or orphaned dev servers holding ports.
+    init: true
+    volumes:
+      # Local folder (Linux / WSL / macOS): the repo's parent folder appears at /workspaces.
+      # "Clone Repository in Container Volume": VS Code mounts its own volume at /workspaces,
+      # which replaces this entry only because the target is the same. Keep it /workspaces.
+      - ../..:/workspaces:cached
+    environment:
+      DATABASE_URL: postgres://solaris:solaris@postgres:5432/solaris
+      # Identity (auth spec §14). DEV-ONLY values: production secrets live in GitHub Actions
+      # secrets and the server environment, never in this file.
+      JWT_SECRET: dev-only-jwt-secret-not-for-production-0001
+      PUBLIC_BASE_URL: http://localhost:8080
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: no-reply@solaris.test
+      TRUSTED_PROXIES: 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+      # Google sign-in (auth-google): the web and iOS OAuth client ids. Public, not secrets; the
+      # Android app uses the web id as its serverClientId, so it needs no entry of its own.
+      GOOGLE_CLIENT_IDS: 819688777968-vcsf4hi9geh2q0ub4hsiq2mhmli9c3q2.apps.googleusercontent.com,819688777968-oui3om6l5tuk4meg0uqg883c6pi6lk7u.apps.googleusercontent.com
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+
+  postgres:
+    # Same major version as Supabase (production database). Upgrade both together.
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: solaris
+      POSTGRES_PASSWORD: solaris
+      POSTGRES_DB: solaris
+    volumes:
+      - postgres17-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U solaris -d solaris']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  mailpit:
+    # Catches every mail the API sends in development; inbox at http://localhost:8025
+    # (ADR 0014). No volume: mails are gone when the container restarts.
+    image: axllent/mailpit:v1.33.0
+    ports:
+      - '8025:8025'
+
+  caddy:
+    build:
+      context: ../infra/caddy
+      dockerfile: Dockerfile.dev
+    ports:
+      - '8080:80'
+    volumes:
+      - caddy-data:/data
+
+volumes:
+  # The name carries the major version: a different Postgres major cannot read old data.
+  postgres17-data:
+  caddy-data:

@@ -1,0 +1,32 @@
+node_modules/
+target/
+dist/
+build/
+coverage/
+.yarn/
+yarn.lock
+
+# Design pages and tokens (design/CLAUDE.md, ADR 0029): edited by hand in the repository, but
+# never reformatted, so the prototype markup and the frame map stay as they are.
+design/mobile/
+design/web/
+design/email/
+design/tokens/
+design/id-map.json
+
+# Flutter: platform folders as `flutter create` writes them, build output, generated code
+apps/mobile/android/
+apps/mobile/ios/
+apps/mobile/.dart_tool/
+apps/mobile/lib/api/generated/
+
+# E-mail HTML copied from design/email/ (identity auth spec §13): hand-tuned table markup for
+# mail clients, kept byte-for-byte like its source.
+crates/identity/src/mail/templates/*.html
+
+# Course documents that live on `main` (Charter, Project Plan, Requirements Specification):
+# written by the whole team in their own layout and merged into `main` directly, so a
+# `develop` → `main` PR leaves them as they are.
+docs/Charter.md
+docs/ProjectPlan.md
+docs/RequirementsSpec.md

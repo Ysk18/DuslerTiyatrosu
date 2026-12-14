@@ -1,0 +1,547 @@
+//! The watch diary (FR-08.1, FR-08.4, FR-08.5, FR-08.6): one entry per viewing, newest first,
+//! filtered by year and month; logging a film takes it off the watchlist.
+//! Each test gets a fresh database with every migration applied.
+
+mod common;
+
+use common::new_user;
+use kernel::{AppError, DomainEvent, EventBus, FilmId};
+use profile::{DiaryEntry, EntryChange, LogFilm, ProfileService};
+use sqlx::PgPool;
+use tokio::sync::broadcast::error::TryRecvError;
+use uuid::Uuid;
+
+const DUNE: FilmId = FilmId(438_631);
+const ARRIVAL: FilmId = FilmId(329_865);
+const STALKER: FilmId = FilmId(1398);
+const UNKNOWN_FILM: FilmId = FilmId(999_999_999);
+
+/// Three films in the catalogue and a profile service with its own event bus.
+async fn setup(db: &PgPool) -> (ProfileService, EventBus) {
+    for (film, title) in [(DUNE, "Dune"), (ARRIVAL, "Arrival"), (STALKER, "Stalker")] {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, $2, $2)")
+            .bind(film)
+            .bind(title)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    let events = EventBus::default();
+    (common::profile_service(db, events.clone()), events)
+}
+
+/// A date relative to today in UTC, as `YYYY-MM-DD`.
+async fn days_from_today(db: &PgPool, days: i32) -> String {
+    sqlx::query_scalar("SELECT ((now() AT TIME ZONE 'UTC')::date + $1)::text")
+        .bind(days)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+fn log(film: FilmId, watched_on: &str) -> LogFilm {
+    LogFilm {
+        film,
+        watched_on: watched_on.to_owned(),
+        rating: None,
+        rewatch: false,
+    }
+}
+
+fn films(entries: &[DiaryEntry]) -> Vec<FilmId> {
+    entries.iter().map(|entry| entry.film).collect()
+}
+
+fn is_validation<T: std::fmt::Debug>(result: &Result<T, AppError>) -> bool {
+    matches!(result, Err(AppError::Validation(_)))
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_logged_film_is_in_the_diary_with_its_details(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+
+    let id = profile
+        .log_film(
+            deniz,
+            LogFilm {
+                film: DUNE,
+                watched_on: "2026-11-01".to_owned(),
+                rating: Some(4.5),
+                rewatch: true,
+            },
+        )
+        .await
+        .unwrap();
+
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+    assert_eq!(
+        diary,
+        vec![DiaryEntry {
+            id,
+            film: DUNE,
+            watched_on: "2026-11-01".to_owned(),
+            rating: Some(4.5),
+            rewatch: true,
+            review: None,
+        }]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_rating_in_a_log_becomes_the_current_rating(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let mut received = events.subscribe();
+    let deniz = new_user(&db).await;
+
+    let mut first = log(DUNE, "2026-10-01");
+    first.rating = Some(3.0);
+    profile.log_film(deniz, first).await.unwrap();
+    let mut second = log(DUNE, "2026-11-01");
+    second.rating = Some(4.5);
+    second.rewatch = true;
+    profile.log_film(deniz, second).await.unwrap();
+
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(4.5));
+    assert_eq!(profile.diary(deniz, None, None).await.unwrap().len(), 2);
+    let logged = DomainEvent::RatingLogged {
+        user: deniz,
+        film: DUNE,
+    };
+    assert_eq!(received.try_recv().unwrap(), logged);
+    assert_eq!(received.try_recv().unwrap(), logged);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_log_without_a_rating_keeps_the_current_rating(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    profile.rate(deniz, DUNE, 4.0).await.unwrap();
+    let mut received = events.subscribe();
+
+    profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(4.0));
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+    assert_eq!(diary[0].rating, None);
+    assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
+}
+
+fn rated(film: FilmId, watched_on: &str, stars: f32) -> LogFilm {
+    LogFilm {
+        rating: Some(stars),
+        ..log(film, watched_on)
+    }
+}
+
+fn change(watched_on: &str, rating: Option<f32>) -> EntryChange {
+    EntryChange {
+        watched_on: watched_on.to_owned(),
+        rating,
+        rewatch: false,
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_back_dated_log_keeps_the_rating_of_a_newer_viewing(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    profile
+        .log_film(deniz, rated(DUNE, "2026-11-01", 5.0))
+        .await
+        .unwrap();
+    let mut received = events.subscribe();
+
+    profile
+        .log_film(deniz, rated(DUNE, "2025-06-01", 2.0))
+        .await
+        .unwrap();
+
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(5.0));
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+    assert_eq!(
+        diary[1].rating,
+        Some(2.0),
+        "the old viewing keeps its own rating"
+    );
+    assert!(
+        matches!(received.try_recv(), Err(TryRecvError::Empty)),
+        "the current rating did not change"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn editing_an_older_viewing_keeps_the_rating_of_a_newer_one(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let first = profile
+        .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
+        .await
+        .unwrap();
+    profile
+        .log_film(deniz, rated(DUNE, "2026-11-01", 5.0))
+        .await
+        .unwrap();
+    let mut received = events.subscribe();
+
+    profile
+        .edit_entry(deniz, first, change("2026-10-01", Some(3.5)))
+        .await
+        .unwrap();
+
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(5.0));
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+    assert_eq!(
+        diary[1].rating,
+        Some(3.5),
+        "the edited viewing has its new rating"
+    );
+    assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn editing_the_newest_rated_viewing_changes_the_current_rating(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let first = profile
+        .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
+        .await
+        .unwrap();
+    profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    let mut received = events.subscribe();
+
+    profile
+        .edit_entry(deniz, first, change("2026-10-01", Some(4.0)))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        profile.rating_of(deniz, DUNE).await.unwrap(),
+        Some(4.0),
+        "a newer viewing without a rating does not hold the current rating"
+    );
+    assert_eq!(
+        received.try_recv().unwrap(),
+        DomainEvent::RatingLogged {
+            user: deniz,
+            film: DUNE
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_a_viewing_to_the_newest_date_makes_its_rating_current(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let first = profile
+        .log_film(deniz, rated(DUNE, "2026-10-01", 3.0))
+        .await
+        .unwrap();
+    profile
+        .log_film(deniz, rated(DUNE, "2026-10-15", 5.0))
+        .await
+        .unwrap();
+
+    profile
+        .edit_entry(deniz, first, change("2026-11-01", Some(3.0)))
+        .await
+        .unwrap();
+
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(3.0));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn logging_a_film_takes_it_off_the_watchlist(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    profile.add_to_watchlist(deniz, DUNE).await.unwrap();
+    profile.add_to_watchlist(deniz, ARRIVAL).await.unwrap();
+
+    profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    assert_eq!(profile.watchlist(deniz).await.unwrap(), vec![ARRIVAL]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_date_up_to_tomorrow_is_accepted_and_a_later_one_is_refused(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let today = days_from_today(&db, 0).await;
+    let tomorrow = days_from_today(&db, 1).await;
+    let later = days_from_today(&db, 2).await;
+
+    profile.log_film(deniz, log(DUNE, &today)).await.unwrap();
+    // A user east of UTC (Turkey is UTC+3) can already be on the next day.
+    profile
+        .log_film(deniz, log(ARRIVAL, &tomorrow))
+        .await
+        .unwrap();
+    let result = profile.log_film(deniz, log(STALKER, &later)).await;
+
+    assert!(is_validation(&result), "got {result:?}");
+    assert_eq!(profile.diary(deniz, None, None).await.unwrap().len(), 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_malformed_date_is_refused(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+
+    for date in [
+        "",
+        "yesterday",
+        "2026-13-01",
+        "2026-02-30",
+        "01.11.2026",
+        "2026-11-01T20:00",
+    ] {
+        let result = profile.log_film(deniz, log(DUNE, date)).await;
+        assert!(
+            is_validation(&result),
+            "{date:?} must be refused, got {result:?}"
+        );
+    }
+    assert_eq!(profile.diary(deniz, None, None).await.unwrap(), vec![]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_refused_log_changes_nothing(db: PgPool) {
+    let (profile, events) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    profile.add_to_watchlist(deniz, DUNE).await.unwrap();
+    profile.rate(deniz, DUNE, 2.0).await.unwrap();
+    let mut received = events.subscribe();
+
+    let mut bad_rating = log(DUNE, "2026-11-01");
+    bad_rating.rating = Some(7.0);
+    let bad_rating = profile.log_film(deniz, bad_rating).await;
+    let unknown_film = profile
+        .log_film(deniz, log(UNKNOWN_FILM, "2026-11-01"))
+        .await;
+
+    assert!(is_validation(&bad_rating), "got {bad_rating:?}");
+    assert!(
+        matches!(unknown_film, Err(AppError::NotFound)),
+        "got {unknown_film:?}"
+    );
+    assert_eq!(profile.diary(deniz, None, None).await.unwrap(), vec![]);
+    assert_eq!(profile.watchlist(deniz).await.unwrap(), vec![DUNE]);
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(2.0));
+    assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_diary_shows_the_newest_viewing_first(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    profile
+        .log_film(deniz, log(DUNE, "2026-09-15"))
+        .await
+        .unwrap();
+    profile
+        .log_film(deniz, log(STALKER, "2026-11-02"))
+        .await
+        .unwrap();
+    profile
+        .log_film(deniz, log(ARRIVAL, "2026-10-20"))
+        .await
+        .unwrap();
+    // Two films on the same day: the one logged last comes first.
+    profile
+        .log_film(deniz, log(DUNE, "2026-11-02"))
+        .await
+        .unwrap();
+
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+
+    assert_eq!(films(&diary), vec![DUNE, STALKER, ARRIVAL, DUNE]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_diary_can_be_filtered_by_year_and_month(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    for (film, date) in [
+        (DUNE, "2025-11-05"),
+        (ARRIVAL, "2026-10-20"),
+        (STALKER, "2026-11-02"),
+        (DUNE, "2026-11-10"),
+    ] {
+        profile.log_film(deniz, log(film, date)).await.unwrap();
+    }
+
+    let year = profile.diary(deniz, Some(2026), None).await.unwrap();
+    let month = profile.diary(deniz, Some(2026), Some(11)).await.unwrap();
+    let empty = profile.diary(deniz, Some(2024), None).await.unwrap();
+
+    assert_eq!(films(&year), vec![DUNE, STALKER, ARRIVAL]);
+    assert_eq!(films(&month), vec![DUNE, STALKER]);
+    assert_eq!(empty, vec![]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_month_needs_a_year_and_must_exist(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+
+    assert!(is_validation(&profile.diary(deniz, None, Some(11)).await));
+    assert!(is_validation(
+        &profile.diary(deniz, Some(2026), Some(0)).await
+    ));
+    assert!(is_validation(
+        &profile.diary(deniz, Some(2026), Some(13)).await
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_can_be_edited_by_its_owner(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let id = profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    profile
+        .edit_entry(
+            deniz,
+            id,
+            EntryChange {
+                watched_on: "2026-10-31".to_owned(),
+                rating: Some(5.0),
+                rewatch: true,
+            },
+        )
+        .await
+        .unwrap();
+
+    let diary = profile.diary(deniz, None, None).await.unwrap();
+    assert_eq!(
+        diary,
+        vec![DiaryEntry {
+            id,
+            film: DUNE,
+            watched_on: "2026-10-31".to_owned(),
+            rating: Some(5.0),
+            rewatch: true,
+            review: None,
+        }]
+    );
+    assert_eq!(
+        profile.rating_of(deniz, DUNE).await.unwrap(),
+        Some(5.0),
+        "a rating given in an edit becomes the current rating"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_edit_follows_the_same_rules_as_a_log(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let id = profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    let later = days_from_today(&db, 2).await;
+    let change = |watched_on: &str, rating| EntryChange {
+        watched_on: watched_on.to_owned(),
+        rating,
+        rewatch: false,
+    };
+
+    assert!(is_validation(
+        &profile.edit_entry(deniz, id, change(&later, None)).await
+    ));
+    assert!(is_validation(
+        &profile
+            .edit_entry(deniz, id, change("2026-02-30", None))
+            .await
+    ));
+    assert!(is_validation(
+        &profile
+            .edit_entry(deniz, id, change("2026-11-01", Some(0.3)))
+            .await
+    ));
+    assert_eq!(
+        profile.diary(deniz, None, None).await.unwrap()[0].watched_on,
+        "2026-11-01"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_can_be_deleted_and_the_current_rating_stays(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let mut entry = log(DUNE, "2026-11-01");
+    entry.rating = Some(4.0);
+    let id = profile.log_film(deniz, entry).await.unwrap();
+
+    profile.delete_entry(deniz, id).await.unwrap();
+
+    assert_eq!(profile.diary(deniz, None, None).await.unwrap(), vec![]);
+    assert_eq!(profile.rating_of(deniz, DUNE).await.unwrap(), Some(4.0));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn another_users_or_a_missing_entry_is_not_found(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let (deniz, cem) = (new_user(&db).await, new_user(&db).await);
+    let id = profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    let change = EntryChange {
+        watched_on: "2026-10-01".to_owned(),
+        rating: None,
+        rewatch: false,
+    };
+
+    let edit = profile.edit_entry(cem, id, change.clone()).await;
+    let delete = profile.delete_entry(cem, id).await;
+    let missing = profile
+        .edit_entry(deniz, Uuid::now_v7(), change.clone())
+        .await;
+    let delete_missing = profile.delete_entry(deniz, Uuid::now_v7()).await;
+
+    for result in [edit, delete, missing, delete_missing] {
+        assert!(matches!(result, Err(AppError::NotFound)), "got {result:?}");
+    }
+    assert_eq!(
+        profile.diary(deniz, None, None).await.unwrap()[0].watched_on,
+        "2026-11-01",
+        "the owner's entry is unchanged"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn each_user_has_their_own_diary(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
+
+    profile
+        .log_film(deniz, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    profile
+        .log_film(ada, log(ARRIVAL, "2026-11-01"))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        films(&profile.diary(deniz, None, None).await.unwrap()),
+        vec![DUNE]
+    );
+    assert_eq!(
+        films(&profile.diary(ada, None, None).await.unwrap()),
+        vec![ARRIVAL]
+    );
+}

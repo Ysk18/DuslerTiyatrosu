@@ -1,0 +1,17 @@
+//! In-app notifications for every social and reminder event, delivered live over the realtime hub.
+//!
+//! Plan tasks: T-12. See `CLAUDE.md` in this crate for the rules.
+
+mod domain;
+mod http;
+mod release;
+mod service;
+mod store;
+
+pub use domain::{
+    NotificationDeletedFrame, NotificationFrame, NotificationKind, NotificationPage,
+    NotificationReadFrame, NotificationUser, NotificationView, UnreadCount,
+};
+pub use http::{ApiDoc, router};
+pub use release::{ReleaseWatchers, ReleasedFilm};
+pub use service::NotificationService;

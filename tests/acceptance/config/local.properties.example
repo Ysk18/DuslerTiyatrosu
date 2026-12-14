@@ -1,0 +1,13 @@
+# Copy this file to config/local.properties (git-ignored) for settings
+# that only apply to THIS computer. Values here override the framework,
+# device and project files. Uncomment what you need.
+
+# Appium server running somewhere else
+# appium.url=http://192.168.1.50:4723
+
+# Always use a real phone on this machine
+# device=android-real
+# capability.udid=R58N12345XY
+
+# App file outside the repository (absolute paths and ~/ also work here)
+# android.capability.app=~/Downloads/my-app.apk
