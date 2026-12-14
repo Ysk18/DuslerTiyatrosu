@@ -249,6 +249,39 @@ pub(crate) async fn lock_for_update(
     Ok(role.as_deref().map(role_from_db))
 }
 
+/// The operator's demo password (staging demo seed): every account in `users`, whatever its
+/// role, so a demo account promoted on staging is rotated too.
+pub(crate) async fn set_demo_password_hash(
+    conn: &mut PgConnection,
+    users: &[Uuid],
+    password_hash: &str,
+    now: OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query(
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = ANY($1)",
+    )
+    .bind(users)
+    .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected())
+}
+
+/// The usernames of the accounts in `users` whose role is not `user`, sorted.
+pub(crate) async fn staff_usernames(
+    conn: &mut PgConnection,
+    users: &[Uuid],
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT username::text FROM identity.users
+          WHERE id = ANY($1) AND role <> 'user' ORDER BY username",
+    )
+    .bind(users)
+    .fetch_all(conn)
+    .await
+}
+
 pub(crate) async fn set_password_hash(
     conn: &mut PgConnection,
     id: Uuid,

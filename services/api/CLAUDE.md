@@ -98,6 +98,10 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   gives a socket up when a send takes over 10 s.
 - `src/bin/grant_admin.rs`: the operator's first-Admin command,
   `yarn admin:grant <email>` (ADR 0021).
+- `src/bin/staging_demo_seed.rs` + `src/staging_demo.rs`: the staging demo accounts (WBS-17.4,
+  SEC-OPS-11; `docs/deployment.md`, "Demo accounts"). Embeds the demo seed files; identity's
+  part goes through `identity::Operator` (`admin_by_email`, `demo_password_hash`, `set_demo_passwords`).
+  Tests: `tests/staging_demo.rs`.
 - Event wiring: `SessionsRevoked` and `UserSuspended` → realtime hub disconnects
   (`jobs::close_ended_connections`); a lagged subscription drops every socket.
 - `tests/ws.rs` starts a real server and starts only `close_ended_connections`, not
