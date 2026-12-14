@@ -17,11 +17,20 @@ class WaitNotVisibleTest {
 
     private static final Duration SHORT = Duration.ofMillis(600);
 
+    /**
+     * "At once" means one look and no polling. The polls are counted, not timed: on a cold JVM the
+     * first call also pays for class loading, which made a wall-clock limit fail (#222).
+     */
     @Test
     void passesAtOnceWhenNothingMatches() {
-        long start = System.nanoTime();
-        ElementActions.waitNoneVisible(List::of, SHORT, () -> "X is still visible");
-        assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(SHORT);
+        AtomicInteger polls = new AtomicInteger();
+        ElementActions.waitNoneVisible(
+                () -> {
+                    polls.incrementAndGet();
+                    return List.of();
+                },
+                SHORT, () -> "X is still visible");
+        assertThat(polls.get()).isEqualTo(1);
     }
 
     @Test
