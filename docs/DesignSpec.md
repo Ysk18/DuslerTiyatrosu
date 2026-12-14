@@ -110,7 +110,119 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class router["app/router.tsx"] {
+        <<module>>
+        -featureRoutes: RouteObject[]
+        +appRoutes: RouteObject[]
+    }
+    class RequireLogin {
+        <<component>>
+        +children: ReactNode
+    }
+    class client["api/client.ts"] {
+        <<module>>
+        +api~T~(path: string, options: RequestOptions) Promise~T~
+        -send(path: string, options: RequestOptions) Promise~Response~
+    }
+    class ApiError {
+        +status: number
+        +code: string
+        +retryAfterSeconds: number | undefined
+    }
+    class session["api/session.ts"] {
+        <<module>>
+        -accessToken: string | null
+        -expiresAt: number
+        -session: Session
+        +startSession() Promise~void~
+        +refreshSession() Promise~ApiError | null~
+        +getAccessToken() string | null
+        +useSession() Session
+        +useCurrentUser() Me | null
+        +setUser(user: Me) void
+        +markSuspended() void
+        +logOut() Promise~void~
+    }
+    class live["api/live.ts"] {
+        <<module>>
+        -socket: WebSocket | null
+        -phase: string
+        -listeners: Set~LiveListener~
+        +listen(listener: LiveListener) function
+        +useLive(listener: LiveListener) void
+        -connect() Promise~void~
+        -closed(code: number) void
+    }
+    class LiveListener {
+        <<interface>>
+        +frame(frame: LiveFrame) void
+        +resync() void
+    }
+    class profileData["features/profile/data.ts"] {
+        <<module>>
+        +paths: object
+        +useResource~T~(path: string) Loaded~T~
+        +usePaged~P, T~(pathFor: function, itemsOf: function) Paged~T, P~
+        +useMe() Me | null
+        +failureText(error: unknown, generic: string) string
+    }
+    class CinemaPage {
+        <<component>>
+        -lobby: Loaded~LobbyDto~
+        -own: boolean
+        -changed(text: string) void
+    }
+    class PhotoEditor {
+        <<component>>
+        +username: string
+        +version: string | null
+        +onChanged() void
+        +showToast(text: string) void
+        -choose(file: File) void
+        -send(photo: Blob) Promise~void~
+        -remove() Promise~void~
+    }
+    class AboutDialog {
+        <<component>>
+        +name: string
+        +bio: string
+        +onSaved() void
+        -submit(event: FormEvent) Promise~void~
+    }
+    class FavoritesDialog {
+        <<component>>
+        +initial: FilmCard[]
+        +onSaved() void
+        -films: FilmCard[]
+        -save() Promise~void~
+    }
+    class Bell {
+        <<component>>
+        -rows: NotificationView[] | null
+        -open: boolean
+    }
+    router "1" --> "0..*" RequireLogin : wraps protected pages
+    router "1" --> "1" CinemaPage : u/username
+    router "1" --> "1" Bell : header of Layout
+    RequireLogin ..> session : useSession
+    CinemaPage "1" *-- "0..1" PhotoEditor : own cinema
+    CinemaPage "1" *-- "0..1" AboutDialog : own cinema
+    CinemaPage "1" *-- "0..1" FavoritesDialog : own cinema
+    CinemaPage ..> profileData : useResource, useMe
+    profileData ..> client
+    PhotoEditor ..> client : PUT or DELETE photo
+    AboutDialog ..> client : PUT about
+    FavoritesDialog ..> client : PUT favorites
+    client ..> session : token, refresh on 401
+    client ..> ApiError : throws
+    live ..> session : signed in only
+    live "1" o-- "0..*" LiveListener
+    Bell ..> live : useLive
+```
+
+The browser loads `main.tsx`, which calls `startSession()` (refresh cookie) and serves `appRoutes`: every page sits inside `SuspendedGate` and `Layout`, and protected pages inside `RequireLogin`, which sends guests to `/login?next=…`. Screens call the server only through `api()`: it adds the in-memory access token, refreshes once on `401` (single-flight across tabs) and turns every error body into one `ApiError`. `live.ts` keeps the one WebSocket: it opens while the user is signed in and a screen listens, gets a ticket, and asks listeners to `resync` after each reconnect. Each feature folder exports its routes; its components take generated `Schemas['…']` types from `@solaris/api-types` (`LobbyDto`, `Me`). A `404` loads as `hidden`, so private and missing look alike.
 
 #### 3.1.2 CMP-02 — Mobile client
 
@@ -158,7 +270,193 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class ProfileService {
+        -db: PgPool
+        -events: EventBus
+        -identity: IdentityService
+        -verification: VerificationService
+        -catalog: CatalogService
+        -screen: Arc~dyn TextScreen~
+        -photos: Arc~dyn PhotoStore~
+        -write_limit: KeyedLimit
+        -photo_limit: KeyedLimit
+        +with_photo_store(photos: Arc~dyn PhotoStore~) ProfileService
+        +check_write_limit(user: UserId)
+        +log_film(user: UserId, entry: LogFilm) Uuid
+        +edit_entry(user: UserId, id: Uuid, change: EntryChange)
+        +delete_entry(user: UserId, id: Uuid)
+        +write_review(user: UserId, entry: Uuid, text: str, spoiler: bool)
+        +delete_review(user: UserId, entry: Uuid)
+        +rate(user: UserId, film: FilmId, stars: f32)
+        +add_to_watchlist(user: UserId, film: FilmId)
+        +film_state(user: UserId, film: FilmId) FilmState
+        +set_favorites(user: UserId, films: FilmId[])
+        +set_about(user: UserId, display_name: str, bio: Option~str~) About
+        +set_photo(user: UserId, upload: u8[]) String
+        +create_list(user: UserId, texts: ListTexts) Uuid
+        +add_to_list(user: UserId, list: Uuid, film: FilmId)
+        +lobby(viewer: Option~Actor~, username: str) Lobby
+        +visible_diary(viewer: Option~Actor~, username: str, year: Option~i32~, month: Option~u32~, page: u32) Page~DiaryItem~
+        +visible_shelves(viewer: Option~Actor~, username: str, sort: ShelfSort, year: Option~i32~, page: u32) Page~ShelfFilm~
+        +visible_list(viewer: Option~Actor~, list: Uuid, page: u32) ListView
+        +visible_stats(viewer: Option~Actor~, username: str, year: i32) YearStats
+        +film_reviews(viewer: Option~Actor~, film: FilmId, page: u32) FilmReviews
+        +ratings_of(users: UserId[]) HashMap~UserId, HashMap~FilmId, f32~~
+        +watched_films(users: UserId[]) HashMap~UserId, HashSet~FilmId~~
+        +watchers(films: FilmId[]) Vec~(UserId, FilmId)~
+        +review_source() ReviewSource
+        +list_source() ListSource
+        +about_source() AboutSource
+        +sweep_photos() usize
+    }
+    class LogFilm {
+        +film: FilmId
+        +watched_on: String
+        +rating: Option~f32~
+        +rewatch: bool
+    }
+    class DiaryEntry {
+        +id: Uuid
+        +film: FilmId
+        +watched_on: String
+        +rating: Option~f32~
+        +rewatch: bool
+        +review: Option~Review~
+    }
+    class Review {
+        +id: Uuid
+        +text: String
+        +spoiler: bool
+    }
+    class Stars {
+        -0: u8
+        ~new(stars: f32) Stars$
+        ~half_stars() i16
+    }
+    class FilmState {
+        +rating: Option~f32~
+        +on_watchlist: bool
+        +logged: bool
+    }
+    class Lobby {
+        +user: UserId
+        +username: String
+        +display_name: Option~String~
+        +bio: Option~String~
+        +favorites: Vec~FilmCard~
+        +photo_version: Option~String~
+        +verified: bool
+    }
+    class About {
+        +display_name: String
+        +bio: Option~String~
+    }
+    class ListView {
+        +id: Uuid
+        +owner: UserId
+        +title: String
+        +description: Option~String~
+        +films: Page~FilmCard~
+    }
+    class YearStats {
+        +year: i32
+        +films: u32
+        +viewings: u32
+        +minutes: i64
+        +per_month: u32[12]
+        +ratings: u32[10]
+        +genres: Vec~GenreCount~
+        +directors: Vec~DirectorCount~
+    }
+    class FilmReviews {
+        +average_rating: Option~f32~
+        +rating_count: i64
+        +reviews: Page~FilmReview~
+    }
+    class TextScreen {
+        <<trait>>
+        +screen(author: UserId, target: ProfileText, text: str)
+    }
+    class ProfileText {
+        <<enumeration>>
+        Profile(UserId)
+        Review(Uuid)
+        List(Uuid)
+    }
+    class PhotoStore {
+        <<trait>>
+        +put(key: str, content_type: str, bytes: Bytes)
+        +get(key: str) Option~Bytes~
+        +delete(key: str)
+        +keys_older_than(age: Duration) Vec~String~
+    }
+    class ReviewSource {
+        -db: PgPool
+        -policy: AccessPolicy
+        +snapshot(viewer: Actor, id: Uuid) (UserId, String)
+        +remove(id: Uuid)
+    }
+    class store {
+        <<module>>
+        ~insert_entry(db, id: Uuid, user: UserId, film: FilmId, watched_on: str, half_stars: Option~i16~, rewatch: bool)
+        ~upsert_rating(db, user: UserId, film: FilmId, half_stars: i16)
+        ~newer_rated_viewing_exists(db, id: Uuid) bool
+        ~remove_from_watchlist(db, user: UserId, film: FilmId)
+        ~upsert_review(db, id: Uuid, entry: Uuid, text: str, spoiler: bool) bool
+    }
+    class ContentSource {
+        <<trait>>
+    }
+    class RatingsSource {
+        <<trait>>
+    }
+    class ReleaseWatchers {
+        <<trait>>
+    }
+    class StatsSource {
+        <<trait>>
+    }
+    class ModerationTextScreen
+    class ProfileReviewSource
+    class ProfileRatingsSource
+    class WatchlistReleaseWatchers
+    class ProfileCounts
+    class S3PhotoStore
+    class MemoryPhotoStore
+    class ListSource
+    class AboutSource
+    class IdentityService
+    class CatalogService
+
+    ProfileService "1" --> "1" TextScreen : screen
+    ProfileService "1" --> "1" PhotoStore : photos
+    ProfileService "1" --> "1" IdentityService : AccessPolicy, usernames
+    ProfileService "1" --> "1" CatalogService : summaries
+    ProfileService ..> store : SQL, profile schema
+    ProfileService ..> Stars : validates ratings
+    ProfileService ..> LogFilm
+    ProfileService ..> ReviewSource : creates
+    ProfileService ..> ListSource : creates
+    ProfileService ..> AboutSource : creates
+    DiaryEntry "1" *-- "0..1" Review
+    TextScreen ..> ProfileText
+    ModerationTextScreen ..|> TextScreen
+    S3PhotoStore ..|> PhotoStore
+    MemoryPhotoStore ..|> PhotoStore
+    ProfileReviewSource "1" --> "1" ReviewSource
+    ProfileReviewSource ..|> ContentSource
+    ListSource ..> ContentSource : adapted like reviews
+    AboutSource ..> ContentSource : adapted like reviews
+    ProfileRatingsSource ..|> RatingsSource
+    ProfileRatingsSource --> ProfileService
+    WatchlistReleaseWatchers ..|> ReleaseWatchers
+    WatchlistReleaseWatchers --> ProfileService
+    ProfileCounts ..|> StatsSource
+```
+
+Operations return `Result<T, AppError>`; the diagram shows `T` and a selection of the 40 operations. `ProfileService` is the crate's only door: every write route calls `check_write_limit` first (60 a minute), and reads of another user's data pass identity's `AccessPolicy` (`Scope::Profile`, `Diary`, `Reviews`, `Lists`, `Stats`); hidden data is `NotFound`. `Stars` keeps 0.5–5 stars as half stars, so ratings compare without rounding. Profile and moderation share a layer, so profile declares the `TextScreen` port, which `ModerationTextScreen` (`services/api/src/adapters.rs`) implements; reviews, list texts and display name with bio pass it before they are stored. Files go to a `PhotoStore`: `S3PhotoStore` (Supabase Storage) in production, `MemoryPhotoStore` otherwise. Other crates' ports are implemented by adapters over profile: `ContentSource` (moderation, through `ReviewSource`, `ListSource`, `AboutSource`), `RatingsSource` (recommender), `ReleaseWatchers` (notification); `ProfileCounts` gives admin statistics. Rating changes publish `RatingLogged`.
 
 #### 3.1.10 CMP-10 — Moderation
 
@@ -262,13 +560,162 @@ Structure for every use case subsection (template 3.2.2):
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-07.1 |
+| **Use case name** | Build my cinema profile |
+| **Related Project Plan task(s)** | T-07 / WBS-7.1, WBS-7.2, WBS-7.3 |
+| **Related functional requirement(s)** | FR-07.1–FR-07.4, FR-07.6, FR-07.7, FR-07.9 |
+| **Actor(s)** | UT-02 — Registered user |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-09 Profile, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation (`TextScreen`), CMP-07 Catalog; photo storage (Supabase Storage) |
+| **Pre-condition(s)** | The user is logged in. |
+| **Post-condition(s)** | The texts, photo, favorites and lists are stored; visitors see the cinema as privacy allows. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Registered user
+    participant UI as Client (W-PROFILE-05)
+    participant H as API host: profile router
+    participant P as ProfileService
+    participant A as AccessPolicy
+    participant M as ModerationService (TextScreen)
+    participant C as CatalogService
+    participant S as PhotoStore (Supabase Storage)
+    participant DB as profile schema
+
+    U->>UI: open my cinema
+    UI->>H: GET /api/profiles/{username}
+    H->>P: lobby(actor, username)
+    P->>A: ensure_can_view(viewer, owner, Scope::Profile)
+    P->>DB: favorites, photo_of, about_of
+    P->>C: summaries(favorites)
+    P-->>UI: 200 LobbyDto
+    UI-->>U: lobby with the owner's controls
+    U->>UI: edit name and bio
+    UI->>H: PUT /api/profiles/me/about {display_name, bio}
+    H->>P: check_write_limit, set_about(user, name, bio)
+    P->>P: about_texts (1–50, ≤300, one line)
+    P->>M: screen(user, ProfileText::Profile(user), text)
+    alt E1: invalid or blocked text
+        M-->>P: Validation(reason)
+        P-->>UI: 422, nothing stored
+        UI-->>U: reason, texts kept in the dialog
+    else allowed or flagged
+        P->>DB: set_about
+        P-->>UI: 200 AboutDto
+    end
+    U->>UI: choose a photo
+    UI->>UI: photoProblem(file), crop, cropToBlob (512 px)
+    UI->>H: PUT /api/profiles/me/photo (image bytes)
+    H->>P: check_write_limit, set_photo(user, bytes)
+    P->>P: photo_limit.check, check_photo (type by bytes, metadata removed)
+    alt E1: invalid photo or 11th upload in an hour
+        P-->>UI: 422 / 429, the old photo stays
+    else valid
+        P->>S: put(key, content_type, bytes)
+        P->>DB: replace_photo, then the old file is deleted
+        P-->>UI: 200 PhotoSaved {photo_version}
+    end
+    U->>UI: choose favorites
+    opt A1: four favorites already
+        UI-->>U: "Your four are full. Remove one to add another."
+    end
+    UI->>H: PUT /api/profiles/me/favorites {films}
+    H->>P: set_favorites(user, films)
+    P->>P: check_favorites (≤4, no film twice)
+    P->>DB: replace_favorites
+    P-->>UI: 204
+    U->>UI: create a list
+    UI->>H: POST /api/lists {title, description}
+    H->>P: create_list(user, texts)
+    P->>M: screen(user, ProfileText::List(id), texts)
+    P->>DB: count_lists < 100, insert_list
+    P-->>UI: 201 CreatedList
+    UI->>H: GET /api/profiles/{username} (reload)
+    UI-->>U: lobby and shelves
+```
+
+**Main success flow:** The client loads the lobby; on the user's own cinema it shows the owner's controls. Each change is one call, counted by `check_write_limit` (60 writes a minute). Texts pass length checks, then moderation's `screen`, before anything is stored. The browser checks, crops and compresses the photo; the server checks its bytes again, strips metadata, stores the file, then names it in `profile.photos`. After a save the client reloads the lobby.
+
+**Alternative / exception flows:** A1: with four favorites the dialog refuses a fifth until one is removed; the server answers `422` to five films or a film twice, `404` to an unknown film. E1: a bad or blocked name, bio or list text answers `422` with the reason and stores nothing; a photo over 5 MB, of another type, animated or over 4096 px answers `422`, an eleventh upload in an hour `429`; the old photo stays.
 
 #### 3.2.9 UC-08.1 — Log and review a film
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-08.1 |
+| **Use case name** | Log and review a film |
+| **Related Project Plan task(s)** | T-08 / WBS-8.1, WBS-8.2, WBS-8.3 |
+| **Related functional requirement(s)** | FR-08.1–FR-08.4, FR-08.6, FR-08.9 |
+| **Actor(s)** | UT-02 — Registered user |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile, CMP-10 Moderation, CMP-11 Recommender |
+| **Pre-condition(s)** | The user is logged in. |
+| **Post-condition(s)** | The entry is in the diary, the film is off the watchlist, and the review, if written, is stored with the entry. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Registered user
+    participant UI as Client (W-DIARY-01, W-DIARY-02)
+    participant H as API host: profile router
+    participant C as CatalogService
+    participant P as ProfileService
+    participant DB as profile schema
+    participant T as TextScreen (ModerationTextScreen)
+    participant M as ModerationService
+    participant R as RecommenderService
+
+    U->>UI: "Log", search a title
+    UI->>H: GET /api/films?q=
+    H->>C: search_films(query)
+    C-->>UI: film cards
+    UI->>H: GET /api/profiles/me/films/{film_id}
+    H->>P: film_state(user, film)
+    P-->>UI: FilmState, "Rewatch" preset if logged before
+    U->>UI: date, stars (A1: none), Save
+    UI->>H: POST /api/diary {film_id, watched_on, rating, rewatch}
+    H->>P: check_write_limit(user), log_film(user, LogFilm)
+    P->>P: Stars::new(rating)
+    P->>DB: begin, date_not_after_tomorrow(watched_on)
+    alt E1: future or invalid date, bad rating
+        P-->>UI: 422 validation, nothing stored
+    else valid
+        P->>DB: insert_entry (film_id references catalog.films)
+        alt film not in the catalogue
+            DB-->>P: foreign key violation
+            P-->>UI: 404, transaction rolled back
+        else film exists
+            P->>DB: upsert_rating unless newer_rated_viewing_exists
+            P->>DB: remove_from_watchlist, commit
+            P--)R: RatingLogged, only if the current rating changed
+            P-->>UI: 201 {id}
+        end
+    end
+    U->>UI: write a review on the entry (A1: skip)
+    UI->>H: PUT /api/diary/{entry_id}/review {text, spoiler}
+    H->>P: check_write_limit(user), write_review(user, entry, text, spoiler)
+    P->>P: review_text: trimmed, 1–5000 characters
+    P->>DB: review_of_entry(user, entry)
+    P->>T: screen(user, ProfileText::Review(id), text)
+    T->>M: screen(author, ContentRef(Review, id), text)
+    alt E1: blocked by the content filter
+        M-->>P: Validation(reason)
+        P-->>UI: 422, nothing stored
+        UI-->>U: the reason
+    else allowed or flagged
+        P->>DB: upsert_review(id, entry, text, spoiler)
+        P-->>UI: 204
+    end
+```
+
+**Main success flow:** The log dialog finds the film through catalog's search; `film_state` presets "Rewatch" for a film logged before. `POST /api/diary` counts the write (60 a minute), then `log_film` runs one transaction: it checks stars and date, stores the entry, makes its rating current unless a newer viewing has one (FR-08.2), and takes the film off the watchlist (FR-08.6). After commit, `RatingLogged` lets the recommender fold the user in. The review dialog sends the text; moderation's filter screens it before `upsert_review` stores it with its spoiler mark (FR-08.3).
+
+**Alternative / exception flows:** A1: rating and review are optional; without a rating no event is published. E1: a date after tomorrow in UTC (so UTC+3 users can log their local today), a malformed date or a bad rating answers `422`, storing nothing; a blocked review answers `422` with the reason. A flagged review is stored and queued for moderators. Unknown film or foreign entry: `404`; review removed by a moderator: `409`; over the limit: `429`.
 
 #### 3.2.10 UC-09.1 — Find a film twin
 
