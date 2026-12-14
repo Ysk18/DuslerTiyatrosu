@@ -54,7 +54,17 @@ async fn main() -> anyhow::Result<()> {
         Err(AppError::Validation(reason)) => bail!("refused: DEMO_PASSWORD is too weak: {reason}"),
         Err(error) => bail!("failed: {error}"),
     };
-    let accounts = staging_demo::seed(&db, &StandInAdmin { id, username }, &password_hash).await?;
-    println!("loaded: {accounts} demo accounts have the new password; their sessions ended");
+    let done = staging_demo::seed(&db, &StandInAdmin { id, username }, &password_hash).await?;
+    println!(
+        "loaded: {} demo accounts have the new password; their sessions ended",
+        done.changed
+    );
+    if !done.staff.is_empty() {
+        println!(
+            "warning: these demo accounts hold a staff role and the shared password, demote them \
+             after the demo: {}",
+            done.staff.join(", ")
+        );
+    }
     Ok(())
 }

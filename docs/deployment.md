@@ -25,7 +25,7 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
                   .env holds the settings and secrets; the database is on Supabase
 ```
 
-- **`api` image:** the server plus `catalog_import` and `grant_admin`; migrations run at
+- **`api` image:** the server plus `catalog_import`, `grant_admin` and `staging_demo_seed`; migrations run at
   startup. Built on distroless (no shell, package manager or system tools), runs as uid 65532,
   port 3000, not published on the host.
 - **`web` image:** Caddy with the built web app and `infra/caddy/Caddyfile`. Caddy gets the
@@ -188,6 +188,7 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
     issue, a PR or an AI tool. On the server, type the password without echo, then run:
 
     ```sh
+    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
     read -rs DEMO_PASSWORD && export DEMO_PASSWORD
     sudo --preserve-env=DEMO_PASSWORD env IMAGE_TAG="${tag:?solaris-api-1 is not running}" sh -c \
       'cd /opt/solaris && docker compose run --rm -e DEMO_PASSWORD api staging_demo_seed <admin email>'
@@ -197,7 +198,11 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
     It refuses unless `SITE_ADDRESS` names staging, so it never runs in production. A film the
     demo ratings use but the catalogue lacks stops the run and changes nothing. To rotate a
     leaked password, run it again with a new one: it changes only the password and ends the demo
-    accounts' sessions.
+    accounts' sessions. A live connection (`/ws`) already open stays until it reconnects; the
+    REST requests stop at once. A demo account given a staff role on staging is rotated too and
+    named in a warning: demote it after the demo. If someone on staging already has one of the
+    31 usernames (for example `deniz` or `demo05`), the run stops with "demo users (010 ...)" and
+    changes nothing: rename or delete that account first.
 
 11. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.

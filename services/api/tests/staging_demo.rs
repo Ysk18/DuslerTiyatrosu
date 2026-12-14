@@ -1,7 +1,7 @@
 //! The staging demo accounts (WBS-17.4, issue #228): `staging_demo::seed` loads the 31 demo
 //! users with the operator's password, no seeded staff account, and the real Admin in the seeded
-//! decisions. A rerun changes only the password and ends the demo sessions; a film missing from
-//! the catalogue leaves nothing behind.
+//! decisions. A rerun changes only the password and ends the demo sessions, promoted demo
+//! accounts included; a film missing from the catalogue leaves nothing behind.
 
 mod common;
 
@@ -83,7 +83,8 @@ async fn the_demo_accounts_get_the_operators_password_and_no_staff_account(db: P
         .await
         .unwrap();
 
-    assert_eq!(loaded, 31);
+    assert_eq!(loaded.changed, 31);
+    assert!(loaded.staff.is_empty());
     let staff: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM identity.users
           WHERE email IN ('admin@solaris.test', 'moderator@solaris.test') OR username IN ('admin', 'moderator')",
@@ -162,7 +163,8 @@ async fn a_rerun_changes_the_password_and_ends_the_demo_sessions(db: PgPool) {
         .await
         .unwrap();
 
-    assert_eq!(loaded, 31);
+    assert_eq!(loaded.changed, 31);
+    assert!(loaded.staff.is_empty());
     assert!(log_in(&app, "ada@solaris.test", FIRST).await.is_err());
     log_in(&app, "ada@solaris.test", SECOND).await.unwrap();
     let live: i64 = sqlx::query_scalar(
@@ -177,6 +179,31 @@ async fn a_rerun_changes_the_password_and_ends_the_demo_sessions(db: PgPool) {
     log_in(&app, "boss@solaris.test", common::PASSWORD)
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_demo_account_promoted_on_staging_is_rotated_and_named(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    load_films(&db).await;
+    let boss = admin(&app).await;
+    staging_demo::seed(&db, &boss, &hash(&db, FIRST).await)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE identity.users SET role = 'moderator' WHERE id = $1")
+        .bind(id(ADA))
+        .execute(&db)
+        .await
+        .unwrap();
+    log_in(&app, "ada@solaris.test", FIRST).await.unwrap();
+
+    let loaded = staging_demo::seed(&db, &boss, &hash(&db, SECOND).await)
+        .await
+        .unwrap();
+
+    assert_eq!(loaded.changed, 31);
+    assert_eq!(loaded.staff, ["ada"]);
+    assert!(log_in(&app, "ada@solaris.test", FIRST).await.is_err());
+    log_in(&app, "ada@solaris.test", SECOND).await.unwrap();
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

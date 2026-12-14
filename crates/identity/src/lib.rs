@@ -35,7 +35,7 @@ pub use google::{
     HttpGoogleKeys,
 };
 pub use http::{ApiDoc, admin_router, router, verification::router as verification_router};
-pub use operator::{GrantAdmin, Operator};
+pub use operator::{DemoPasswords, GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
 pub use relationships::RelationshipLookup;

@@ -85,19 +85,30 @@ impl Operator {
 
     /// Gives the demo accounts `users` the password behind `password_hash` (from
     /// [`Self::demo_password_hash`]) and ends their sessions, inside the caller's transaction, so
-    /// a new password also locks out whoever logged in with a leaked one. Staff accounts are
-    /// never changed. Returns how many accounts got the password.
+    /// a new password also locks out whoever logged in with a leaked one. A demo account promoted
+    /// on staging gets the password too (a leaked password must stay rotatable); such accounts
+    /// are named in [`DemoPasswords::staff`] so the operator can demote them.
     pub async fn set_demo_passwords(
         conn: &mut PgConnection,
         users: &[UserId],
         password_hash: &str,
-    ) -> Result<u64, AppError> {
+    ) -> Result<DemoPasswords, AppError> {
         let ids: Vec<uuid::Uuid> = users.iter().map(|user| user.0).collect();
         let now = time::OffsetDateTime::now_utc();
         let changed = users::set_demo_password_hash(&mut *conn, &ids, password_hash, now).await?;
         for id in &ids {
             sessions::revoke_all(&mut *conn, *id, "operator_password_reset", now, None).await?;
         }
-        Ok(changed)
+        let staff = users::staff_usernames(&mut *conn, &ids).await?;
+        Ok(DemoPasswords { changed, staff })
     }
+}
+
+/// What [`Operator::set_demo_passwords`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemoPasswords {
+    /// How many accounts got the password.
+    pub changed: u64,
+    /// Usernames of the demo accounts that hold a staff role (Moderator or Admin), sorted.
+    pub staff: Vec<String>,
 }

@@ -10,10 +10,12 @@
 //! Everything runs in one transaction: the demo accounts never exist with the seed's public
 //! password, and a failed run leaves nothing behind. The seed's inserts skip rows that exist, so a
 //! rerun changes only the password, which also ends the accounts' sessions (rotating a leaked
-//! password: one rerun with a new `DEMO_PASSWORD`).
+//! password: one rerun with a new `DEMO_PASSWORD`). A demo account promoted on staging is rotated
+//! too and named in the result, so the operator can demote it; an open live connection (`/ws`)
+//! lasts until it reconnects, since this process cannot reach the server's hub.
 
 use anyhow::{Context, bail};
-use identity::Operator;
+use identity::{DemoPasswords, Operator};
 use kernel::UserId;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -41,8 +43,12 @@ pub struct StandInAdmin {
 }
 
 /// Loads the demo accounts with `password_hash` (from [`Operator::demo_password_hash`]) and
-/// returns how many accounts have it.
-pub async fn seed(db: &PgPool, admin: &StandInAdmin, password_hash: &str) -> anyhow::Result<u64> {
+/// returns how many accounts have it, naming those that now hold a staff role on staging.
+pub async fn seed(
+    db: &PgPool,
+    admin: &StandInAdmin,
+    password_hash: &str,
+) -> anyhow::Result<DemoPasswords> {
     let users = without_staff(USERS)?;
     let accounts: Vec<UserId> = account_ids(&users)
         .into_iter()
@@ -74,15 +80,16 @@ pub async fn seed(db: &PgPool, admin: &StandInAdmin, password_hash: &str) -> any
                 format!("demo {name}: is every demo film in the catalogue (catalog_import)?")
             })?;
     }
-    let changed = Operator::set_demo_passwords(&mut tx, &accounts, password_hash).await?;
-    if changed != accounts.len() as u64 {
+    let done = Operator::set_demo_passwords(&mut tx, &accounts, password_hash).await?;
+    if done.changed != accounts.len() as u64 {
         bail!(
-            "{changed} of {} demo accounts got the password: an id is taken by another account",
+            "{} of {} demo accounts got the password: a demo account is missing",
+            done.changed,
             accounts.len()
         );
     }
     tx.commit().await?;
-    Ok(changed)
+    Ok(done)
 }
 
 /// `010` without the rows of the seeded Admin and Moderator.
