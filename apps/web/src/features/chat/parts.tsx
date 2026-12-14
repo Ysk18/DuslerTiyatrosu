@@ -27,12 +27,13 @@ export function UserName({ user }: { user: ChatUser }) {
   );
 }
 
-/** The unread counter of a room or a tab. */
-export function Unread({ count }: { count: number }) {
+/** The unread counter of a room or a tab; `testId` names it for the acceptance tests. */
+export function Unread({ count, testId }: { count: number; testId?: string }) {
   if (count <= 0) return null;
   return (
     <span
       aria-label={`${count} unread`}
+      data-testid={testId}
       className="min-w-5 rounded-full bg-rose-600 px-1.5 text-center text-xs font-bold text-white"
     >
       {count > 99 ? '99+' : count}

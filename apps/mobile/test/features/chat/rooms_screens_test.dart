@@ -82,6 +82,8 @@ void main() {
         return page(request);
       });
       expect(find.text('3'), findsWidgets);
+      final badge = '${ScreenIds.rooms}.room.$roomId.unread';
+      expect(byId(badge), findsOneWidget);
 
       unread = 0;
       await tester.tap(byId('${ScreenIds.rooms}.room.$roomId'));
@@ -95,6 +97,7 @@ void main() {
         hasLength(2),
       );
       expect(find.text('3'), findsNothing);
+      expect(byId(badge), findsNothing);
     });
 
     testWidgets('no rooms yet leads to Discover', (tester) async {

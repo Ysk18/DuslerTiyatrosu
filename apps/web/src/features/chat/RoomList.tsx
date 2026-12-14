@@ -93,7 +93,7 @@ export default function RoomList({ rooms, openId, tab, onTab }: Props) {
                     </span>
                     <span className="text-xs text-neutral-400">{kindLabel(room.kind)}</span>
                   </span>
-                  <Unread count={room.unread} />
+                  <Unread count={room.unread} testId={`W-CHAT-07.room-${room.id}.unread`} />
                 </Link>
               </li>
             ))}
