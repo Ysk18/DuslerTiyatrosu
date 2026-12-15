@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import Dialog from '../identity/Dialog.tsx';
+import { ApiError } from '../../api/errors.ts';
+import { useCombobox } from './combobox.ts';
 import { tmdbImage } from './data.ts';
 import { roleOf, searchPeople, useTypedSearch } from './people.ts';
 import { TmdbAttribution } from './parts.tsx';
@@ -28,6 +30,8 @@ function filmsPath(params: URLSearchParams, page: number): string {
 type Results =
   | { status: 'loading' }
   | { status: 'error' }
+  /** The server refused the filters (422): trying again cannot help. */
+  | { status: 'invalid' }
   | { status: 'ok'; films: FilmCard[]; people: PersonCard[]; page: number; hasMore: boolean };
 
 /**
@@ -63,8 +67,10 @@ export default function SearchPage() {
           },
         }),
       )
-      .catch(() => {
-        if (!signal.aborted) setResults({ key, state: { status: 'error' } });
+      .catch((failure: unknown) => {
+        if (signal.aborted) return;
+        const refused = failure instanceof ApiError && failure.code === 'validation';
+        setResults({ key, state: { status: refused ? 'invalid' : 'error' } });
       });
     return () => controller.abort();
   }, [firstPage, q, key]);
@@ -122,17 +128,26 @@ export default function SearchPage() {
             Loading…
           </p>
         )}
+        {state.status === 'invalid' && (
+          <section className="space-y-3">
+            <h2 className="text-xl font-bold">These filters cannot be used.</h2>
+            {filtered && <ClearFilters clear={clearFilters} />}
+          </section>
+        )}
         {state.status === 'error' && (
           <section className="space-y-3">
             <h2 className="text-xl font-bold">Couldn’t load results</h2>
             <p className="text-neutral-400">Check your connection and try again.</p>
-            <button
-              type="button"
-              onClick={() => setAttempt((n) => n + 1)}
-              className="rounded-md bg-rose-700 px-4 py-2 font-semibold hover:bg-rose-600"
-            >
-              Try again
-            </button>
+            <div className="flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => setAttempt((n) => n + 1)}
+                className="rounded-md bg-rose-700 px-4 py-2 font-semibold hover:bg-rose-600"
+              >
+                Try again
+              </button>
+              {filtered && <ClearFilters clear={clearFilters} />}
+            </div>
           </section>
         )}
         {state.status === 'ok' && (
@@ -142,13 +157,7 @@ export default function SearchPage() {
               filtered ? (
                 <section data-testid="W-SEARCH-02.no-film-matches" className="space-y-3">
                   <h2 className="text-xl font-bold">No films match</h2>
-                  <button
-                    type="button"
-                    onClick={clearFilters}
-                    className="font-semibold text-rose-400 underline underline-offset-4"
-                  >
-                    Clear filters
-                  </button>
+                  <ClearFilters clear={clearFilters} />
                 </section>
               ) : (
                 state.people.length === 0 && (
@@ -184,6 +193,18 @@ export default function SearchPage() {
         <TmdbAttribution screenId="W-SEARCH-02" />
       </div>
     </div>
+  );
+}
+
+function ClearFilters({ clear }: { clear: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={clear}
+      className="font-semibold text-rose-400 underline underline-offset-4"
+    >
+      Clear filters
+    </button>
   );
 }
 
@@ -479,30 +500,47 @@ function Filters({ params, update, genres, names }: FiltersProps) {
   );
 }
 
+/** The years the API takes: `FILTER_YEARS` in `crates/catalog/src/domain.rs`. */
+const FIRST_YEAR = 1870;
+const LAST_YEAR = 2100;
+
+/** What is wrong with a typed range; `null` for a good one. An empty field is no limit. */
+function yearsError(from: string, to: string): string | null {
+  const good = (year: string) =>
+    year === '' || (/^\d{4}$/.test(year) && +year >= FIRST_YEAR && +year <= LAST_YEAR);
+  if (!good(from) || !good(to)) return `Enter years between ${FIRST_YEAR} and ${LAST_YEAR}.`;
+  return from !== '' && to !== '' && +from > +to ? 'From must not be after To.' : null;
+}
+
 /**
  * The release year range. Typed years count on "Apply years", on Enter and when the focus leaves
- * the fields, so closing the filter dialog does not lose them.
+ * the fields, so closing the filter dialog does not lose them. A range that cannot be is refused
+ * here and not sent.
  */
 function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
   const id = useId();
   const active = { from: params.get('year_from') ?? '', to: params.get('year_to') ?? '' };
   const [from, setFrom] = useState(active.from);
   const [to, setTo] = useState(active.to);
+  const [error, setError] = useState<string | null>(null);
   // The fields follow the address: a removed chip, "Clear all", or Back.
   const [seen, setSeen] = useState(active);
   if (seen.from !== active.from || seen.to !== active.to) {
     setSeen(active);
     setFrom(active.from);
     setTo(active.to);
+    setError(null);
   }
 
   function apply() {
-    const valid = (year: string) => (/^\d{4}$/.test(year) ? year : '');
-    if (valid(from) === active.from && valid(to) === active.to) return;
+    const typed = { from: from.trim(), to: to.trim() };
+    const wrong = yearsError(typed.from, typed.to);
+    setError(wrong);
+    if (wrong || (typed.from === active.from && typed.to === active.to)) return;
     update((p) => {
       for (const [key, value] of [
-        ['year_from', valid(from)],
-        ['year_to', valid(to)],
+        ['year_from', typed.from],
+        ['year_to', typed.to],
       ] as const) {
         if (value) p.set(key, value);
         else p.delete(key);
@@ -535,6 +573,8 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
           placeholder="From"
           value={from}
           onChange={(e) => setFrom(e.target.value)}
+          aria-invalid={error !== null}
+          aria-describedby={error ? `${id}-error` : undefined}
           className={input}
         />
         <span aria-hidden="true">–</span>
@@ -548,9 +588,16 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
           placeholder="To"
           value={to}
           onChange={(e) => setTo(e.target.value)}
+          aria-invalid={error !== null}
+          aria-describedby={error ? `${id}-error` : undefined}
           className={input}
         />
       </div>
+      {error && (
+        <p id={`${id}-error`} role="alert" className="text-sm text-red-400">
+          {error}
+        </p>
+      )}
       <button
         type="submit"
         className="rounded-md border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800"
@@ -604,6 +651,8 @@ function PersonFilter({
   const chosen = params.get(role);
   const [text, setText] = useState('');
   const found = useTypedSearch(text, searchPeople);
+  const list = useCombobox();
+  const picked = useRef(false);
 
   if (chosen) {
     return (
@@ -612,6 +661,11 @@ function PersonFilter({
         <button
           type="button"
           aria-label={`Remove ${role} ${name}`}
+          ref={(chip) => {
+            // The field just picked from is gone: the focus goes on to its chip.
+            if (chip && picked.current) chip.focus();
+            picked.current = false;
+          }}
           onClick={() => update((p) => p.delete(role))}
           className="rounded-full border border-rose-400 bg-rose-950 px-3 py-1 text-sm text-rose-200"
         >
@@ -621,7 +675,17 @@ function PersonFilter({
     );
   }
 
-  const people = found.status === 'ok' ? found.data : [];
+  const people = found.status === 'ok' ? found.data.slice(0, 8) : [];
+  const open = list.open && found.status === 'ok';
+
+  function pick(person: PersonCard) {
+    picked.current = true;
+    knownNames.set(String(person.id), person.name);
+    setText('');
+    list.close();
+    update((next) => next.set(role, String(person.id)));
+  }
+
   return (
     <div className="relative space-y-2">
       <label
@@ -634,32 +698,52 @@ function PersonFilter({
         id={inputId}
         type="search"
         role="combobox"
-        aria-expanded={people.length > 0}
+        aria-expanded={open}
         aria-controls={listId}
+        aria-autocomplete="list"
+        aria-activedescendant={
+          open && list.active >= 0 && list.active < people.length
+            ? `${listId}-${list.active}`
+            : undefined
+        }
         placeholder={`Search ${role}s`}
         value={text}
         maxLength={100}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value);
+          list.show();
+        }}
+        onFocus={list.show}
+        onBlur={list.close}
+        onKeyDown={(event) => list.onKey(event, people.length, (n) => pick(people[n]))}
         className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm focus:border-rose-400 focus:outline-none"
       />
-      {people.length > 0 && (
+      {open && people.length === 0 && (
+        <p role="status" className="text-sm text-neutral-400">
+          Nobody found for “{text.trim()}”
+        </p>
+      )}
+      {open && people.length > 0 && (
         <ul
           id={listId}
           role="listbox"
           aria-label={`${label} suggestions`}
           className="absolute z-10 w-full rounded-md border border-neutral-700 bg-neutral-900 py-1"
         >
-          {people.slice(0, 8).map((p) => (
+          {people.map((p, n) => (
             <li
               key={p.id}
+              id={`${listId}-${n}`}
               role="option"
-              aria-selected={false}
-              onClick={() => {
-                knownNames.set(String(p.id), p.name);
-                setText('');
-                update((next) => next.set(role, String(p.id)));
+              aria-selected={n === list.active}
+              onMouseDown={(event) => {
+                // Before the field loses the focus and closes the list.
+                event.preventDefault();
+                pick(p);
               }}
-              className="flex cursor-pointer justify-between gap-2 px-3 py-2 text-sm hover:bg-neutral-800"
+              className={`flex cursor-pointer justify-between gap-2 px-3 py-2 text-sm ${
+                n === list.active ? 'bg-neutral-800' : 'hover:bg-neutral-800'
+              }`}
             >
               <span>{p.name}</span>
               <span className="text-xs text-neutral-400">{roleOf(p)}</span>

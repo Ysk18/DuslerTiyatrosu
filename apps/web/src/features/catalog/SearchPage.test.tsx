@@ -317,6 +317,7 @@ test('a director is picked with the keyboard, and the list closes', async () => 
   await user.click(field);
   await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
   expect(router.state.location.search).toBe('?director=5');
+  expect(screen.getByRole('button', { name: 'Remove director Celine Dion' })).toHaveFocus();
 });
 
 test('a person nobody is called says so', async () => {
