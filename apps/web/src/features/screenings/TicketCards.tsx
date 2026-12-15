@@ -41,7 +41,8 @@ export default function TicketCards({ className = '' }: { className?: string }) 
 
   return (
     <section aria-labelledby="tickets-heading" className={`flex flex-col gap-3.5 ${className}`}>
-      <h2 id="tickets-heading" className="text-2xl leading-7 lg:text-[22px]">
+      {/* The phone frame shows the tickets without a title; the rail has one. */}
+      <h2 id="tickets-heading" className="text-[22px] leading-7 max-lg:sr-only">
         Your tickets
       </h2>
       <ul aria-label="Your tickets" className="flex flex-col gap-2.5">
