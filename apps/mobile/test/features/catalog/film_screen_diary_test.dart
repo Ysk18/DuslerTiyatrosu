@@ -269,6 +269,7 @@ void main() {
     await _pump(tester, api);
 
     expect(find.text('Nothing here'), findsOneWidget);
-    expect(api.calls, ['GET /api/films/$_filmId']);
+    // The account is read for its country (FR-05.10).
+    expect(api.calls, ['GET /api/auth/me', 'GET /api/films/$_filmId']);
   });
 }

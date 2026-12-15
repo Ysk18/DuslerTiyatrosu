@@ -2,25 +2,9 @@ import type { Schemas } from '@solaris/api-types';
 import { useCallback, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { setUser, useCurrentUser } from '../../api/session.ts';
+import { COUNTRIES, DEFAULT_COUNTRY } from './countries.ts';
 import { copy } from './rules.ts';
 import Toast from './Toast.tsx';
-
-/**
- * The countries "Where to watch" supports: `SUPPORTED_COUNTRIES` in
- * `crates/identity/src/domain.rs` (#86). Turkey first, as the default; then by name. Names are
- * written here, not taken from `Intl`, which now says "Türkiye" where the design says "Turkey".
- */
-const COUNTRIES: [code: string, name: string][] = [
-  ['TR', 'Turkey'],
-  ['FR', 'France'],
-  ['DE', 'Germany'],
-  ['IT', 'Italy'],
-  ['NL', 'Netherlands'],
-  ['ES', 'Spain'],
-  ['GB', 'United Kingdom'],
-  ['US', 'United States'],
-];
-const DEFAULT_COUNTRY = 'TR';
 
 /**
  * W-SETTINGS-01 · Region: the country of "Where to watch" (FR-05.10), saved as soon as it is

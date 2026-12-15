@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import { me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
@@ -55,6 +55,7 @@ const REVIEWS_PAGE: Schemas['FilmReviewsDto'] = {
   has_more: false,
 };
 
+beforeEach(() => signOutLocally());
 afterEach(() => signOutLocally());
 
 function open() {

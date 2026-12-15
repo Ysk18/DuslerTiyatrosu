@@ -1,9 +1,10 @@
 import type { Schemas } from '@solaris/api-types';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setUser, signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 
 const PAST_LIVES: Schemas['FilmPageDto'] = {
@@ -49,6 +50,10 @@ function stubApi(answers: Record<string, unknown>) {
   vi.stubGlobal('fetch', fetchMock);
   return fetchMock;
 }
+
+// A guest, unless the test signs in: the page waits until the session is known.
+beforeEach(() => signOutLocally());
+afterEach(() => signOutLocally());
 
 function open(path: string) {
   const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
@@ -114,7 +119,7 @@ test('"Where to watch" lists the platforms, each opening a search in a new tab (
 
   const where = await screen.findByRole('region', { name: 'Where to watch' });
   expect(within(where).getByText('Turkey')).toBeInTheDocument();
-  const links = within(where).getAllByRole('link');
+  const links = within(within(where).getByRole('list')).getAllByRole('link');
   // In the order the API gives them.
   expect(links.map((link) => link.textContent)).toEqual(['Prime Video', 'Netflix']);
   const netflix = within(where).getByRole('link', { name: 'Netflix, search opens in a new tab' });
@@ -122,6 +127,53 @@ test('"Where to watch" lists the platforms, each opening a search in a new tab (
   expect(netflix).toHaveAttribute('target', '_blank');
   expect(netflix).toHaveAttribute('rel', 'noopener noreferrer');
   expect(within(where).getByText('Where to watch data by JustWatch')).toBeInTheDocument();
+});
+
+const member = (country: string): Schemas['Me'] => ({
+  id: '0190e6c0-0000-7000-8000-000000000001',
+  email: 'deniz@solaris.test',
+  username: 'deniz',
+  role: 'user',
+  country,
+  created_at: '2026-11-01T00:00:00Z',
+  google_linked: false,
+  has_password: true,
+  passkey_count: 0,
+});
+
+test('"Where to watch" follows the member\'s country and offers to change it (FR-05.10)', async () => {
+  signIn('token', member('DE'));
+  const fetchMock = stubApi({
+    '/api/films/666277?country=DE': PAST_LIVES,
+    '/api/films/666277?country=FR': PAST_LIVES,
+  });
+
+  open('/film/666277');
+
+  const where = await screen.findByRole('region', { name: 'Where to watch' });
+  expect(within(where).getByText('Germany')).toBeInTheDocument();
+  expect(within(where).getByRole('link', { name: 'Change country' })).toHaveAttribute(
+    'href',
+    '/settings/region',
+  );
+
+  act(() => setUser(member('FR')));
+
+  expect(await screen.findByText('France')).toBeInTheDocument();
+  expect(fetchMock).toHaveBeenCalledWith('/api/films/666277?country=FR', expect.anything());
+});
+
+test('a guest sees Turkey and can log in to change it (FR-05.10)', async () => {
+  stubApi({ '/api/films/666277': PAST_LIVES });
+
+  open('/film/666277');
+
+  const where = await screen.findByRole('region', { name: 'Where to watch' });
+  expect(within(where).getByText('Turkey')).toBeInTheDocument();
+  expect(within(where).getByRole('link', { name: 'Log in to change' })).toHaveAttribute(
+    'href',
+    '/login?next=%2Ffilm%2F666277',
+  );
 });
 
 test('"Where to watch" is hidden when the film is on none of the platforms (FR-05.11)', async () => {
