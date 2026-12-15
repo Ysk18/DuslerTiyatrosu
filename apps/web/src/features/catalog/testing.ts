@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { vi } from 'vitest';
+import { forgetKept } from './kept.ts';
 
 export function card(id: number, title: string, year: number, genres: string[] = []) {
   return {
@@ -32,6 +33,7 @@ export const GENRES: Schemas['GenreDto'][] = [
  * anything else as JSON. Any other path answers `404 not_found`. Returns the mock, whose calls are the requested paths.
  */
 export function stubApi(answers: Record<string, unknown>) {
+  forgetKept();
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
     const answer = answers[path];
