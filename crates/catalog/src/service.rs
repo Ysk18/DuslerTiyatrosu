@@ -275,18 +275,18 @@ impl CatalogService {
 
     /// The film page with "Where to watch" for `country` (FR-05.3, FR-05.7, FR-05.11). Missing
     /// details are fetched from TMDB on the first opening (FR-05.14); when that is not possible
-    /// right now the page has `details: None` instead of an error (NFR-21).
+    /// right now the page has `details: None` instead of an error (NFR-21), and a fetch that
+    /// failed is not repeated for a while ([`jobs::ImportError::retry_minutes`], SR-11).
     pub async fn film_page(
         &self,
         film: FilmId,
         country: Option<&str>,
     ) -> Result<FilmPage, AppError> {
         let country = domain::country(country)?;
-        let (exists, has_details) = store::film_state(&self.db, film.0).await?;
-        if !exists {
-            return Err(AppError::NotFound);
-        }
-        if !has_details {
+        let needs_details = store::film_needs_details(&self.db, film.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if needs_details {
             // On failure the page is shown without details (NFR-21).
             self.fetch_film_details(film).await;
         }
@@ -331,7 +331,7 @@ impl CatalogService {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        if !row.6 && self.fetch_person_details(person).await {
+        if row.6 && self.fetch_person_details(person).await {
             row = store::person(&self.db, person.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
@@ -386,17 +386,21 @@ impl CatalogService {
             return false;
         };
         let fetch = jobs::import_details(&self.db, tmdb, film.0, false);
-        match tokio::time::timeout(self.on_demand.timeout, fetch).await {
-            Ok(Ok(_)) => true,
+        let wait = match tokio::time::timeout(self.on_demand.timeout, fetch).await {
+            Ok(Ok(_)) => return true,
             Ok(Err(error)) => {
                 tracing::warn!(film = film.0, %error, "film details could not be fetched");
-                false
+                error.retry_minutes()
             }
             Err(_) => {
                 tracing::warn!(film = film.0, "film details fetch timed out");
-                false
+                domain::RETRY_FAILED_FETCH_MINUTES
             }
+        };
+        if let Err(error) = store::film_retry_after(&self.db, film.0, wait).await {
+            tracing::error!(film = film.0, %error, "failed fetch not recorded");
         }
+        false
     }
 
     /// Fetches and stores a person's biography and dates. `true` when they are stored now.
@@ -418,17 +422,21 @@ impl CatalogService {
             .await?;
             Ok::<(), jobs::ImportError>(())
         };
-        match tokio::time::timeout(self.on_demand.timeout, fetch).await {
-            Ok(Ok(())) => true,
+        let wait = match tokio::time::timeout(self.on_demand.timeout, fetch).await {
+            Ok(Ok(())) => return true,
             Ok(Err(error)) => {
                 tracing::warn!(person = person.0, %error, "person details could not be fetched");
-                false
+                error.retry_minutes()
             }
             Err(_) => {
                 tracing::warn!(person = person.0, "person details fetch timed out");
-                false
+                domain::RETRY_FAILED_FETCH_MINUTES
             }
+        };
+        if let Err(error) = store::person_retry_after(&self.db, person.0, wait).await {
+            tracing::error!(person = person.0, %error, "failed fetch not recorded");
         }
+        false
     }
 }
 

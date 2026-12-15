@@ -72,7 +72,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography),
   for ids already in the catalogue, cut off after `OnDemandFetch::timeout` and limited to
   `OnDemandFetch::per_minute` for all users together (SEC-CAT-01). When they fail the page
-  shows what is stored, never an error.
+  shows what is stored, never an error, and does not repeat the fetch before
+  `details_retry_at` (films and people): 10 minutes later, or a day later when TMDB does not
+  know the id.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
 

@@ -707,6 +707,12 @@ impl Default for OnDemandFetch {
     }
 }
 
+/// After a failed on-demand fetch the page does not ask TMDB again for this long (SR-11). Short,
+/// so pages fill soon after an outage.
+pub const RETRY_FAILED_FETCH_MINUTES: i32 = 10;
+/// The same after TMDB answered that it does not know the film or person: a day.
+pub const RETRY_UNKNOWN_MINUTES: i32 = 24 * 60;
+
 /// A fixed one-minute window: `(window start, fetches started in it)`. Returns the new state
 /// and whether one more fetch may start at `now`.
 pub fn take_fetch(

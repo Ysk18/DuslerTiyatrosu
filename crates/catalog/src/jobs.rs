@@ -236,6 +236,16 @@ pub struct CleanupReport {
     pub kept_as_catalogue: u64,
 }
 
+impl ImportError {
+    /// How long a page waits before it repeats an on-demand fetch that failed with this error.
+    pub(crate) fn retry_minutes(&self) -> i32 {
+        match self {
+            Self::Tmdb(error) if error.is_not_found() => domain::RETRY_UNKNOWN_MINUTES,
+            _ => domain::RETRY_FAILED_FETCH_MINUTES,
+        }
+    }
+}
+
 /// What one run of the details clean-up deleted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EvictionReport {
