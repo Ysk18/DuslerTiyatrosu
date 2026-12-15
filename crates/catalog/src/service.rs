@@ -119,6 +119,15 @@ impl CatalogService {
         })
     }
 
+    /// The genres that "Coming Soon" has films for on `today`, by name: its genre chips (FR-06.4).
+    pub async fn upcoming_genres(&self, today: time::Date) -> Result<Vec<Genre>, AppError> {
+        Ok(store::upcoming_genres(&self.db, today)
+            .await?
+            .into_iter()
+            .map(|(id, name)| Genre { id, name })
+            .collect())
+    }
+
     /// Runs the upcoming sync (WBS-6.1, [`jobs::upcoming_sync`]) when TMDB is configured and
     /// no run succeeded in the last [`domain::UPCOMING_SYNC_EVERY_HOURS`] hours. Checked every
     /// hour, so a run missed by a restart or a TMDB outage is retried within the hour. `today`

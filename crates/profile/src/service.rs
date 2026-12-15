@@ -371,6 +371,26 @@ impl ProfileService {
         Ok(watched)
     }
 
+    /// Those of `films` that `user` watched (rated or logged), for the marks on a person's
+    /// filmography. The user's own data, so no privacy check applies.
+    ///
+    /// - `Validation`: more than [`domain::MAX_WATCHED_FILMS`] films.
+    pub async fn watched_among(
+        &self,
+        user: UserId,
+        films: &[FilmId],
+    ) -> Result<Vec<FilmId>, AppError> {
+        if films.len() > domain::MAX_WATCHED_FILMS {
+            return Err(AppError::Validation(format!(
+                "Ask about at most {} films.",
+                domain::MAX_WATCHED_FILMS
+            )));
+        }
+        store::watched_among(&self.db, user, films)
+            .await
+            .map_err(AppError::internal)
+    }
+
     /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
     /// place.
     ///

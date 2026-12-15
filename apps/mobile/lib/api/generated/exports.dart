@@ -166,6 +166,7 @@ export 'profile/models/review_dto.dart';
 export 'profile/models/review_request.dart';
 export 'profile/models/shelf_film_dto.dart';
 export 'profile/models/shelves_page_dto.dart';
+export 'profile/models/watched_films_dto.dart';
 export 'profile/models/watchlist_page_dto.dart';
 export 'profile/models/year_stats_dto.dart';
 export 'profile/profile_client.dart';

@@ -132,14 +132,14 @@ async fn each_filter_and_a_combination_keep_only_matching_films(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
 
-    // Every selected genre must be present.
+    // Any selected genre is enough (the design's "any of").
     assert_eq!(
-        titles(&service, &[("genre", "18"), ("genre", "878")]).await,
-        ["Interstellar"]
+        titles(&service, &[("genre", "80"), ("genre", "878")]).await,
+        ["Interstellar", "Inception", "The Dark Knight"]
     );
     assert_eq!(
-        titles(&service, &[("genre", "28,878")]).await,
-        ["Inception"]
+        titles(&service, &[("genre", "28,80")]).await,
+        ["Inception", "The Dark Knight"]
     );
     // A single year and a range.
     assert_eq!(

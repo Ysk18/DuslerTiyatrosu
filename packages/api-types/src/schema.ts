@@ -1560,6 +1560,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/me/watched': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Which of the given films the caller watched (rated or logged), for the marks on a person's
+     *     filmography.
+     */
+    get: operations['watched_films'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}': {
     parameters: {
       query?: never;
@@ -1783,6 +1803,23 @@ export interface paths {
      *     (FR-06.2–FR-06.5).
      */
     get: operations['upcoming'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/releases/upcoming/genres': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The genres "Coming Soon" has films for, by name (FR-06.4). */
+    get: operations['upcoming_genres'];
     put?: never;
     post?: never;
     delete?: never;
@@ -4252,6 +4289,10 @@ export interface components {
     /** @description A vote on one candidate (V1). */
     VoteInput: {
       yes: boolean;
+    };
+    WatchedFilmsDto: {
+      /** @description The films asked about that the caller rated or logged. */
+      films: number[];
     };
     WatchlistPageDto: {
       /** @description Most recently added first. */
@@ -8847,6 +8888,43 @@ export interface operations {
       };
     };
   };
+  watched_films: {
+    parameters: {
+      query?: {
+        /** @description TMDB movie ids, comma-separated (`27205,157336`), 1 to 600. */
+        films?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The watched ones */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WatchedFilmsDto'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no film ids, a bad one, or too many */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   lobby: {
     parameters: {
       query?: never;
@@ -9408,6 +9486,26 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  upcoming_genres: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Genres */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GenreDto'][];
+        };
       };
     };
   };

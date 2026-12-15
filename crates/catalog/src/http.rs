@@ -21,7 +21,15 @@ use crate::{
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
 #[derive(utoipa::OpenApi)]
 #[openapi(
-    paths(search_films, search_people, film, person, genres, upcoming),
+    paths(
+        search_films,
+        search_people,
+        film,
+        person,
+        genres,
+        upcoming,
+        upcoming_genres
+    ),
     components(schemas(
         FilmCardDto,
         FilmCardsDto,
@@ -51,6 +59,7 @@ pub fn router(service: CatalogService) -> Router {
         .route("/people/{id}", get(person))
         .route("/genres", get(genres))
         .route("/releases/upcoming", get(upcoming))
+        .route("/releases/upcoming/genres", get(upcoming_genres))
         .with_state(service)
 }
 
@@ -159,6 +168,20 @@ pub(crate) async fn person(
 ) -> Result<Json<PersonPageDto>, AppError> {
     let id = domain::parse_id(&id).ok_or(AppError::NotFound)?;
     Ok(Json(service.person_page(PersonId(id)).await?.into()))
+}
+
+/// The genres "Coming Soon" has films for, by name (FR-06.4).
+#[utoipa::path(
+    get,
+    path = "/api/releases/upcoming/genres",
+    tag = "catalog",
+    responses((status = 200, description = "Genres", body = Vec<GenreDto>))
+)]
+pub(crate) async fn upcoming_genres(
+    State(service): State<CatalogService>,
+) -> Result<Json<Vec<GenreDto>>, AppError> {
+    let genres = service.upcoming_genres(jobs::today_in_istanbul()).await?;
+    Ok(Json(genres.into_iter().map(Into::into).collect()))
 }
 
 /// Every genre, by name (FR-05.6).

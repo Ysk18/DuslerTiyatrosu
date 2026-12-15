@@ -4318,6 +4318,47 @@
         ]
       }
     },
+    "/api/profiles/me/watched": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "Which of the given films the caller watched (rated or logged), for the marks on a person's\nfilmography.",
+        "operationId": "watched_films",
+        "parameters": [
+          {
+            "name": "films",
+            "in": "query",
+            "description": "TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The watched ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchedFilmsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: no film ids, a bad one, or too many"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/profiles/{username}": {
       "get": {
         "tags": ["profile"],
@@ -4926,6 +4967,28 @@
           },
           "422": {
             "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/releases/upcoming/genres": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The genres \"Coming Soon\" has films for, by name (FR-06.4).",
+        "operationId": "upcoming_genres",
+        "responses": {
+          "200": {
+            "description": "Genres",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GenreDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -10608,6 +10671,20 @@
         "properties": {
           "yes": {
             "type": "boolean"
+          }
+        }
+      },
+      "WatchedFilmsDto": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The films asked about that the caller rated or logged."
           }
         }
       },

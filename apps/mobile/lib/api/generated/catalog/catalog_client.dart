@@ -209,4 +209,27 @@ class CatalogClient {
     );
     return models.UpcomingFilmsDto.fromJson(response.data as Map<String, Object?>);
   }
+
+  /// The genres "Coming Soon" has films for, by name (FR-06.4).
+  Future<List<models.GenreDto>> upcomingGenres({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/releases/upcoming/genres",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.GenreDto.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
 }
