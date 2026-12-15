@@ -958,15 +958,43 @@ pub async fn genres(db: &PgPool) -> sqlx::Result<Vec<(i32, String)>> {
         .await
 }
 
-/// `(the film is in the catalogue, its details are stored)`
-pub async fn film_state(db: &PgPool, film: i64) -> sqlx::Result<(bool, bool)> {
-    sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM catalog.films WHERE id = $1),
-                EXISTS (SELECT 1 FROM catalog.film_details WHERE film_id = $1)",
+/// `None`: the film is not in the catalogue. Otherwise whether its page should fetch the details
+/// now: none are stored, and no failed fetch is waiting for its next try.
+pub async fn film_needs_details(db: &PgPool, film: i64) -> sqlx::Result<Option<bool>> {
+    sqlx::query_scalar(
+        "SELECT (f.details_retry_at IS NULL OR f.details_retry_at <= now())
+                AND NOT EXISTS (SELECT 1 FROM catalog.film_details d WHERE d.film_id = f.id)
+         FROM catalog.films f WHERE f.id = $1",
     )
     .bind(film)
-    .fetch_one(db)
+    .fetch_optional(db)
     .await
+}
+
+/// After a failed fetch: the film's page does not ask TMDB again for `minutes`.
+pub async fn film_retry_after(db: &PgPool, film: i64, minutes: i32) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE catalog.films SET details_retry_at = now() + make_interval(mins => $2)
+         WHERE id = $1",
+    )
+    .bind(film)
+    .bind(minutes)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// After a failed fetch: the person's page does not ask TMDB again for `minutes`.
+pub async fn person_retry_after(db: &PgPool, person: i64, minutes: i32) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE catalog.people SET details_retry_at = now() + make_interval(mins => $2)
+         WHERE id = $1",
+    )
+    .bind(person)
+    .bind(minutes)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 /// `(overview, backdrop_path)` of a film with stored details.
@@ -1031,7 +1059,7 @@ pub async fn touch_film_view(db: &PgPool, film: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// `(id, name, biography, profile_path, birthday, deathday, details fetched)`; dates as
+/// `(id, name, biography, profile_path, birthday, deathday, fetch the details now)`; dates as
 /// `YYYY-MM-DD`.
 pub type PersonPageRow = (
     i64,
@@ -1047,7 +1075,8 @@ pub async fn person(db: &PgPool, id: i64) -> sqlx::Result<Option<PersonPageRow>>
     sqlx::query_as(
         "SELECT id, name, biography, profile_path,
                 to_char(birthday, 'YYYY-MM-DD'), to_char(deathday, 'YYYY-MM-DD'),
-                details_fetched_at IS NOT NULL
+                details_fetched_at IS NULL
+                AND (details_retry_at IS NULL OR details_retry_at <= now())
          FROM catalog.people WHERE id = $1",
     )
     .bind(id)
