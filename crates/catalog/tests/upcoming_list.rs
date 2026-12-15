@@ -104,6 +104,27 @@ async fn lists_films_from_today_on_nearest_first(db: PgPool) {
     assert!(!films.has_more);
 }
 
+/// The screens group the list by month: in each one the films with a Turkish date come first,
+/// so the many worldwide releases do not bury them.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn turkish_dates_come_first_within_a_month(db: PgPool) {
+    listed(&db, 1, "2026-12-01", None, 99.0, "{}").await;
+    listed(&db, 2, "2026-12-01", Some("2026-12-25"), 1.0, "{}").await;
+    listed(&db, 3, "2026-12-01", Some("2026-12-11"), 1.0, "{}").await;
+    listed(&db, 4, "2026-12-02", None, 50.0, "{}").await;
+    // The next month stays after all of December.
+    listed(&db, 5, "2027-01-08", Some("2027-01-08"), 99.0, "{}").await;
+    // A year later, the same month is its own group.
+    listed(&db, 6, "2027-12-03", Some("2027-12-03"), 99.0, "{}").await;
+
+    let films = CatalogService::new(db)
+        .upcoming(&pairs(&[]), today())
+        .await
+        .unwrap();
+
+    assert_eq!(ids(&films), [3, 2, 1, 4, 5, 6].map(FilmId));
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_tracked_film_off_the_list_is_not_shown(db: PgPool) {
     listed(&db, 1, "2026-12-01", None, 10.0, "{}").await;
