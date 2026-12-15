@@ -62,6 +62,11 @@ export default function Layout() {
           className="sticky top-0 z-10 flex min-h-14 items-center gap-1 bg-surface-0 px-4 lg:h-16 lg:gap-3 lg:border-b lg:border-surface-2 lg:px-6"
         >
           {pushed && <BackButton />}
+          {pushed && pathname === '/coming-soon' && (
+            <p className="truncate font-display text-[22px] font-extrabold uppercase lg:hidden">
+              Coming soon
+            </p>
+          )}
           {title && (
             <p className="font-display text-[26px] font-extrabold uppercase lg:hidden">{title}</p>
           )}

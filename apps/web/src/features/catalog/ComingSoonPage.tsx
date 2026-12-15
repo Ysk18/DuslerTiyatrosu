@@ -1,13 +1,16 @@
 import type { Schemas } from '@solaris/api-types';
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import Icon from '../../design/Icon.tsx';
+import PosterArt from '../../design/PosterArt.tsx';
+import { buttonClass, chipClass } from '../../design/styles.ts';
 import { api } from '../../api/client.ts';
-import { useSession } from '../../api/session.ts';
+import { useCurrentUser, useSession } from '../../api/session.ts';
 import { failureText, paths, useToast } from '../profile/data.ts';
 import { Toast } from '../profile/parts.tsx';
 import { calendarDate, parseId, tmdbImage } from './data.ts';
 import { useKeep, useKept } from './kept.ts';
-import { LoadFailed, Loading, TmdbAttribution } from './parts.tsx';
+import { LoadFailed, Loading, Message, TmdbAttribution } from './parts.tsx';
 
 type Film = Schemas['UpcomingFilmDto'];
 type Genre = Schemas['GenreDto'];
@@ -51,6 +54,7 @@ function byMonth(films: Film[]): Month[] {
  * watchlist bookmark (FR-06.6, below).
  */
 export default function ComingSoonPage() {
+  const member = useCurrentUser() !== null;
   const [params, setParams] = useSearchParams();
   const genre = parseId(params.get('genre') ?? undefined);
   const firstPage = upcomingPath(genre, 1);
@@ -142,11 +146,16 @@ export default function ComingSoonPage() {
   const [bookmark, toast] = useBookmarks(films);
 
   return (
-    <div data-testid="W-SOON-01" className="space-y-6 py-8">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-3xl font-black uppercase">Coming soon</h1>
-          <p className="text-neutral-400">Turkish release dates, nearest first</p>
+    <div data-testid="W-SOON-01" className="flex flex-1 flex-col gap-[18px] pt-3 pb-6 lg:py-7">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex min-w-[200px] flex-1 flex-col gap-1">
+          {/* On a phone the app bar of a member has the title. */}
+          <h1
+            className={`text-4xl leading-none font-black lg:text-5xl ${member ? 'max-lg:sr-only' : ''}`}
+          >
+            Coming soon
+          </h1>
+          <p className="text-sm text-secondary">Turkish release dates, nearest first</p>
         </div>
         <ViewSwitch view={view} setView={setView} />
       </div>
@@ -285,13 +294,17 @@ function Bookmark({
       aria-pressed={mark.guest ? undefined : on}
       disabled={!mark.guest && mark.busy}
       onClick={press}
-      className={`flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-rose-400 ${
-        on
-          ? 'bg-rose-700 text-neutral-50'
-          : 'bg-neutral-950/85 text-neutral-100 hover:bg-neutral-800'
+      className={`grid shrink-0 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text ${
+        placement === 'row' ? 'size-12' : 'size-11'
+      } ${
+        placement === 'row'
+          ? `hover:bg-surface-3 ${on ? 'bg-accent-container' : 'bg-surface-2'}`
+          : on
+            ? 'bg-accent-fill text-accent-on-fill'
+            : 'bg-surface-0/85 hover:bg-surface-2'
       } ${
         placement === 'poster'
-          ? `absolute top-2 right-2 ${
+          ? `absolute top-1.5 right-1.5 ${
               on
                 ? ''
                 : 'opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100'
@@ -299,17 +312,7 @@ function Bookmark({
           : ''
       }`}
     >
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 24 24"
-        className="size-5"
-        fill={on ? 'currentColor' : 'none'}
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinejoin="round"
-      >
-        <path d="M6 3h12v18l-6-4-6 4z" />
-      </svg>
+      <Icon name={on ? 'bookmark-fill' : 'bookmark'} className="size-[22px]" />
     </button>
   );
 }
@@ -326,14 +329,14 @@ function ViewSwitch({
   setView: (view: 'wall' | 'list') => void;
 }) {
   return (
-    <fieldset className="flex rounded-md border border-neutral-700 p-0.5 text-sm">
+    <fieldset className="flex overflow-hidden rounded-full border border-outline-strong">
       <legend className="sr-only">View</legend>
       {(['wall', 'list'] as const).map((option) => (
         <label
           key={option}
           data-testid={`W-SOON-01.view-${option}`}
-          className={`cursor-pointer rounded px-3 py-1 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-rose-400 ${
-            view === option ? 'bg-rose-950 text-neutral-100' : 'text-neutral-300'
+          className={`flex h-10 cursor-pointer items-center gap-1.5 px-3.5 text-[13px] font-semibold -outline-offset-2 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-text ${
+            view === option ? 'bg-accent-container' : 'text-secondary hover:bg-surface-2'
           }`}
         >
           <input
@@ -344,6 +347,7 @@ function ViewSwitch({
             onChange={() => setView(option)}
             className="sr-only"
           />
+          <Icon name={option === 'wall' ? 'view_module' : 'view_agenda'} className="size-[18px]" />
           {option === 'wall' ? 'Wall' : 'List'}
         </label>
       ))}
@@ -366,7 +370,7 @@ function GenreChips({
     <div
       role="group"
       aria-label="Genre"
-      className="flex gap-2 overflow-x-auto pr-10 pb-2 max-md:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)] md:flex-wrap md:overflow-visible md:pr-0"
+      className="-m-1 no-scrollbar flex gap-2 overflow-x-auto p-1 pr-10 max-md:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)] md:flex-wrap md:overflow-visible md:pr-1"
     >
       {chips.map((chip) => {
         const on = chip.id === selected;
@@ -377,12 +381,9 @@ function GenreChips({
             data-testid={`W-SOON-01.genre-${chip.id ?? 'all'}`}
             aria-pressed={on}
             onClick={() => choose(chip.id)}
-            className={`shrink-0 rounded-full border px-3 py-1 text-sm ${
-              on
-                ? 'border-rose-400 bg-rose-950 text-rose-200'
-                : 'border-neutral-700 hover:bg-neutral-800'
-            }`}
+            className={`${chipClass(on)} h-10 shrink-0 cursor-pointer gap-1`}
           >
+            {on && <Icon name="check" className="-ml-1 size-4" />}
             {chip.name}
           </button>
         );
@@ -403,17 +404,19 @@ function MonthGroup({
   const id = `month-${month.title.replace(/\s+/g, '-').toLowerCase()}`;
   const count = month.films.length === 1 ? '1 film' : `${month.films.length} films`;
   return (
-    <section aria-labelledby={id} className="space-y-3">
-      <div className="flex items-baseline gap-3 border-b border-neutral-800 pb-2">
-        <h2 id={id} className="text-xl font-bold">
+    <section aria-labelledby={id} className="flex flex-col gap-3.5 pt-1.5">
+      <div className="flex items-center gap-3.5">
+        <h2
+          id={id}
+          className="rounded-[6px] border-3 border-dotted border-warning-text px-3.5 py-1.5 text-[26px] leading-8 font-black tracking-[.06em]"
+        >
           {month.title}
         </h2>
-        <span className="font-mono text-xs tracking-widest text-neutral-400 uppercase">
-          {count}
-        </span>
+        <span aria-hidden="true" className="h-px flex-1 bg-surface-3" />
+        <span className="font-mono text-[11px] font-medium text-tertiary uppercase">{count}</span>
       </div>
       {view === 'wall' ? (
-        <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
+        <ul className="grid grid-cols-2 gap-x-4 gap-y-[22px] sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
           {month.films.map((film) => (
             <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
               <WallCard film={film} bookmark={bookmark} />
@@ -421,7 +424,7 @@ function MonthGroup({
           ))}
         </ul>
       ) : (
-        <ul className="divide-y divide-neutral-800">
+        <ul className="flex flex-col">
           {month.films.map((film) => (
             <li key={film.id} data-testid={`W-SOON-01.film-${film.id}`}>
               <ListRow film={film} bookmark={bookmark} />
@@ -433,68 +436,60 @@ function MonthGroup({
   );
 }
 
-/** The marquee date on a poster: weekday and day, in the poster's corner. */
-function DateTile({ film }: { film: Film }) {
+/** The marquee date in the poster's corner: "20 Nov". */
+function DateBadge({ film }: { film: Film }) {
   const date = calendarDate(film.release_date);
   if (!date) return null;
   return (
-    <span
-      aria-hidden="true"
-      className={`absolute top-2 left-2 flex flex-col items-center rounded bg-neutral-950/85 px-2 py-1 font-mono leading-tight ${
-        film.turkish_date ? 'border border-rose-400' : 'border border-dashed border-neutral-500'
-      }`}
-    >
-      <span className="text-[10px] tracking-widest text-neutral-300 uppercase">{date.weekday}</span>
-      <span className="text-lg font-bold">{date.day}</span>
-      <span className="text-[10px] tracking-widest text-neutral-300 uppercase">{date.month}</span>
-    </span>
+    <>
+      <span className="absolute inset-x-0 top-0 h-[88px] rounded-t-[6px] bg-gradient-to-b from-surface-0/85 to-transparent" />
+      <span
+        aria-hidden="true"
+        className="absolute top-2.5 left-2.5 rounded-xs border-2 border-dotted border-warning-text bg-surface-0 px-2.5 py-[3px] font-display text-[22px] leading-6 font-black tracking-[.04em] uppercase"
+      >
+        {`${date.day} ${date.month}`}
+      </span>
+    </>
   );
 }
 
-function DateLine({ film }: { film: Film }) {
-  const date = calendarDate(film.release_date);
+/** Says that the date is the world's, not Turkey's (FR-06.3). */
+function Worldwide({ film }: { film: Film }) {
+  if (film.turkish_date) return null;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-neutral-300">
-      <span>{date?.full ?? film.release_date}</span>
-      {!film.turkish_date && (
-        <span
-          data-testid={`W-SOON-01.film-${film.id}.worldwide`}
-          className="rounded border border-neutral-600 px-1 font-mono text-[10px] tracking-widest text-neutral-300 uppercase"
-        >
-          Worldwide date
-        </span>
-      )}
+    <span
+      data-testid={`W-SOON-01.film-${film.id}.worldwide`}
+      className="inline-flex h-5 shrink-0 items-center rounded-xs border border-outline-strong px-1.5 font-mono text-[10px] font-semibold whitespace-nowrap text-primary uppercase"
+    >
+      Worldwide date
     </span>
   );
 }
 
 function WallCard({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
-  const poster = tmdbImage(film.poster_path, 'w342');
   // The bookmark sits over the poster but outside the link, so pressing it stays on this page.
   // With a mouse it shows on hover or focus, and always once the film is on the watchlist; on
   // touch screens it is always there (design: W-SOON-01.wall-desktop, .phone-always-visible).
   return (
     <div className="group/card relative">
-      <Link to={`/film/${film.id}`} className="group block space-y-1">
+      <Link
+        to={`/film/${film.id}`}
+        className="group flex flex-col gap-1.5 rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+      >
         <span className="relative block">
-          {poster ? (
-            <img
-              src={poster}
-              alt=""
-              className="aspect-[2/3] w-full rounded-md object-cover group-hover:opacity-80"
-            />
-          ) : (
-            <span className="flex aspect-[2/3] w-full items-center justify-center rounded-md border border-neutral-700 bg-neutral-900 p-2 text-center text-sm font-bold text-neutral-300">
-              {film.title}
-            </span>
-          )}
-          <DateTile film={film} />
+          <PosterArt src={tmdbImage(film.poster_path, 'w342')} title={film.title} />
+          <DateBadge film={film} />
         </span>
-        <span className="line-clamp-2 block font-semibold group-hover:underline">{film.title}</span>
+        <span className="line-clamp-2 text-[15px] leading-[19px] font-semibold group-hover:underline">
+          {film.title}
+        </span>
         {film.genres.length > 0 && (
-          <span className="block text-sm text-neutral-400">{film.genres.join(', ')}</span>
+          <span className="text-xs text-secondary">{film.genres.join(', ')}</span>
         )}
-        <DateLine film={film} />
+        <span className="flex flex-wrap items-center gap-1.5 text-xs text-secondary">
+          <span>{calendarDate(film.release_date)?.full ?? film.release_date}</span>
+          <Worldwide film={film} />
+        </span>
       </Link>
       {bookmark(film, 'poster')}
     </div>
@@ -502,21 +497,40 @@ function WallCard({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
 }
 
 function ListRow({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
-  const poster = tmdbImage(film.poster_path, 'w185');
+  const date = calendarDate(film.release_date);
   return (
-    <div className="flex items-center gap-4">
-      <Link to={`/film/${film.id}`} className="group flex min-w-0 flex-1 items-center gap-4 py-3">
-        {poster ? (
-          <img src={poster} alt="" className="aspect-[2/3] w-14 shrink-0 rounded object-cover" />
-        ) : (
-          <span className="aspect-[2/3] w-14 shrink-0 rounded border border-neutral-700 bg-neutral-900" />
-        )}
-        <span className="min-w-0 space-y-1">
-          <span className="block font-semibold group-hover:underline">{film.title}</span>
-          {film.genres.length > 0 && (
-            <span className="block text-sm text-neutral-400">{film.genres.join(', ')}</span>
-          )}
-          <DateLine film={film} />
+    <div className="flex min-h-24 items-center gap-4 border-b border-surface-2">
+      <Link
+        to={`/film/${film.id}`}
+        className="group flex min-w-0 flex-1 items-center gap-3 rounded-s py-2 focus-visible:outline-2 focus-visible:outline-accent-text sm:gap-4"
+      >
+        <span className="flex w-10 shrink-0 flex-col items-center leading-none sm:w-16">
+          <span
+            aria-hidden="true"
+            className="font-mono text-[11px] font-semibold text-secondary uppercase"
+          >
+            {date?.weekday}
+          </span>
+          <span aria-hidden="true" className="font-display text-4xl leading-none font-black">
+            {date?.day}
+          </span>
+        </span>
+        <PosterArt
+          src={tmdbImage(film.poster_path, 'w185')}
+          title={film.title}
+          compact
+          className="w-[52px] shrink-0 rounded-poster"
+        />
+        {/* On a phone the label goes under the genres: beside them it leaves no room. */}
+        <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            <span className="text-[15px] font-semibold group-hover:underline">{film.title}</span>
+            {film.genres.length > 0 && (
+              <span className="text-[13px] text-secondary">{film.genres.join(', ')}</span>
+            )}
+            <span className="sr-only">{date?.full ?? film.release_date}</span>
+          </span>
+          <Worldwide film={film} />
         </span>
       </Link>
       {bookmark(film, 'row')}
@@ -547,27 +561,30 @@ function Footer({
 
   if (wall.moreFailed) {
     return (
-      <div className="flex items-center gap-4">
-        <p className="text-neutral-300">Couldn’t load more films.</p>
-        <button
-          type="button"
-          onClick={loadMore}
-          className="rounded-md bg-rose-700 px-4 py-2 font-semibold hover:bg-rose-600"
-        >
+      <div className="flex flex-col items-center gap-2">
+        <p className="text-sm text-secondary">Couldn’t load more films.</p>
+        <button type="button" onClick={loadMore} className={buttonClass()}>
           Try again
         </button>
       </div>
     );
   }
   if (!wall.hasMore) {
-    return <p className="text-center text-neutral-400">That’s everything announced so far.</p>;
+    return (
+      <div className="flex flex-col items-center gap-1.5 pt-4 pb-8 text-center">
+        <p className="font-mono text-[11px] font-medium tracking-[.12em] text-tertiary uppercase">
+          — End of reel —
+        </p>
+        <p className="text-sm text-secondary">That’s everything announced so far.</p>
+      </div>
+    );
   }
   return (
     <div ref={sentinel} className="flex justify-center">
       <button
         type="button"
         onClick={loadMore}
-        className="rounded-md border border-neutral-700 px-4 py-2 font-semibold hover:bg-neutral-800"
+        className={`${buttonClass('secondary', 'small')} h-11`}
       >
         Load more
       </button>
@@ -578,24 +595,27 @@ function Footer({
 function Empty({ genreName, reset }: { genreName: string | null; reset: () => void }) {
   if (genreName === null) {
     return (
-      <section className="space-y-2 py-12 text-center">
-        <h2 className="text-xl font-bold">Nothing announced yet</h2>
-        <p className="text-neutral-400">New films appear here as their release dates are set.</p>
-      </section>
+      <Message
+        icon="event_busy"
+        title="Nothing announced yet"
+        text="New films appear here as their release dates are set."
+      />
     );
   }
   return (
-    <section className="space-y-3 py-12 text-center">
-      <h2 className="text-xl font-bold">No {genreName.toLowerCase()} coming soon</h2>
-      <p className="text-neutral-400">Nothing in this genre is announced yet.</p>
+    <Message
+      icon="event_busy"
+      title={`No ${genreName.toLowerCase()} coming soon`}
+      text="Nothing in this genre is announced yet."
+    >
       <button
         type="button"
         data-testid="W-SOON-01.show-all"
         onClick={reset}
-        className="font-semibold text-rose-400 underline underline-offset-4"
+        className={buttonClass('secondary')}
       >
         Show all genres
       </button>
-    </section>
+    </Message>
   );
 }
