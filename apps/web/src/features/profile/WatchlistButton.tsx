@@ -12,10 +12,13 @@ import { buttonStyles } from './styles.ts';
 export function WatchlistButton({
   filmId,
   onWatchlist,
+  primary = false,
   onChange,
 }: {
   filmId: number;
   onWatchlist: boolean;
+  /** The page's main action: filled also before the film is on the watchlist. */
+  primary?: boolean;
   onChange: (onWatchlist: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
@@ -45,7 +48,7 @@ export function WatchlistButton({
         aria-pressed={onWatchlist}
         disabled={busy}
         onClick={() => void toggle()}
-        className={onWatchlist ? buttonStyles.primary : buttonStyles.secondary}
+        className={onWatchlist || primary ? buttonStyles.primary : buttonStyles.secondary}
       >
         {onWatchlist ? 'On your watchlist' : 'Add to watchlist'}
       </button>

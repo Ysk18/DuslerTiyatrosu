@@ -48,6 +48,12 @@ class ReleaseDay {
 
   /// `4 Dec 2026`
   String get full => '$day $_short $year';
+
+  /// `Fri 4 Dec 2026`
+  String get fullWithWeekday {
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return '${names[DateTime.utc(year, month, day).weekday - 1]} $full';
+  }
 }
 
 enum _Status { loading, ok, error }

@@ -6,7 +6,7 @@ import Dialog from '../identity/Dialog.tsx';
 import { ApiError } from '../../api/errors.ts';
 import { useCombobox } from './combobox.ts';
 import { tmdbImage } from './data.ts';
-import { roleOf, searchPeople, useTypedSearch } from './people.ts';
+import { roleOf, searchByRole, searchPeople, useTypedSearch } from './people.ts';
 import { TmdbAttribution } from './parts.tsx';
 
 type FilmCard = Schemas['FilmCardDto'];
@@ -650,7 +650,7 @@ function PersonFilter({
   const inputId = useId();
   const chosen = params.get(role);
   const [text, setText] = useState('');
-  const found = useTypedSearch(text, searchPeople);
+  const found = useTypedSearch(text, searchByRole[role]);
   const list = useCombobox();
   const picked = useRef(false);
 
