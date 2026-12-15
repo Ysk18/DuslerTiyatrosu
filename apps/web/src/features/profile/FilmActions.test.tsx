@@ -242,7 +242,7 @@ test('who logged the film is not told to log it, and finds the diary', async () 
   expect(screen.queryByText('Log the film and write the first one.')).not.toBeInTheDocument();
 });
 
-test('a guest sees no rating or lists, and is asked to log in to write a review', async () => {
+test('a guest is asked to log in to write a review, and nothing personal is asked for', async () => {
   const fetchMock = stubApi(answers());
   open();
 
@@ -250,7 +250,35 @@ test('a guest sees no rating or lists, and is asked to log in to write a review'
     await screen.findByRole('link', { name: 'Log in to write the first one' }),
   ).toHaveAttribute('href', '/login?next=%2Ffilm%2F666277');
   expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Add to list' })).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: 'Your film' })).not.toBeInTheDocument();
   expect(requestedPaths(fetchMock)).not.toContain(STATE);
+});
+
+test.each([
+  ['Log this film', 'Log in to log'],
+  ['Rate', 'Log in to rate'],
+  ['Add to watchlist', 'Log in to save films'],
+  ['Add to list', 'Log in to save films'],
+])('a guest who presses "%s" is asked to log in (W-FILM-01)', async (action, title) => {
+  stubApi(answers());
+  const user = userEvent.setup();
+  open();
+
+  const button = await screen.findByRole('button', { name: action });
+  await user.click(button);
+  const prompt = screen.getByRole('dialog', { name: title });
+  expect(
+    within(prompt).getByText('Create a free account to log films, rate them and keep a watchlist.'),
+  ).toBeInTheDocument();
+  expect(within(prompt).getByRole('link', { name: 'Log in' })).toHaveAttribute(
+    'href',
+    '/login?next=%2Ffilm%2F666277',
+  );
+  expect(within(prompt).getByRole('link', { name: 'Create account' })).toHaveAttribute(
+    'href',
+    '/register',
+  );
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(button).toHaveFocus();
 });

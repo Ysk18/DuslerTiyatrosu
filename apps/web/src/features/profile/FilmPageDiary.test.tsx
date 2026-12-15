@@ -75,17 +75,6 @@ test('the film page shows the Solaris average and the reviews, also without TMDB
   expect(within(reviews).getByText('2 ratings')).toBeInTheDocument();
 });
 
-test('a guest sees no "Log this film" and no watchlist button', async () => {
-  const fetchMock = stubApi({ [FILM]: PAST_LIVES, [REVIEWS]: REVIEWS_PAGE });
-
-  open();
-
-  await screen.findByRole('heading', { level: 1, name: 'Past Lives' });
-  expect(screen.queryByRole('button', { name: 'Log this film' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /watchlist/ })).not.toBeInTheDocument();
-  expect(requestedPaths(fetchMock)).not.toContain(STATE);
-});
-
 test('the watchlist button shows the state and adds and removes the film (FR-08.6)', async () => {
   signIn('token');
   const fetchMock = stubApi({

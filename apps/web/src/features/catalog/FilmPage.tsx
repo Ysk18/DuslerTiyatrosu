@@ -5,6 +5,7 @@ import { useCurrentUser, useSession } from '../../api/session.ts';
 import { DEFAULT_COUNTRY, countryName } from '../identity/countries.ts';
 import { loginPath } from '../identity/next.ts';
 import { FilmActions, MyFilmCard } from '../profile/FilmActions.tsx';
+import { GuestFilmActions } from '../profile/GuestFilmActions.tsx';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
 import { useFilmState } from '../profile/filmState.ts';
 import FilmAlsoLikedShelf from '../recommender/FilmAlsoLikedShelf.tsx';
@@ -56,6 +57,7 @@ function Film({ page }: { page: FilmPageDto }) {
   // rating the film's Solaris average: they load again.
   const [logs, setLogs] = useState(0);
   const [ratings, setRatings] = useState(0);
+  const guest = useSession().status === 'anonymous';
   const [state, changeState] = useFilmState(film.id, logs);
 
   return (
@@ -95,13 +97,17 @@ function Film({ page }: { page: FilmPageDto }) {
                 ))}
               </p>
             )}
-            <FilmActions
-              film={film}
-              state={state}
-              onState={changeState}
-              onLogged={() => setLogs((count) => count + 1)}
-              onRated={() => setRatings((count) => count + 1)}
-            />
+            {guest ? (
+              <GuestFilmActions filmId={film.id} />
+            ) : (
+              <FilmActions
+                film={film}
+                state={state}
+                onState={changeState}
+                onLogged={() => setLogs((count) => count + 1)}
+                onRated={() => setRatings((count) => count + 1)}
+              />
+            )}
           </div>
         </div>
       </header>
