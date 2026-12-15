@@ -8,7 +8,8 @@ import com.automation.core.pages.annotations.PageAnchor;
  * Films are keyed by TMDB id ({@code .film-<id>}), genres by genre id ({@code .genre-<id>}). The seed
  * (db/seed/025_catalog_upcoming_films.sql, yarn db:reset) lists three made-up films dated from the reset day:
  * The Lantern Keeper (9100001, Horror, Turkish date), Paper Comets (9100002, Animation, worldwide date only)
- * and Harbour of Echoes (9100003, Drama). No upcoming film is a Western.
+ * and Harbour of Echoes (9100003, Drama). No upcoming film is a Western, so that genre has
+ * no chip.
  */
 public class ComingSoonPage {
 
@@ -36,6 +37,7 @@ public class ComingSoonPage {
     public static final Locator GENRE_HORROR =
             Locator.testId("M-SOON-01.genre-27").web(Locator.testId("W-SOON-01.genre-27"));
 
+    /** Never shown: only genres with an upcoming film have a chip. */
     public static final Locator GENRE_WESTERN =
             Locator.testId("M-SOON-01.genre-37").web(Locator.testId("W-SOON-01.genre-37"));
 
