@@ -1,10 +1,9 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
+import tokens from '../../../../design/tokens/solaris.tokens.json?raw';
 import { generateTheme } from './theme.ts';
 
 test('the theme is generated from the current design tokens', async () => {
-  // Vitest runs in apps/web. Out of date? Run `yarn workspace @solaris/web theme:generate`.
-  const tokens = readFileSync('../../design/tokens/solaris.tokens.json', 'utf8');
+  // Out of date? Run `yarn workspace @solaris/web theme:generate`.
   await expect(generateTheme(JSON.parse(tokens))).toMatchFileSnapshot('./theme.g.css');
 });
 
