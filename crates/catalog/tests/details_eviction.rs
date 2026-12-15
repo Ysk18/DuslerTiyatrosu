@@ -191,3 +191,31 @@ async fn a_person_credited_meanwhile_is_kept(db: PgPool) {
     let credits = "SELECT count(*) FROM catalog.credits WHERE film_id = $1";
     assert_eq!(count(&db, credits, 2).await, 1);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn keeps_only_the_most_recently_viewed_details_over_the_cap(db: PgPool) {
+    // 10,003 films opened in the last days: film 1 longest ago, film 10,003 last.
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title)
+             SELECT id, 'Film', 'Film' FROM generate_series(1, 10010) AS id;
+         INSERT INTO catalog.film_details (film_id, last_viewed_at)
+             SELECT id, now() - interval '5 days' + make_interval(secs => id)
+             FROM generate_series(1, 10003) AS id;
+         INSERT INTO catalog.film_details (film_id, permanent, last_viewed_at)
+             SELECT id, true, now() - interval '20 days' FROM generate_series(10004, 10010) AS id;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let report = evict_unviewed_details(&db).await.unwrap();
+
+    // Permanent details neither count towards the cap nor are deleted.
+    assert_eq!(report.details, 3);
+    for film in 1..=3 {
+        assert!(!has_details(&db, film).await);
+    }
+    for film in [4, 10_003, 10_004, 10_010] {
+        assert!(has_details(&db, film).await, "film {film}");
+    }
+}

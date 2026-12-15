@@ -734,24 +734,31 @@ async fn delete_people_without_credits(
     Ok(deleted.rows_affected())
 }
 
-/// Deletes up to `batch` non-permanent details not viewed for `days` days, with their credits
-/// and providers (`ON DELETE CASCADE`), then the people left without credits, in one
+/// Deletes up to `batch` non-permanent details not viewed for `days` days, or beyond the `max`
+/// most recently viewed ones, with their credits and providers (`ON DELETE CASCADE`), then the people left without credits, in one
 /// transaction; the film rows stay. Details a save is writing right now are skipped
 /// (`SKIP LOCKED`) and taken on a later run. Returns `(details, people)` deleted.
 pub async fn evict_unviewed_details(
     db: &PgPool,
     days: i32,
+    max: i64,
     batch: i64,
 ) -> sqlx::Result<(u64, u64)> {
     let mut tx = db.begin().await?;
     let films: Vec<i64> = sqlx::query_scalar(
         "SELECT film_id FROM catalog.film_details
-         WHERE NOT permanent AND last_viewed_at < now() - make_interval(days => $1)
+         WHERE NOT permanent
+           AND (last_viewed_at < now() - make_interval(days => $1)
+                OR film_id IN (SELECT film_id FROM catalog.film_details
+                               WHERE NOT permanent
+                               ORDER BY last_viewed_at DESC, film_id
+                               OFFSET $2))
          ORDER BY film_id
-         LIMIT $2
+         LIMIT $3
          FOR UPDATE SKIP LOCKED",
     )
     .bind(days)
+    .bind(max)
     .bind(batch)
     .fetch_all(&mut *tx)
     .await?;
