@@ -85,6 +85,8 @@ jobs:
       - run: cargo fmt --all --check
       - name: Each crate queries only its own schema
         run: scripts/check-schema-boundaries.sh
+      - name: Workflows pin their actions and limit their token
+        run: scripts/check-workflows.sh
       - name: The seed refuses databases other than local ones
         run: scripts/db-seed.test.sh
       - name: The mobile release build needs https and the release key
