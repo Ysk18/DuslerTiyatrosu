@@ -72,7 +72,7 @@ public class FilmDiaryPage {
     public static final Locator SHOW_SPOILER = Locator.androidUiAutomator(
                     "new UiSelector().resourceIdMatches(\"C-FILM-REVIEWS.review-.+.show-spoiler\")")
             .ios(Locator.iosPredicate("name BEGINSWITH 'C-FILM-REVIEWS.review-' AND name ENDSWITH '.show-spoiler'"))
-            .web(Locator.xpath(WEB_REVIEWS + "//button[normalize-space()='Show spoiler']"));
+            .web(Locator.xpath(WEB_REVIEWS + "//button[@aria-label='Show spoiler']"));
 
     /** The text of the diary scenarios' review ("Acceptance check …", see {@link DiaryPage#REVIEW_TEXT}). */
     public static final Locator REVIEW_TEXT = Locator.xpath(
