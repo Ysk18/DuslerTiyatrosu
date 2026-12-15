@@ -15,6 +15,10 @@ admin and moderation screens (web only).
   - `styles.ts`, `Button.tsx`: buttons, icon buttons, links, fields and chips. An area has no
     button styles of its own.
   - `Icon.tsx`: Material Symbols as SVG paths (`iconPaths.ts`); no emoji and no text arrows as icons.
+  - `PosterArt.tsx`, `PersonArt.tsx`: a poster or a person's photo, with the striped placeholder
+    when there is none. `ScrollRow.tsx`: a titled row with the two arrows. Messages on a page
+    ("No results", "Couldn't load") are `Message` in `features/catalog/parts.tsx`; dialogs and
+    sheets are `features/identity/Dialog.tsx` (`eyebrow`, `closable`, `drawer`).
   - The fonts come from npm packages and our own origin (the CSP allows no other).
 - **Feature screens:** each feature's owner (see `/CLAUDE.md`)
 
