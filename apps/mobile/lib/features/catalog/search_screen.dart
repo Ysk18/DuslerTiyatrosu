@@ -43,6 +43,7 @@ class _SearchScreenState extends State<SearchScreen> {
   int _page = 1;
   bool _hasMore = false;
   bool _loadingMore = false;
+  bool _moreFailed = false;
   int _request = 0;
   List<GenreDto>? _genres;
 
@@ -123,6 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
             : const [];
         _page = films.page;
         _hasMore = films.hasMore;
+        _moreFailed = false;
         _status = _Status.ok;
       });
     } on DioException {
@@ -143,11 +145,11 @@ class _SearchScreenState extends State<SearchScreen> {
         _films = [..._films, ...films.films];
         _page = films.page;
         _hasMore = films.hasMore;
+        _moreFailed = false;
       });
     } on DioException {
-      if (mounted && request == _request) {
-        setState(() => _status = _Status.error);
-      }
+      // The films already shown stay.
+      if (mounted && request == _request) setState(() => _moreFailed = true);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
@@ -357,16 +359,38 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
               for (final film in _films) _FilmRow(film: film),
-            ],
+            ] else if (!_filters.isEmpty)
+              message('No films match', null, action: clearFilters),
             if (_hasMore)
               Padding(
                 padding: const EdgeInsets.all(SolarisSpacing.s4),
-                child: TestId(
-                  '${ScreenIds.search}.load-more',
-                  child: OutlinedButton(
-                    onPressed: _loadingMore ? null : _loadMore,
-                    child: Text(_loadingMore ? 'Loading…' : 'Load more'),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_moreFailed) ...[
+                      Text(
+                        'Couldn’t load more films.',
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: SolarisSpacing.s2),
+                    ],
+                    TestId(
+                      '${ScreenIds.search}.load-more',
+                      child: OutlinedButton(
+                        onPressed: _loadingMore ? null : _loadMore,
+                        child: Text(
+                          _loadingMore
+                              ? 'Loading…'
+                              : _moreFailed
+                              ? 'Try again'
+                              : 'Load more',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Padding(
@@ -455,17 +479,17 @@ class _Chips extends StatelessWidget {
       ),
     );
     final years = filters.yearsLabel;
-    return Padding(
+    // One line that scrolls, so the chips never push the films down.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(
         SolarisSpacing.s4,
         SolarisSpacing.s2,
         SolarisSpacing.s4,
         0,
       ),
-      child: Wrap(
+      child: Row(
         spacing: SolarisSpacing.s2,
-        runSpacing: SolarisSpacing.s2,
-        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final MapEntry(key: id, value: name) in filters.genres.entries)
             chip(

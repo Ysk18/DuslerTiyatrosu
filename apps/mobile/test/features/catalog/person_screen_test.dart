@@ -209,7 +209,7 @@ void main() {
           error: const SocketException('down'),
         );
       }
-      return json(200, _ceylan);
+      return _answers({'/api/people/1203': _ceylan})(request);
     });
 
     expect(find.text("Couldn't load this."), findsOneWidget);

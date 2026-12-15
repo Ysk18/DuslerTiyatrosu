@@ -121,7 +121,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
 
   Future<void> _loadGenres() async {
     try {
-      final genres = await AppScope.of(context).api.catalog.genres();
+      final genres = await AppScope.of(context).api.catalog.upcomingGenres();
       if (mounted) setState(() => _genres = genres);
     } on DioException {
       // The chips stay at All; the wall still works.
@@ -457,6 +457,9 @@ class _GenreChips extends StatelessWidget {
   }
 }
 
+/// A film tile is about this wide; a wider screen gets more of them in a row, up to five.
+const _tileWidth = 180.0;
+
 typedef _BookmarkOf = Widget? Function(UpcomingFilmDto film);
 
 class _MonthGroup extends StatelessWidget {
@@ -469,28 +472,25 @@ class _MonthGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final count = month.films.length;
-    final rows = <Widget>[];
-    for (var i = 0; i < month.films.length; i += 2) {
-      rows.add(
+    List<Widget> rows(int columns) => [
+      for (var i = 0; i < count; i += columns)
         Padding(
           padding: const EdgeInsets.only(bottom: SolarisSpacing.s5),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: _FilmTile(film: month.films[i], bookmark: bookmark),
-              ),
-              const SizedBox(width: SolarisSpacing.s3),
-              Expanded(
-                child: i + 1 < month.films.length
-                    ? _FilmTile(film: month.films[i + 1], bookmark: bookmark)
-                    : const SizedBox.shrink(),
-              ),
+              for (var j = i; j < i + columns; j++) ...[
+                if (j > i) const SizedBox(width: SolarisSpacing.s3),
+                Expanded(
+                  child: j < count
+                      ? _FilmTile(film: month.films[j], bookmark: bookmark)
+                      : const SizedBox.shrink(),
+                ),
+              ],
             ],
           ),
         ),
-      );
-    }
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -532,7 +532,10 @@ class _MonthGroup extends StatelessWidget {
             ),
           ),
         ),
-        ...rows,
+        LayoutBuilder(
+          builder: (context, box) =>
+              Column(children: rows((box.maxWidth ~/ _tileWidth).clamp(2, 5))),
+        ),
       ],
     );
   }
