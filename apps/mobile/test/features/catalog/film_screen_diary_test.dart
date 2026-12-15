@@ -118,6 +118,24 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) =>
 
 void main() {
   testWidgets(
+    'without a backdrop, Log this film is on the first screen of a small phone',
+    (tester) async {
+      await _pump(tester, _api());
+
+      // _pump shows 360 x 800; the smallest supported phone is 740 high.
+      expect(
+        tester.getBottomLeft(byId('${ScreenIds.film}.log-film')).dy,
+        lessThan(740),
+      );
+      // No empty band above the poster either.
+      expect(
+        tester.getTopLeft(byId('${ScreenIds.film}.title')).dy,
+        lessThan(260),
+      );
+    },
+  );
+
+  testWidgets(
     'a signed-in viewer sees their rating, watchlist button and Log this film',
     (tester) async {
       final api = _api();
