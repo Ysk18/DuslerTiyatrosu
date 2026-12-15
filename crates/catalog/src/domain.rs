@@ -251,6 +251,11 @@ pub fn keeps_crew_credit(job: &str) -> bool {
 
 /// Longest search text, in characters after trimming.
 pub const SEARCH_MAX_CHARS: usize = 100;
+/// Searches of films and people that run at once; the API has 10 database connections for
+/// everything, so slow searches never take them all (SR-26; provisional number).
+pub const MAX_CONCURRENT_SEARCHES: usize = 3;
+/// How long a search waits for its turn before it is refused.
+pub const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Film cards per page of `GET /api/films`.
 pub const FILMS_PER_PAGE: i64 = 20;
 /// Last page of `GET /api/films`, so a search can never walk the whole catalogue.
