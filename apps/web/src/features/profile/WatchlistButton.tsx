@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import Icon from '../../design/Icon.tsx';
 import { api } from '../../api/client.ts';
 import { failureText, paths, useToast } from './data.ts';
+import { primaryAction, secondaryAction } from './filmActionStyles.ts';
 import { Toast } from './parts.tsx';
-import { buttonStyles } from './styles.ts';
 
 /**
  * "Add to watchlist" on the film page (W-FILM-01, FR-08.6): a toggle that shows whether the film
@@ -46,28 +47,20 @@ export function WatchlistButton({
       <button
         type="button"
         data-testid="W-FILM-01.watchlist"
+        aria-label={onWatchlist ? 'On your watchlist' : 'Add to watchlist'}
         aria-pressed={onWatchlist}
         disabled={busy}
         onClick={() => void toggle()}
-        className={`inline-flex items-center gap-2 ${
-          primary && !onWatchlist ? buttonStyles.primary : buttonStyles.secondary
-        }`}
+        className={primary && !onWatchlist ? primaryAction : secondaryAction}
       >
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 24 24"
-          className="size-4"
-          fill={onWatchlist ? 'currentColor' : 'none'}
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinejoin="round"
-        >
-          <path d="M6 3h12v18l-6-4-6 4z" />
-        </svg>
-        {onWatchlist ? 'On your watchlist' : 'Add to watchlist'}
+        <Icon
+          name={onWatchlist ? 'bookmark-fill' : 'bookmark'}
+          className={`size-5 ${onWatchlist ? 'text-accent-text' : ''}`}
+        />
+        Watchlist
       </button>
       {error && (
-        <p role="alert" className="basis-full text-sm text-red-400">
+        <p role="alert" className="col-span-full text-sm text-danger-text">
           {error}
         </p>
       )}

@@ -42,3 +42,16 @@ html {
     scroll-padding-bottom: 88px;
   }
 }
+
+/* The striped ground of the design where a poster, photo or backdrop is missing. */
+@utility stripes {
+  background-image: repeating-linear-gradient(
+    135deg,
+    var(--color-surface-2) 0 2px,
+    var(--color-surface-1) 2px 10px
+  );
+}
+/* A row that scrolls sideways without a scrollbar: it has arrows, touch or the keyboard. */
+@utility no-scrollbar {
+  scrollbar-width: none;
+}

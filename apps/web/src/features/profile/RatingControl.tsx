@@ -69,12 +69,12 @@ export function RatingControl({
       className="flex flex-wrap items-center gap-2"
     >
       <span className="relative inline-flex rounded text-3xl pointer-coarse:text-5xl leading-none focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-rose-400">
-        <span aria-hidden="true" className="text-neutral-600">
+        <span aria-hidden="true" className="text-outline-strong">
           ★★★★★
         </span>
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 overflow-hidden whitespace-nowrap text-amber-300"
+          className="absolute inset-y-0 left-0 overflow-hidden whitespace-nowrap text-accent-text"
           style={{ width: `${((shown ?? 0) / 5) * 100}%` }}
         >
           ★★★★★

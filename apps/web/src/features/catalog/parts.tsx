@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router';
 
 export function Loading() {
   return (
-    <p role="status" className="py-16 text-center text-neutral-400">
+    <p role="status" className="py-16 text-center text-secondary">
       Loading…
     </p>
   );
@@ -53,7 +53,7 @@ export function TmdbAttribution({ screenId }: { screenId: string }) {
   return (
     <footer
       data-testid={`${screenId}.attribution`}
-      className="mt-12 border-t border-neutral-800 pt-4 text-xs text-neutral-400"
+      className="border-t border-surface-2 pt-5 text-xs leading-[17px] text-tertiary"
     >
       This product uses the TMDB API but is not endorsed or certified by TMDB.
     </footer>

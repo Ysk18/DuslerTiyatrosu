@@ -71,8 +71,9 @@ test('the film page shows the Solaris average and the reviews, also without TMDB
 
   const reviews = await screen.findByRole('region', { name: 'Reviews' });
   expect(await within(reviews).findByText('Quietly devastating.')).toBeInTheDocument();
-  expect(within(reviews).getByText('Solaris average')).toBeInTheDocument();
-  expect(within(reviews).getByText('2 ratings')).toBeInTheDocument();
+  // The rating stands in the side column, before the reviews.
+  const rating = screen.getByRole('region', { name: 'Solaris rating' });
+  expect(within(rating).getByText('2 ratings')).toBeInTheDocument();
 });
 
 test('the watchlist button shows the state and adds and removes the film (FR-08.6)', async () => {
@@ -97,7 +98,7 @@ test('the watchlist button shows the state and adds and removes the film (FR-08.
 
   expect(await screen.findByText('Added to your watchlist')).toBeInTheDocument();
   expect(button).toHaveAttribute('aria-pressed', 'true');
-  expect(button).toHaveTextContent('On your watchlist');
+  expect(button).toHaveAccessibleName('On your watchlist');
   expect(requestedPaths(fetchMock)).toContain(`PUT /${WATCHLIST}`);
 
   await user.click(button);

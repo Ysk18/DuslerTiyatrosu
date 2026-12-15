@@ -121,7 +121,10 @@ test('"Where to watch" lists the platforms, each opening a search in a new tab (
   expect(within(where).getByText('Turkey')).toBeInTheDocument();
   const links = within(within(where).getByRole('list')).getAllByRole('link');
   // In the order the API gives them.
-  expect(links.map((link) => link.textContent)).toEqual(['Prime Video', 'Netflix']);
+  expect(links.map((link) => link.getAttribute('aria-label'))).toEqual([
+    'Prime Video, search opens in a new tab',
+    'Netflix, search opens in a new tab',
+  ]);
   const netflix = within(where).getByRole('link', { name: 'Netflix, search opens in a new tab' });
   expect(netflix).toHaveAttribute('href', 'https://www.netflix.com/search?q=Past%20Lives');
   expect(netflix).toHaveAttribute('target', '_blank');
@@ -250,7 +253,7 @@ const AFTERSUN: Schemas['FilmCard'] = {
   poster_path: '/aftersun.jpg',
 };
 
-test('"People who liked this also liked" sits after the reviews, above the TMDB attribution (FR-10.2)', async () => {
+test('"People who liked this also liked" sits between the cast and the reviews (W-FILM-01, FR-10.2)', async () => {
   stubApi({ '/api/films/666277': PAST_LIVES, [ALSO_LIKED]: { films: [AFTERSUN] } });
 
   open('/film/666277');
@@ -261,7 +264,7 @@ test('"People who liked this also liked" sits after the reviews, above the TMDB 
   ).toBeInTheDocument();
   const tile = screen.getByTestId('W-FILM-01.also-liked.965150');
   expect(tile).toHaveAttribute('href', '/film/965150');
-  // Full width under the two columns, and the attribution stays last (FR-05.3, NFR-28).
+  // The attribution stays last (FR-05.3, NFR-28).
   const cast = screen.getByRole('region', { name: 'Cast' });
   const attribution = screen.getByText(
     'This product uses the TMDB API but is not endorsed or certified by TMDB.',
