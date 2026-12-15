@@ -16,8 +16,8 @@ pub use domain::{
 };
 pub use http::{ApiDoc, router};
 pub use jobs::{
-    CleanupReport, ImportError, ImportOptions, ImportReport, UpcomingReport, initial_import,
-    today_in_istanbul, upcoming_cleanup, upcoming_sync,
+    CleanupReport, EvictionReport, ImportError, ImportOptions, ImportReport, UpcomingReport,
+    evict_unviewed_details, initial_import, today_in_istanbul, upcoming_cleanup, upcoming_sync,
 };
 pub use service::CatalogService;
 pub use tmdb::{TmdbClient, TmdbConfig, TmdbError};

@@ -29,7 +29,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   before their release, or 30 days after it; SEC-CAT-04) (design
   `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`);
   release reminders (`publish_release_reminders`, every hour → one `ReleaseUpcoming` per film
-  on its release day, `catalog.release_reminders`); general nightly TMDB sync (planned)
+  on its release day, `catalog.release_reminders`); details clean-up
+  (`evict_unviewed_details`, every hour through `CatalogService::evict_unviewed_details`;
+  see "Film list and details"); general nightly TMDB sync (planned)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API
@@ -93,8 +95,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (`store::in_id_order`): the import, the upcoming sync and the detail saves run at once, and
   two writers locking the same rows in opposite orders deadlock (dev log 2026-12-09).
 - Update `last_viewed_at` at most once a day per film.
-- Nightly clean-up: delete `film_details` rows with `NOT permanent` and `last_viewed_at`
-  older than 30 days, then delete `people` rows that no longer have any credits.
+- Details clean-up (`jobs::evict_unviewed_details`, every hour; SR-11): delete `film_details`
+  rows with `NOT permanent` and `last_viewed_at` older than `DETAILS_KEEP_DAYS` (30), 500 films
+  per transaction, then the `people` rows those films' credits named that have no credits
+  left. The film row stays; its page fetches the details again when opened.
 
 ## Using identity
 
