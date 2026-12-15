@@ -221,7 +221,7 @@ impl RecommenderService {
     /// catalog does not know is left out; without [`Self::with_film_summaries`] the list is
     /// empty. Films of the shelf under it, [`Self::because_you_liked`], are left to that shelf, so
     /// Home shows no film twice: nearly all of them would be here too, and dropping them there
-    /// would empty it.
+    /// would empty it. Only when that leaves nothing here does this list keep them.
     pub async fn for_you_films(&self, actor: &Actor) -> Result<RecommendedFilms, AppError> {
         // The other shelf is not worth an error here: without it nothing repeats.
         let other_shelf = match self.because_you_liked(actor).await {
@@ -231,9 +231,12 @@ impl RecommenderService {
                 Vec::new()
             }
         };
-        let list = self
+        let mut list = self
             .for_you_without(actor, other_shelf.into_iter().collect())
             .await?;
+        if list.films.is_empty() {
+            list = self.for_you(actor).await?;
+        }
         let cards = self.film_cards(&list.films).await?;
         let films = list
             .films
