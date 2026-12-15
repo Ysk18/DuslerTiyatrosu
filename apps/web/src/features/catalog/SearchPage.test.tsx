@@ -249,3 +249,83 @@ test('active filters are chips that can be removed one by one or all at once', a
   expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
 });
+
+test('a year range that cannot be is refused at the fields, and nothing is asked for', async () => {
+  const fetchMock = stubApi({ '/api/genres': GENRES, '/api/films': page([PARASITE]) });
+  const user = userEvent.setup();
+  const router = open('/search');
+  const from = await screen.findByLabelText('From year');
+
+  await user.type(from, '2015');
+  await user.type(screen.getByLabelText('To year'), '1990');
+  await user.click(screen.getByRole('button', { name: 'Apply years' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('From must not be after To.');
+  expect(from).toHaveAttribute('aria-invalid', 'true');
+  await user.clear(from);
+  await user.type(from, '18');
+  await user.click(screen.getByRole('button', { name: 'Apply years' }));
+
+  expect(screen.getByRole('alert')).toHaveTextContent('Enter years between 1870 and 2100.');
+  expect(router.state.location.search).toBe('');
+  expect(requested(fetchMock).filter((path) => path.startsWith('/api/films?'))).toEqual([]);
+});
+
+test('filters the server refuses can be cleared, without blaming the connection', async () => {
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/films?year_from=2015&year_to=1990': Response.json(
+      { error: { code: 'validation', message: 'year_from must not be after year_to' } },
+      { status: 422 },
+    ),
+    '/api/films': page([PARASITE]),
+  });
+  const user = userEvent.setup();
+  const router = open('/search?year_from=2015&year_to=1990');
+
+  expect(await screen.findByText('These filters cannot be used.')).toBeInTheDocument();
+  expect(screen.queryByText(/Check your connection/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+
+  expect(await screen.findByText('1 film shown')).toBeInTheDocument();
+  expect(router.state.location.search).toBe('');
+});
+
+test('a director is picked with the keyboard, and the list closes', async () => {
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/films': page([PARASITE]),
+    '/api/people?q=celine': [CELINE, person(5, 'Celine Dion', 'Acting')],
+    '/api/films?director=5': page([PARIS]),
+  });
+  const user = userEvent.setup();
+  const router = open('/search');
+  const field = await screen.findByRole('combobox', { name: 'Director' });
+
+  await user.type(field, 'celine');
+  await screen.findByRole('option', { name: /Celine Song/ });
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+  await user.keyboard('{ArrowDown}{ArrowDown}');
+  const second = screen.getByRole('option', { name: /Celine Dion/ });
+  expect(second).toHaveAttribute('aria-selected', 'true');
+  expect(field).toHaveAttribute('aria-activedescendant', second.id);
+  await user.tab();
+  expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+
+  await user.click(field);
+  await user.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+  expect(router.state.location.search).toBe('?director=5');
+  expect(screen.getByRole('button', { name: 'Remove director Celine Dion' })).toHaveFocus();
+});
+
+test('a person nobody is called says so', async () => {
+  stubApi({ '/api/genres': GENRES, '/api/films': page([PARASITE]), '/api/people?q=zzz': [] });
+  const user = userEvent.setup();
+  open('/search');
+
+  await user.type(await screen.findByRole('combobox', { name: 'Actor' }), 'zzz');
+
+  expect(await screen.findByText('Nobody found for “zzz”')).toBeInTheDocument();
+});
