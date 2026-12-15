@@ -30,7 +30,7 @@ test.each([
   ['2026-12-15T02:00:00', 'Good evening, ada'],
 ])('at %s Home says "%s" with the date (W-HOME-01)', (now, greeting) => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
-  const fetch = vi.fn(async (_input: RequestInfo | URL) => new Response(null, { status: 404 }));
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 404 }));
   vi.stubGlobal('fetch', fetch);
   signIn('token', ada);
 

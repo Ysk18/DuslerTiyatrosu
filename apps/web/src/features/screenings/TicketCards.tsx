@@ -39,7 +39,7 @@ export default function TicketCards() {
   if (shown.length === 0) return null;
 
   return (
-    <section className="flex w-full max-w-3xl flex-col gap-2 px-4">
+    <section className="flex w-full max-w-3xl flex-col gap-2">
       <h2 className="text-sm font-semibold tracking-widest text-neutral-400 uppercase">Tickets</h2>
       <ul aria-label="Your tickets" className="flex flex-col gap-2">
         {shown.map((event) => (
