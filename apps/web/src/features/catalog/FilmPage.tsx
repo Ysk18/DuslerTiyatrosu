@@ -1,6 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { useCurrentUser, useSession } from '../../api/session.ts';
+import { DEFAULT_COUNTRY, countryName } from '../identity/countries.ts';
+import { loginPath } from '../identity/next.ts';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
 import { LogFilmButton } from '../profile/LogFilmButton.tsx';
 import { WatchlistButton } from '../profile/WatchlistButton.tsx';
@@ -15,15 +18,24 @@ type FilmDetails = Schemas['FilmDetailsDto'];
 /**
  * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
  * its directors, facts, overview and cast, "Where to watch" with a search link per platform,
- * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution. Public: guests see Turkey's platforms, the API's default. The profile
- * area adds "Log this film" for a signed-in viewer and the Solaris average with the reviews
+ * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution. Public: guests see Turkey's
+ * platforms, the API's default, and members those of their country (FR-05.10). The profile area adds "Log this film" for a signed-in viewer and the Solaris average with the reviews
  * (FR-08.1, FR-08.7).
  */
 export default function FilmPage() {
   const { id } = useParams();
   const filmId = parseId(id);
-  const [film, retry] = useApi<FilmPageDto>(filmId === null ? null : `/api/films/${filmId}`);
+  const session = useSession();
+  const country = useCurrentUser()?.country;
+  const path =
+    country === undefined
+      ? `/api/films/${filmId}`
+      : `/api/films/${filmId}?country=${encodeURIComponent(country)}`;
+  // After a reload the country is known only once the session is: do not ask for Turkey first.
+  const waiting = session.status === 'unknown';
+  const [film, retry] = useApi<FilmPageDto>(filmId === null || waiting ? null : path);
 
+  if (filmId !== null && waiting) return <Loading />;
   switch (film.status) {
     case 'loading':
       return <Loading />;
@@ -110,7 +122,9 @@ function Film({ page }: { page: FilmPageDto }) {
           )}
           <FilmReviews key={logs} filmId={film.id} />
         </div>
-        <aside className="space-y-6">{details && <WhereToWatch details={details} />}</aside>
+        <aside className="space-y-6">
+          {details && <WhereToWatch details={details} filmId={film.id} />}
+        </aside>
       </div>
 
       {/* FR-10.2: loads on its own and is simply absent while loading, empty or failed. Keyed by
@@ -218,10 +232,13 @@ const PLATFORM_COLORS: Record<string, string> = {
 };
 
 /**
- * "Where to watch" in Turkey (FR-05.7, FR-05.8): one row per platform, opening the platform's
- * website on a search for the film in a new tab. Hidden without platforms (FR-05.11).
+ * "Where to watch" in the viewer's country (FR-05.7, FR-05.8, FR-05.10): one row per platform,
+ * opening the platform's website on a search for the film in a new tab. Hidden without platforms
+ * (FR-05.11).
  */
-function WhereToWatch({ details }: { details: FilmDetails }) {
+function WhereToWatch({ details, filmId }: { details: FilmDetails; filmId: number }) {
+  const signedIn = useSession().status === 'authenticated';
+  const country = useCurrentUser()?.country ?? DEFAULT_COUNTRY;
   if (details.platforms.length === 0) return null;
   return (
     <section
@@ -233,7 +250,18 @@ function WhereToWatch({ details }: { details: FilmDetails }) {
         <h2 id="where-heading" className="text-xl font-black uppercase">
           Where to watch
         </h2>
-        <span className="text-sm text-neutral-400">Turkey</span>
+        <p className="text-right text-sm text-neutral-400">
+          <span>{countryName(country)}</span>
+          {' · '}
+          <Link
+            to={signedIn ? '/settings/region' : loginPath(`/film/${filmId}`)}
+            data-testid="W-FILM-01.change-country"
+            aria-label={signedIn ? 'Change country' : undefined}
+            className="text-neutral-200 underline underline-offset-4 hover:text-white"
+          >
+            {signedIn ? 'Change' : 'Log in to change'}
+          </Link>
+        </p>
       </div>
       <ul className="space-y-2">
         {details.platforms.map((platform) => (

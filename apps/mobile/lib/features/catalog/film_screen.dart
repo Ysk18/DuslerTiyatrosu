@@ -8,9 +8,11 @@ import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../account/account_parts.dart';
 import '../diary/film_diary.dart';
 import '../home/film_also_liked_shelf.dart';
 import '../system/not_found_screen.dart';
@@ -25,8 +27,8 @@ Future<bool> openExternally(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// M-FILM-01: the film page (FR-05.3, FR-05.7, FR-05.9, FR-05.11, FR-05.14, UC-05.1). The film,
-/// its facts, director, genres, overview and cast, "Where to watch" in Turkey with one row per
-/// platform, "People who liked this also liked" (FR-10.2) and the TMDB attribution.
+/// its facts, director, genres, overview and cast, "Where to watch" in the account's country
+/// (FR-05.10) with one row per platform, "People who liked this also liked" (FR-10.2) and the TMDB attribution.
 class FilmScreen extends StatefulWidget {
   const FilmScreen({
     super.key,
@@ -48,6 +50,10 @@ class _FilmScreenState extends State<FilmScreen> {
   _Status _status = _Status.loading;
   FilmPageDto? _page;
   int? _filmId;
+  SessionController? _session;
+
+  /// The country the shown film was asked for; `null` is the API's default, Turkey.
+  String? _country;
 
   @override
   void initState() {
@@ -59,16 +65,42 @@ class _FilmScreenState extends State<FilmScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_filmId != null && _page == null && _status == _Status.loading) {
+    final session = AppScope.of(context).session;
+    if (session == _session) return;
+    _session?.removeListener(_countryChanged);
+    _session = session..addListener(_countryChanged);
+    if (_filmId != null) _load();
+  }
+
+  @override
+  void dispose() {
+    _session?.removeListener(_countryChanged);
+    super.dispose();
+  }
+
+  /// The region was changed while this page is open: its platforms are asked for again.
+  void _countryChanged() {
+    final country = _session?.me?.country;
+    if (_status == _Status.ok && country != null && country != _country) {
       _load();
     }
   }
 
   Future<void> _load() async {
-    final api = AppScope.of(context).api;
+    final scope = AppScope.of(context);
     setState(() => _status = _Status.loading);
+    // After an app restart the account is not known yet. Without it the page shows Turkey.
+    if (scope.session.status == SessionStatus.signedIn &&
+        scope.session.me == null) {
+      await loadMe(context);
+      if (!mounted) return;
+    }
+    _country = scope.session.me?.country;
     try {
-      final page = await api.catalog.film(id: _filmId!);
+      final page = await scope.api.catalog.film(
+        id: _filmId!,
+        country: _country,
+      );
       if (!mounted) return;
       setState(() {
         _page = page;
@@ -362,7 +394,8 @@ class _Poster extends StatelessWidget {
   }
 }
 
-/// "Where to watch" in Turkey: one row per platform, opening its search (FR-05.7, FR-05.9).
+/// "Where to watch" in the account's country, with a link to change it (FR-05.10): one row per
+/// platform, opening its search (FR-05.7, FR-05.9).
 class _WhereToWatch extends StatelessWidget {
   const _WhereToWatch({required this.platforms, required this.openLink});
 
@@ -371,6 +404,7 @@ class _WhereToWatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = AppScope.of(context).session;
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     return TestId(
@@ -389,9 +423,17 @@ class _WhereToWatch extends StatelessWidget {
                 ),
               ),
               Text(
-                'Turkey',
+                countryName(session.me?.country ?? 'TR'),
                 style: text.bodyMedium?.copyWith(color: palette.textSecondary),
               ),
+              if (session.status == SessionStatus.signedIn)
+                TestId(
+                  '${ScreenIds.film}.change-country',
+                  child: TextButton(
+                    onPressed: () => context.push(Routes.region),
+                    child: const Text('Change'),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: SolarisSpacing.s2),
