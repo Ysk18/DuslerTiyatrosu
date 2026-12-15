@@ -136,7 +136,7 @@ impl CatalogService {
         jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
     }
 
-    /// Deletes the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days and those
+    /// Trims the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days and those
     /// over [`domain::MAX_ON_DEMAND_DETAILS`] ([`jobs::evict_unviewed_details`], SR-11). `services/api` runs it every hour.
     pub async fn evict_unviewed_details(&self) -> Result<jobs::EvictionReport, jobs::ImportError> {
         jobs::evict_unviewed_details(&self.db).await
@@ -160,7 +160,8 @@ impl CatalogService {
     /// Summaries of `films` in one lookup (FR-05.12): what other areas use instead of reading
     /// the `catalog` tables, for example profile's yearly statistics (FR-08.8). Films that are
     /// not in the catalogue are left out; repeated ids give one entry. Runtime and directors are
-    /// `None` / empty when the film's details are not stored (FR-05.14).
+    /// `None` / empty when the film's details were never stored (FR-05.14); the clean-up of
+    /// details nobody opens keeps both.
     pub async fn summaries(
         &self,
         films: &[FilmId],

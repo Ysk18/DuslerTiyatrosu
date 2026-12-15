@@ -60,7 +60,7 @@ fn sync_upcoming(state: &AppState) {
 }
 
 /// Film details nobody opened for 30 days or over the cap (SR-11), every hour from startup:
-/// catalog deletes them, so details fetched on demand cannot fill the database.
+/// catalog trims them to the runtime and the directors, so details fetched on demand cannot fill the database.
 fn evict_film_details(state: &AppState) {
     let catalog = state.catalog.clone();
     tokio::spawn(async move {

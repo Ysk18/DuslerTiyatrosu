@@ -85,9 +85,11 @@ instead of an error when:
 A later opening tries again. Opening a film with stored details never calls TMDB.
 
 **Clean-up.** The limits bound the rate of the fetches, not their total: 30 a minute are 43,200 a
-day. Every hour `jobs::evict_unviewed_details` deletes non-permanent details not viewed for 30
+day. Every hour `jobs::evict_unviewed_details` trims non-permanent details not viewed for 30
 days, and those viewed longest ago while more than **10,000** films have them, with the people
-left without credits. (Amended 2026-12-15, SR-11, #264: before that the clean-up was not built,
+left without credits. Trimming deletes the overview, backdrop, cast, other crew and providers. The
+runtime and the directors stay, one small row per film: profile's yearly statistics (FR-08.8) and the
+end of a Movie Night read them through `summaries` long after anyone opened the page. (Amended 2026-12-15, SR-11, #264: before that the clean-up was not built,
 failures were not remembered and the 30 fetches were not shared out.)
 
 **Views.** Opening a film with non-permanent details sets `last_viewed_at` to now, at most once

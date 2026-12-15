@@ -72,14 +72,14 @@ pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
 pub const UPCOMING_DROP_DAYS: i64 = 7;
 /// A released film the sync added is decided on this many days after its release (§5).
 pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
-/// Details fetched when a page was opened (`permanent = false`) are deleted after this many
+/// Details fetched when a page was opened (`permanent = false`) are trimmed after this many
 /// days without a view (`film_details.last_viewed_at`; SR-11, #264).
 pub const DETAILS_KEEP_DAYS: i32 = 30;
-/// At most this many films keep details fetched when a page was opened: the clean-up deletes
+/// At most this many films keep details fetched when a page was opened: the clean-up trims
 /// those viewed longest ago first, so one visitor opening every film cannot fill the database
 /// (SR-11; provisional number, as many as the permanent top films).
 pub const MAX_ON_DEMAND_DETAILS: i64 = 10_000;
-/// Films whose details one transaction of that clean-up deletes, so no run holds locks long.
+/// Films whose details one transaction of that clean-up trims, so no run holds locks long.
 pub const DETAILS_EVICTION_BATCH: i64 = 500;
 
 /// What the clean-up does with a film the upcoming sync added that is off tonight's list

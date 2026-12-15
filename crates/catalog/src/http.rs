@@ -54,7 +54,9 @@ pub fn router(service: CatalogService) -> Router {
         .with_state(service)
 }
 
-/// The [`FetchClient`] extension `services/api` adds to every request; without it the default.
+/// The [`FetchClient`] extension `services/api` adds to every request; without it the default,
+/// one client for everybody: a route outside its limits middleware gives all visitors together one
+/// share of the fetches.
 impl<S: Send + Sync> FromRequestParts<S> for FetchClient {
     type Rejection = std::convert::Infallible;
 

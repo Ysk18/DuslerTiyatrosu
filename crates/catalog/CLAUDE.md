@@ -101,11 +101,12 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (`store::in_id_order`): the import, the upcoming sync and the detail saves run at once, and
   two writers locking the same rows in opposite orders deadlock (dev log 2026-12-09).
 - Update `last_viewed_at` at most once a day per film.
-- Details clean-up (`jobs::evict_unviewed_details`, every hour; SR-11): delete `film_details`
+- Details clean-up (`jobs::evict_unviewed_details`, every hour; SR-11): trim `film_details`
   rows with `NOT permanent` and `last_viewed_at` older than `DETAILS_KEEP_DAYS` (30), and the ones
   viewed longest ago while more than `MAX_ON_DEMAND_DETAILS` (10,000) are stored, 500 films
-  per transaction, then the `people` rows those films' credits named that have no credits
-  left. The film row stays; its page fetches the details again when opened.
+  per transaction, then delete the `people` rows those films' credits named that have no credits
+  left. Trimming (`trimmed = true`) deletes the texts, providers and credits but keeps the runtime
+  and the directors, which `summaries` gives other areas. The film row stays; its page fetches the details again when opened.
 
 ## Using identity
 
