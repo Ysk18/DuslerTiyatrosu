@@ -1,6 +1,6 @@
 import { Link, NavLink } from 'react-router';
 import Icon from '../design/Icon.tsx';
-import { sectionsOf } from './sections.ts';
+import { badge, sectionName, sectionsOf } from './sections.ts';
 
 const row =
   'flex items-center gap-3.5 rounded-m px-3 font-semibold hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent-text max-xl:justify-center';
@@ -9,7 +9,15 @@ const row =
  * The sidebar from 1024 px (C-WEB-SHELL): icons only up to 1279 px, with the names as tooltips. The
  * staff pages are for staff only and open in a new tab. The logo above it belongs to the header.
  */
-export default function SideNav({ username, role }: { username: string; role: string }) {
+export default function SideNav({
+  username,
+  role,
+  unread,
+}: {
+  username: string;
+  role: string;
+  unread: number;
+}) {
   return (
     <nav
       aria-label="Main"
@@ -22,13 +30,19 @@ export default function SideNav({ username, role }: { username: string; role: st
           to={to}
           end={to === '/'}
           title={label}
+          aria-label={sectionName(label, unread)}
           data-testid={`W-SYSTEM-05.side-${testId}`}
-          className={`${row} h-12 text-[15px] text-secondary aria-[current=page]:bg-surface-3 aria-[current=page]:text-primary`}
+          className={`${row} relative h-12 text-[15px] text-secondary aria-[current=page]:bg-surface-3 aria-[current=page]:text-primary`}
         >
           {({ isActive }) => (
             <>
               <Icon name={isActive ? `${icon}-fill` : icon} />
-              <span className="max-xl:sr-only">{label}</span>
+              <span className="flex-1 max-xl:sr-only">{label}</span>
+              {label === 'Rooms' && unread > 0 && (
+                <span className="h-5 min-w-5 rounded-full bg-accent-fill px-1.5 text-center font-mono text-[11px] leading-5 font-semibold text-accent-on-fill max-xl:absolute max-xl:top-1 max-xl:right-1 max-xl:h-4 max-xl:min-w-4 max-xl:px-1 max-xl:text-[10px] max-xl:leading-4">
+                  {badge(unread)}
+                </span>
+              )}
             </>
           )}
         </NavLink>
@@ -46,12 +60,6 @@ export default function SideNav({ username, role }: { username: string; role: st
           <StaffLink to="/moderation" label="Moderation" icon="shield" />
         </>
       )}
-      <p
-        aria-hidden="true"
-        className="mt-auto px-3 pt-4 font-mono text-[10px] font-medium text-outline-strong max-xl:hidden"
-      >
-        / SEARCH · ESC CLOSE
-      </p>
     </nav>
   );
 }

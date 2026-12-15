@@ -7,6 +7,7 @@ import SearchBox from '../features/catalog/SearchBox.tsx';
 import AccountMenu from '../features/identity/AccountMenu.tsx';
 import Bell from '../features/notification/Bell.tsx';
 import BottomNav from './BottomNav.tsx';
+import { useUnreadRooms } from '../features/chat/unreadRooms.ts';
 import { cinemaPath } from './sections.ts';
 import SideNav from './SideNav.tsx';
 
@@ -37,7 +38,7 @@ export default function Layout() {
       >
         Skip to content
       </a>
-      {user && <SideNav username={user.username} role={user.role} />}
+      {user && <MemberNav username={user.username} role={user.role} />}
       <div className="flex min-w-0 flex-1 flex-col">
         <header
           data-testid="W-SYSTEM-05.header"
@@ -77,7 +78,6 @@ export default function Layout() {
             <AccountMenu onPhones={ownCinema || guest} />
           </div>
         </header>
-        {user && <BottomNav username={user.username} />}
         <main
           id="content"
           tabIndex={-1}
@@ -90,6 +90,17 @@ export default function Layout() {
         </main>
       </div>
     </div>
+  );
+}
+
+/** The sidebar and the bottom bar: CSS shows one of them. */
+function MemberNav({ username, role }: { username: string; role: string }) {
+  const unread = useUnreadRooms();
+  return (
+    <>
+      <SideNav username={username} role={role} unread={unread} />
+      <BottomNav username={username} unread={unread} />
+    </>
   );
 }
 

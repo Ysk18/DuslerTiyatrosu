@@ -19,3 +19,9 @@ export function sectionsOf(username: string): Section[] {
 }
 
 export const cinemaPath = (username: string) => `/u/${encodeURIComponent(username)}`;
+
+/** The accessible name of a section; Rooms says how many messages are unread. */
+export const sectionName = (label: string, unread: number) =>
+  label === 'Rooms' && unread > 0 ? `Rooms, ${unread} unread` : undefined;
+
+export const badge = (unread: number) => (unread > 99 ? '99+' : unread);
