@@ -49,6 +49,8 @@ test('W-SOON-01: the wall groups films by month, nearest first, with their dates
     '/film/1',
   );
   expect(within(november).getByText('Fri 20 Nov 2026')).toBeInTheDocument();
+  // The badge on the poster says the same in short.
+  expect(within(november).getByText('20 Nov')).toHaveAttribute('aria-hidden', 'true');
 
   const december = screen.getByRole('region', { name: 'December 2026' });
   expect(within(december).getByText('2 films')).toBeInTheDocument();
@@ -125,6 +127,7 @@ test('W-SOON-01: more films load 20 at a time, then the end of the list shows (F
 
   expect(await screen.findByRole('link', { name: /Paper Moons/ })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /The Long Light/ })).toBeInTheDocument();
+  expect(screen.getByText('— End of reel —')).toBeInTheDocument();
   expect(screen.getByText('That’s everything announced so far.')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
 });
@@ -197,6 +200,11 @@ test('W-SOON-01: the list view shows the same films as rows', async () => {
   expect(screen.getByRole('radio', { name: 'List' })).toBeChecked();
   const december = screen.getByRole('region', { name: 'December 2026' });
   expect(within(december).getAllByRole('link')).toHaveLength(2);
+  // The row shows weekday and day; the whole date is read out.
+  expect(
+    within(december).getByRole('link', { name: /Northbound.*4 Dec 2026/ }),
+  ).toBeInTheDocument();
+  expect(within(december).getByText('4')).toHaveAttribute('aria-hidden', 'true');
   expect(within(december).getByText('Worldwide date')).toBeInTheDocument();
 });
 
