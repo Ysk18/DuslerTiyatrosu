@@ -259,6 +259,16 @@ impl ModerationService {
         Ok(true)
     }
 
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
+    pub fn allows(&self, text: &str) -> bool {
+        !matches!(
+            self.with_filter(|filter| filter.check(text)),
+            Verdict::Block(_)
+        )
+    }
+
     /// The link rule alone, for URL fields such as a Film Event's festival and ticket links
     /// (FR-14.1, FR-15.3): only `https://`, and the domain is not on the blocked list.
     pub fn check_link(&self, url: &str) -> Result<(), AppError> {

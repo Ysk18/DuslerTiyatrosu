@@ -467,6 +467,15 @@ async fn replace_film_providers(
 // "Coming Soon" (WBS-6.1)
 // ---------------------------------------------------------------------------------------------
 
+/// Takes a film off "Coming Soon" until the next sync lists it again.
+pub async fn unlist_upcoming_film(db: &PgPool, film_id: i64) -> sqlx::Result<()> {
+    sqlx::query("UPDATE catalog.upcoming_films SET listed = false WHERE film_id = $1")
+        .bind(film_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Writes tonight's "Coming Soon" list in one transaction (design §4.2) and returns the number
 /// of films it added to the film list:
 ///

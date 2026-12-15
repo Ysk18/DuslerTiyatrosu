@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use catalog::CatalogService;
+use catalog::{CatalogService, FilmTextScreen};
 use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
 use notification::{ReleaseWatchers, ReleasedFilm};
@@ -47,6 +47,13 @@ impl TextScreen for ModerationTextScreen {
             },
         };
         self.moderation.screen(author, target, text).await
+    }
+}
+
+/// `catalog`'s screen for upcoming films from TMDB, by the same filter (SEC-CAT-06).
+impl FilmTextScreen for ModerationTextScreen {
+    fn allows(&self, text: &str) -> bool {
+        self.moderation.allows(text)
     }
 }
 

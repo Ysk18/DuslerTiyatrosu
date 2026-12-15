@@ -13,7 +13,9 @@ use crate::{
         self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
         FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, UpcomingFilm, UpcomingFilms,
     },
-    jobs, store,
+    jobs,
+    screen::{AnyText, FilmTextScreen},
+    store,
 };
 
 /// Use cases of the catalog area. Other crates reach catalog data only through this type.
@@ -27,6 +29,8 @@ pub struct CatalogService {
     fetches: Arc<Mutex<(Instant, u32)>>,
     /// Where `ReleaseUpcoming` goes; `services/api` passes the shared bus ([`Self::with_events`]).
     events: EventBus,
+    /// Checks the text of upcoming films ([`Self::with_text_screen`]).
+    screen: Arc<dyn FilmTextScreen>,
 }
 
 impl CatalogService {
@@ -37,7 +41,15 @@ impl CatalogService {
             on_demand: OnDemandFetch::default(),
             fetches: Arc::new(Mutex::new((Instant::now(), 0))),
             events: EventBus::default(),
+            screen: Arc::new(AnyText),
         }
+    }
+
+    /// Keeps films whose text `screen` refuses off "Coming Soon" (SEC-CAT-06); `services/api`
+    /// passes moderation's filter. Without it nothing is refused.
+    pub fn with_text_screen(mut self, screen: Arc<dyn FilmTextScreen>) -> Self {
+        self.screen = screen;
+        self
     }
 
     /// Publishes catalog's events (`ReleaseUpcoming`) on `events`, the bus other areas listen
@@ -132,7 +144,9 @@ impl CatalogService {
         if store::upcoming_synced_within(&self.db, domain::UPCOMING_SYNC_EVERY_HOURS).await? {
             return Ok(None);
         }
-        jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
+        jobs::upcoming_sync(&self.db, tmdb, today, self.screen.as_ref())
+            .await
+            .map(Some)
     }
 
     /// The most popular released films, most popular first: the list recommendations fall back
