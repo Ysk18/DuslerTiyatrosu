@@ -91,7 +91,7 @@ test('a director is picked by name and shown as a removable chip (FR-05.6)', asy
   const fetchMock = stubApi({
     '/api/genres': GENRES,
     '/api/films': page([PARASITE, PARIS]),
-    '/api/people?q=celine': [CELINE, person(5, 'Celine Dion', 'Acting')],
+    '/api/people?q=celine&role=director': [CELINE, person(5, 'Celine Dion', 'Acting')],
     '/api/films?director=1599133': page([card(666277, 'Past Lives', 2023)]),
   });
   const user = userEvent.setup();
@@ -295,7 +295,7 @@ test('a director is picked with the keyboard, and the list closes', async () => 
   stubApi({
     '/api/genres': GENRES,
     '/api/films': page([PARASITE]),
-    '/api/people?q=celine': [CELINE, person(5, 'Celine Dion', 'Acting')],
+    '/api/people?q=celine&role=director': [CELINE, person(5, 'Celine Dion', 'Acting')],
     '/api/films?director=5': page([PARIS]),
   });
   const user = userEvent.setup();
@@ -321,7 +321,11 @@ test('a director is picked with the keyboard, and the list closes', async () => 
 });
 
 test('a person nobody is called says so', async () => {
-  stubApi({ '/api/genres': GENRES, '/api/films': page([PARASITE]), '/api/people?q=zzz': [] });
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/films': page([PARASITE]),
+    '/api/people?q=zzz&role=actor': [],
+  });
   const user = userEvent.setup();
   open('/search');
 

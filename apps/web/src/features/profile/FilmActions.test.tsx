@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
+import { buttonStyles } from './styles.ts';
 import { card, me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
 
 // Rate and Add to list on the film page, and the viewer's own film card (W-FILM-01, W-LISTS-01).
@@ -281,4 +282,50 @@ test.each([
   await user.keyboard('{Escape}');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(button).toHaveFocus();
+});
+
+const upcoming = (change: Partial<Schemas['UpcomingReleaseDto']> = {}): Schemas['FilmPageDto'] => ({
+  ...PAST_LIVES,
+  upcoming: { release_date: '2027-01-30', turkish_date: true, released: false, ...change },
+});
+
+test('a film that is not out has its date and the watchlist, but no log or rating', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers({ [`${FILM}?country=TR`]: upcoming() }));
+  open();
+
+  expect(await screen.findByTestId('W-FILM-01.release')).toHaveTextContent(
+    'Releases in Turkey on Sat 30 Jan 2027',
+  );
+  const watchlist = await screen.findByTestId('W-FILM-01.watchlist');
+  expect(watchlist).toHaveClass(...buttonStyles.primary.split(' '));
+  expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
+  expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
+});
+
+test('a guest is not offered to log or rate a film that is not out', async () => {
+  stubApi({
+    ...answers({ [FILM]: upcoming({ turkish_date: false }) }),
+    'POST /api/auth/refresh': reply(401),
+  });
+  open();
+
+  expect(await screen.findByTestId('W-FILM-01.release')).toHaveTextContent(
+    'Releases on Sat 30 Jan 2027 · worldwide date',
+  );
+  expect(await screen.findByTestId('W-FILM-01.watchlist')).toBeInTheDocument();
+  expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
+  expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
+});
+
+test('a film that is out abroad can be logged before it comes to Turkey', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers({ [`${FILM}?country=TR`]: upcoming({ released: true }) }));
+  open();
+
+  expect(await screen.findByTestId('W-FILM-01.release')).toBeInTheDocument();
+  expect(await screen.findByRole('group', { name: 'Your rating' })).toBeInTheDocument();
+  expect(screen.getByTestId('W-FILM-01.log-film')).toBeInTheDocument();
 });

@@ -202,7 +202,7 @@ void main() {
       tester,
       _answers({
         '/api/genres': _genres,
-        '/api/people?q=celine': [
+        '/api/people?q=celine&role=director': [
           _person(1599133, 'Celine Song', 'Directing'),
           _person(5, 'Celine Dion', 'Acting'),
         ],
@@ -427,8 +427,10 @@ void main() {
       tester,
       _answers({
         '/api/genres': _genres,
-        '/api/people?q=nol': [_person(525, 'Christopher Nolan', 'Directing')],
-        '/api/people?q=zzz': <Object>[],
+        '/api/people?q=nol&role=actor': [
+          _person(525, 'Christopher Nolan', 'Directing'),
+        ],
+        '/api/people?q=zzz&role=actor': <Object>[],
       }),
     );
     await tester.tap(byId('${ScreenIds.search}.filters'));
