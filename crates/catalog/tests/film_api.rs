@@ -371,6 +371,20 @@ async fn the_first_opening_fetches_the_details_once(db: PgPool) {
     );
 }
 
+/// Moves the waits after failed fetches `interval` back, as if that much time had passed.
+async fn pretend_passed(db: &PgPool, interval: &str) {
+    for sql in [
+        "UPDATE catalog.films SET details_retry_at = details_retry_at - $1::interval",
+        "UPDATE catalog.people SET details_retry_at = details_retry_at - $1::interval",
+    ] {
+        sqlx::query(sql).bind(interval).execute(db).await.unwrap();
+    }
+}
+
+async fn requests(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().len()
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
     seed(&db).await;
@@ -390,6 +404,7 @@ async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
         .unwrap();
     assert!(page.details.is_none(), "TMDB fails");
 
+    pretend_passed(&db, "10 minutes").await;
     let slow = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(
@@ -416,6 +431,106 @@ async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
     .await
     .unwrap();
     assert!(!stored);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_fetch_is_not_repeated_for_ten_minutes(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+
+    let film = FilmId(1001);
+    assert!(
+        service
+            .film_page(film, None)
+            .await
+            .unwrap()
+            .details
+            .is_none()
+    );
+    service.person_page(PersonId(525)).await.unwrap();
+    let asked = requests(&server).await;
+    assert!(asked >= 2, "the film and the person were asked for");
+
+    pretend_passed(&db, "9 minutes").await;
+    assert!(
+        service
+            .film_page(film, None)
+            .await
+            .unwrap()
+            .details
+            .is_none()
+    );
+    service.person_page(PersonId(525)).await.unwrap();
+    assert_eq!(requests(&server).await, asked);
+
+    // TMDB is back and the wait is over: both are fetched.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/person/525"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 525, "biography": "Yönetmen.", "birthday": "1970-07-30", "deathday": null
+        })))
+        .mount(&server)
+        .await;
+    pretend_passed(&db, "1 minute").await;
+    assert!(
+        service
+            .film_page(film, None)
+            .await
+            .unwrap()
+            .details
+            .is_some()
+    );
+    let person = service.person_page(PersonId(525)).await.unwrap();
+    assert_eq!(person.biography, "Yönetmen.");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_tmdb_does_not_know_takes_one_fetch_a_day(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/265177"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .mount(&server)
+        .await;
+    let two = OnDemandFetch {
+        per_minute: 2,
+        ..OnDemandFetch::default()
+    };
+    let service = with_tmdb(db.clone(), &server, two);
+
+    for _ in 0..5 {
+        let page = service.film_page(FilmId(265177), None).await.unwrap();
+        assert!(page.details.is_none());
+    }
+    assert_eq!(requests(&server).await, 1);
+    // The repeated openings left the budget alone: another film is still fetched.
+    let other = service.film_page(FilmId(1001), None).await.unwrap();
+    assert!(other.details.is_some());
+
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+    pretend_passed(&db, "23 hours").await;
+    service.film_page(FilmId(265177), None).await.unwrap();
+    assert_eq!(requests(&server).await, 2);
+    pretend_passed(&db, "1 hour").await;
+    service.film_page(FilmId(265177), None).await.unwrap();
+    assert_eq!(requests(&server).await, 3);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
