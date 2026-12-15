@@ -336,3 +336,14 @@ test('a film that is out abroad can be logged before it comes to Turkey', async 
   expect(await screen.findByRole('group', { name: 'Your rating' })).toBeInTheDocument();
   expect(screen.getByTestId('W-FILM-01.log-film')).toBeInTheDocument();
 });
+
+test('Log stays the only filled button when the film is on the watchlist', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers({ [STATE]: filmState({ on_watchlist: true }) }));
+  open();
+
+  const watchlist = await screen.findByRole('button', { name: 'On your watchlist' });
+  expect(watchlist).toHaveAttribute('aria-pressed', 'true');
+  expect(watchlist).toHaveClass(...buttonStyles.secondary.split(' '));
+  expect(screen.getByTestId('W-FILM-01.log-film')).toHaveClass(...buttonStyles.primary.split(' '));
+});

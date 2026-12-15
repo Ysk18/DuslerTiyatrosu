@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, test, vi } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
+import { me } from '../profile/testing.ts';
 import { card, requested, stubApi } from './testing.ts';
 
 const CEYLAN: Schemas['PersonPageDto'] = {
@@ -187,4 +189,27 @@ test('a person without a photo shows their initials', async () => {
 
   await screen.findByRole('heading', { level: 1, name: /Maria del Carmen/ });
   expect(screen.getByText('MC')).toHaveAttribute('aria-hidden', 'true');
+});
+
+test('a signed-in viewer sees which of the films they watched', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi({
+    '/api/people/1203': CEYLAN,
+    '/api/profiles/me/watched?films=1,2,3': { films: [2, 3] },
+  });
+
+  open('/person/1203');
+
+  expect(await screen.findByText("You've watched 2 of their 3 films")).toBeInTheDocument();
+  const row = (id: number) => screen.getByTestId(`W-PERSON-01.directed.${id}`).closest('li')!;
+  expect(within(row(2)).getByText('Watched')).toBeInTheDocument();
+  expect(within(row(1)).queryByText('Watched')).not.toBeInTheDocument();
+  expect(requested(fetchMock)).toContain('/api/profiles/me/watched?films=1,2,3');
+  signOutLocally();
+});
+
+test('the filmography says that it may not be complete', async () => {
+  stubApi({ '/api/people/1203': CEYLAN });
+  open('/person/1203');
+  expect(await screen.findByText('Some of their films may not be listed yet.')).toBeInTheDocument();
 });
