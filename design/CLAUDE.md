@@ -43,9 +43,9 @@ explains the folder for people; this file holds the rules.
   inline styles). Build the real screens in `apps/web` (React + Tailwind) and `apps/mobile`
   (Flutter) from the same tokens and components; never import `support.js` or prototype code.
 - **Tokens:** apps use the semantic names only (`color.dark.surface.0`, not a hex value).
-  Generating Tailwind `@theme` variables and Flutter theme classes from
-  `tokens/solaris.tokens.json` is a follow-up task; until it exists, copy values from that file
-  only, never from a screen.
+  The web theme (`apps/web/src/design/theme.g.css`) is generated from `tokens/solaris.tokens.json`:
+  after a token change run `yarn workspace @solaris/web theme:generate`. The Flutter theme copies
+  its values by hand, from that file only, never from a screen.
 - **Texts:** use the wording in `copy.md`. Error and notification texts there are also the
   source for backend messages; change both together.
 - **A design change goes through the owner** of the area (`/CLAUDE.md`, Owners) and is recorded

@@ -117,7 +117,9 @@ describe('W-ACCOUNT-01 · Account', () => {
       );
       expect(server.bodies('PATCH /api/users/me/username')).toEqual([{ username: 'ada_lovelace' }]);
       expect(getSession()).toMatchObject({ user: { username: 'ada_lovelace' } });
-      expect(screen.getByRole('button', { name: '@ada_lovelace' })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: 'Account menu, @ada_lovelace' }),
+      ).toBeInTheDocument();
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     });
 
