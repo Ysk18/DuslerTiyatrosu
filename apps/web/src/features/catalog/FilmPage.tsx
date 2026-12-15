@@ -129,7 +129,7 @@ function Film({ page }: { page: FilmPageDto }) {
 
         {/* One column in reading order; from 1024 px the aside stands beside both parts. The second
             row takes the height a long aside leaves, so no gap opens under the overview. */}
-        <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-10 gap-y-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
+        <div className="relative grid grid-cols-[minmax(0,1fr)] items-start gap-x-10 gap-y-7 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[auto_1fr]">
           <div className="flex min-w-0 flex-col gap-5 lg:col-start-1">
             {guest ? (
               <GuestFilmActions film={film} unreleased={unreleased} />
