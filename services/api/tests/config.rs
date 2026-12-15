@@ -226,3 +226,23 @@ fn an_invalid_database_url_stops_the_start_without_showing_the_password() {
     assert!(error.contains("DATABASE_URL"), "{error}");
     assert!(!error.contains("geheim"), "{error}");
 }
+
+/// Photos in memory can fill a server's memory and are lost at a restart (SR-55).
+#[test]
+fn only_a_local_site_may_keep_photos_in_memory() {
+    for site in [
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://[::1]:8080",
+    ] {
+        let config = Config::from_vars(vars(&[("PUBLIC_BASE_URL", Some(site))])).unwrap();
+        assert!(config.photo_store.is_none(), "{site}");
+    }
+    for site in [
+        "https://solaris.example.org",
+        "https://localhost.example.org",
+    ] {
+        let error = error(&[("PUBLIC_BASE_URL", Some(site))]);
+        assert!(error.contains("S3_ENDPOINT"), "{site}: {error}");
+    }
+}
