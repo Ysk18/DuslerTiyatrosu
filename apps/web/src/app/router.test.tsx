@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, type RouteObject } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -95,4 +95,36 @@ test('the skip link target takes the focus but stays out of the Tab order', asyn
   expect(main).toHaveAttribute('tabindex', '-1');
   main.focus();
   expect(main).toHaveFocus();
+});
+
+test('a new page opens at the top; Back and a filter in the address keep the place', async () => {
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const [root] = appRoutes;
+  const router = renderAt('/one', [
+    {
+      path: root.path,
+      element: root.element,
+      children: [
+        { path: 'one', element: <h1>One</h1> },
+        { path: 'two', element: <h1>Two</h1> },
+      ],
+    },
+  ]);
+  await screen.findByRole('heading', { name: 'One' });
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  await act(() => router.navigate('/one?genre=18'));
+  expect(scrollTo).not.toHaveBeenCalled();
+
+  await act(() => router.navigate('/two'));
+  await screen.findByRole('heading', { name: 'Two' });
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+
+  await act(() => router.navigate(-1));
+  await screen.findByRole('heading', { name: 'One' });
+  expect(scrollTo).toHaveBeenCalledTimes(1);
+
+  // A link to a part of a page goes to that part.
+  await act(() => router.navigate('/two#reviews'));
+  expect(scrollTo).toHaveBeenCalledTimes(1);
 });

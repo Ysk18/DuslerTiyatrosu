@@ -1,10 +1,27 @@
-import { Link, Outlet } from 'react-router';
+import { useLayoutEffect, useRef } from 'react';
+import { Link, Outlet, useLocation, useNavigationType } from 'react-router';
 import SearchBox from '../features/catalog/SearchBox.tsx';
 import Bell from '../features/notification/Bell.tsx';
 import AccountMenu from '../features/identity/AccountMenu.tsx';
 
+/**
+ * Starts every newly opened page at its top; a single-page app would keep the last page's place.
+ * Back and Forward, a filter in the address and a link to a part of a page keep theirs.
+ */
+function useTopOfNewPage() {
+  const { pathname, hash } = useLocation();
+  const back = useNavigationType() === 'POP';
+  const shown = useRef(pathname);
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (!back && hash === '') window.scrollTo(0, 0);
+  }, [pathname, hash, back]);
+}
+
 /** The frame around every page: a skip link, the header with the navigation, and the page. */
 export default function Layout() {
+  useTopOfNewPage();
   return (
     <div className="flex min-h-screen flex-col bg-neutral-950 text-neutral-100">
       <a
