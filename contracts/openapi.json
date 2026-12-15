@@ -4054,7 +4054,7 @@
     "/api/people": {
       "get": {
         "tags": ["catalog"],
-        "summary": "People whose name matches, at most 20 (FR-05.5).",
+        "summary": "People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in\nthe catalogue, for the Director and Actor filters (FR-05.6).",
         "operationId": "search_people",
         "parameters": [
           {
@@ -4062,6 +4062,15 @@
             "in": "query",
             "description": "Name search, 1 to 100 characters",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "description": "`director` or `actor`; everyone without it",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -7713,6 +7722,17 @@
           },
           "film": {
             "$ref": "#/components/schemas/FilmInfoDto"
+          },
+          "upcoming": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpcomingReleaseDto",
+                "description": "The release still ahead; `null` for a film that is out."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10472,6 +10492,25 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          }
+        }
+      },
+      "UpcomingReleaseDto": {
+        "type": "object",
+        "description": "Show `release_date` as \"Releases in Turkey on …\" when `turkish_date` (FR-06.3).",
+        "required": ["release_date", "turkish_date", "released"],
+        "properties": {
+          "release_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`"
+          },
+          "released": {
+            "type": "boolean",
+            "description": "Already out in another country: it can be logged and rated. `false`: it cannot yet."
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish release date, else the primary one."
           }
         }
       },

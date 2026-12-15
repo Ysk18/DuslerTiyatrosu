@@ -40,8 +40,12 @@ final _film = {
 /// The page's vertical scroll view.
 final _page = find.byType(Scrollable).first;
 
-FakeDiaryApi _api({FakeRoute? reviews, FakeRoute? state}) => FakeDiaryApi({
-  'GET /api/films/$_filmId': (request) => _film,
+FakeDiaryApi _api({
+  FakeRoute? reviews,
+  FakeRoute? state,
+  Map<String, Object>? upcoming,
+}) => FakeDiaryApi({
+  'GET /api/films/$_filmId': (request) => {..._film, 'upcoming': upcoming},
   'GET /api/auth/me': (request) => me('ada'),
   'GET /api/profiles/me/films/$_filmId':
       state ??
@@ -289,5 +293,52 @@ void main() {
     expect(find.text('Nothing here'), findsOneWidget);
     // The account is read for its country (FR-05.10).
     expect(api.calls, ['GET /api/auth/me', 'GET /api/films/$_filmId']);
+  });
+
+  testWidgets('a film that is not out has its date and only the watchlist', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(
+        state: (request) => {'on_watchlist': false, 'logged': false},
+        upcoming: {
+          'release_date': '2027-01-30',
+          'turkish_date': true,
+          'released': false,
+        },
+      ),
+    );
+
+    expect(byId('${ScreenIds.film}.release'), findsOneWidget);
+    expect(find.text('Releases in Turkey on Sat 30 Jan 2027'), findsOneWidget);
+    expect(byId('${ScreenIds.film}.log-film'), findsNothing);
+    expect(byId('C-RATING-CONTROL'), findsNothing);
+    expect(
+      find.ancestor(
+        of: find.text('Add to watchlist'),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('a film that is out abroad can be logged before Turkey', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(
+        upcoming: {
+          'release_date': '2027-01-30',
+          'turkish_date': true,
+          'released': true,
+        },
+      ),
+    );
+
+    expect(byId('${ScreenIds.film}.release'), findsOneWidget);
+    expect(byId('${ScreenIds.film}.log-film'), findsOneWidget);
+    expect(byId('C-RATING-CONTROL'), findsOneWidget);
   });
 }

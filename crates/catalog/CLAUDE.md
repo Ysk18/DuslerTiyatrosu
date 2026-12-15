@@ -39,13 +39,15 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   between 1 and 100. The thresholds are a product decision (accepted by the product owner in
   #48), not a requirement: change `POPULAR_MIN_VOTES` / `POPULAR_MIN_AVERAGE` in `domain.rs` if
   the catalogue turns out too small for the demo.
+- `upcoming_release(FilmId, today)` → the release still ahead, or `None`; profile refuses a log or
+  a rating of a film that is not released anywhere yet.
 - `summaries(&[FilmId])` → `HashMap<FilmId, FilmSummary>`: the batch lookup other areas use
   instead of joining `catalog` tables (FR-05.12). Title, original title, year, poster and genre
   names for every known film; runtime and directors only while the film's details are stored
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
+  `search_films(query pairs)`, `search_people(text, role)`, `genres()`, `film_page(id, country)`,
   `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /

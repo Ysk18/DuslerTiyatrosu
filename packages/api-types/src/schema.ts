@@ -1451,7 +1451,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** People whose name matches, at most 20 (FR-05.5). */
+    /**
+     * People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in
+     *     the catalogue, for the Director and Actor filters (FR-05.6).
+     */
     get: operations['search_people'];
     put?: never;
     post?: never;
@@ -2838,6 +2841,7 @@ export interface components {
     FilmPageDto: {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
+      upcoming?: components['schemas']['UpcomingReleaseDto'] | null;
     };
     /** @description A review on the film page. With `spoiler`, show the text only after the reader chooses to. */
     FilmReviewDto: {
@@ -4184,6 +4188,15 @@ export interface components {
       has_more: boolean;
       /** Format: int32 */
       page: number;
+    };
+    /** @description Show `release_date` as "Releases in Turkey on …" when `turkish_date` (FR-06.3). */
+    UpcomingReleaseDto: {
+      /** @description `YYYY-MM-DD` */
+      release_date: string;
+      /** @description Already out in another country: it can be logged and rated. `false`: it cannot yet. */
+      released: boolean;
+      /** @description `release_date` is the Turkish release date, else the primary one. */
+      turkish_date: boolean;
     };
     /** @description A user as every match screen shows them (`C-USER-CHIP`). */
     UserCard: {
@@ -8567,6 +8580,8 @@ export interface operations {
       query: {
         /** @description Name search, 1 to 100 characters */
         q: string;
+        /** @description `director` or `actor`; everyone without it */
+        role?: string;
       };
       header?: never;
       path?: never;

@@ -14,7 +14,7 @@ use utoipa::ToSchema;
 
 use crate::{
     ActedFilm, CastMember, CatalogService, FilmCard, FilmCards, FilmPage, Genre, PersonCard,
-    PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, domain, jobs,
+    PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, UpcomingRelease, domain, jobs,
 };
 
 /// OpenAPI description of the catalog routes. List every handler under `paths(...)` and every
@@ -37,6 +37,7 @@ use crate::{
         ActedFilmDto,
         UpcomingFilmDto,
         UpcomingFilmsDto,
+        UpcomingReleaseDto,
     ))
 )]
 pub struct ApiDoc;
@@ -83,12 +84,16 @@ pub(crate) async fn search_films(
     Ok(Json(service.search_films(&query).await?.into()))
 }
 
-/// People whose name matches, at most 20 (FR-05.5).
+/// People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in
+/// the catalogue, for the Director and Actor filters (FR-05.6).
 #[utoipa::path(
     get,
     path = "/api/people",
     tag = "catalog",
-    params(("q" = String, Query, description = "Name search, 1 to 100 characters")),
+    params(
+        ("q" = String, Query, description = "Name search, 1 to 100 characters"),
+        ("role" = Option<String>, Query, description = "`director` or `actor`; everyone without it"),
+    ),
     responses(
         (status = 200, description = "Matching people", body = Vec<PersonCardDto>),
         (status = 422, description = "`validation`"),
@@ -99,7 +104,8 @@ pub(crate) async fn search_people(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Vec<PersonCardDto>>, AppError> {
     let text = query_value(&query, "q").unwrap_or_default();
-    let people = service.search_people(text).await?;
+    let role = domain::CreditRole::parse(query_value(&query, "role"))?;
+    let people = service.search_people(text, role).await?;
     Ok(Json(people.into_iter().map(Into::into).collect()))
 }
 
@@ -127,7 +133,13 @@ pub(crate) async fn film(
     let page = service
         .film_page(FilmId(id), query_value(&query, "country"))
         .await?;
-    Ok(Json(page.into()))
+    let upcoming = service
+        .upcoming_release(FilmId(id), jobs::today_in_istanbul())
+        .await?;
+    Ok(Json(FilmPageDto {
+        upcoming: upcoming.map(Into::into),
+        ..page.into()
+    }))
 }
 
 /// The person page with the filmography (FR-05.4).
@@ -279,6 +291,29 @@ pub struct FilmPageDto {
     film: FilmInfoDto,
     /// `null`: the details cannot be loaded right now; show the film with a notice (NFR-21).
     details: Option<FilmDetailsDto>,
+    /// The release still ahead; `null` for a film that is out.
+    upcoming: Option<UpcomingReleaseDto>,
+}
+
+/// Show `release_date` as "Releases in Turkey on …" when `turkish_date` (FR-06.3).
+#[derive(Serialize, ToSchema)]
+pub struct UpcomingReleaseDto {
+    /// `YYYY-MM-DD`
+    release_date: String,
+    /// `release_date` is the Turkish release date, else the primary one.
+    turkish_date: bool,
+    /// Already out in another country: it can be logged and rated. `false`: it cannot yet.
+    released: bool,
+}
+
+impl From<UpcomingRelease> for UpcomingReleaseDto {
+    fn from(release: UpcomingRelease) -> Self {
+        Self {
+            release_date: release.date.to_string(),
+            turkish_date: release.turkish_date,
+            released: release.released,
+        }
+    }
 }
 
 #[derive(Serialize, ToSchema)]
@@ -349,6 +384,8 @@ impl From<FilmPage> for FilmPageDto {
                     })
                     .collect(),
             },
+            // The route adds it: it depends on the day.
+            upcoming: None,
             details: page.details.map(|details| FilmDetailsDto {
                 overview: details.overview,
                 backdrop_path: details.backdrop_path,

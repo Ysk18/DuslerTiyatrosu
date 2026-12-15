@@ -16,6 +16,7 @@ import '../account/account_parts.dart';
 import '../diary/film_diary.dart';
 import '../home/film_also_liked_shelf.dart';
 import '../system/not_found_screen.dart';
+import 'coming_soon_screen.dart' show ReleaseDay;
 import 'parts.dart';
 import 'tmdb.dart';
 
@@ -244,7 +245,12 @@ class _Film extends StatelessWidget {
                   ],
                 ),
                 // Log this film, the viewer's rating and watchlist (diary, WBS-8.3), near the top.
-                FilmDiaryActions(film: film),
+                if (page.upcoming case final upcoming?)
+                  _ReleaseBanner(upcoming: upcoming),
+                FilmDiaryActions(
+                  film: film,
+                  unreleased: page.upcoming?.released == false,
+                ),
                 if (film.originalTitle.isNotEmpty &&
                     film.originalTitle != film.title) ...[
                   const SizedBox(height: SolarisSpacing.s3),
@@ -321,6 +327,50 @@ class _Film extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// When a film that is still to come is released (M-FILM-01.upcoming), in Turkey if that date is
+/// known.
+class _ReleaseBanner extends StatelessWidget {
+  const _ReleaseBanner({required this.upcoming});
+
+  final UpcomingReleaseDto upcoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final date =
+        ReleaseDay.parse(upcoming.releaseDate)?.fullWithWeekday ??
+        upcoming.releaseDate;
+    return Padding(
+      padding: const EdgeInsets.only(top: SolarisSpacing.s4),
+      child: TestId(
+        '${ScreenIds.film}.release',
+        child: Container(
+          padding: const EdgeInsets.all(SolarisSpacing.s3),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(SolarisRadius.m),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.event_outlined, color: scheme.onPrimaryContainer),
+              const SizedBox(width: SolarisSpacing.s3),
+              Expanded(
+                child: Text(
+                  upcoming.turkishDate
+                      ? 'Releases in Turkey on $date'
+                      : 'Releases on $date · worldwide date',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: scheme.onPrimaryContainer),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

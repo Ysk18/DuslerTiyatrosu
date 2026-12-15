@@ -117,6 +117,7 @@ This file lists every error and refusal message (checked against every frame on 
 | [M-SOON-01](mobile/discovery.dc.html#M-SOON-01) [W-SOON-01](web/discovery.dc.html#W-SOON-01)         | Empty | **No {genre} coming soon** · Nothing in this genre is announced yet. · End: That's everything announced so far.                                                                                                         |
 | [M-SOON-01](mobile/discovery.dc.html#M-SOON-01) [W-SOON-01](web/discovery.dc.html#W-SOON-01)         | Toast | Added to your watchlist. We'll remind you on release day. · Undo (Built until release reminders exist, #220: Added to your watchlist. · Removed from your watchlist., no Undo; the bookmark itself takes the film off.) |
 | [M-FILM-01](mobile/discovery.dc.html#M-FILM-01) [W-FILM-01](web/discovery.dc.html#W-FILM-01)         | Info  | Releases in Turkey on {Fri 12 Dec 2026}                                                                                                                                                                                 |
+| [M-FILM-01](mobile/discovery.dc.html#M-FILM-01) [W-FILM-01](web/discovery.dc.html#W-FILM-01)         | Info  | Releases on {Fri 12 Dec 2026} · worldwide date                                                                                                                                                                          |
 
 ## DIARY / LISTS / PROFILE
 

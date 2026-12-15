@@ -9,12 +9,13 @@ import { GuestFilmActions } from '../profile/GuestFilmActions.tsx';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
 import { useFilmState } from '../profile/filmState.ts';
 import FilmAlsoLikedShelf from '../recommender/FilmAlsoLikedShelf.tsx';
-import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
+import { calendarDate, formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
 
 type FilmPageDto = Schemas['FilmPageDto'];
 type FilmInfo = Schemas['FilmInfoDto'];
 type FilmDetails = Schemas['FilmDetailsDto'];
+type Upcoming = Schemas['UpcomingReleaseDto'];
 
 /**
  * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
@@ -22,7 +23,8 @@ type FilmDetails = Schemas['FilmDetailsDto'];
  * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution.
  * Public: guests see Turkey's platforms, the API's default, and members those of their country
  * (FR-05.10). The profile area adds the actions of a signed-in viewer (log, rate, watchlist,
- * lists) and the Solaris average with the reviews (FR-08.1, FR-08.2, FR-08.7).
+ * lists) and the Solaris average with the reviews (FR-08.1, FR-08.2, FR-08.7). A film that is not
+ * out yet has its release date on top and no log or rating.
  */
 export default function FilmPage() {
   const { id } = useParams();
@@ -51,7 +53,8 @@ export default function FilmPage() {
 }
 
 function Film({ page }: { page: FilmPageDto }) {
-  const { film, details } = page;
+  const { film, details, upcoming } = page;
+  const unreleased = upcoming?.released === false;
   const backdrop = tmdbImage(details?.backdrop_path, 'w1280');
   // A log can change the viewer's own state (it takes the film off the watchlist), and a log or a
   // rating the film's Solaris average: they load again.
@@ -71,43 +74,47 @@ function Film({ page }: { page: FilmPageDto }) {
           />
         )}
         <div className="absolute inset-0 bg-gradient-to-b from-neutral-950/30 via-neutral-950/70 to-neutral-950" />
-        <div className="relative flex flex-col gap-6 px-4 pt-16 pb-6 sm:flex-row sm:items-end">
-          <Poster film={film} />
-          <div className="space-y-2">
-            <h1
-              data-testid="W-FILM-01.title"
-              className="text-4xl font-black tracking-tight uppercase sm:text-6xl"
-            >
-              {film.title}
-            </h1>
-            {film.directors.length > 0 && (
-              <p className="text-neutral-300">
-                Directed by{' '}
-                {film.directors.map((director, index) => (
-                  <span key={director.id}>
-                    {index > 0 && ', '}
-                    <Link
-                      to={`/person/${director.id}`}
-                      data-testid={`W-FILM-01.director.${director.id}`}
-                      className="font-semibold text-rose-400 underline underline-offset-4 hover:text-rose-300"
-                    >
-                      {director.name}
-                    </Link>
-                  </span>
-                ))}
-              </p>
-            )}
-            {guest ? (
-              <GuestFilmActions filmId={film.id} />
-            ) : (
-              <FilmActions
-                film={film}
-                state={state}
-                onState={changeState}
-                onLogged={() => setLogs((count) => count + 1)}
-                onRated={() => setRatings((count) => count + 1)}
-              />
-            )}
+        <div className="relative space-y-6 px-4 pt-16 pb-6">
+          {upcoming && <ReleaseBanner upcoming={upcoming} />}
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-end">
+            <Poster film={film} />
+            <div className="space-y-2">
+              <h1
+                data-testid="W-FILM-01.title"
+                className="text-4xl font-black tracking-tight uppercase sm:text-6xl"
+              >
+                {film.title}
+              </h1>
+              {film.directors.length > 0 && (
+                <p className="text-neutral-300">
+                  Directed by{' '}
+                  {film.directors.map((director, index) => (
+                    <span key={director.id}>
+                      {index > 0 && ', '}
+                      <Link
+                        to={`/person/${director.id}`}
+                        data-testid={`W-FILM-01.director.${director.id}`}
+                        className="font-semibold text-rose-400 underline underline-offset-4 hover:text-rose-300"
+                      >
+                        {director.name}
+                      </Link>
+                    </span>
+                  ))}
+                </p>
+              )}
+              {guest ? (
+                <GuestFilmActions filmId={film.id} unreleased={unreleased} />
+              ) : (
+                <FilmActions
+                  film={film}
+                  unreleased={unreleased}
+                  state={state}
+                  onState={changeState}
+                  onLogged={() => setLogs((count) => count + 1)}
+                  onRated={() => setRatings((count) => count + 1)}
+                />
+              )}
+            </div>
           </div>
         </div>
       </header>
@@ -148,6 +155,21 @@ function Film({ page }: { page: FilmPageDto }) {
       {/* Last on the page: the shelf's posters and titles come from TMDB too (FR-05.3). */}
       <TmdbAttribution screenId="W-FILM-01" />
     </article>
+  );
+}
+
+/** When a film that is still to come is released (W-FILM-01), in Turkey if that date is known. */
+function ReleaseBanner({ upcoming }: { upcoming: Upcoming }) {
+  const date = calendarDate(upcoming.release_date)?.full ?? upcoming.release_date;
+  return (
+    <p
+      data-testid="W-FILM-01.release"
+      className="w-fit rounded-lg border border-rose-900 bg-rose-950 px-4 py-2 text-sm font-semibold"
+    >
+      {upcoming.turkish_date
+        ? `Releases in Turkey on ${date}`
+        : `Releases on ${date} · worldwide date`}
+    </p>
   );
 }
 

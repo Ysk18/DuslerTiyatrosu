@@ -54,14 +54,20 @@ class _FilmDiaryVersion extends InheritedWidget {
 }
 
 /// The signed-in viewer's rating and watchlist button (FR-08.2, FR-08.6) and "Log this film",
-/// which opens Log a film (M-DIARY-01) with the film chosen. Nothing without a session.
+/// which opens Log a film (M-DIARY-01) with the film chosen. Nothing without a session. A film
+/// that is not released yet cannot be logged or rated: it has only the watchlist.
 class FilmDiaryActions extends StatelessWidget {
-  const FilmDiaryActions({super.key, required this.film});
+  const FilmDiaryActions({
+    super.key,
+    required this.film,
+    this.unreleased = false,
+  });
 
   /// The Log button's test id.
   static const logId = '${ScreenIds.film}.log-film';
 
   final FilmInfoDto film;
+  final bool unreleased;
 
   Future<void> _log(BuildContext context) async {
     final scope = _FilmDiaryVersion.of(context);
@@ -89,6 +95,12 @@ class FilmDiaryActions extends StatelessWidget {
           return const SizedBox.shrink();
         }
         final version = _FilmDiaryVersion.of(context)?.version ?? 0;
+        if (unreleased) {
+          return Padding(
+            padding: const EdgeInsets.only(top: SolarisSpacing.s4),
+            child: FilmActions(filmId: film.id, unreleased: true),
+          );
+        }
         return Padding(
           padding: const EdgeInsets.only(top: SolarisSpacing.s4),
           child: Column(

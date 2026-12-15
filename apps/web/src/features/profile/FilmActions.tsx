@@ -12,16 +12,19 @@ import { WatchlistButton } from './WatchlistButton.tsx';
 
 /**
  * The signed-in viewer's actions on the film page (W-FILM-01): log, rate, watchlist and Add to
- * list. Guests see none of them. Rating and watchlist wait for the film's `state`.
+ * list. Guests see none of them. Rating and watchlist wait for the film's `state`. A film that is
+ * not released yet cannot be logged or rated: the watchlist is its main action.
  */
 export function FilmActions({
   film,
+  unreleased = false,
   state,
   onState,
   onLogged,
   onRated,
 }: {
   film: FilmResult;
+  unreleased?: boolean;
   state: FilmState | null;
   onState: (change: Partial<FilmState>) => void;
   onLogged: () => void;
@@ -33,24 +36,27 @@ export function FilmActions({
 
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <LogFilmButton film={film} onLogged={onLogged} />
+      {!unreleased && <LogFilmButton film={film} onLogged={onLogged} />}
       {state && (
         <>
-          <RatingControl
-            filmId={film.id}
-            rating={state.rating ?? null}
-            onSaved={(rating) => {
-              onState({ rating });
-              onRated();
-              showToast(
-                rating === null
-                  ? 'Rating removed'
-                  : `Rated ${rating === 1 ? '1 star' : `${rating} stars`}`,
-              );
-            }}
-          />
+          {!unreleased && (
+            <RatingControl
+              filmId={film.id}
+              rating={state.rating ?? null}
+              onSaved={(rating) => {
+                onState({ rating });
+                onRated();
+                showToast(
+                  rating === null
+                    ? 'Rating removed'
+                    : `Rated ${rating === 1 ? '1 star' : `${rating} stars`}`,
+                );
+              }}
+            />
+          )}
           <WatchlistButton
             filmId={film.id}
+            primary={unreleased}
             onWatchlist={state.on_watchlist}
             onChange={(on_watchlist) => onState({ on_watchlist })}
           />

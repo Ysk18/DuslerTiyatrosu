@@ -344,7 +344,7 @@ void _scrollTo(BuildContext? target) {
   );
 }
 
-/// A director or actor, found by name (`GET /api/people`).
+/// A director or actor, found by name (`GET /api/people` with [id] as the role).
 class _PersonPicker extends StatefulWidget {
   const _PersonPicker({
     required this.id,
@@ -396,7 +396,7 @@ class _PersonPickerState extends State<_PersonPicker> {
     final request = ++_request;
     try {
       final people = await AppScope.of(context).api.catalog
-          .searchPeople(q: query);
+          .searchPeople(q: query, role: widget.id);
       if (!mounted || request != _request) return;
       setState(() {
         _found = people;

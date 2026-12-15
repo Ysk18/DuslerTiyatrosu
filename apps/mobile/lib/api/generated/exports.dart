@@ -53,6 +53,7 @@ export 'catalog/models/person_page_dto.dart';
 export 'catalog/models/platform_dto.dart';
 export 'catalog/models/upcoming_film_dto.dart';
 export 'catalog/models/upcoming_films_dto.dart';
+export 'catalog/models/upcoming_release_dto.dart';
 export 'chat/chat_client.dart';
 export 'chat/models/chat_user.dart';
 export 'chat/models/edit_room_request.dart';
