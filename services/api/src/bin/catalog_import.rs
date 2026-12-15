@@ -15,11 +15,11 @@ async fn main() -> anyhow::Result<()> {
         )
         .init();
 
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    let database = api::config::database_from_env()?;
     let access_token = api::config::tmdb_access_token()?;
 
     let db = api::catalog_import_pool()
-        .connect(&database_url)
+        .connect_with(database)
         .await
         .context("failed to connect to the database")?;
     api::MIGRATOR

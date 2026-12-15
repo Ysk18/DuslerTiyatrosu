@@ -3,13 +3,15 @@ use std::{fmt, time::Duration};
 use anyhow::{Context, anyhow};
 use identity::config::{IdentityConfig, PublicBaseUrl, SecretBytes, parse_trusted_proxies};
 use profile::S3Settings;
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
 
 use crate::limits::RequestLimitSettings;
 
 /// Settings from the environment (identity auth spec §14). Missing or invalid values stop the API
 /// at startup; secrets never have defaults (SEC-40).
 pub struct Config {
-    pub database_url: String,
+    /// Secret (holds the password); see [`database_options`].
+    pub database: PgConnectOptions,
     pub port: u16,
     pub identity: IdentityConfig,
     /// Secret in production (holds the SMTP password).
@@ -36,7 +38,7 @@ impl Config {
                 .with_context(|| format!("{key} must be set"))
         };
 
-        let database_url = required("DATABASE_URL")?;
+        let database = database_options(&required("DATABASE_URL")?)?;
         let port = match get("API_PORT") {
             Some(value) => value.parse().context("API_PORT must be a valid port")?,
             None => 3000,
@@ -67,7 +69,7 @@ impl Config {
         };
 
         Ok(Self {
-            database_url,
+            database,
             port,
             identity: IdentityConfig {
                 jwt_secret,
@@ -86,7 +88,7 @@ impl Config {
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
-            .field("database_url", &"[redacted]")
+            .field("database", &"[redacted]")
             .field("port", &self.port)
             .field("identity", &self.identity)
             .field("smtp_url", &"[redacted]")
@@ -95,6 +97,35 @@ impl fmt::Debug for Config {
             .field("photo_store", &self.photo_store)
             .finish()
     }
+}
+
+/// Hosts of a local PostgreSQL: the dev container's service and the machine itself, as in
+/// `scripts/db-seed.sh`.
+const LOCAL_DATABASES: &[&str] = &["postgres", "localhost", "127.0.0.1", "::1", "[::1]"];
+
+/// The root certificate of Supabase's databases and poolers (public; `certs/`).
+const SUPABASE_ROOT: &[u8] = include_bytes!("../certs/supabase-root-2021.crt");
+
+/// How every program here connects to `DATABASE_URL`. A database on another host must show a
+/// certificate for that host from Supabase's root or a public authority, whatever `sslmode` the
+/// URL names: encryption alone does not tell the database from someone in between (SEC-OPS-01).
+/// The error does not repeat the URL, which holds the password.
+pub fn database_options(url: &str) -> anyhow::Result<PgConnectOptions> {
+    let options: PgConnectOptions = url
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("DATABASE_URL must be a valid postgres:// URL"))?;
+    if options.get_socket().is_some() || LOCAL_DATABASES.contains(&options.get_host()) {
+        return Ok(options);
+    }
+    Ok(options
+        .ssl_mode(PgSslMode::VerifyFull)
+        .ssl_root_cert_from_pem(SUPABASE_ROOT.to_vec()))
+}
+
+/// [`database_options`] of the environment's `DATABASE_URL`, for the operator commands.
+pub fn database_from_env() -> anyhow::Result<PgConnectOptions> {
+    database_options(&std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?)
 }
 
 /// An optional whole number above zero: unset or empty → `None`, anything else → an error that

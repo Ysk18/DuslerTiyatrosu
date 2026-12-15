@@ -36,10 +36,10 @@ async fn main() -> anyhow::Result<()> {
     if password == PUBLIC_SEED_PASSWORD {
         bail!("refused: DEMO_PASSWORD is the seed's public password");
     }
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    let database = api::config::database_from_env()?;
     let db = PgPoolOptions::new()
         .max_connections(1)
-        .connect(&database_url)
+        .connect_with(database)
         .await
         .context("failed to connect to the database")?;
 
