@@ -4,11 +4,20 @@ import { Link, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import Dialog from '../identity/Dialog.tsx';
 import { ApiError } from '../../api/errors.ts';
+import Icon from '../../design/Icon.tsx';
+import PersonArt from '../../design/PersonArt.tsx';
+import PosterArt from '../../design/PosterArt.tsx';
+import { buttonClass, chipClass, linkClass } from '../../design/styles.ts';
 import { useCombobox } from './combobox.ts';
 import { tmdbImage } from './data.ts';
 import { useKeep, useKept } from './kept.ts';
 import { roleOf, searchByRole, searchPeople, useTypedSearch } from './people.ts';
-import { TmdbAttribution } from './parts.tsx';
+import { Message, TmdbAttribution } from './parts.tsx';
+
+/** The small labels over a group: "FILMS", "GENRES · ANY OF". */
+const labelClass = 'font-mono text-[10px] font-medium tracking-[.08em] text-tertiary uppercase';
+const fieldClass =
+  'h-11 w-full rounded-[10px] border border-outline-strong bg-surface-1 px-3 text-[15px] placeholder:text-sm placeholder:text-tertiary focus:border-accent-text focus:ring-1 focus:ring-accent-text focus:outline-none aria-invalid:border-danger-text';
 
 type FilmCard = Schemas['FilmCardDto'];
 type PersonCard = Schemas['PersonCardDto'];
@@ -128,87 +137,101 @@ export default function SearchPage() {
   const filters = { params, update, genres, names };
 
   return (
-    <div data-testid="W-SEARCH-02" className="grid gap-8 py-8 xl:grid-cols-[16rem_minmax(0,1fr)]">
-      <section aria-labelledby="filters-heading" className="hidden space-y-6 xl:block">
-        <h2 id="filters-heading" className="text-2xl font-black uppercase">
-          Filters
-        </h2>
+    <div
+      data-testid="W-SEARCH-02"
+      className="-mx-4 flex flex-1 flex-col lg:-mx-8 xl:grid xl:grid-cols-[272px_minmax(0,1fr)]"
+    >
+      <section
+        aria-labelledby="filters-heading"
+        className="hidden flex-col gap-[18px] border-r border-surface-2 p-5 xl:flex"
+      >
+        <div className="flex h-10 items-center justify-between">
+          <h2 id="filters-heading" className="text-2xl">
+            Filters
+          </h2>
+          {filtered && (
+            <button
+              type="button"
+              aria-label="Clear all filters"
+              onClick={clearFilters}
+              className={`${linkClass} h-10 cursor-pointer text-sm`}
+            >
+              Clear all
+            </button>
+          )}
+        </div>
         <Filters {...filters} />
       </section>
-      <div className="min-w-0 space-y-6">
-        <h1 className="text-3xl font-black uppercase">
+      <div className="flex min-w-0 flex-1 flex-col gap-[18px] px-4 pt-2 pb-6 lg:p-6">
+        <h1 className="text-4xl [overflow-wrap:anywhere] max-lg:sr-only">
           {q ? `Results for “${q}”` : 'Browse films'}
         </h1>
         <FilterBar {...filters} clear={clearFilters} showText={showText(state)} />
-        {state.status === 'loading' && (
-          <p role="status" className="text-neutral-400">
-            Loading…
-          </p>
-        )}
+        {state.status === 'loading' && <Skeleton />}
         {state.status === 'invalid' && (
-          <section className="space-y-3">
-            <h2 className="text-xl font-bold">These filters cannot be used.</h2>
+          <Message icon="error" title="These filters cannot be used.">
             {filtered && <ClearFilters clear={clearFilters} />}
-          </section>
+          </Message>
         )}
         {state.status === 'error' && (
-          <section className="space-y-3">
-            <h2 className="text-xl font-bold">Couldn’t load results</h2>
-            <p className="text-neutral-400">Check your connection and try again.</p>
-            <div className="flex flex-wrap items-center gap-4">
-              <button
-                type="button"
-                onClick={() => setAttempt((n) => n + 1)}
-                className="rounded-md bg-rose-700 px-4 py-2 font-semibold hover:bg-rose-600"
-              >
-                Try again
-              </button>
-              {filtered && <ClearFilters clear={clearFilters} />}
-            </div>
-          </section>
+          <Message
+            icon="cloud_off"
+            title="Couldn’t load results"
+            text="Check your connection and try again."
+          >
+            {filtered && <ClearFilters clear={clearFilters} />}
+            <button
+              type="button"
+              onClick={() => setAttempt((n) => n + 1)}
+              className={buttonClass()}
+            >
+              Try again
+            </button>
+          </Message>
         )}
         {state.status === 'ok' && (
           <>
             {state.people.length > 0 && <People people={state.people} />}
-            {state.films.length === 0 ? (
-              filtered ? (
-                <section data-testid="W-SEARCH-02.no-film-matches" className="space-y-3">
-                  <h2 className="text-xl font-bold">No films match</h2>
-                  <ClearFilters clear={clearFilters} />
-                </section>
-              ) : (
-                state.people.length === 0 && (
-                  <section data-testid="W-SEARCH-02.no-results" className="space-y-2">
-                    <h2 className="text-xl font-bold">Nothing for “{q}”</h2>
-                    <p className="text-neutral-400">
-                      Check the spelling, or search for a director or actor.
-                    </p>
-                  </section>
-                )
-              )
-            ) : (
+            {state.films.length > 0 ? (
               <Films films={state.films} />
+            ) : filtered ? (
+              <Message
+                icon="search_off"
+                title="No films match"
+                testId="W-SEARCH-02.no-film-matches"
+              >
+                <ClearFilters clear={clearFilters} />
+              </Message>
+            ) : (
+              state.people.length === 0 && (
+                <Message
+                  icon="search_off"
+                  title={`Nothing for “${q}”`}
+                  text="Check the spelling, or search for a director or actor."
+                  testId="W-SEARCH-02.no-results"
+                />
+              )
             )}
             {state.films.length > 0 && (
-              <div className="flex items-center justify-between gap-4">
-                <p className="font-mono text-xs text-neutral-400">
+              <div className="flex flex-col items-center gap-2 pt-2 pb-6">
+                <p className="font-mono text-[11px] font-medium text-tertiary uppercase">
                   {state.films.length === 1 ? '1 film shown' : `${state.films.length} films shown`}
                 </p>
                 {state.hasMore && (
-                  <div className="flex flex-wrap items-center gap-4">
+                  <>
                     {state.moreFailed && (
-                      <p role="status" className="text-neutral-300">
+                      <p role="status" className="text-sm text-secondary">
                         Couldn’t load more films.
                       </p>
                     )}
                     <button
                       type="button"
                       onClick={loadMore}
-                      className="rounded-md border border-neutral-700 px-4 py-2 font-semibold hover:bg-neutral-800"
+                      className={`${buttonClass('secondary', 'small')} h-11`}
                     >
                       {state.moreFailed ? 'Try again' : 'Load more'}
                     </button>
-                  </div>
+                  </>
                 )}
               </div>
             )}
@@ -220,13 +243,29 @@ export default function SearchPage() {
   );
 }
 
+const gridClass = 'grid grid-cols-3 gap-x-3.5 gap-y-[18px] md:grid-cols-5';
+
+/** Cards in the shape of the films to come. */
+function Skeleton() {
+  return (
+    <div role="status">
+      <span className="sr-only">Loading…</span>
+      <div aria-hidden="true" className={gridClass}>
+        {Array.from({ length: 10 }, (_, n) => (
+          <span key={n} className="flex flex-col gap-1.5">
+            <span className="aspect-[2/3] rounded-[6px] bg-surface-2" />
+            <span className="h-3 w-4/5 rounded-xs bg-surface-2" />
+            <span className="h-2.5 w-2/5 rounded-xs bg-surface-2" />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function ClearFilters({ clear }: { clear: () => void }) {
   return (
-    <button
-      type="button"
-      onClick={clear}
-      className="font-semibold text-rose-400 underline underline-offset-4"
-    >
+    <button type="button" onClick={clear} className={buttonClass('secondary')}>
       Clear filters
     </button>
   );
@@ -234,38 +273,34 @@ function ClearFilters({ clear }: { clear: () => void }) {
 
 function People({ people }: { people: PersonCard[] }) {
   return (
-    <section aria-labelledby="people-heading">
-      <h2
-        id="people-heading"
-        className="mb-3 font-mono text-xs tracking-widest text-neutral-400 uppercase"
-      >
+    <section aria-labelledby="people-heading" className="flex flex-col gap-2.5">
+      <h2 id="people-heading" className={`${labelClass} text-[11px]`}>
         People
       </h2>
-      <ul className="flex gap-4 overflow-x-auto pb-2">
-        {people.map((p) => {
-          const photo = tmdbImage(p.profile_path, 'w185');
-          return (
-            <li key={p.id} className="w-28 shrink-0 text-center">
-              <Link
-                to={`/person/${p.id}`}
-                data-testid={`W-SEARCH-02.person.${p.id}`}
-                className="group block space-y-1"
-              >
-                {photo ? (
-                  <img
-                    src={photo}
-                    alt=""
-                    className="mx-auto size-20 rounded-full object-cover group-hover:opacity-80"
-                  />
-                ) : (
-                  <span className="mx-auto block size-20 rounded-full bg-neutral-800" />
-                )}
-                <span className="block text-sm font-semibold group-hover:underline">{p.name}</span>
-                <span className="block font-mono text-xs text-neutral-400">{roleOf(p)}</span>
-              </Link>
-            </li>
-          );
-        })}
+      <ul className="-m-1 no-scrollbar flex gap-4 overflow-x-auto p-1">
+        {people.map((p) => (
+          <li key={p.id} className="w-24 shrink-0">
+            <Link
+              to={`/person/${p.id}`}
+              data-testid={`W-SEARCH-02.person.${p.id}`}
+              className="group flex flex-col items-center gap-1.5 rounded-s text-center focus-visible:outline-2 focus-visible:outline-accent-text"
+            >
+              <PersonArt
+                src={tmdbImage(p.profile_path, 'w185')}
+                name={p.name}
+                className="size-20 rounded-full"
+                iconClass="size-[26px]"
+                textClass="text-xs"
+              />
+              <span className="text-[13px] leading-[17px] font-semibold group-hover:underline">
+                {p.name}
+              </span>
+              <span className="font-mono text-[10px] font-medium tracking-[.06em] text-secondary uppercase">
+                {roleOf(p)}
+              </span>
+            </Link>
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -273,44 +308,35 @@ function People({ people }: { people: PersonCard[] }) {
 
 function Films({ films }: { films: FilmCard[] }) {
   return (
-    <section aria-labelledby="films-heading">
-      <h2
-        id="films-heading"
-        className="mb-3 font-mono text-xs tracking-widest text-neutral-400 uppercase"
-      >
+    <section aria-labelledby="films-heading" className="flex flex-col gap-2.5">
+      <h2 id="films-heading" className={`${labelClass} text-[11px]`}>
         Films
       </h2>
-      <ul className="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5">
-        {films.map((film) => {
-          const poster = tmdbImage(film.poster_path, 'w342');
-          return (
-            <li key={film.id}>
-              <Link
-                to={`/film/${film.id}`}
-                data-testid={`W-SEARCH-02.film.${film.id}`}
-                className="group block space-y-1"
+      <ul className={gridClass}>
+        {films.map((film) => (
+          <li key={film.id} className="min-w-0">
+            <Link
+              to={`/film/${film.id}`}
+              data-testid={`W-SEARCH-02.film.${film.id}`}
+              className="group flex flex-col gap-[5px] rounded-[6px] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+            >
+              <PosterArt
+                src={tmdbImage(film.poster_path, 'w342')}
+                title={film.title}
+                year={film.release_year}
+              />
+              <span
+                title={film.title}
+                className="line-clamp-2 text-sm leading-[18px] font-semibold group-hover:underline"
               >
-                {poster ? (
-                  <img
-                    src={poster}
-                    alt=""
-                    className="aspect-[2/3] w-full rounded-md object-cover group-hover:opacity-80"
-                  />
-                ) : (
-                  <span className="flex aspect-[2/3] w-full items-center justify-center rounded-md border border-neutral-700 bg-neutral-900 p-2 text-center text-sm font-bold text-neutral-300">
-                    {film.title}
-                  </span>
-                )}
-                <span className="line-clamp-2 block font-semibold group-hover:underline">
-                  {film.title}
-                </span>
-                {film.release_year != null && (
-                  <span className="block text-sm text-neutral-400">{film.release_year}</span>
-                )}
-              </Link>
-            </li>
-          );
-        })}
+                {film.title}
+              </span>
+              {film.release_year != null && (
+                <span className="text-xs text-tertiary">{film.release_year}</span>
+              )}
+            </Link>
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -402,12 +428,9 @@ function FilterBar({
         aria-haspopup="dialog"
         aria-label={chips.length > 0 ? `Filters, ${chips.length} active` : 'Filters'}
         onClick={() => setOpen(true)}
-        className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${
-          chips.length > 0
-            ? 'border-rose-400 bg-rose-950 text-rose-100'
-            : 'border-neutral-500 hover:bg-neutral-800'
-        }`}
+        className={`${chipClass(chips.length > 0)} h-10 cursor-pointer px-3`}
       >
+        <Icon name="tune" className="size-[18px]" />
         {chips.length > 0 ? `Filters · ${chips.length}` : 'Filters'}
       </button>
       {chips.length > 0 && (
@@ -423,10 +446,10 @@ function FilterBar({
                     // The chip is gone: the focus stays in the bar.
                     button.current?.focus();
                   }}
-                  className="flex min-h-11 max-w-full items-center gap-2 rounded-full border border-neutral-500 bg-neutral-900 px-4 text-sm font-semibold hover:bg-neutral-800"
+                  className="flex h-10 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-outline-strong bg-surface-2 pr-2.5 pl-3 text-sm font-semibold hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
                 >
                   <span className="truncate">{chip.text}</span>
-                  <span aria-hidden="true">×</span>
+                  <Icon name="close" className="size-[18px] text-secondary" />
                 </button>
               </li>
             ))}
@@ -438,18 +461,24 @@ function FilterBar({
               clear();
               button.current?.focus();
             }}
-            className="min-h-11 px-2 text-sm font-semibold text-rose-400 underline underline-offset-4"
+            className={`${linkClass} h-10 cursor-pointer px-2 text-sm`}
           >
             Clear all
           </button>
         </>
       )}
       {open && (
-        <Dialog title="Filters" testId="W-SEARCH-02.filter-dialog" onClose={() => setOpen(false)}>
-          <div className="-mx-2 max-h-[60dvh] space-y-6 overflow-y-auto px-2 pb-2">
+        <Dialog
+          title="Filters"
+          testId="W-SEARCH-02.filter-dialog"
+          onClose={() => setOpen(false)}
+          closable
+          drawer
+        >
+          <div className="-mx-2 flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-2 pb-2">
             <Filters {...filters} />
           </div>
-          <div className="flex justify-end gap-3">
+          <div className="flex gap-2">
             {chips.length > 0 && (
               <button
                 type="button"
@@ -459,16 +488,16 @@ function FilterBar({
                   // This button is gone with the last filter: the focus stays in the dialog.
                   (event.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
                 }}
-                className="min-h-11 rounded-md border border-neutral-700 px-4 font-semibold hover:bg-neutral-800"
+                className={buttonClass('secondary')}
               >
-                Clear filters
+                Clear all
               </button>
             )}
             <button
               type="button"
               data-testid="W-SEARCH-02.filter-dialog.show"
               onClick={() => setOpen(false)}
-              className="min-h-11 rounded-md bg-rose-700 px-4 font-semibold hover:bg-rose-600"
+              className={`${buttonClass()} flex-1`}
             >
               {showText}
             </button>
@@ -484,11 +513,9 @@ function Filters({ params, update, genres, names }: FiltersProps) {
 
   return (
     <>
-      <div className="space-y-2">
-        <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">
-          Genres · any of
-        </p>
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-col gap-2">
+        <p className={labelClass}>Genres · any of</p>
+        <div className="flex flex-wrap gap-1.5">
           {genres.map((genre) => {
             const id = String(genre.id);
             const on = selected.includes(id);
@@ -499,12 +526,9 @@ function Filters({ params, update, genres, names }: FiltersProps) {
                 data-testid={`W-SEARCH-02.genre.${genre.id}`}
                 aria-pressed={on}
                 onClick={() => update((next) => toggleGenre(next, id))}
-                className={`rounded-full border px-3 py-1 text-sm ${
-                  on
-                    ? 'border-rose-400 bg-rose-950 text-rose-200'
-                    : 'border-neutral-700 hover:bg-neutral-800'
-                }`}
+                className={`${chipClass(on)} cursor-pointer gap-1 px-3 text-[13px]`}
               >
+                {on && <Icon name="check" className="-ml-1 size-4" />}
                 {genre.name}
               </button>
             );
@@ -572,11 +596,9 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
     });
   }
 
-  const input =
-    'w-24 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 focus:border-rose-400 focus:outline-none';
   return (
     <form
-      className="space-y-2"
+      className="flex flex-col gap-2.5"
       onSubmit={(event) => {
         event.preventDefault();
         apply();
@@ -585,7 +607,7 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
         if (!event.currentTarget.contains(event.relatedTarget)) apply();
       }}
     >
-      <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">Release year</p>
+      <p className={labelClass}>Release year</p>
       <div className="flex items-center gap-2">
         <label className="sr-only" htmlFor={`${id}-from`}>
           From year
@@ -599,9 +621,11 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
           onChange={(e) => setFrom(e.target.value)}
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-error` : undefined}
-          className={input}
+          className={fieldClass}
         />
-        <span aria-hidden="true">–</span>
+        <span aria-hidden="true" className="text-tertiary">
+          –
+        </span>
         <label className="sr-only" htmlFor={`${id}-to`}>
           To year
         </label>
@@ -614,17 +638,17 @@ function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
           onChange={(e) => setTo(e.target.value)}
           aria-invalid={error !== null}
           aria-describedby={error ? `${id}-error` : undefined}
-          className={input}
+          className={fieldClass}
         />
       </div>
       {error && (
-        <p id={`${id}-error`} role="alert" className="text-sm text-red-400">
+        <p id={`${id}-error`} role="alert" className="text-sm text-danger-text">
           {error}
         </p>
       )}
       <button
         type="submit"
-        className="rounded-md border border-neutral-700 px-3 py-1 text-sm hover:bg-neutral-800"
+        className={`${buttonClass('secondary', 'small')} h-9 self-start px-3 text-[13px]`}
       >
         Apply years
       </button>
@@ -680,8 +704,8 @@ function PersonFilter({
 
   if (chosen) {
     return (
-      <div className="space-y-2">
-        <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">{label}</p>
+      <div className="flex flex-col gap-2">
+        <p className={labelClass}>{label}</p>
         <button
           type="button"
           aria-label={`Remove ${role} ${name}`}
@@ -691,9 +715,13 @@ function PersonFilter({
             picked.current = false;
           }}
           onClick={() => update((p) => p.delete(role))}
-          className="rounded-full border border-rose-400 bg-rose-950 px-3 py-1 text-sm text-rose-200"
+          className="flex h-9 max-w-full cursor-pointer items-center gap-1.5 self-start rounded-full border border-outline-strong bg-surface-2 pr-2.5 pl-1.5 text-[13px] font-semibold hover:bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
         >
-          {name} ×
+          <span className="grid size-6 shrink-0 place-items-center rounded-full bg-surface-3 text-secondary">
+            <Icon name="person" className="size-4" />
+          </span>
+          <span className="truncate">{name}</span>
+          <Icon name="close" className="size-4 text-secondary" />
         </button>
       </div>
     );
@@ -711,13 +739,14 @@ function PersonFilter({
   }
 
   return (
-    <div className="relative space-y-2">
-      <label
-        htmlFor={inputId}
-        className="block font-mono text-xs tracking-widest text-neutral-400 uppercase"
-      >
+    <div className="relative flex flex-col gap-2">
+      <label htmlFor={inputId} className={labelClass}>
         {label}
       </label>
+      <Icon
+        name="search"
+        className="pointer-events-none absolute top-[35px] left-3 size-5 text-secondary"
+      />
       <input
         id={inputId}
         type="search"
@@ -740,10 +769,10 @@ function PersonFilter({
         onFocus={list.show}
         onBlur={list.close}
         onKeyDown={(event) => list.onKey(event, people.length, (n) => pick(people[n]))}
-        className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm focus:border-rose-400 focus:outline-none"
+        className={`${fieldClass} pl-10`}
       />
       {open && people.length === 0 && (
-        <p role="status" className="text-sm text-neutral-400">
+        <p role="status" className="text-sm text-secondary">
           Nobody found for “{text.trim()}”
         </p>
       )}
@@ -752,7 +781,7 @@ function PersonFilter({
           id={listId}
           role="listbox"
           aria-label={`${label} suggestions`}
-          className="absolute z-10 w-full rounded-md border border-neutral-700 bg-neutral-900 py-1"
+          className="absolute top-full z-10 mt-1 w-full overflow-hidden rounded-m bg-surface-3 py-1 shadow-[0_20px_50px_rgba(0,0,0,.65)]"
         >
           {people.map((p, n) => (
             <li
@@ -765,12 +794,12 @@ function PersonFilter({
                 event.preventDefault();
                 pick(p);
               }}
-              className={`flex cursor-pointer justify-between gap-2 px-3 py-2 text-sm ${
-                n === list.active ? 'bg-neutral-800' : 'hover:bg-neutral-800'
+              className={`flex min-h-11 cursor-pointer items-center justify-between gap-2 px-3 text-sm ${
+                n === list.active ? 'bg-outline-subtle' : 'hover:bg-outline-subtle'
               }`}
             >
               <span>{p.name}</span>
-              <span className="text-xs text-neutral-400">{roleOf(p)}</span>
+              <span className="text-xs text-tertiary">{roleOf(p)}</span>
             </li>
           ))}
         </ul>

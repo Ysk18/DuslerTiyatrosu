@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useCurrentUser } from '../../api/session.ts';
+import Icon from '../../design/Icon.tsx';
+import { linkClass } from '../../design/styles.ts';
 import { useCombobox } from './combobox.ts';
 import { tmdbImage } from './data.ts';
 import { roleOf, searchPeople, useTypedSearch } from './people.ts';
@@ -136,28 +138,34 @@ export default function SearchBox() {
   });
   const highlight = (n: number) =>
     n === list.active
-      ? 'border-rose-400 bg-neutral-800'
-      : 'border-transparent hover:bg-neutral-800';
+      ? 'bg-outline-subtle shadow-[inset_3px_0_0_var(--text-color-accent-text)]'
+      : 'hover:bg-outline-subtle';
 
   const renderOption = (option: Option, n: number) => (
     <li
       key={option.href}
       {...optionProps(n)}
       data-testid={option.testId}
-      className={`flex cursor-pointer items-center gap-3 border-l-2 px-3 py-1.5 ${highlight(n)}`}
+      className={`flex min-h-[52px] cursor-pointer items-center gap-3 py-1 pr-4 pl-4 ${highlight(n)}`}
     >
       <Picture option={option} />
-      <span className="min-w-0 flex-1 truncate">
-        <Match text={option.name} query={query} />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate text-[15px]">
+          <Match text={option.name} query={query} />
+        </span>
+        {option.detail && <span className="text-xs text-tertiary">{option.detail}</span>}
       </span>
-      <span className="shrink-0 text-xs text-neutral-400">{option.detail}</span>
     </li>
   );
 
   const showList = list.open && (empty || found.status !== 'idle');
 
   return (
-    <div data-testid="W-SEARCH-01" className="relative w-full max-w-md">
+    <div data-testid="W-SEARCH-01" className="group/search relative w-full max-w-[440px]">
+      <Icon
+        name="search"
+        className="pointer-events-none absolute top-3 left-3 size-5 text-secondary"
+      />
       <input
         ref={field}
         type="search"
@@ -171,7 +179,7 @@ export default function SearchBox() {
         aria-activedescendant={
           list.active >= 0 && list.active < actions.length ? `${listId}-${list.active}` : undefined
         }
-        placeholder="Films and people"
+        placeholder="Search films and people"
         value={text}
         maxLength={100}
         onChange={(event) => {
@@ -188,11 +196,33 @@ export default function SearchBox() {
             () => query !== '' && search(query),
           )
         }
-        className="w-full rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm placeholder:text-neutral-500 focus:border-rose-400 focus:outline-none"
+        className="h-11 w-full rounded-m border border-outline-strong bg-surface-1 pr-11 pl-[42px] text-[15px] placeholder:text-tertiary focus:border-accent-text focus:ring-1 focus:ring-accent-text focus:outline-none [&::-webkit-search-cancel-button]:hidden"
       />
+      {text === '' ? (
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[11px] right-3 grid size-[22px] place-items-center rounded-[5px] border border-outline-strong font-mono text-xs font-semibold text-secondary group-focus-within/search:hidden pointer-coarse:hidden"
+        >
+          /
+        </kbd>
+      ) : (
+        <button
+          type="button"
+          aria-label="Clear search"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            setText('');
+            field.current?.focus();
+            list.show();
+          }}
+          className="absolute top-0 right-0 grid size-11 cursor-pointer place-items-center rounded-m text-secondary hover:text-primary focus-visible:outline-2 focus-visible:outline-accent-text"
+        >
+          <Icon name="close" className="size-5" />
+        </button>
+      )}
       {showList && (
-        <div className="absolute top-full right-0 left-0 z-20 mt-1 overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
-          <ul id={listId} role="listbox" aria-label="Search suggestions" className="py-1">
+        <div className="absolute top-full right-0 left-0 z-20 mt-1 max-h-[calc(100dvh-80px)] overflow-x-hidden overflow-y-auto rounded-ticket bg-surface-3 pt-2 shadow-[0_20px_50px_rgba(0,0,0,.65)] lg:w-[560px]">
+          <ul id={listId} role="listbox" aria-label="Search suggestions">
             {empty && (
               <>
                 {recent.length > 0 && <Heading>RECENT</Heading>}
@@ -201,9 +231,10 @@ export default function SearchBox() {
                     <span
                       {...optionProps(n)}
                       data-testid={`W-SEARCH-01.recent.${n}`}
-                      className={`min-w-0 flex-1 cursor-pointer truncate border-l-2 px-3 py-2 ${highlight(n)}`}
+                      className={`flex min-h-[52px] min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 text-[15px] ${highlight(n)}`}
                     >
-                      {words}
+                      <Icon name="history" className="mx-1.5 size-5 text-secondary" />
+                      <span className="truncate">{words}</span>
                     </span>
                     <button
                       type="button"
@@ -214,41 +245,52 @@ export default function SearchBox() {
                         forgetSearch(owner, words);
                         setRemoved((count) => count + 1);
                       }}
-                      className="size-9 shrink-0 text-neutral-400 hover:text-white"
+                      className="mr-2 grid size-10 shrink-0 cursor-pointer place-items-center text-tertiary hover:text-primary"
                     >
-                      ×
+                      <Icon name="close" className="size-[18px]" />
                     </button>
                   </li>
                 ))}
                 <Heading>SUGGESTIONS</Heading>
-                <li role="presentation" className="flex flex-wrap gap-2 px-3 py-2">
+                <li role="presentation" className="flex flex-wrap gap-2 px-4 pt-1.5 pb-2">
                   {['Coming soon', ...genres.map((genre) => genre.name)].map((label, n) => (
                     <span
                       key={label}
                       {...optionProps(recent.length + n)}
-                      className={`cursor-pointer rounded-full border px-3 py-1 text-sm ${
+                      className={`flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3 text-[13px] font-semibold ${
                         recent.length + n === list.active
-                          ? 'border-rose-400 bg-neutral-800'
-                          : 'border-neutral-600 hover:bg-neutral-800'
+                          ? 'border-accent-text bg-outline-subtle'
+                          : 'border-outline-strong hover:bg-outline-subtle'
                       }`}
                     >
+                      {n === 0 && (
+                        <Icon name="event_upcoming" className="size-[18px] text-accent-text" />
+                      )}
                       {label}
                     </span>
                   ))}
                 </li>
               </>
             )}
-            {found.status === 'loading' && <Notice>Searching…</Notice>}
+            {found.status === 'loading' && <Searching />}
             {found.status === 'error' && <Notice>Couldn’t load results</Notice>}
             {found.status === 'ok' && actions.length === 0 && (
-              <Notice testId="W-SEARCH-01.no-results">Nothing for “{query}”</Notice>
+              <Notice testId="W-SEARCH-01.no-results">
+                <span className="text-[15px] font-semibold text-primary">
+                  Nothing for “{query}”
+                </span>
+                <span>Check the spelling, or search for a director or actor.</span>
+              </Notice>
             )}
             {results.people.length > 0 && <Heading>PEOPLE</Heading>}
             {results.people.map(renderOption)}
             {results.films.length > 0 && <Heading>FILMS</Heading>}
             {results.films.map((film, n) => renderOption(film, results.people.length + n))}
             {!empty && (
-              <li role="presentation" className="border-t border-neutral-800 px-3 py-2">
+              <li
+                role="presentation"
+                className="mt-1.5 flex min-h-12 items-center gap-3 border-t border-outline-subtle px-4"
+              >
                 <a
                   href={searchPath(query)}
                   data-testid="W-SEARCH-01.see-all"
@@ -256,19 +298,19 @@ export default function SearchBox() {
                     event.preventDefault();
                     search(query);
                   }}
-                  className="text-sm font-semibold text-rose-400 underline underline-offset-4"
+                  className={`${linkClass} min-w-0 flex-1 truncate text-sm`}
                 >
                   See all results for “{query}”
                 </a>
+                <Keys />
               </li>
             )}
           </ul>
-          <p
-            aria-hidden="true"
-            className="border-t border-neutral-800 px-3 py-2 font-mono text-xs text-neutral-400 pointer-coarse:hidden"
-          >
-            ↑↓ move · Enter open · Esc close
-          </p>
+          {empty && (
+            <p className="mt-1.5 flex min-h-12 items-center border-t border-outline-subtle px-4 pointer-coarse:hidden">
+              <Keys />
+            </p>
+          )}
         </div>
       )}
     </div>
@@ -296,7 +338,10 @@ function useSuggestedGenres(wanted: boolean): Schemas['GenreDto'][] {
 
 function Heading({ children }: { children: ReactNode }) {
   return (
-    <li role="presentation" className="px-3 pt-2 font-mono text-xs text-neutral-400">
+    <li
+      role="presentation"
+      className="px-4 pt-2.5 pb-1 font-mono text-[10px] font-medium tracking-[.08em] text-tertiary"
+    >
       {children}
     </li>
   );
@@ -304,18 +349,56 @@ function Heading({ children }: { children: ReactNode }) {
 
 function Notice({ children, testId }: { children: ReactNode; testId?: string }) {
   return (
-    <li role="presentation" data-testid={testId} className="px-3 py-2 text-sm text-neutral-400">
+    <li
+      role="presentation"
+      data-testid={testId}
+      className="flex flex-col gap-1 px-4 py-5 text-[13px] text-secondary"
+    >
       {children}
     </li>
   );
 }
 
+/** The keys of the list, where there is a keyboard. */
+function Keys() {
+  return (
+    <span
+      aria-hidden="true"
+      className="shrink-0 font-mono text-[11px] font-medium text-tertiary max-sm:hidden pointer-coarse:hidden"
+    >
+      ↑↓ MOVE · ENTER OPEN · ESC CLOSE
+    </span>
+  );
+}
+
+/** Rows in the shape of the results to come. */
+function Searching() {
+  return (
+    <li role="presentation">
+      <span className="sr-only">Searching…</span>
+      {['w-3/5', 'w-2/5', 'w-1/2'].map((width) => (
+        <span key={width} aria-hidden="true" className="flex h-[52px] items-center gap-3 px-4">
+          <span className="size-9 rounded-full bg-outline-subtle" />
+          <span className="flex flex-1 flex-col gap-1.5">
+            <span className={`h-[11px] rounded-xs bg-outline-subtle ${width}`} />
+            <span className="h-[9px] w-[30%] rounded-xs bg-outline-subtle" />
+          </span>
+        </span>
+      ))}
+    </li>
+  );
+}
+
 function Picture({ option }: { option: Option }) {
-  const shape = option.round ? 'size-9 rounded-full' : 'h-12 w-8 rounded-sm';
+  const shape = option.round ? 'size-9 rounded-full' : 'mx-0.5 h-12 w-8 rounded-[3px]';
   return option.picture ? (
     <img src={option.picture} alt="" className={`${shape} shrink-0 object-cover`} />
   ) : (
-    <span className={`${shape} shrink-0 bg-neutral-700`} />
+    <span
+      className={`${shape} grid shrink-0 place-items-center border border-outline-subtle stripes text-outline-strong`}
+    >
+      <Icon name={option.round ? 'person' : 'movie'} className="size-5" />
+    </span>
   );
 }
 
@@ -329,7 +412,7 @@ function Match({ text, query }: { text: string; query: string }) {
   return (
     <>
       {text.slice(0, at)}
-      <strong className="font-bold text-white">{text.slice(at, end)}</strong>
+      <strong className="font-bold text-accent-text">{text.slice(at, end)}</strong>
       {text.slice(end)}
     </>
   );
