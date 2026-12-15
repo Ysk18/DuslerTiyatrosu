@@ -212,12 +212,12 @@ impl CatalogService {
     /// request's query pairs; see [`domain::film_search`].
     pub async fn search_films(&self, query: &[(String, String)]) -> Result<FilmCards, AppError> {
         let search = domain::film_search(query)?;
-        let pattern = search.text.as_deref().map(domain::contains_pattern);
+        let patterns = search.text.as_deref().map(domain::search_patterns);
         let mut rows = store::search_films(
             &self.db,
             &store::FilmSearchRows {
                 text: search.text.as_deref(),
-                pattern: pattern.as_deref(),
+                patterns: patterns.as_ref(),
                 genres: &search.genres,
                 year_from: search.year_from,
                 year_to: search.year_to,
@@ -243,8 +243,8 @@ impl CatalogService {
     pub async fn search_people(&self, text: &str) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
-        let pattern = domain::contains_pattern(&text);
-        let rows = store::search_people(&self.db, &text, &pattern, domain::PEOPLE_RESULTS).await?;
+        let patterns = domain::search_patterns(&text);
+        let rows = store::search_people(&self.db, &text, &patterns, domain::PEOPLE_RESULTS).await?;
         Ok(rows
             .into_iter()
             .map(
