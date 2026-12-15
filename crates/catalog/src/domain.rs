@@ -1,5 +1,7 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
+use std::collections::HashMap;
+
 use kernel::{AppError, FilmId, PersonId};
 
 /// What other areas need to show or count a film (FR-05.12): the film list's data, plus the
@@ -70,6 +72,15 @@ pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
 pub const UPCOMING_DROP_DAYS: i64 = 7;
 /// A released film the sync added is decided on this many days after its release (§5).
 pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
+/// Details fetched when a page was opened (`permanent = false`) are trimmed after this many
+/// days without a view (`film_details.last_viewed_at`; SR-11, #264).
+pub const DETAILS_KEEP_DAYS: i32 = 30;
+/// At most this many films keep details fetched when a page was opened: the clean-up trims
+/// those viewed longest ago first, so one visitor opening every film cannot fill the database
+/// (SR-11; provisional number, as many as the permanent top films).
+pub const MAX_ON_DEMAND_DETAILS: i64 = 10_000;
+/// Films whose details one transaction of that clean-up trims, so no run holds locks long.
+pub const DETAILS_EVICTION_BATCH: i64 = 500;
 
 /// What the clean-up does with a film the upcoming sync added that is off tonight's list
 /// (design §5).
@@ -682,11 +693,13 @@ fn percent_encode(text: &str) -> String {
 }
 
 /// On-demand TMDB fetches when a page is opened (FR-05.14): how long one may take, and how many
-/// all users together may start per minute (design §2.3; provisional numbers).
+/// all users together and one client may start per minute (design §2.3; provisional numbers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OnDemandFetch {
     pub timeout: std::time::Duration,
     pub per_minute: u32,
+    /// One client's share of `per_minute`, so nobody uses it up for everyone (SR-11).
+    pub per_client: u32,
 }
 
 impl Default for OnDemandFetch {
@@ -694,26 +707,64 @@ impl Default for OnDemandFetch {
         Self {
             timeout: std::time::Duration::from_secs(5),
             per_minute: 30,
+            per_client: 10,
         }
     }
 }
 
-/// A fixed one-minute window: `(window start, fetches started in it)`. Returns the new state
-/// and whether one more fetch may start at `now`.
-pub fn take_fetch(
-    state: (std::time::Instant, u32),
-    now: std::time::Instant,
-    per_minute: u32,
-) -> ((std::time::Instant, u32), bool) {
-    let (start, used) = if now.duration_since(state.0) >= std::time::Duration::from_secs(60) {
-        (now, 0)
-    } else {
-        state
-    };
-    if used < per_minute {
-        ((start, used + 1), true)
-    } else {
-        ((start, used), false)
+/// After a failed on-demand fetch the page does not ask TMDB again for this long (SR-11). Short,
+/// so pages fill soon after an outage.
+pub const RETRY_FAILED_FETCH_MINUTES: i32 = 10;
+/// The same after TMDB answered that it does not know the film or person: a day.
+pub const RETRY_UNKNOWN_MINUTES: i32 = 24 * 60;
+
+/// Who opened a page, as the key of their share of the on-demand fetches. `services/api` sets it
+/// from the visitor's address (identity's `ClientIp`, a crate of the same layer). The default is
+/// a caller whose address is not known: they all share one client's budget.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct FetchClient(String);
+
+impl FetchClient {
+    pub fn new(key: impl Into<String>) -> Self {
+        Self(key.into())
+    }
+}
+
+/// The on-demand fetches started in a fixed one-minute window, in total and per client. It holds
+/// at most `per_minute` clients: only a fetch that may start is counted.
+#[derive(Debug)]
+pub struct FetchWindow {
+    start: std::time::Instant,
+    total: u32,
+    by_client: HashMap<FetchClient, u32>,
+}
+
+impl FetchWindow {
+    pub fn new(now: std::time::Instant) -> Self {
+        Self {
+            start: now,
+            total: 0,
+            by_client: HashMap::new(),
+        }
+    }
+
+    /// Whether `client` may start one more fetch at `now`; counts it when so.
+    pub fn take(
+        &mut self,
+        client: &FetchClient,
+        now: std::time::Instant,
+        limits: &OnDemandFetch,
+    ) -> bool {
+        if now.duration_since(self.start) >= std::time::Duration::from_secs(60) {
+            *self = Self::new(now);
+        }
+        let used = self.by_client.get(client).copied().unwrap_or(0);
+        if self.total >= limits.per_minute || used >= limits.per_client {
+            return false;
+        }
+        self.total += 1;
+        self.by_client.insert(client.clone(), used + 1);
+        true
     }
 }
 
@@ -962,15 +1013,25 @@ mod tests {
     }
 
     #[test]
-    fn fetch_window_allows_per_minute_then_resets() {
+    fn fetch_window_allows_per_minute_and_per_client_then_resets() {
         let start = std::time::Instant::now();
         let minute = std::time::Duration::from_secs(60);
-        let (state, first) = take_fetch((start, 0), start, 2);
-        let (state, second) = take_fetch(state, start, 2);
-        let (state, third) = take_fetch(state, start + minute / 2, 2);
-        assert!(first && second && !third);
-        let (state, later) = take_fetch(state, start + minute, 2);
-        assert!(later);
-        assert_eq!(state.1, 1);
+        let limits = OnDemandFetch {
+            per_minute: 3,
+            per_client: 2,
+            ..OnDemandFetch::default()
+        };
+        let [ada, ben, cem] = ["a", "b", "c"].map(FetchClient::new);
+        let mut window = FetchWindow::new(start);
+        assert!(window.take(&ada, start, &limits));
+        assert!(window.take(&ada, start, &limits));
+        assert!(!window.take(&ada, start, &limits), "Ada's share is used");
+        assert!(window.take(&ben, start, &limits));
+        assert!(
+            !window.take(&cem, start + minute / 2, &limits),
+            "the budget of everyone is used"
+        );
+        assert!(window.take(&ada, start + minute, &limits));
+        assert_eq!((window.total, window.by_client.len()), (1, 1));
     }
 }

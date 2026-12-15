@@ -29,7 +29,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   before their release, or 30 days after it; SEC-CAT-04) (design
   `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md`);
   release reminders (`publish_release_reminders`, every hour → one `ReleaseUpcoming` per film
-  on its release day, `catalog.release_reminders`); general nightly TMDB sync (planned)
+  on its release day, `catalog.release_reminders`); details clean-up
+  (`evict_unviewed_details`, every hour through `CatalogService::evict_unviewed_details`;
+  see "Film list and details"); general nightly TMDB sync (planned)
 - Events: publishes `ReleaseUpcoming`
 
 ## Public API
@@ -45,8 +47,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
-  `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
+  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country, client)`,
+  `person_page(id, client)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
   buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
@@ -60,6 +62,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   watchlist (profile) and the notification (notification) are not catalog's.
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
+- `FetchClient`: who opens a page, for their share of those fetches. `services/api/src/limits.rs`
+  adds it to every request, keyed like the per-IP budget (catalog cannot use identity's
+  `ClientIp`, same layer); without it every caller counts as one client.
 
 ## Rules for this area
 
@@ -69,8 +74,11 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - Pages must work from the cache when TMDB is down (NFR-21). The only TMDB calls inside a
   user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography),
   for ids already in the catalogue, cut off after `OnDemandFetch::timeout` and limited to
-  `OnDemandFetch::per_minute` for all users together (SEC-CAT-01). When they fail the page
-  shows what is stored, never an error.
+  `OnDemandFetch::per_minute` (30) for all users together and `per_client` (10) for one client
+  (SEC-CAT-01). When they fail the page
+  shows what is stored, never an error, and does not repeat the fetch before
+  `details_retry_at` (films and people): 10 minutes later, or a day later when TMDB does not
+  know the id.
 - Posters and images are served from TMDB's CDN, not stored by us (R-01).
 - "Where to watch" defaults to Turkey; hide the section when there is no provider data (R-02).
 
@@ -93,8 +101,12 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (`store::in_id_order`): the import, the upcoming sync and the detail saves run at once, and
   two writers locking the same rows in opposite orders deadlock (dev log 2026-12-09).
 - Update `last_viewed_at` at most once a day per film.
-- Nightly clean-up: delete `film_details` rows with `NOT permanent` and `last_viewed_at`
-  older than 30 days, then delete `people` rows that no longer have any credits.
+- Details clean-up (`jobs::evict_unviewed_details`, every hour; SR-11): trim `film_details`
+  rows with `NOT permanent` and `last_viewed_at` older than `DETAILS_KEEP_DAYS` (30), and the ones
+  viewed longest ago while more than `MAX_ON_DEMAND_DETAILS` (10,000) are stored, 500 films
+  per transaction, then delete the `people` rows those films' credits named that have no credits
+  left. Trimming (`trimmed = true`) deletes the texts, providers and credits but keeps the runtime
+  and the directors, which `summaries` gives other areas. The film row stays; its page fetches the details again when opened.
 
 ## Using identity
 

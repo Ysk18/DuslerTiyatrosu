@@ -5,7 +5,8 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{FromRequestParts, Path, Query, State},
+    http::request::Parts,
     routing::get,
 };
 use kernel::{AppError, FilmId, PersonId};
@@ -13,8 +14,8 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    ActedFilm, CastMember, CatalogService, FilmCard, FilmCards, FilmPage, Genre, PersonCard,
-    PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, domain, jobs,
+    ActedFilm, CastMember, CatalogService, FetchClient, FilmCard, FilmCards, FilmPage, Genre,
+    PersonCard, PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, domain, jobs,
 };
 
 /// OpenAPI description of the catalog routes. List every handler under `paths(...)` and every
@@ -51,6 +52,17 @@ pub fn router(service: CatalogService) -> Router {
         .route("/genres", get(genres))
         .route("/releases/upcoming", get(upcoming))
         .with_state(service)
+}
+
+/// The [`FetchClient`] extension `services/api` adds to every request; without it the default,
+/// one client for everybody: a route outside its limits middleware gives all visitors together one
+/// share of the fetches.
+impl<S: Send + Sync> FromRequestParts<S> for FetchClient {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(parts.extensions.get().cloned().unwrap_or_default())
+    }
 }
 
 // Query strings are read as plain pairs, which never fails to parse, so every bad value reaches
@@ -120,12 +132,13 @@ pub(crate) async fn search_people(
 )]
 pub(crate) async fn film(
     State(service): State<CatalogService>,
+    client: FetchClient,
     Path(id): Path<String>,
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<FilmPageDto>, AppError> {
     let id = domain::parse_id(&id).ok_or(AppError::NotFound)?;
     let page = service
-        .film_page(FilmId(id), query_value(&query, "country"))
+        .film_page(FilmId(id), query_value(&query, "country"), &client)
         .await?;
     Ok(Json(page.into()))
 }
@@ -143,10 +156,13 @@ pub(crate) async fn film(
 )]
 pub(crate) async fn person(
     State(service): State<CatalogService>,
+    client: FetchClient,
     Path(id): Path<String>,
 ) -> Result<Json<PersonPageDto>, AppError> {
     let id = domain::parse_id(&id).ok_or(AppError::NotFound)?;
-    Ok(Json(service.person_page(PersonId(id)).await?.into()))
+    Ok(Json(
+        service.person_page(PersonId(id), &client).await?.into(),
+    ))
 }
 
 /// Every genre, by name (FR-05.6).

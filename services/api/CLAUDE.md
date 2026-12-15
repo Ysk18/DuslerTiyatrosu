@@ -52,7 +52,8 @@ types and forward the call, with no rules of their own.
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
   `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
-  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
+  `UPLOAD_TIMEOUT`, ADR 0030). It also adds `catalog::FetchClient` (the same key) to every
+  request, catalog's share of on-demand TMDB fetches. `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -62,7 +63,7 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; moderation's linked content scan every five
   minutes; every hour, catalog's upcoming sync (runs once a day) and the release reminders of
-  the day). `close_ended_connections` is the hub's own event
+  the day, and catalog's clean-up of film details (30 days without a view, or over the cap)). `close_ended_connections` is the hub's own event
   subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
   verification the shared bus (`with_events`); `tests/catalog_events.rs` and
   `tests/verification_http.rs` check it.

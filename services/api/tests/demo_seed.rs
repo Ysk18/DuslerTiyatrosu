@@ -489,7 +489,7 @@ async fn the_demo_has_a_room_with_a_decided_movie_night(db: PgPool) {
     // Turkey without asking TMDB.
     let page = state
         .catalog
-        .film_page(FilmId(27205), Some("TR"))
+        .film_page(FilmId(27205), Some("TR"), &catalog::FetchClient::default())
         .await
         .expect("Inception's page");
     let platforms = page
