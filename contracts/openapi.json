@@ -1294,7 +1294,7 @@
     "/api/conversations": {
       "post": {
         "tags": ["chat"],
-        "summary": "Opens the private conversation with a match (\"Message\"): the existing one (`200`), or a new\none with both users as members (`201`). The same room from either side.",
+        "summary": "Opens the private conversation with a match (\"Message\"): the existing one, or a new one with\nboth users as members. The same room from either side, and `200` either way.",
         "operationId": "open_conversation",
         "requestBody": {
           "content": {
@@ -1308,17 +1308,7 @@
         },
         "responses": {
           "200": {
-            "description": "The existing conversation",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Membership"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Created",
+            "description": "The conversation, existing or new",
             "content": {
               "application/json": {
                 "schema": {
