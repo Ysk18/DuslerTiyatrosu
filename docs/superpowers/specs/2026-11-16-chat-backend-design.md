@@ -184,7 +184,8 @@ author the same way (D17).
 
 - **Opened on "Message", not at the match.** `open_conversation(actor, other)` answers the pair's
   conversation, or creates it with both users as members, the first time either of them presses
-  "Message" (`POST /api/conversations {user_id}`: `201` new, `200` existing). Nobody gets an
+  "Message" (`POST /api/conversations {user_id}`: `200`, new or existing: the generated app client
+  accepts one success code per operation). Nobody gets an
   empty conversation, and no room slot is used without a choice.
 - **Only between matches.** `recommender::are_matched` (chat depends on `recommender`, a lower
   layer; `ChatService::new` takes it). An unknown, suspended, blocked (`ensure_not_blocked`,
