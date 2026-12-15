@@ -250,6 +250,27 @@ test('active filters are chips that can be removed one by one or all at once', a
   expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
 });
 
+test('the filter panel clears every filter, and can be closed in the dialog', async () => {
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/films?genre=18': page([PARASITE]),
+    '/api/films': page([PARASITE, PARIS]),
+  });
+  const user = userEvent.setup();
+  const router = open('/search?genre=18');
+
+  await user.click(await screen.findByRole('button', { name: 'Filters, 1 active' }));
+  await user.click(screen.getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  const panel = screen.getByRole('region', { name: 'Filters' });
+  await user.click(within(panel).getByRole('button', { name: 'Clear all filters' }));
+  expect(router.state.location.search).toBe('');
+  expect(
+    within(panel).queryByRole('button', { name: 'Clear all filters' }),
+  ).not.toBeInTheDocument();
+});
+
 test('a year range that cannot be is refused at the fields, and nothing is asked for', async () => {
   const fetchMock = stubApi({ '/api/genres': GENRES, '/api/films': page([PARASITE]) });
   const user = userEvent.setup();

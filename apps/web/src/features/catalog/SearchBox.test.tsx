@@ -106,6 +106,24 @@ test('no match says so in the suggestions', async () => {
   await user.type(screen.getByRole('combobox', { name: 'Search films and people' }), 'zzz');
 
   expect(await screen.findByText('Nothing for “zzz”')).toBeInTheDocument();
+  expect(
+    screen.getByText('Check the spelling, or search for a director or actor.'),
+  ).toBeInTheDocument();
+});
+
+test('the typed search can be cleared with one press', async () => {
+  stubApi(ANSWERS);
+  const user = userEvent.setup();
+  open();
+
+  const box = screen.getByRole('combobox', { name: 'Search films and people' });
+  expect(box).toHaveAttribute('placeholder', 'Search films and people');
+  expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+  await user.type(box, 'par');
+  await user.click(screen.getByRole('button', { name: 'Clear search' }));
+
+  expect(box).toHaveValue('');
+  expect(box).toHaveFocus();
 });
 
 test('on the results page the field shows the search, and follows it', async () => {
