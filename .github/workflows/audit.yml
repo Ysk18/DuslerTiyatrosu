@@ -4,6 +4,10 @@ name: Dependency audit
 # and the Flutter app (OSV-Scanner on pubspec.lock). Runs on every pull request, on pushes to
 # develop and main, and weekly, because new advisories appear without any change in this
 # repository.
+#
+# GitHub runs the weekly schedule only from the default branch (main), with main's copy of this
+# file. Staging runs develop, so the weekly run checks out develop: main changes only at
+# milestones. A change to the schedule works after the next merge into main.
 on:
   pull_request:
   push:
@@ -19,12 +23,18 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  # Empty: the commit that started the run.
+  AUDITED_REF: ${{ github.event_name == 'schedule' && 'develop' || '' }}
+
 jobs:
   rust:
     name: Rust dependencies (cargo audit)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.AUDITED_REF }}
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
         with:
           toolchain: stable
@@ -37,6 +47,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.AUDITED_REF }}
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
@@ -54,6 +66,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ env.AUDITED_REF }}
       # Google's OSV-Scanner against the OSV database (GitHub advisories for Pub included); no
       # account or key. Every package in the app's lockfile must be clean, dev tools included:
       # the lockfile does not separate them as reliably as Yarn does. To ignore a finding, add
