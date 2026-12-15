@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import ForYouShelf from './ForYouShelf.tsx';
@@ -29,7 +30,7 @@ function answer(list: Schemas['RecommendedFilms'] | 'fail') {
       : Response.json(list);
   });
   vi.stubGlobal('fetch', fetch);
-  render(<ForYouShelf />);
+  render(<ForYouShelf />, { wrapper: MemoryRouter });
   return fetch;
 }
 
