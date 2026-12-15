@@ -130,9 +130,13 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
         Err(error) => return error.into_response(),
     };
     // A refusal is logged with the limit's name only, never the address.
-    if let Err(error) = limits.per_ip.check(&budget_key(ip)) {
+    let key = budget_key(ip);
+    if let Err(error) = limits.per_ip.check(&key) {
         return error.into_response();
     }
+    // Catalog shares out its on-demand TMDB fetches by the same key (SEC-CAT-01); it cannot read
+    // the address itself, `ClientIp` is in a crate of its own layer.
+    parts.extensions.insert(catalog::FetchClient::new(key));
     let request = Request::from_parts(parts, body);
     let settings = limits.settings;
     let timeout = if is_upload(request.method(), request.uri().path()) {
@@ -161,7 +165,7 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     }
 }
 
-/// The address a budget belongs to: an IPv4 address, or the /64 of an IPv6 address (one host
+/// The address a budget (and a share of catalog's on-demand fetches) belongs to: an IPv4 address, or the /64 of an IPv6 address (one host
 /// usually owns a whole /64, so single addresses would give it endless budgets). An IPv4-mapped
 /// IPv6 address counts as the IPv4 address.
 fn budget_key(ip: IpAddr) -> String {
