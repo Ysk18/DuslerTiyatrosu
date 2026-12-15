@@ -185,7 +185,9 @@ Answer `{ films: [UpcomingFilm], page, has_more }`. `UpcomingFilm`: `id`, `title
 the date is the Turkish release date, `false` when it is the primary date, FR-06.3).
 
 Only listed films whose date (Turkish date, else primary date) is today or later (FR-06.5: a
-film is listed on its release day and gone the next day), nearest first, then the most popular.
+film is listed on its release day and gone the next day), month by month. In a month the films
+with a Turkish date come first, so worldwide releases do not bury them (UI-053, 2026-12-15); then
+nearest first, then the most popular.
 It reads only the database, so it works while TMDB is down (NFR-21).
 
 ## 8. Running the jobs

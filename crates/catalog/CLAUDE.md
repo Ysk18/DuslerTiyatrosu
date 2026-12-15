@@ -56,7 +56,7 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
-  date, nearest first, 20 per page. Reads only the database (NFR-21).
+  date, month by month (Turkish dates first in each, then nearest first), 20 per page. Reads only the database (NFR-21).
 - `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
   areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
   watchlist (profile) and the notification (notification) are not catalog's.

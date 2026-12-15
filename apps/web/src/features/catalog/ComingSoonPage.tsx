@@ -30,7 +30,7 @@ interface Month {
   films: Film[];
 }
 
-/** Films in the API's order (nearest first) under one heading per month. */
+/** Films in the API's order (month by month, Turkish dates first) under one heading per month. */
 function byMonth(films: Film[]): Month[] {
   const months: Month[] = [];
   for (const film of films) {
@@ -43,7 +43,8 @@ function byMonth(films: Film[]): Month[] {
 }
 
 /**
- * W-SOON-01: films released from today on, nearest first, grouped by month (FR-06.2–FR-06.5).
+ * W-SOON-01: films released from today on, grouped by month, in each month those with a Turkish
+ * date first, nearest first (FR-06.2–FR-06.5).
  * A film without a Turkish date shows its primary date with a "Worldwide date" label (FR-06.3).
  * The genre filter lives in the address (`/coming-soon?genre=27`). Public; each film carries a
  * watchlist bookmark (FR-06.6, below).

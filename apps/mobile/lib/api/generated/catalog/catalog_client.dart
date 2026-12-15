@@ -177,7 +177,8 @@ class CatalogClient {
     return models.PersonPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// "Coming Soon": upcoming films from today (Istanbul) on, nearest first, 20 per page
+  /// "Coming Soon": upcoming films from today (Istanbul) on, month by month, in each month those
+  /// with a Turkish date first, nearest first, 20 per page
   /// (FR-06.2–FR-06.5).
   Future<models.UpcomingFilmsDto> upcoming({
     Map<String, Object?> extra = const {},
