@@ -38,7 +38,7 @@ export function buttonClass(variant: ButtonVariant = 'primary', size: ButtonSize
 /** A round button with only an icon (give it an `aria-label`): bell, arrows, close. */
 export const iconButtonClass = `grid size-11 shrink-0 cursor-pointer place-items-center rounded-full hover:bg-surface-2 disabled:cursor-not-allowed disabled:text-outline-strong ${focus}`;
 
-export const linkClass = `font-semibold text-accent-text underline-offset-4 hover:text-accent-text-hover hover:underline ${focus}`;
+export const linkClass = `font-semibold text-accent-text underline underline-offset-2 hover:text-accent-text-hover ${focus}`;
 
 const field =
   'w-full border border-outline-strong bg-surface-1 text-primary placeholder:text-tertiary focus:border-accent-text focus:ring-1 focus:ring-accent-text focus:outline-none aria-invalid:border-danger-text aria-invalid:ring-1 aria-invalid:ring-danger-text';
