@@ -21,6 +21,16 @@ function formatDate(value: string | null | undefined): string | null {
   return `${Number(match[3])} ${month} ${match[1]}`;
 }
 
+/** The first letters of the first two names, for a person without a photo. */
+function initials(name: string): string {
+  return name
+    .split(/\s+/)
+    .filter((word) => /^\p{Lu}/u.test(word))
+    .slice(0, 2)
+    .map((word) => [...word][0])
+    .join('');
+}
+
 /**
  * The person page (W-PERSON-01; FR-05.4, UC-05.1 A1): photo, roles, dates, biography and the
  * filmography grouped as Directed and Acted in, newest first or oldest first. The filmography
@@ -62,23 +72,35 @@ function Person({ person }: { person: PersonPageDto }) {
       data-testid="W-PERSON-01"
       className="grid gap-10 py-8 lg:grid-cols-[20rem_minmax(0,1fr)]"
     >
-      <header className="space-y-4">
-        {photo ? (
-          <img
-            src={photo}
-            alt={person.name}
-            className="aspect-[2/3] w-48 rounded-lg object-cover lg:w-full"
-          />
-        ) : (
-          <span className="block aspect-[2/3] w-48 rounded-lg bg-neutral-800 lg:w-full" />
-        )}
-        {roles && (
-          <p className="font-mono text-xs tracking-widest text-rose-400 uppercase">{roles}</p>
-        )}
-        <h1 data-testid="W-PERSON-01.name" className="text-4xl font-black uppercase sm:text-5xl">
-          {person.name}
-        </h1>
-        {dates && <p className="text-neutral-300">{dates}</p>}
+      <header className="min-w-0 space-y-4">
+        <div className="flex items-center gap-4 lg:block lg:space-y-4">
+          {photo ? (
+            <img
+              src={photo}
+              alt={person.name}
+              className="aspect-[2/3] w-24 shrink-0 rounded-lg object-cover lg:w-full"
+            />
+          ) : (
+            <span
+              aria-hidden="true"
+              className="flex aspect-[2/3] w-24 shrink-0 items-center justify-center rounded-lg border border-neutral-700 bg-neutral-900 text-3xl font-black text-neutral-300 lg:w-full lg:text-7xl"
+            >
+              {initials(person.name)}
+            </span>
+          )}
+          <div className="min-w-0 space-y-2">
+            {roles && (
+              <p className="font-mono text-xs tracking-widest text-rose-400 uppercase">{roles}</p>
+            )}
+            <h1
+              data-testid="W-PERSON-01.name"
+              className="text-2xl font-black break-words uppercase sm:text-4xl"
+            >
+              {person.name}
+            </h1>
+            {dates && <p className="text-neutral-300">{dates}</p>}
+          </div>
+        </div>
         {person.biography && <Biography text={person.biography} />}
       </header>
 
@@ -169,7 +191,10 @@ function Credits({
         {rows.map(({ film, role }) => {
           const poster = tmdbImage(film.poster_path, 'w185');
           return (
-            <li key={film.id} className="flex items-center gap-4 border-b border-neutral-800 py-3">
+            <li
+              key={film.id}
+              className="relative flex items-center gap-4 border-b border-neutral-800 py-3 hover:bg-neutral-900"
+            >
               <span className="w-14 shrink-0 text-xl font-black text-neutral-300">
                 {film.release_year ?? '—'}
               </span>
@@ -182,7 +207,8 @@ function Credits({
                 <Link
                   to={`/film/${film.id}`}
                   data-testid={`W-PERSON-01.${id}.${film.id}`}
-                  className="font-semibold hover:underline"
+                  // The link covers the whole row; its name stays the title.
+                  className="font-semibold after:absolute after:inset-0 hover:underline"
                 >
                   {film.title}
                 </Link>

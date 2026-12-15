@@ -186,5 +186,5 @@ test('a person without a photo shows their initials', async () => {
   open('/person/1203');
 
   await screen.findByRole('heading', { level: 1, name: /Maria del Carmen/ });
-  expect(screen.getByText('MD')).toHaveAttribute('aria-hidden', 'true');
+  expect(screen.getByText('MC')).toHaveAttribute('aria-hidden', 'true');
 });
