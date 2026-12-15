@@ -215,3 +215,29 @@ async fn nothing_is_published_when_nothing_changed(db: PgPool) {
 
     assert!(matches!(received.try_recv(), Err(TryRecvError::Empty)));
 }
+
+/// Nobody has seen a film before its first release, in Turkey or anywhere (FR-08.1, FR-08.2).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_that_is_not_released_yet_is_refused(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let ada = new_user(&db).await;
+    sqlx::query("UPDATE catalog.films SET release_date = current_date + 30 WHERE id = $1")
+        .bind(DUNE)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let refused = profile.rate(ada, DUNE, 4.0).await;
+    assert!(
+        matches!(refused, Err(AppError::Validation(_))),
+        "{refused:?}"
+    );
+    assert_eq!(profile.rating_of(ada, DUNE).await.unwrap(), None);
+
+    sqlx::query("UPDATE catalog.films SET release_date = current_date - 30 WHERE id = $1")
+        .bind(DUNE)
+        .execute(&db)
+        .await
+        .unwrap();
+    profile.rate(ada, DUNE, 4.0).await.unwrap();
+}
