@@ -830,7 +830,7 @@ pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Res
          WHERE ($1::text IS NULL
                 OR f.title ILIKE $2 OR f.original_title ILIKE $2
                 OR f.title % $1 OR f.original_title % $1)
-           AND f.genre_ids @> $3::integer[]
+           AND (cardinality($3::integer[]) = 0 OR f.genre_ids && $3)
            AND ($4::integer IS NULL OR f.release_date >= make_date($4, 1, 1))
            AND ($5::integer IS NULL OR f.release_date < make_date($5 + 1, 1, 1))
            AND ($6::bigint IS NULL OR EXISTS (
@@ -915,6 +915,24 @@ pub async fn genres(db: &PgPool) -> sqlx::Result<Vec<(i32, String)>> {
     sqlx::query_as("SELECT id, name FROM catalog.genres ORDER BY name, id")
         .fetch_all(db)
         .await
+}
+
+/// The genres of tonight's "Coming Soon" films dated `today` or later, by name.
+pub async fn upcoming_genres(db: &PgPool, today: time::Date) -> sqlx::Result<Vec<(i32, String)>> {
+    sqlx::query_as(
+        "SELECT g.id, g.name
+         FROM catalog.genres g
+         WHERE g.id IN (
+             SELECT unnest(f.genre_ids)
+             FROM catalog.upcoming_films u
+             JOIN catalog.films f ON f.id = u.film_id
+             LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+             WHERE u.listed AND coalesce(r.release_date, f.release_date) >= $1)
+         ORDER BY g.name, g.id",
+    )
+    .bind(today)
+    .fetch_all(db)
+    .await
 }
 
 /// `(the film is in the catalogue, its details are stored)`

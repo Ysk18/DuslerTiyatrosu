@@ -190,6 +190,9 @@ with a Turkish date come first, so worldwide releases do not bury them (UI-053, 
 nearest first, then the most popular.
 It reads only the database, so it works while TMDB is down (NFR-21).
 
+`GET /api/releases/upcoming/genres` answers `[{ id, name }]`: only the genres this list has films
+for, for the genre chips (UI-115, UI-118).
+
 ## 8. Running the jobs
 
 `services/api/src/jobs.rs` schedules both jobs (`services/api/CLAUDE.md`, "New background

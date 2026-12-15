@@ -21,7 +21,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`, `PUT /api/profiles/me/about`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
-  `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
+  `GET /api/profiles/me/films/{film_id}`, `GET /api/profiles/me/watched?films=`; visiting, login optional:
   `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`,
   `/stats?year=`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
   `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
@@ -101,6 +101,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
   texts by id; removed reviews are missing for everyone; unknown film is `NotFound`.
 - `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
+- `ProfileService::watched_among(user, films)`: which of at most 600 films the caller rated or
+  logged, for the Watched marks on a person page.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
