@@ -302,6 +302,7 @@ void main() {
       tester,
       _api(
         state: (request) => {'on_watchlist': false, 'logged': false},
+        reviews: (request) => reviewsPage([]),
         upcoming: {
           'release_date': '2027-01-30',
           'turkish_date': true,
@@ -321,6 +322,9 @@ void main() {
       ),
       findsOneWidget,
     );
+    final empty = find.text('Reviews can be written once it is out.');
+    await _scrollTo(tester, empty);
+    expect(empty, findsOneWidget);
   });
 
   testWidgets('a film that is out abroad can be logged before Turkey', (
