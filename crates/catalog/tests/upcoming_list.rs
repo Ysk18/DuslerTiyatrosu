@@ -196,3 +196,30 @@ async fn bad_parameters_are_validation_errors(db: PgPool) {
         );
     }
 }
+
+/// The genre chips offer only genres the list has films for.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn upcoming_genres_are_those_of_the_listed_films(db: PgPool) {
+    seed_genres(&db).await;
+    sqlx::query("INSERT INTO catalog.genres (id, name) VALUES (18, 'Dram'), (35, 'Komedi')")
+        .execute(&db)
+        .await
+        .unwrap();
+    listed(&db, 1, "2026-12-01", None, 10.0, "{28,27}").await;
+    listed(&db, 2, "2026-12-02", None, 10.0, "{28}").await;
+    // Already out, and off tonight's list.
+    listed(&db, 3, "2026-11-01", None, 10.0, "{18}").await;
+    listed(&db, 4, "2026-12-03", None, 10.0, "{35}").await;
+    sqlx::query("UPDATE catalog.upcoming_films SET listed = false WHERE film_id = 4")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let genres = CatalogService::new(db)
+        .upcoming_genres(today())
+        .await
+        .unwrap();
+
+    let names: Vec<_> = genres.into_iter().map(|genre| genre.name).collect();
+    assert_eq!(names, ["Aksiyon", "Korku"]);
+}
