@@ -43,7 +43,10 @@ function open() {
 }
 
 test('W-SOON-01: a guest’s bookmark asks them to log in and comes back here (FR-06.6)', async () => {
-  const fetchMock = stubApi({ '/api/genres': GENRES, '/api/releases/upcoming': WALL });
+  const fetchMock = stubApi({
+    '/api/releases/upcoming/genres': GENRES,
+    '/api/releases/upcoming': WALL,
+  });
   signOutLocally(); // the startup refresh answered: nobody is signed in
   const user = userEvent.setup();
 
@@ -67,7 +70,7 @@ test('W-SOON-01: a signed-in user sees which films are on their watchlist and ad
   signIn('token');
   const fetchMock = stubApi({
     '/api/auth/me': me('deniz'),
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': WALL,
     '/api/profiles/me/films/1': state(false),
     '/api/profiles/me/films/2': state(true),
@@ -105,7 +108,7 @@ test('W-SOON-01: the bookmark sits next to the film link, so pressing it does no
   signIn('token');
   stubApi({
     '/api/auth/me': me('deniz'),
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': WALL,
     '/api/profiles/me/films/1': state(false),
     '/api/profiles/me/films/2': state(false),
@@ -136,7 +139,7 @@ test('W-SOON-01: a failed change keeps the bookmark as it was and says why', asy
   signIn('token');
   stubApi({
     '/api/auth/me': me('deniz'),
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': WALL,
     '/api/profiles/me/films/1': state(false),
     '/api/profiles/me/films/2': state(false),
@@ -159,7 +162,7 @@ test('W-SOON-01: a film whose watchlist state does not load shows no bookmark', 
   signIn('token');
   stubApi({
     '/api/auth/me': me('deniz'),
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': WALL,
     '/api/profiles/me/films/2': state(false),
   });
@@ -180,7 +183,7 @@ test('W-SOON-01: while the session is still starting, no bookmark shows, not eve
     vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);
       if (path === '/api/auth/refresh') return new Promise<Response>(() => {});
-      if (path === '/api/genres') return Response.json(GENRES);
+      if (path === '/api/releases/upcoming/genres') return Response.json(GENRES);
       if (path === '/api/releases/upcoming') return Response.json(WALL);
       return Response.json(
         { error: { code: 'not_found', message: 'Not found.' } },
@@ -197,7 +200,7 @@ test('W-SOON-01: while the session is still starting, no bookmark shows, not eve
 });
 
 test('W-SOON-01: a suspended account gets no bookmark', async () => {
-  stubApi({ '/api/genres': GENRES, '/api/releases/upcoming': WALL });
+  stubApi({ '/api/releases/upcoming/genres': GENRES, '/api/releases/upcoming': WALL });
   markSuspended();
 
   open();

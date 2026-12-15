@@ -6,6 +6,7 @@ import { useSession } from '../../api/session.ts';
 import { failureText, paths, useToast } from '../profile/data.ts';
 import { Toast } from '../profile/parts.tsx';
 import { calendarDate, parseId, tmdbImage } from './data.ts';
+import { useKeep, useKept } from './kept.ts';
 import { LoadFailed, Loading, TmdbAttribution } from './parts.tsx';
 
 type Film = Schemas['UpcomingFilmDto'];
@@ -46,7 +47,7 @@ function byMonth(films: Film[]): Month[] {
  * W-SOON-01: films released from today on, grouped by month, in each month those with a Turkish
  * date first, nearest first (FR-06.2–FR-06.5).
  * A film without a Turkish date shows its primary date with a "Worldwide date" label (FR-06.3).
- * The genre filter lives in the address (`/coming-soon?genre=27`). Public; each film carries a
+ * The genre filter and the view live in the address (`/coming-soon?genre=27&view=list`). Public; each film carries a
  * watchlist bookmark (FR-06.6, below).
  */
 export default function ComingSoonPage() {
@@ -57,17 +58,20 @@ export default function ComingSoonPage() {
   const key = `${firstPage}#${attempt}`;
   const [result, setResult] = useState<{ key: string; wall: Wall } | null>(null);
   const [genres, setGenres] = useState<Genre[]>([]);
-  const [view, setView] = useState<'wall' | 'list'>('wall');
+  const view = params.get('view') === 'list' ? 'list' : 'wall';
+  const kept = useKept<Wall>(firstPage);
+  const known = result?.key === key || (attempt === 0 && kept !== null);
 
   useEffect(() => {
     const controller = new AbortController();
-    api<Genre[]>('/api/genres', { signal: controller.signal })
+    api<Genre[]>('/api/releases/upcoming/genres', { signal: controller.signal })
       .then(setGenres)
       .catch(() => {});
     return () => controller.abort();
   }, []);
 
   useEffect(() => {
+    if (known) return;
     const controller = new AbortController();
     api<Schemas['UpcomingFilmsDto']>(firstPage, { signal: controller.signal })
       .then((answer) =>
@@ -86,9 +90,11 @@ export default function ComingSoonPage() {
         if (!controller.signal.aborted) setResult({ key, wall: { status: 'error' } });
       });
     return () => controller.abort();
-  }, [firstPage, key]);
+  }, [firstPage, key, known]);
 
-  const wall: Wall = result?.key === key ? result.wall : { status: 'loading' };
+  const wall: Wall =
+    result?.key === key ? result.wall : ((attempt === 0 ? kept : null) ?? { status: 'loading' });
+  useKeep(firstPage, wall.status === 'ok' ? wall : null);
 
   // The wall a next page is loading for; an answer for an older wall (another genre, a
   // retry) is dropped, so it cannot replace the wall on screen.
@@ -97,7 +103,9 @@ export default function ComingSoonPage() {
     if (wall.status !== 'ok' || !wall.hasMore || loadingFor.current === key) return;
     loadingFor.current = key;
     const forThisWall = (next: Wall) =>
-      setResult((current) => (current?.key === key ? { key, wall: next } : current));
+      setResult((current) =>
+        current === null || current.key === key ? { key, wall: next } : current,
+      );
     try {
       const next = await api<Schemas['UpcomingFilmsDto']>(upcomingPath(genre, wall.page + 1));
       forThisWall({
@@ -121,6 +129,14 @@ export default function ComingSoonPage() {
     setParams(next);
   }
 
+  /** The view is not a step of its own: Back leaves the page. */
+  function setView(view: 'wall' | 'list') {
+    const next = new URLSearchParams(params);
+    if (view === 'wall') next.delete('view');
+    else next.set('view', view);
+    setParams(next, { replace: true });
+  }
+
   const genreName = genres.find((g) => g.id === genre)?.name;
   const films = wall.status === 'ok' ? wall.films : [];
   const [bookmark, toast] = useBookmarks(films);
@@ -141,7 +157,7 @@ export default function ComingSoonPage() {
       {wall.status === 'ok' &&
         (wall.films.length === 0 ? (
           <Empty
-            genreName={genre === null ? null : (genreName ?? 'this genre')}
+            genreName={genre === null ? null : (genreName ?? 'films')}
             reset={() => chooseGenre(null)}
           />
         ) : (
@@ -346,7 +362,12 @@ function GenreChips({
 }) {
   const chips: { id: number | null; name: string }[] = [{ id: null, name: 'All' }, ...genres];
   return (
-    <div role="group" aria-label="Genre" className="flex gap-2 overflow-x-auto pb-2">
+    // A phone scrolls the row, with a fade where it goes on; a wider screen shows every genre.
+    <div
+      role="group"
+      aria-label="Genre"
+      className="flex gap-2 overflow-x-auto pr-10 pb-2 max-md:[mask-image:linear-gradient(to_right,black_calc(100%-3rem),transparent)] md:flex-wrap md:overflow-visible md:pr-0"
+    >
       {chips.map((chip) => {
         const on = chip.id === selected;
         return (

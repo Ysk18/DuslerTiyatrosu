@@ -1,6 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { api } from '../../api/client.ts';
+import { useSession } from '../../api/session.ts';
 import { parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
 
@@ -34,7 +36,8 @@ function initials(name: string): string {
 /**
  * The person page (W-PERSON-01; FR-05.4, UC-05.1 A1): photo, roles, dates, biography and the
  * filmography grouped as Directed and Acted in, newest first or oldest first. The filmography
- * lists only films whose details are stored (requirements, T-05 notes).
+ * lists only films whose details are stored (requirements, T-05 notes), and says so. A signed-in
+ * viewer sees which of them they watched.
  */
 export default function PersonPage() {
   const { id } = useParams();
@@ -55,6 +58,24 @@ export default function PersonPage() {
   }
 }
 
+/** Which of `films` the signed-in viewer watched; none for a guest, or when it does not load. */
+function useWatched(films: number[]): Set<number> {
+  const signedIn = useSession().status === 'authenticated';
+  const ids = films.join(',');
+  const [watched, setWatched] = useState<{ ids: string; films: Set<number> } | null>(null);
+  useEffect(() => {
+    if (!signedIn || ids === '') return;
+    const controller = new AbortController();
+    api<Schemas['WatchedFilmsDto']>(`/api/profiles/me/watched?films=${ids}`, {
+      signal: controller.signal,
+    })
+      .then((answer) => setWatched({ ids, films: new Set(answer.films) }))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [signedIn, ids]);
+  return signedIn && watched?.ids === ids ? watched.films : new Set();
+}
+
 function Person({ person }: { person: PersonPageDto }) {
   const [oldestFirst, setOldestFirst] = useState(false);
   const photo = tmdbImage(person.profile_path, 'w342');
@@ -65,6 +86,12 @@ function Person({ person }: { person: PersonPageDto }) {
   const died = formatDate(person.deathday);
   const dates =
     born && died ? `${born} – ${died}` : born ? `Born ${born}` : died ? `Died ${died}` : null;
+  const films = [
+    ...new Set(
+      [...person.directed, ...person.acted.map(({ film }) => film)].map((film) => film.id),
+    ),
+  ];
+  const watched = useWatched(films);
   const order = <T,>(items: T[]) => (oldestFirst ? [...items].reverse() : items);
 
   return (
@@ -99,6 +126,12 @@ function Person({ person }: { person: PersonPageDto }) {
               {person.name}
             </h1>
             {dates && <p className="text-neutral-300">{dates}</p>}
+            {watched.size > 0 && (
+              <p data-testid="W-PERSON-01.watched" className="text-sm text-emerald-400">
+                You've watched {watched.size} of their {films.length}{' '}
+                {films.length === 1 ? 'film' : 'films'}
+              </p>
+            )}
           </div>
         </div>
         {person.biography && <Biography text={person.biography} />}
@@ -119,6 +152,7 @@ function Person({ person }: { person: PersonPageDto }) {
           <Credits
             id="directed"
             title="Directed"
+            watched={watched}
             rows={order(person.directed).map((film) => ({ film, role: null }))}
           />
         )}
@@ -126,18 +160,18 @@ function Person({ person }: { person: PersonPageDto }) {
           <Credits
             id="acted"
             title="Acted in"
+            watched={watched}
             rows={order(person.acted).map(({ film, character }) => ({
               film,
               role: character ?? null,
             }))}
           />
         )}
-        {person.directed.length === 0 && person.acted.length === 0 && (
-          <p className="text-neutral-400">
-            No films are listed for {person.name} yet. Their films appear here once one of them has
-            been opened.
-          </p>
-        )}
+        <p className="text-neutral-400">
+          {films.length === 0
+            ? `No films listed for ${person.name} yet.`
+            : 'Some of their films may not be listed yet.'}
+        </p>
         <TmdbAttribution screenId="W-PERSON-01" />
       </div>
     </article>
@@ -173,10 +207,12 @@ function Biography({ text }: { text: string }) {
 function Credits({
   id,
   title,
+  watched,
   rows,
 }: {
   id: string;
   title: string;
+  watched: Set<number>;
   rows: { film: FilmCard; role: string | null }[];
 }) {
   return (
@@ -214,6 +250,23 @@ function Credits({
                 </Link>
                 {role && <p className="text-sm text-neutral-400">{role}</p>}
               </div>
+              {watched.has(film.id) && (
+                <span className="ml-auto flex shrink-0 items-center gap-1 text-sm text-emerald-400">
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="size-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M5 13l4 4 10-11" />
+                  </svg>
+                  <span className="max-sm:sr-only">Watched</span>
+                </span>
+              )}
             </li>
           );
         })}

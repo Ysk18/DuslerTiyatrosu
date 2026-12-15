@@ -6,6 +6,7 @@ import Dialog from '../identity/Dialog.tsx';
 import { ApiError } from '../../api/errors.ts';
 import { useCombobox } from './combobox.ts';
 import { tmdbImage } from './data.ts';
+import { useKeep, useKept } from './kept.ts';
 import { roleOf, searchByRole, searchPeople, useTypedSearch } from './people.ts';
 import { TmdbAttribution } from './parts.tsx';
 
@@ -32,12 +33,19 @@ type Results =
   | { status: 'error' }
   /** The server refused the filters (422): trying again cannot help. */
   | { status: 'invalid' }
-  | { status: 'ok'; films: FilmCard[]; people: PersonCard[]; page: number; hasMore: boolean };
+  | {
+      status: 'ok';
+      films: FilmCard[];
+      people: PersonCard[];
+      page: number;
+      hasMore: boolean;
+      moreFailed: boolean;
+    };
 
 /**
  * W-SEARCH-02: results for a search, with the filters (FR-05.5, FR-05.6, UC-05.1). Everything
  * lives in the address (`/search?q=par&genre=18%2C35&year_from=2000&director=1`), so a result
- * can be shared and Back works. Genres must all match. From 1280 px the filters are a panel beside
+ * can be shared and Back works. A film has any of the genres. From 1280 px the filters are a panel beside
  * the results; below, a button opens them in a dialog and the active ones show as chips. Public.
  */
 export default function SearchPage() {
@@ -48,7 +56,11 @@ export default function SearchPage() {
   const key = `${firstPage}#${attempt}`;
   const [results, setResults] = useState<{ key: string; state: Results } | null>(null);
 
+  const kept = useKept<Results>(firstPage);
+  const known = results?.key === key || (attempt === 0 && kept !== null);
+
   useEffect(() => {
+    if (known) return;
     const controller = new AbortController();
     const signal = controller.signal;
     Promise.all([
@@ -64,6 +76,7 @@ export default function SearchPage() {
             people,
             page: films.page,
             hasMore: films.has_more,
+            moreFailed: false,
           },
         }),
       )
@@ -73,9 +86,11 @@ export default function SearchPage() {
         setResults({ key, state: { status: refused ? 'invalid' : 'error' } });
       });
     return () => controller.abort();
-  }, [firstPage, q, key]);
+  }, [firstPage, q, key, known]);
 
-  const state: Results = results?.key === key ? results.state : { status: 'loading' };
+  const state: Results =
+    results?.key === key ? results.state : ((attempt === 0 ? kept : null) ?? { status: 'loading' });
+  useKeep(firstPage, state.status === 'ok' ? state : null);
 
   async function loadMore() {
     if (state.status !== 'ok') return;
@@ -88,10 +103,12 @@ export default function SearchPage() {
           films: [...state.films, ...next.films],
           page: next.page,
           hasMore: next.has_more,
+          moreFailed: false,
         },
       });
     } catch {
-      setResults({ key, state: { status: 'error' } });
+      // The films already shown stay.
+      setResults({ key, state: { ...state, moreFailed: true } });
     }
   }
 
@@ -178,13 +195,20 @@ export default function SearchPage() {
                   {state.films.length === 1 ? '1 film shown' : `${state.films.length} films shown`}
                 </p>
                 {state.hasMore && (
-                  <button
-                    type="button"
-                    onClick={loadMore}
-                    className="rounded-md border border-neutral-700 px-4 py-2 font-semibold hover:bg-neutral-800"
-                  >
-                    Load more
-                  </button>
+                  <div className="flex flex-wrap items-center gap-4">
+                    {state.moreFailed && (
+                      <p role="status" className="text-neutral-300">
+                        Couldn’t load more films.
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={loadMore}
+                      className="rounded-md border border-neutral-700 px-4 py-2 font-semibold hover:bg-neutral-800"
+                    >
+                      {state.moreFailed ? 'Try again' : 'Load more'}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
@@ -462,7 +486,7 @@ function Filters({ params, update, genres, names }: FiltersProps) {
     <>
       <div className="space-y-2">
         <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">
-          Genres · all of
+          Genres · any of
         </p>
         <div className="flex flex-wrap gap-2">
           {genres.map((genre) => {

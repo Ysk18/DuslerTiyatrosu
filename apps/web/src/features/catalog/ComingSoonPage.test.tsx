@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -33,7 +33,7 @@ function open(path: string) {
 
 test('W-SOON-01: the wall groups films by month, nearest first, with their dates (FR-06.2)', async () => {
   stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT, NORTHBOUND, GLASS]),
   });
 
@@ -64,7 +64,7 @@ test('W-SOON-01: the wall groups films by month, nearest first, with their dates
 
 test('W-SOON-01: a film without a Turkish date carries the Worldwide date label (FR-06.3)', async () => {
   stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([NORTHBOUND, GLASS]),
   });
 
@@ -79,7 +79,7 @@ test('W-SOON-01: a film without a Turkish date carries the Worldwide date label 
 
 test('W-SOON-01: a genre chip narrows the wall and is kept in the address (FR-06.4)', async () => {
   const fetchMock = stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT, PAPER]),
     '/api/releases/upcoming?genre=35': page([PAPER]),
   });
@@ -99,7 +99,7 @@ test('W-SOON-01: a genre chip narrows the wall and is kept in the address (FR-06
 
 test('W-SOON-01: a genre id that is not a number is not sent to the API', async () => {
   const fetchMock = stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT]),
   });
 
@@ -111,7 +111,7 @@ test('W-SOON-01: a genre id that is not a number is not sent to the API', async 
 
 test('W-SOON-01: more films load 20 at a time, then the end of the list shows (FR-06.2)', async () => {
   stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT], true),
     '/api/releases/upcoming?page=2': page([PAPER], false, 2),
   });
@@ -130,7 +130,7 @@ test('W-SOON-01: more films load 20 at a time, then the end of the list shows (F
 
 test('W-SOON-01: a failed next page keeps the films shown and offers to try again', async () => {
   const fetchMock = stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT], true),
   });
 
@@ -149,7 +149,7 @@ test('W-SOON-01: a failed next page keeps the films shown and offers to try agai
 
 test('W-SOON-01: an empty genre says so and goes back to all genres', async () => {
   stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT]),
     '/api/releases/upcoming?genre=10749': page([]),
   });
@@ -167,14 +167,14 @@ test('W-SOON-01: an empty genre says so and goes back to all genres', async () =
 });
 
 test('W-SOON-01: a failed first load offers to try again', async () => {
-  const fetchMock = stubApi({ '/api/genres': GENRES });
+  const fetchMock = stubApi({ '/api/releases/upcoming/genres': GENRES });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 
   open('/coming-soon');
 
   expect(await screen.findByRole('heading', { name: "Couldn't load this." })).toBeInTheDocument();
   fetchMock.mockImplementation(async (input: RequestInfo | URL) =>
-    Response.json(String(input) === '/api/genres' ? GENRES : page([NORTHBOUND])),
+    Response.json(String(input) === '/api/releases/upcoming/genres' ? GENRES : page([NORTHBOUND])),
   );
   await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
@@ -183,7 +183,7 @@ test('W-SOON-01: a failed first load offers to try again', async () => {
 
 test('W-SOON-01: the list view shows the same films as rows', async () => {
   stubApi({
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([NORTHBOUND, GLASS]),
   });
 
@@ -200,7 +200,7 @@ test('W-SOON-01: the list view shows the same films as rows', async () => {
 });
 
 test('the header links to Coming soon', async () => {
-  stubApi({ '/api/genres': GENRES, '/api/releases/upcoming': page([]) });
+  stubApi({ '/api/releases/upcoming/genres': GENRES, '/api/releases/upcoming': page([]) });
 
   open('/coming-soon');
 
@@ -214,7 +214,7 @@ test('the header links to Coming soon', async () => {
 test('W-SOON-01: a next page that answers after a genre change does not replace the new wall', async () => {
   let answerPage2: (response: Response) => void = () => {};
   const answers: Record<string, unknown> = {
-    '/api/genres': GENRES,
+    '/api/releases/upcoming/genres': GENRES,
     '/api/releases/upcoming': page([LONG_LIGHT], true),
     '/api/releases/upcoming?genre=35': page([PAPER]),
   };
@@ -244,4 +244,27 @@ test('W-SOON-01: a next page that answers after a genre change does not replace 
   expect(screen.getByRole('link', { name: /Paper Moons/ })).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Northbound/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
+});
+
+test('the list view and the loaded pages are there again after Back', async () => {
+  const fetchMock = stubApi({
+    '/api/releases/upcoming/genres': GENRES,
+    '/api/releases/upcoming': page([LONG_LIGHT], true),
+    '/api/releases/upcoming?page=2': page([NORTHBOUND], false, 2),
+  });
+  const router = open('/coming-soon');
+  await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+  await screen.findByRole('link', { name: /Northbound/ });
+  await userEvent.click(screen.getByRole('radio', { name: 'List' }));
+  expect(router.state.location.search).toBe('?view=list');
+
+  await userEvent.click(screen.getByRole('link', { name: /Northbound/ }));
+  await waitFor(() => expect(router.state.location.pathname).toBe('/film/2'));
+  await router.navigate(-1);
+
+  expect(await screen.findByRole('link', { name: /Northbound/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /The Long Light/ })).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: 'List' })).toBeChecked();
+  const walls = requested(fetchMock).filter((path) => path === '/api/releases/upcoming');
+  expect(walls).toHaveLength(1);
 });

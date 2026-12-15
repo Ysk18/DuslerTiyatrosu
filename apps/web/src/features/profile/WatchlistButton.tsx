@@ -7,7 +7,8 @@ import { buttonStyles } from './styles.ts';
 /**
  * "Add to watchlist" on the film page (W-FILM-01, FR-08.6): a toggle that shows whether the film
  * is on the signed-in viewer's watchlist and adds or removes it. `FilmActions` shows it once the
- * state is known, so it never claims a wrong one.
+ * state is known, so it never claims a wrong one. Outlined with a bookmark that fills, so Log stays
+ * the page's one filled button.
  */
 export function WatchlistButton({
   filmId,
@@ -17,7 +18,7 @@ export function WatchlistButton({
 }: {
   filmId: number;
   onWatchlist: boolean;
-  /** The page's main action: filled also before the film is on the watchlist. */
+  /** The page's main action, for a film that is not out: filled until it is on the watchlist. */
   primary?: boolean;
   onChange: (onWatchlist: boolean) => void;
 }) {
@@ -48,8 +49,21 @@ export function WatchlistButton({
         aria-pressed={onWatchlist}
         disabled={busy}
         onClick={() => void toggle()}
-        className={onWatchlist || primary ? buttonStyles.primary : buttonStyles.secondary}
+        className={`inline-flex items-center gap-2 ${
+          primary && !onWatchlist ? buttonStyles.primary : buttonStyles.secondary
+        }`}
       >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          className="size-4"
+          fill={onWatchlist ? 'currentColor' : 'none'}
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        >
+          <path d="M6 3h12v18l-6-4-6 4z" />
+        </svg>
         {onWatchlist ? 'On your watchlist' : 'Add to watchlist'}
       </button>
       {error && (

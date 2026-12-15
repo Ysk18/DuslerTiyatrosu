@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { appRoutes } from '../../app/router.tsx';
 import { GENRES, card, person, requested, stubApi } from './testing.ts';
 
@@ -56,7 +56,7 @@ test('genres combine: a film must have every selected genre (FR-05.6)', async ()
   const router = open('/search?q=par');
 
   const filters = await screen.findByRole('region', { name: 'Filters' });
-  expect(within(filters).getByText('Genres · all of')).toBeInTheDocument();
+  expect(within(filters).getByText('Genres · any of')).toBeInTheDocument();
   await user.click(await within(filters).findByRole('button', { name: 'Drama' }));
   await user.click(within(filters).getByRole('button', { name: 'Comedy' }));
 
@@ -332,4 +332,54 @@ test('a person nobody is called says so', async () => {
   await user.type(await screen.findByRole('combobox', { name: 'Actor' }), 'zzz');
 
   expect(await screen.findByText('Nobody found for “zzz”')).toBeInTheDocument();
+});
+
+test('a failed next page keeps the films shown and offers to try again', async () => {
+  const answers: Record<string, unknown> = {
+    '/api/genres': GENRES,
+    '/api/films': page([PARASITE], true),
+  };
+  stubApi(answers);
+  const user = userEvent.setup();
+  open('/search');
+
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+
+  expect(await screen.findByText('Couldn’t load more films.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Parasite/ })).toBeInTheDocument();
+
+  answers['/api/films?page=2'] = page([PARIS], false, 2);
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('link', { name: /Paris, Texas/ })).toBeInTheDocument();
+  expect(screen.queryByText('Couldn’t load more films.')).not.toBeInTheDocument();
+});
+
+test('Back shows the loaded pages at the same place; a new visit starts over', async () => {
+  const fetchMock = stubApi({
+    '/api/genres': GENRES,
+    '/api/films': page([PARASITE], true),
+    '/api/films?page=2': page([PARIS], false, 2),
+  });
+  const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+  const user = userEvent.setup();
+  const router = open('/search');
+  await user.click(await screen.findByRole('button', { name: 'Load more' }));
+  const last = await screen.findByRole('link', { name: /Paris, Texas/ });
+  vi.stubGlobal('scrollY', 700);
+  window.dispatchEvent(new Event('scroll'));
+
+  await user.click(last);
+  await waitFor(() => expect(router.state.location.pathname).toMatch(/^\/film\//));
+  await router.navigate(-1);
+
+  expect(await screen.findByRole('link', { name: /Paris, Texas/ })).toBeInTheDocument();
+  expect(scrollTo).toHaveBeenCalledWith(0, 700);
+  const first = () => requested(fetchMock).filter((path) => path === '/api/films');
+  expect(first()).toHaveLength(1);
+
+  await router.navigate('/coming-soon');
+  await router.navigate('/search');
+  await screen.findByRole('button', { name: 'Load more' });
+  expect(first()).toHaveLength(2);
+  expect(screen.queryByRole('link', { name: /Paris, Texas/ })).not.toBeInTheDocument();
 });
