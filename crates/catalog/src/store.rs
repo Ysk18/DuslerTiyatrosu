@@ -700,16 +700,80 @@ pub async fn delete_unused_film(db: &PgPool, film: i64) -> sqlx::Result<bool> {
         Err(error) => return Err(error),
     }
 
-    sqlx::query(
+    delete_people_without_credits(&mut tx, &people).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Deletes those of `people` that have no credits left; returns how many. They are locked first,
+/// in id order like the saves lock them (`in_id_order`), and their credits are checked again in
+/// a second statement: a save that credited one of them meanwhile has committed by then, and
+/// only a new statement sees its credit, which the delete would otherwise remove (`CASCADE`).
+async fn delete_people_without_credits(
+    tx: &mut Transaction<'_, Postgres>,
+    people: &[i64],
+) -> sqlx::Result<u64> {
+    let locked: Vec<i64> = sqlx::query_scalar(
+        "SELECT p.id FROM catalog.people p
+         WHERE p.id = ANY($1)
+           AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)
+         ORDER BY p.id
+         FOR UPDATE",
+    )
+    .bind(people)
+    .fetch_all(&mut **tx)
+    .await?;
+    let deleted = sqlx::query(
         "DELETE FROM catalog.people p
          WHERE p.id = ANY($1)
            AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)",
     )
-    .bind(&people)
-    .execute(&mut *tx)
+    .bind(&locked)
+    .execute(&mut **tx)
     .await?;
+    Ok(deleted.rows_affected())
+}
+
+/// Deletes up to `batch` non-permanent details not viewed for `days` days, with their credits
+/// and providers (`ON DELETE CASCADE`), then the people left without credits, in one
+/// transaction; the film rows stay. Details a save is writing right now are skipped
+/// (`SKIP LOCKED`) and taken on a later run. Returns `(details, people)` deleted.
+pub async fn evict_unviewed_details(
+    db: &PgPool,
+    days: i32,
+    batch: i64,
+) -> sqlx::Result<(u64, u64)> {
+    let mut tx = db.begin().await?;
+    let films: Vec<i64> = sqlx::query_scalar(
+        "SELECT film_id FROM catalog.film_details
+         WHERE NOT permanent AND last_viewed_at < now() - make_interval(days => $1)
+         ORDER BY film_id
+         LIMIT $2
+         FOR UPDATE SKIP LOCKED",
+    )
+    .bind(days)
+    .bind(batch)
+    .fetch_all(&mut *tx)
+    .await?;
+    if films.is_empty() {
+        tx.commit().await?;
+        return Ok((0, 0));
+    }
+
+    let people: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT person_id FROM catalog.credits WHERE film_id = ANY($1)",
+    )
+    .bind(&films)
+    .fetch_all(&mut *tx)
+    .await?;
+    let details = sqlx::query("DELETE FROM catalog.film_details WHERE film_id = ANY($1)")
+        .bind(&films)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    let people = delete_people_without_credits(&mut tx, &people).await?;
     tx.commit().await?;
-    Ok(true)
+    Ok((details, people))
 }
 
 /// `(film_id, added_by_sync)` of every film the upcoming sync refreshes.

@@ -236,6 +236,15 @@ pub struct CleanupReport {
     pub kept_as_catalogue: u64,
 }
 
+/// What one run of the details clean-up deleted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EvictionReport {
+    /// Films whose details (credits, providers) were deleted; the films stay listed.
+    pub details: u64,
+    /// People left without credits, deleted with them.
+    pub people: u64,
+}
+
 /// Today's date in Istanbul (UTC+3 all year), the "today" of "Coming Soon" and the release
 /// reminders.
 pub fn today_in_istanbul() -> time::Date {
@@ -334,6 +343,32 @@ pub async fn upcoming_cleanup(
     }
     if report != CleanupReport::default() {
         tracing::info!(?report, "upcoming films cleaned up");
+    }
+    Ok(report)
+}
+
+/// Clean-up of the film details nobody opens (SR-11, #264; design
+/// `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §2.3): details fetched when a
+/// page was opened and not viewed for [`domain::DETAILS_KEEP_DAYS`] days are deleted, with the
+/// people left without credits, [`domain::DETAILS_EVICTION_BATCH`] films per transaction until
+/// none is left. The film stays listed and its page fetches the details again when opened.
+pub async fn evict_unviewed_details(db: &PgPool) -> Result<EvictionReport, ImportError> {
+    let mut report = EvictionReport::default();
+    loop {
+        let (details, people) = store::evict_unviewed_details(
+            db,
+            domain::DETAILS_KEEP_DAYS,
+            domain::DETAILS_EVICTION_BATCH,
+        )
+        .await?;
+        report.details += details;
+        report.people += people;
+        if details < domain::DETAILS_EVICTION_BATCH as u64 {
+            break;
+        }
+    }
+    if report != EvictionReport::default() {
+        tracing::info!(?report, "unviewed film details deleted");
     }
     Ok(report)
 }

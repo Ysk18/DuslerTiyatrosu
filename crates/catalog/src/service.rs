@@ -135,6 +135,12 @@ impl CatalogService {
         jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
     }
 
+    /// Deletes the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days
+    /// ([`jobs::evict_unviewed_details`], SR-11). `services/api` runs it every hour.
+    pub async fn evict_unviewed_details(&self) -> Result<jobs::EvictionReport, jobs::ImportError> {
+        jobs::evict_unviewed_details(&self.db).await
+    }
+
     /// The most popular released films, most popular first: the list recommendations fall back
     /// to when they cannot be computed (FR-10.4, NFR-22, R-05). Only films with at least
     /// [`domain::POPULAR_MIN_VOTES`] votes and an average of [`domain::POPULAR_MIN_AVERAGE`]
