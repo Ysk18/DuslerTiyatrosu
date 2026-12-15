@@ -135,8 +135,8 @@ impl CatalogService {
         jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
     }
 
-    /// Deletes the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days
-    /// ([`jobs::evict_unviewed_details`], SR-11). `services/api` runs it every hour.
+    /// Deletes the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days and those
+    /// over [`domain::MAX_ON_DEMAND_DETAILS`] ([`jobs::evict_unviewed_details`], SR-11). `services/api` runs it every hour.
     pub async fn evict_unviewed_details(&self) -> Result<jobs::EvictionReport, jobs::ImportError> {
         jobs::evict_unviewed_details(&self.db).await
     }

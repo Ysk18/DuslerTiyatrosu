@@ -349,8 +349,9 @@ pub async fn upcoming_cleanup(
 
 /// Clean-up of the film details nobody opens (SR-11, #264; design
 /// `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §2.3): details fetched when a
-/// page was opened and not viewed for [`domain::DETAILS_KEEP_DAYS`] days are deleted, with the
-/// people left without credits, [`domain::DETAILS_EVICTION_BATCH`] films per transaction until
+/// page was opened and not viewed for [`domain::DETAILS_KEEP_DAYS`] days, or beyond the
+/// [`domain::MAX_ON_DEMAND_DETAILS`] most recently viewed ones, are deleted, with the people
+/// left without credits, [`domain::DETAILS_EVICTION_BATCH`] films per transaction until
 /// none is left. The film stays listed and its page fetches the details again when opened.
 pub async fn evict_unviewed_details(db: &PgPool) -> Result<EvictionReport, ImportError> {
     let mut report = EvictionReport::default();
@@ -358,6 +359,7 @@ pub async fn evict_unviewed_details(db: &PgPool) -> Result<EvictionReport, Impor
         let (details, people) = store::evict_unviewed_details(
             db,
             domain::DETAILS_KEEP_DAYS,
+            domain::MAX_ON_DEMAND_DETAILS,
             domain::DETAILS_EVICTION_BATCH,
         )
         .await?;
