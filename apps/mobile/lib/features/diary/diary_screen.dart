@@ -143,6 +143,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
     final now = widget.today();
     final chosen = await showModalBottomSheet<({_Month? month})>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (context) => SafeArea(
         child: ListView(
