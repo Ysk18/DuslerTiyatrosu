@@ -4888,7 +4888,7 @@
     "/api/releases/upcoming": {
       "get": {
         "tags": ["catalog"],
-        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, month by month, in each month those\nwith a Turkish date first, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
         "operationId": "upcoming",
         "parameters": [
           {

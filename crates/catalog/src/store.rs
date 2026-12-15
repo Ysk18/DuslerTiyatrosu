@@ -591,7 +591,8 @@ pub type UpcomingRow = (
 );
 
 /// Tonight's "Coming Soon" films whose date (Turkish, else primary) is `today` or later,
-/// nearest first, then the most popular (design §7). Reads only the database (NFR-21).
+/// month by month: in a month the films with a Turkish date first, then nearest first, then the
+/// most popular (design §7). Reads only the database (NFR-21).
 pub async fn upcoming_films(
     db: &PgPool,
     today: time::Date,
@@ -613,7 +614,8 @@ pub async fn upcoming_films(
          WHERE u.listed
            AND coalesce(r.release_date, f.release_date) >= $1
            AND ($2::integer IS NULL OR $2 = ANY (f.genre_ids))
-         ORDER BY day, f.popularity DESC, f.id
+         ORDER BY date_trunc('month', coalesce(r.release_date, f.release_date)::timestamp),
+                  r.release_date IS NULL, day, f.popularity DESC, f.id
          LIMIT $3 OFFSET $4",
     )
     .bind(today)

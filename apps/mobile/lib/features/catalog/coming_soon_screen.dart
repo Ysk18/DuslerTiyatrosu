@@ -65,7 +65,7 @@ class _Month {
   final films = <UpcomingFilmDto>[];
 }
 
-/// Films in the API's order (nearest first) under one heading per month.
+/// Films in the API's order (month by month, Turkish dates first) under one heading per month.
 List<_Month> _byMonth(List<UpcomingFilmDto> films) {
   final months = <_Month>[];
   for (final film in films) {
@@ -79,7 +79,8 @@ List<_Month> _byMonth(List<UpcomingFilmDto> films) {
   return months;
 }
 
-/// M-SOON-01: films released from today on, nearest first, grouped by month (FR-06.2–FR-06.5).
+/// M-SOON-01: films released from today on, grouped by month, in each month those with a Turkish
+/// date first, nearest first (FR-06.2–FR-06.5).
 /// A film without a Turkish date shows its primary date with a WORLDWIDE DATE label (FR-06.3).
 /// Genre chips filter (FR-06.4); the next 20 load when the end comes near. Each film carries a
 /// watchlist bookmark (FR-06.6): its state is read once per film from
