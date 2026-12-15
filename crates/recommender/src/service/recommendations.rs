@@ -132,7 +132,16 @@ impl RecommenderService {
     /// knows, or when the engine cannot answer, popular films they have not watched (FR-10.4,
     /// D8). Only a failure of the popular list itself is an error (NFR-22).
     pub async fn for_you(&self, actor: &Actor) -> Result<ForYou, AppError> {
-        let mut watched = HashSet::new();
+        self.for_you_without(actor, HashSet::new()).await
+    }
+
+    /// [`Self::for_you`] without the films of `skip`; the next ones take their places.
+    async fn for_you_without(
+        &self,
+        actor: &Actor,
+        skip: HashSet<FilmId>,
+    ) -> Result<ForYou, AppError> {
+        let mut watched = skip;
         let mut ratings = 0;
         let (fallback, ratings_needed) = match self
             .personal_for_you(actor, &mut watched, &mut ratings)
@@ -170,7 +179,8 @@ impl RecommenderService {
         })
     }
 
-    /// The personal list, or why there is none. Fills `watched` for the fallback and `ratings`
+    /// The personal list, or why there is none; no film of `watched`. Adds the actor's watched
+    /// films to `watched` for the fallback and `ratings`
     /// with how many films the actor rated.
     async fn personal_for_you(
         &self,
@@ -209,9 +219,21 @@ impl RecommenderService {
 
     /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2, WBS-10.3). A film the
     /// catalog does not know is left out; without [`Self::with_film_summaries`] the list is
-    /// empty.
+    /// empty. Films of the shelf under it, [`Self::because_you_liked`], are left to that shelf, so
+    /// Home shows no film twice: nearly all of them would be here too, and dropping them there
+    /// would empty it.
     pub async fn for_you_films(&self, actor: &Actor) -> Result<RecommendedFilms, AppError> {
-        let list = self.for_you(actor).await?;
+        // The other shelf is not worth an error here: without it nothing repeats.
+        let other_shelf = match self.because_you_liked(actor).await {
+            Ok(shelf) => shelf.map(|(_, films)| films).unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!(%error, "\"also liked\" shelf unavailable");
+                Vec::new()
+            }
+        };
+        let list = self
+            .for_you_without(actor, other_shelf.into_iter().collect())
+            .await?;
         let cards = self.film_cards(&list.films).await?;
         let films = list
             .films
