@@ -146,7 +146,7 @@ describe('the header', () => {
 
     const header = await screen.findByRole('banner');
     expect(within(header).queryByRole('link', { name: 'Log in' })).not.toBeInTheDocument();
-    await userEvent.click(within(header).getByRole('button', { name: '@ada' }));
+    await userEvent.click(within(header).getByRole('button', { name: 'Account menu, @ada' }));
 
     expect(within(header).getByRole('link', { name: 'My cinema' })).toHaveAttribute(
       'href',
@@ -164,7 +164,7 @@ describe('the header', () => {
     startSessionWith(tokenResponse('t'));
     const router = renderAt('/');
     const header = await screen.findByRole('banner');
-    await userEvent.click(within(header).getByRole('button', { name: '@ada' }));
+    await userEvent.click(within(header).getByRole('button', { name: 'Account menu, @ada' }));
 
     await userEvent.click(within(header).getByRole('button', { name: 'Log out' }));
 
@@ -179,7 +179,7 @@ describe('the header', () => {
     startSessionWith(tokenResponse('t', user({ username: 'grace' })));
     renderAt('/');
     const header = await screen.findByRole('banner');
-    const menuButton = within(header).getByRole('button', { name: '@grace' });
+    const menuButton = within(header).getByRole('button', { name: 'Account menu, @grace' });
 
     await userEvent.click(menuButton);
     await userEvent.keyboard('{Escape}');

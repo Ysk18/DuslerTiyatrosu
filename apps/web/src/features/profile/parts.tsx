@@ -254,7 +254,7 @@ export function Toast({ toast }: { toast: ToastMessage | null }) {
     <p
       role="status"
       key={toast.id}
-      className="fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
+      className="fixed inset-x-4 bottom-4 z-40 max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))] mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
     >
       {toast.text}
     </p>

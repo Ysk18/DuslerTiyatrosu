@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, test, vi } from 'vitest';
+import { signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import { GENRES, requested, stubApi } from './testing.ts';
 
@@ -199,7 +200,8 @@ test('W-SOON-01: the list view shows the same films as rows', async () => {
   expect(within(december).getByText('Worldwide date')).toBeInTheDocument();
 });
 
-test('the header links to Coming soon', async () => {
+test('the header of a guest links to Coming soon', async () => {
+  signOutLocally();
   stubApi({ '/api/releases/upcoming/genres': GENRES, '/api/releases/upcoming': page([]) });
 
   open('/coming-soon');
