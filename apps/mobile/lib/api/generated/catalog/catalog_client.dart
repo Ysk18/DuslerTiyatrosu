@@ -119,7 +119,8 @@ class CatalogClient {
         .toList();
   }
 
-  /// People whose name matches, at most 20 (FR-05.5).
+  /// People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in
+  /// the catalogue, for the Director and Actor filters (FR-05.6).
   Future<List<models.PersonCardDto>> searchPeople({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -127,6 +128,9 @@ class CatalogClient {
 
     /// Name search, 1 to 100 characters
     required String q,
+
+    /// `director` or `actor`; everyone without it
+    String? role,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -138,7 +142,7 @@ class CatalogClient {
     final response = await _transport.request<dynamic>(
       "/api/people",
       options: _options,
-      queryParameters: <String, Object?>{"q": q},
+      queryParameters: <String, Object?>{"q": q, if (role != null) "role": role},
       cancelToken: cancelToken,
     );
     return (response.data as List<Object?>)

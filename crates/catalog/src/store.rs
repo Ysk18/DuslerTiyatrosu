@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::domain::CreditRole;
+
 /// A row of the film list (`catalog.films`).
 #[derive(Debug, Clone)]
 pub struct FilmRow {
@@ -866,18 +868,44 @@ pub async fn search_people(
     text: &str,
     pattern: &str,
     limit: i64,
+    role: Option<CreditRole>,
 ) -> sqlx::Result<Vec<PersonCardRow>> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.profile_path, p.known_for_department
          FROM catalog.people p
-         WHERE p.name ILIKE $2 OR p.name % $1
+         WHERE (p.name ILIKE $2 OR p.name % $1)
+           AND ($4::text IS NULL OR EXISTS (
+                SELECT 1 FROM catalog.credits c
+                WHERE c.person_id = p.id
+                  AND c.kind = $4
+                  AND (c.kind = 'cast' OR c.job = 'Director')))
          ORDER BY (p.name ILIKE $2) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
          LIMIT $3",
     )
     .bind(text)
     .bind(pattern)
     .bind(limit)
+    .bind(role.map(|role| match role {
+        CreditRole::Director => "crew",
+        CreditRole::Actor => "cast",
+    }))
     .fetch_all(db)
+    .await
+}
+
+/// `(Turkish date, primary date)` of a film; `None` when it is not in the catalogue.
+pub async fn release_dates(
+    db: &PgPool,
+    film: i64,
+) -> sqlx::Result<Option<(Option<time::Date>, Option<time::Date>)>> {
+    sqlx::query_as(
+        "SELECT r.release_date, f.release_date
+         FROM catalog.films f
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE f.id = $1",
+    )
+    .bind(film)
+    .fetch_optional(db)
     .await
 }
 

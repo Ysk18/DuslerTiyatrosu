@@ -80,6 +80,10 @@ pub fn future_date() -> AppError {
     AppError::Validation("The watch date cannot be in the future.".to_owned())
 }
 
+pub fn not_released() -> AppError {
+    AppError::Validation("This film is not released yet.".to_owned())
+}
+
 /// A diary filter: a month (1–12) only together with a year (FR-08.5).
 pub fn check_period(year: Option<i32>, month: Option<u32>) -> Result<(), AppError> {
     match (year, month) {
