@@ -105,7 +105,7 @@ void main() {
       );
 
       expect(byId(ScreenIds.person), findsOneWidget);
-      expect(adapter.requests.single.path, '/api/people/1203');
+      expect(adapter.requests.first.path, '/api/people/1203');
       expect(find.text('NURI BILGE CEYLAN'), findsOneWidget);
       expect(find.text('DIRECTOR'), findsOneWidget);
       expect(find.text('ACTOR'), findsOneWidget);
@@ -288,5 +288,47 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(byId(ScreenIds.person), findsOneWidget);
+  });
+
+  testWidgets('M-PERSON-01: the films the user watched are marked', (
+    tester,
+  ) async {
+    await pumpAt(
+      tester,
+      '/person/1203',
+      _answers({
+        '/api/people/1203': _ceylan,
+        '/api/profiles/me/watched?films=1,2,3': {
+          'films': [2],
+        },
+      }),
+    );
+
+    expect(find.text("You've watched 1 of their 3 films"), findsOneWidget);
+    Finder mark(int id) => find.descendant(
+      of: byId('${ScreenIds.person}.directed.$id'),
+      matching: find.text('Watched'),
+    );
+    expect(mark(2), findsOneWidget);
+    expect(mark(1), findsNothing);
+  });
+
+  testWidgets('a person without stored films says so', (tester) async {
+    await pumpAt(
+      tester,
+      '/person/1203',
+      _answers({
+        '/api/people/1203': {
+          ..._ceylan,
+          'directed': <Object>[],
+          'acted': <Object>[],
+        },
+      }),
+    );
+
+    expect(
+      find.text('No films listed for Nuri Bilge Ceylan yet.'),
+      findsOneWidget,
+    );
   });
 }

@@ -140,7 +140,7 @@ void main() {
   });
 
   testWidgets(
-    'M-SEARCH-01: genres picked in the filters must all match (FR-05.6)',
+    'M-SEARCH-01: several genres can be picked in the filters (FR-05.6)',
     (tester) async {
       final adapter = await pumpSearch(
         tester,
@@ -153,7 +153,7 @@ void main() {
       await tester.tap(byId('${ScreenIds.search}.filters'));
       await tester.pumpAndSettle();
       expect(byId(ScreenIds.searchFilters), findsOneWidget);
-      expect(find.text('Genres · all of'), findsOneWidget);
+      expect(find.text('Genres · any of'), findsOneWidget);
       await tester.tap(find.widgetWithText(FilterChip, 'Drama'));
       await tester.tap(find.widgetWithText(FilterChip, 'Comedy'));
       await tester.pump();
@@ -506,5 +506,86 @@ void main() {
       byId('${ScreenIds.searchFilters}.show').hitTestable(),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a failed next page keeps the films and offers Try again', (
+    tester,
+  ) async {
+    final answers = <String, Object?>{
+      '/api/people?q=par': <Object>[],
+      '/api/films?q=par': _page([_parasite], more: true),
+    };
+    await pumpSearch(tester, _answers(answers));
+    await typeSearch(tester, 'par');
+    await tester.tap(byId('${ScreenIds.search}.load-more'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Couldn’t load more films.'), findsOneWidget);
+    expect(find.text('Parasite'), findsOneWidget);
+
+    answers['/api/films?q=par&page=2'] = _page([_paris], n: 2);
+    await tester.tap(find.text('Try again'));
+    await tester.pumpAndSettle();
+    expect(find.text('Paris, Texas'), findsOneWidget);
+    expect(find.text('Couldn’t load more films.'), findsNothing);
+  });
+
+  testWidgets('people without matching films still offer to clear filters', (
+    tester,
+  ) async {
+    await pumpSearch(
+      tester,
+      _answers({
+        '/api/genres': _genres,
+        '/api/films?genre=35': _page([_parasite]),
+        '/api/people?q=par': [_person(1, 'Park Chan-wook', 'Directing')],
+        '/api/films?q=par&genre=35': _page([]),
+        '/api/films?q=par': _page([_parasite]),
+      }),
+    );
+    await tester.tap(byId('${ScreenIds.search}.genre.35'));
+    await tester.pumpAndSettle();
+    await typeSearch(tester, 'par');
+
+    expect(find.text('Park Chan-wook'), findsOneWidget);
+    expect(find.text('No films match'), findsOneWidget);
+    await tester.tap(byId('${ScreenIds.search}.clear-filters'));
+    await tester.pumpAndSettle();
+    expect(find.text('Parasite'), findsOneWidget);
+  });
+
+  testWidgets('the filter chips stay on one line that scrolls', (tester) async {
+    tester.view.physicalSize = const Size(320, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await pumpSearch(
+      tester,
+      _answers({
+        '/api/genres': _genres,
+        '/api/films?genre=18,35&year_from=2000&year_to=2020': _page([
+          _parasite,
+        ]),
+      }),
+    );
+    await tester.tap(byId('${ScreenIds.search}.filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilterChip, 'Drama'));
+    await tester.tap(find.widgetWithText(FilterChip, 'Comedy'));
+    await tester.enterText(
+      byId('${ScreenIds.searchFilters}.year-from'),
+      '2000',
+    );
+    await tester.enterText(byId('${ScreenIds.searchFilters}.year-to'), '2020');
+    await tester.tap(byId('${ScreenIds.searchFilters}.show'));
+    await tester.pumpAndSettle();
+
+    final first = tester.getCenter(byId('${ScreenIds.search}.chip.genre-18'));
+    final clear = find.text('Clear all');
+    expect(tester.getCenter(clear).dy, closeTo(first.dy, 1));
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    expect(byId('${ScreenIds.search}.chip.genre-18'), findsNothing);
   });
 }
