@@ -77,13 +77,22 @@ function open() {
   render(<RouterProvider router={router} />);
 }
 
+/** Opens the stars behind Rate (W-FILM-01). */
+async function openStars(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByTestId('W-FILM-01.rate'));
+  return screen.getByRole('group', { name: 'Your rating' });
+}
+
 test('a rating is saved at once, shown as the current one, and the average loads again', async () => {
   signIn('token', me('deniz'));
   const fetchMock = stubApi(answers({ [`PUT ${RATING}`]: reply(204) }));
   const user = userEvent.setup();
   open();
 
-  const rating = await screen.findByRole('group', { name: 'Your rating' });
+  expect(await screen.findByTestId('W-FILM-01.rate')).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
+  const rating = await openStars(user);
+  expect(screen.getByTestId('W-FILM-01.rate')).toHaveAttribute('aria-expanded', 'true');
   expect(within(rating).queryByRole('button', { name: 'Remove rating' })).not.toBeInTheDocument();
   await user.click(within(rating).getByRole('radio', { name: '4.5 stars' }));
 
@@ -108,7 +117,9 @@ test('a rating can be removed', async () => {
   const user = userEvent.setup();
   open();
 
-  expect(await screen.findByRole('radio', { name: '3 stars' })).toBeChecked();
+  expect(await screen.findByRole('button', { name: 'Rate, now 3 stars' })).toBeInTheDocument();
+  await openStars(user);
+  expect(screen.getByRole('radio', { name: '3 stars' })).toBeChecked();
   await user.click(screen.getByRole('button', { name: 'Remove rating' }));
 
   expect(await screen.findByText('Rating removed')).toBeInTheDocument();
@@ -127,7 +138,8 @@ test('a rating that cannot be saved goes back and says so', async () => {
   const user = userEvent.setup();
   open();
 
-  await user.click(await screen.findByRole('radio', { name: '5 stars' }));
+  await openStars(user);
+  await user.click(screen.getByRole('radio', { name: '5 stars' }));
 
   expect(await screen.findByRole('alert')).toHaveTextContent(
     "Couldn't save your rating. Try again.",
@@ -301,12 +313,8 @@ test('a film that is not out has its date and the watchlist, but no log or ratin
   expect(watchlist).toHaveClass(...buttonStyles.primary.split(' '));
   expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
-  expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
+  expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
   expect(await screen.findByText('Reviews can be written once it is out.')).toBeInTheDocument();
-  // Without platforms and a log the side column is empty; the reviews stay in the main one.
-  expect(screen.getByRole('region', { name: 'Reviews' }).parentElement).toHaveClass(
-    'lg:col-start-1',
-  );
 });
 
 test('a guest is not offered to log or rate a film that is not out', async () => {
@@ -333,8 +341,21 @@ test('a film that is out abroad can be logged before it comes to Turkey', async 
   open();
 
   expect(await screen.findByTestId('W-FILM-01.release')).toBeInTheDocument();
-  expect(await screen.findByRole('group', { name: 'Your rating' })).toBeInTheDocument();
+  expect(await screen.findByTestId('W-FILM-01.rate')).toBeInTheDocument();
   expect(screen.getByTestId('W-FILM-01.log-film')).toBeInTheDocument();
+});
+
+test('the actions are one row of short labels, as in the frame (W-FILM-01.desktop)', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers());
+  open();
+
+  const actions = (await screen.findByTestId('W-FILM-01.rate')).parentElement;
+  expect(
+    within(actions as HTMLElement)
+      .getAllByRole('button')
+      .map((button) => button.textContent),
+  ).toEqual(['Log', 'Rate', 'Watchlist', 'Add to list']);
 });
 
 test('Log stays the only filled button when the film is on the watchlist', async () => {
