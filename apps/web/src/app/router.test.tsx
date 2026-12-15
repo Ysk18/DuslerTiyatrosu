@@ -6,7 +6,7 @@ import { signIn, signOutLocally } from '../api/session.ts';
 import { appRoutes } from './router.tsx';
 
 beforeEach(() => {
-  // The home page checks the API; these tests are about routing, not the API.
+  // These tests are about routing, not the API.
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue(Response.json({ status: 'ok', database: 'ok' })),
@@ -27,7 +27,7 @@ test('the home page opens inside the layout for a signed-in user', async () => {
   signIn('token');
   renderAt('/');
 
-  expect(await screen.findByRole('heading', { name: 'Solaris' })).toBeInTheDocument();
+  expect(await screen.findByRole('heading', { name: /^Good / })).toBeInTheDocument();
   const header = screen.getByRole('banner');
   expect(within(header).getByRole('link', { name: 'Solaris home' })).toHaveAttribute('href', '/');
   expect(screen.getByRole('main')).toBeInTheDocument();
