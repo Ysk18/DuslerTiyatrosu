@@ -58,6 +58,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
   areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
   watchlist (profile) and the notification (notification) are not catalog's.
+- `CatalogService::with_text_screen(screen)`: the port `FilmTextScreen`, which `services/api`
+  implements with moderation's filter. The upcoming sync neither lists a film it refuses nor
+  stores the text (SEC-CAT-06); `AnyText`, the default, refuses nothing (tests).
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
 

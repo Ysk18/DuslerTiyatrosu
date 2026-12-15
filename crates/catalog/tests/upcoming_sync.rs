@@ -4,7 +4,9 @@
 
 use std::time::Duration;
 
-use catalog::{CatalogService, TmdbClient, TmdbConfig, upcoming_sync};
+use catalog::{
+    AnyText, CatalogService, FilmTextScreen, ImportError, TmdbClient, TmdbConfig, UpcomingReport,
+};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::{Date, Month};
@@ -19,6 +21,15 @@ fn client(server: &MockServer) -> TmdbClient {
     config.requests_per_second = 1000;
     config.retry_base_delay = Duration::from_millis(1);
     TmdbClient::new(config).unwrap()
+}
+
+/// The sync with a screen that refuses nothing.
+async fn upcoming_sync(
+    db: &PgPool,
+    tmdb: &TmdbClient,
+    today: Date,
+) -> Result<UpcomingReport, ImportError> {
+    catalog::upcoming_sync(db, tmdb, today, &AnyText).await
 }
 
 fn today() -> Date {
@@ -444,4 +455,81 @@ async fn saves_the_list_in_id_order_so_parallel_writers_do_not_deadlock(db: PgPo
         tracked(&db).await,
         vec![(101, true, false), (102, true, false)]
     );
+}
+
+/// Refuses text with the word "kumar".
+struct NoGambling;
+
+impl FilmTextScreen for NoGambling {
+    fn allows(&self, text: &str) -> bool {
+        !text.to_lowercase().contains("kumar")
+    }
+}
+
+fn with(mut film: Value, field: &str, text: &str) -> Value {
+    film[field] = json!(text);
+    film
+}
+
+/// Anyone can add a film to TMDB (SR-36), so its text is checked like a user's.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_with_refused_text_is_neither_listed_nor_stored(db: PgPool) {
+    let server = MockServer::start().await;
+    let films = vec![
+        listed(1),
+        with(listed(2), "title", "Kumar Sitesi"),
+        with(listed(3), "original_title", "KUMAR"),
+        with(listed(4), "overview", "En iyi kumar burada"),
+    ];
+    mock_turkish(&server, films, 1).await;
+    mock_world(&server, vec![with(listed(5), "title", "Kumar")], 1).await;
+    for id in 1..=5 {
+        mock_details(&server, id, details(id, None, 0)).await;
+    }
+
+    let report = catalog::upcoming_sync(&db, &client(&server), today(), &NoGambling)
+        .await
+        .unwrap();
+
+    assert_eq!((report.listed, report.refused), (1, 4));
+    assert_eq!(tracked(&db).await, vec![(1, true, true)]);
+    let stored: Vec<i64> = sqlx::query_scalar("SELECT id FROM catalog.films")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(stored, vec![1]);
+}
+
+/// The text can be changed at TMDB after the film was listed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn refused_text_never_replaces_the_stored_one_and_unlists_the_film(db: PgPool) {
+    let server = MockServer::start().await;
+    mock_turkish(&server, vec![listed(1), listed(2)], 1).await;
+    mock_world(&server, vec![], 1).await;
+    mock_details(&server, 1, details(1, None, 0)).await;
+    mock_details(&server, 2, details(2, None, 0)).await;
+    catalog::upcoming_sync(&db, &client(&server), today(), &NoGambling)
+        .await
+        .unwrap();
+
+    server.reset().await;
+    mock_turkish(&server, vec![listed(1), listed(2)], 1).await;
+    mock_world(&server, vec![], 1).await;
+    let changed = with(details(1, None, 0), "title", "Yeni Film");
+    mock_details(&server, 1, with(changed, "overview", "Kumar oyna")).await;
+    mock_details(&server, 2, details(2, None, 0)).await;
+    let report = catalog::upcoming_sync(&db, &client(&server), today(), &NoGambling)
+        .await
+        .unwrap();
+
+    assert_eq!((report.refreshed, report.refused), (1, 1));
+    assert_eq!(tracked(&db).await, vec![(1, false, true), (2, true, true)]);
+    let (title, overview): (String, String) = sqlx::query_as(
+        "SELECT f.title, d.overview
+         FROM catalog.films f JOIN catalog.film_details d ON d.film_id = f.id WHERE f.id = 1",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((title.as_str(), overview.as_str()), ("Film 1", ""));
 }
