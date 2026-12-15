@@ -60,6 +60,7 @@ test('W-PERSON-01: the person, their dates, biography and filmography (FR-05.4)'
     '/film/2',
   );
   expect(within(directed).getByText('2014')).toBeInTheDocument();
+  expect(within(directed).getAllByText('Director')).toHaveLength(3);
 
   const acted = screen.getByRole('region', { name: 'Acted in 1' });
   expect(within(acted).getByText('Isa')).toBeInTheDocument();
