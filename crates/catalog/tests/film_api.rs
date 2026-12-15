@@ -390,6 +390,50 @@ async fn the_first_opening_fetches_the_details_once(db: PgPool) {
     );
 }
 
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_page_opened_after_the_clean_up_fetches_the_details_again(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+    let open = || async {
+        service
+            .film_page(FilmId(1001), None, &anyone())
+            .await
+            .unwrap()
+    };
+    open().await;
+    sqlx::query(
+        "UPDATE catalog.film_details SET last_viewed_at = now() - interval '31 days'
+         WHERE film_id = 1001",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(service.evict_unviewed_details().await.unwrap().details, 1);
+
+    // While TMDB cannot be asked, the page has no details rather than empty ones.
+    let page = CatalogService::new(db.clone())
+        .film_page(FilmId(1001), None, &anyone())
+        .await
+        .unwrap();
+    assert!(page.details.is_none());
+    assert_eq!(page.film.runtime_minutes, Some(95));
+
+    for _ in 0..2 {
+        let details = open().await.details.unwrap();
+        assert_eq!(details.cast[0].name, "Yeni Oyuncu");
+        assert_eq!(details.platforms[0].platform, Platform::DisneyPlus);
+    }
+    // They count as viewed now, so the next clean-up keeps them.
+    assert_eq!(service.evict_unviewed_details().await.unwrap().details, 0);
+}
+
 /// Moves the waits after failed fetches `interval` back, as if that much time had passed.
 async fn pretend_passed(db: &PgPool, interval: &str) {
     for sql in [
