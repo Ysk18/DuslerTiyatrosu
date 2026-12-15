@@ -68,7 +68,7 @@ export function RatingControl({
       data-testid="W-FILM-01.rating"
       className="flex flex-wrap items-center gap-2"
     >
-      <span className="relative inline-flex rounded text-3xl leading-none focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-rose-400">
+      <span className="relative inline-flex rounded text-3xl pointer-coarse:text-5xl leading-none focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-rose-400">
         <span aria-hidden="true" className="text-neutral-600">
           ★★★★★
         </span>

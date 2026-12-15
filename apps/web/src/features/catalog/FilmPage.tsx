@@ -253,11 +253,11 @@ function WhereToWatch({ details, filmId }: { details: FilmDetails; filmId: numbe
       aria-labelledby="where-heading"
       className="space-y-3 rounded-lg border border-neutral-800 bg-neutral-900 p-4"
     >
-      <div className="flex items-baseline justify-between gap-2">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 id="where-heading" className="text-xl font-black uppercase">
           Where to watch
         </h2>
-        <p className="text-right text-sm text-neutral-400">
+        <p className="text-sm whitespace-nowrap text-neutral-400">
           <span>{countryName(country)}</span>
           {' · '}
           <Link
