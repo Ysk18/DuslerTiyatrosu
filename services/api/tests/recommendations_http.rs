@@ -284,6 +284,9 @@ async fn with_a_model_for_you_tells_own_predictions_and_home_gets_a_liked_film(d
     );
     let films = body["films"].as_array().unwrap();
     assert!(!films.is_empty());
+    let ids =
+        |films: &[Value]| -> Vec<i64> { films.iter().map(|f| f["id"].as_i64().unwrap()).collect() };
+    let mut on_home = ids(films);
     for film in films {
         assert!(
             film["title"].as_str().unwrap().starts_with("Film "),
@@ -307,4 +310,8 @@ async fn with_a_model_for_you_tells_own_predictions_and_home_gets_a_liked_film(d
         list.iter().all(|film| film["id"] == 1 || film["id"] == 9),
         "{body}"
     );
+    // The two shelves of Home share no film (UI-118) and together have every unwatched one.
+    on_home.extend(ids(list));
+    on_home.sort_unstable();
+    assert_eq!(on_home, [1, 9]);
 }
