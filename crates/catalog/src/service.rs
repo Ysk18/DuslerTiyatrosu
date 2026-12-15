@@ -10,8 +10,9 @@ use sqlx::PgPool;
 use crate::{
     TmdbClient,
     domain::{
-        self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
-        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, UpcomingFilm, UpcomingFilms,
+        self, ActedFilm, CastMember, Director, FetchClient, FetchWindow, FilmCard, FilmCards,
+        FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage,
+        UpcomingFilm, UpcomingFilms,
     },
     jobs, store,
 };
@@ -23,8 +24,8 @@ pub struct CatalogService {
     /// `None`: no TMDB access token, so pages show only what is stored (NFR-21).
     tmdb: Option<TmdbClient>,
     on_demand: OnDemandFetch,
-    /// Window of [`domain::take_fetch`], shared by every clone.
-    fetches: Arc<Mutex<(Instant, u32)>>,
+    /// The fetches started this minute, shared by every clone.
+    fetches: Arc<Mutex<FetchWindow>>,
     /// Where `ReleaseUpcoming` goes; `services/api` passes the shared bus ([`Self::with_events`]).
     events: EventBus,
 }
@@ -35,7 +36,7 @@ impl CatalogService {
             db,
             tmdb: None,
             on_demand: OnDemandFetch::default(),
-            fetches: Arc::new(Mutex::new((Instant::now(), 0))),
+            fetches: Arc::new(Mutex::new(FetchWindow::new(Instant::now()))),
             events: EventBus::default(),
         }
     }
@@ -277,10 +278,12 @@ impl CatalogService {
     /// details are fetched from TMDB on the first opening (FR-05.14); when that is not possible
     /// right now the page has `details: None` instead of an error (NFR-21), and a fetch that
     /// failed is not repeated for a while ([`jobs::ImportError::retry_minutes`], SR-11).
+    /// `client` is who opens it: each has a share of the fetches (SEC-CAT-01).
     pub async fn film_page(
         &self,
         film: FilmId,
         country: Option<&str>,
+        client: &FetchClient,
     ) -> Result<FilmPage, AppError> {
         let country = domain::country(country)?;
         let needs_details = store::film_needs_details(&self.db, film.0)
@@ -288,7 +291,7 @@ impl CatalogService {
             .ok_or(AppError::NotFound)?;
         if needs_details {
             // On failure the page is shown without details (NFR-21).
-            self.fetch_film_details(film).await;
+            self.fetch_film_details(film, client).await;
         }
 
         let summary = self
@@ -326,12 +329,17 @@ impl CatalogService {
     }
 
     /// The person page (FR-05.4). The biography and dates are fetched from TMDB the first time
-    /// the page is opened; until then they are empty.
-    pub async fn person_page(&self, person: PersonId) -> Result<PersonPage, AppError> {
+    /// the page is opened, within the same limits as [`Self::film_page`]; until then they are
+    /// empty.
+    pub async fn person_page(
+        &self,
+        person: PersonId,
+        client: &FetchClient,
+    ) -> Result<PersonPage, AppError> {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        if row.6 && self.fetch_person_details(person).await {
+        if row.6 && self.fetch_person_details(person, client).await {
             row = store::person(&self.db, person.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
@@ -365,24 +373,21 @@ impl CatalogService {
         })
     }
 
-    /// Whether an on-demand TMDB fetch may start now: a TMDB client is configured and the
-    /// shared per-minute budget is not used up.
-    fn may_fetch(&self) -> bool {
+    /// Whether an on-demand TMDB fetch may start now for `client`: a TMDB client is configured
+    /// and neither the shared per-minute budget nor this client's share is used up.
+    fn may_fetch(&self, client: &FetchClient) -> bool {
         if self.tmdb.is_none() {
             return false;
         }
         let Ok(mut window) = self.fetches.lock() else {
             return false;
         };
-        let (next, allowed) =
-            domain::take_fetch(*window, Instant::now(), self.on_demand.per_minute);
-        *window = next;
-        allowed
+        window.take(client, Instant::now(), &self.on_demand)
     }
 
     /// Fetches and stores a film's details as non-permanent. `true` when they are stored now.
-    async fn fetch_film_details(&self, film: FilmId) -> bool {
-        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch()) else {
+    async fn fetch_film_details(&self, film: FilmId, client: &FetchClient) -> bool {
+        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch(client)) else {
             return false;
         };
         let fetch = jobs::import_details(&self.db, tmdb, film.0, false);
@@ -404,8 +409,8 @@ impl CatalogService {
     }
 
     /// Fetches and stores a person's biography and dates. `true` when they are stored now.
-    async fn fetch_person_details(&self, person: PersonId) -> bool {
-        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch()) else {
+    async fn fetch_person_details(&self, person: PersonId, client: &FetchClient) -> bool {
+        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch(client)) else {
             return false;
         };
         let fetch = async {

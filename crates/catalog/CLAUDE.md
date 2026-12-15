@@ -47,8 +47,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
-  `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
+  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country, client)`,
+  `person_page(id, client)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
   buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
@@ -62,6 +62,9 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   watchlist (profile) and the notification (notification) are not catalog's.
 - `CatalogService::with_tmdb(client, OnDemandFetch)` turns on the on-demand fetches;
   `services/api/src/main.rs` does it when `TMDB_ACCESS_TOKEN` is set.
+- `FetchClient`: who opens a page, for their share of those fetches. `services/api/src/limits.rs`
+  adds it to every request, keyed like the per-IP budget (catalog cannot use identity's
+  `ClientIp`, same layer); without it every caller counts as one client.
 
 ## Rules for this area
 
@@ -71,7 +74,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - Pages must work from the cache when TMDB is down (NFR-21). The only TMDB calls inside a
   user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography),
   for ids already in the catalogue, cut off after `OnDemandFetch::timeout` and limited to
-  `OnDemandFetch::per_minute` for all users together (SEC-CAT-01). When they fail the page
+  `OnDemandFetch::per_minute` (30) for all users together and `per_client` (10) for one client
+  (SEC-CAT-01). When they fail the page
   shows what is stored, never an error, and does not repeat the fetch before
   `details_retry_at` (films and people): 10 minutes later, or a day later when TMDB does not
   know the id.
