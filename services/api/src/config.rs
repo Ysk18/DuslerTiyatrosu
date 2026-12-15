@@ -21,7 +21,7 @@ pub struct Config {
     /// Limits for every request (`limits.rs`); each has a default (`docs/deployment.md`).
     pub request_limits: RequestLimitSettings,
     /// The bucket for profile photos (`S3_*`, issue #52). `None` when none is set: photos are kept
-    /// in memory and a restart forgets them (development only).
+    /// in memory and a restart forgets them. Only a local site may do that (SEC-PROF-06).
     pub photo_store: Option<S3Settings>,
 }
 
@@ -68,6 +68,14 @@ impl Config {
             upload_timeout: defaults.upload_timeout,
         };
 
+        let photo_store = photo_store(&get)?;
+        if photo_store.is_none() && !is_local(&public_base_url) {
+            return Err(anyhow!(
+                "S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must \
+                 be set: only a local site (PUBLIC_BASE_URL on localhost) keeps photos in memory"
+            ));
+        }
+
         Ok(Self {
             database,
             port,
@@ -80,7 +88,7 @@ impl Config {
             smtp_url: required("SMTP_URL")?,
             mail_from: required("MAIL_FROM")?,
             request_limits,
-            photo_store: photo_store(&get)?,
+            photo_store,
         })
     }
 }
@@ -141,6 +149,16 @@ where
         Ok(number) if number > T::default() => Ok(Some(number)),
         _ => Err(anyhow!("{key} must be a whole number above 0")),
     }
+}
+
+/// Whether the site is served on this machine only, as in the dev container. A server cannot
+/// claim it by accident: the links in its e-mails and its `Origin` check would not work.
+fn is_local(site: &PublicBaseUrl) -> bool {
+    let host = site.as_str().split_once("://").map_or("", |(_, host)| host);
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|local| {
+        host.strip_prefix(local)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    })
 }
 
 /// The photo bucket's settings: all five `S3_*` variables or none (`None`); some but not all set,
