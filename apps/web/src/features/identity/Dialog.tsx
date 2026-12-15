@@ -19,6 +19,7 @@ export default function Dialog({
   returnFocusTo,
   eyebrow,
   closable = false,
+  drawer = false,
   children,
 }: {
   testId?: string;
@@ -27,6 +28,8 @@ export default function Dialog({
   returnFocusTo?: HTMLElement | null;
   eyebrow?: ReactNode;
   closable?: boolean;
+  /** From 640 px a full-height panel at the left edge, for filters. */
+  drawer?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -74,14 +77,16 @@ export default function Dialog({
   }, [opener]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-[rgba(5,3,3,.72)] sm:items-center sm:p-6">
+    <div
+      className={`fixed inset-0 z-40 flex items-end justify-center bg-[rgba(5,3,3,.72)] ${drawer ? 'sm:items-stretch sm:justify-start' : 'sm:items-center sm:p-6'}`}
+    >
       <div
         ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={testId}
-        className="relative flex max-h-[90vh] w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto rounded-t-sheet bg-surface-3 p-6 shadow-2xl sm:rounded-sheet"
+        className={`relative flex max-h-[90vh] w-full flex-col gap-3.5 overflow-y-auto rounded-t-sheet bg-surface-3 p-6 shadow-2xl ${drawer ? 'sm:max-h-none sm:max-w-[340px] sm:rounded-none' : 'max-w-[480px] sm:rounded-sheet'}`}
       >
         {eyebrow}
         <h2

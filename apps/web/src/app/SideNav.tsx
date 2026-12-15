@@ -60,6 +60,12 @@ export default function SideNav({
           <StaffLink to="/moderation" label="Moderation" icon="shield" />
         </>
       )}
+      <p
+        aria-hidden="true"
+        className="mt-auto px-3 pt-4 font-mono text-[10px] font-medium text-outline-strong max-xl:hidden"
+      >
+        / SEARCH · ESC CLOSE
+      </p>
     </nav>
   );
 }

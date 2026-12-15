@@ -40,7 +40,7 @@ test('W-SEARCH-02: results for a search show the people and the films (FR-05.5)'
     'href',
     '/film/496243',
   );
-  expect(within(films).getByText('2019')).toBeInTheDocument();
+  expect(within(films).getByRole('link', { name: /Parasite.*2019/ })).toBeInTheDocument();
   expect(within(films).getByRole('link', { name: /Paris, Texas/ })).toBeInTheDocument();
 });
 
