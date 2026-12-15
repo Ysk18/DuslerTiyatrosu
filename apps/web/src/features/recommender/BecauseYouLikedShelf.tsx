@@ -27,13 +27,14 @@ export default function BecauseYouLikedShelf() {
           People who liked{' '}
           <Link
             to={`/film/${film.id}`}
-            className="underline decoration-neutral-600 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-rose-500"
+            className="underline decoration-outline-strong decoration-2 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-accent-text"
           >
             {film.title}
           </Link>{' '}
           also liked
         </>
       }
+      headingClass="lg:text-[28px]"
       testId="W-HOME-01.also-liked"
       films={films}
     />
