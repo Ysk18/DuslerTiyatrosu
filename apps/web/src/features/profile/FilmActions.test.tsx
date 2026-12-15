@@ -1,0 +1,256 @@
+import type { Schemas } from '@solaris/api-types';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
+import { appRoutes } from '../../app/router.tsx';
+import { card, me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
+
+// Rate and Add to list on the film page, and the viewer's own film card (W-FILM-01, W-LISTS-01).
+
+const FILM = '/api/films/666277';
+const REVIEWS = `${FILM}/reviews?page=1`;
+const STATE = '/api/profiles/me/films/666277';
+const RATING = '/api/ratings/666277';
+const LISTS = '/api/profiles/deniz/lists?page=1';
+
+const PAST_LIVES: Schemas['FilmPageDto'] = {
+  film: {
+    id: 666277,
+    title: 'Past Lives',
+    original_title: 'Past Lives',
+    release_year: 2023,
+    runtime_minutes: 106,
+    poster_path: null,
+    genres: ['Drama'],
+    directors: [],
+  },
+  details: null,
+};
+
+const NO_REVIEWS: Schemas['FilmReviewsDto'] = {
+  average_rating: null,
+  rating_count: 0,
+  reviews: [],
+  page: 1,
+  has_more: false,
+};
+
+const list = (id: string, title: string, film_count: number): Schemas['ListSummaryDto'] => ({
+  id,
+  title,
+  description: null,
+  film_count,
+  preview: [card(1, 'Dune')],
+});
+
+const filmState = (change: Partial<Schemas['FilmStateDto']> = {}): Schemas['FilmStateDto'] => ({
+  rating: null,
+  on_watchlist: false,
+  logged: false,
+  ...change,
+});
+
+function answers(more: Record<string, unknown> = {}) {
+  return {
+    [FILM]: PAST_LIVES,
+    [`${FILM}?country=TR`]: PAST_LIVES,
+    [REVIEWS]: NO_REVIEWS,
+    [STATE]: filmState(),
+    [LISTS]: {
+      lists: [list('l1', 'Rainy Sunday', 14), list('l2', 'Slow cinema', 1)],
+      page: 1,
+      has_more: false,
+    } satisfies Schemas['ListsPageDto'],
+    ...more,
+  };
+}
+
+beforeEach(() => signOutLocally());
+afterEach(() => signOutLocally());
+
+function open() {
+  const router = createMemoryRouter(appRoutes, { initialEntries: ['/film/666277'] });
+  render(<RouterProvider router={router} />);
+}
+
+test('a rating is saved at once, shown as the current one, and the average loads again', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi(answers({ [`PUT ${RATING}`]: reply(204) }));
+  const user = userEvent.setup();
+  open();
+
+  const rating = await screen.findByRole('group', { name: 'Your rating' });
+  expect(within(rating).queryByRole('button', { name: 'Remove rating' })).not.toBeInTheDocument();
+  await user.click(within(rating).getByRole('radio', { name: '4.5 stars' }));
+
+  expect(await screen.findByText('Rated 4.5 stars')).toBeInTheDocument();
+  expect(sentBody(fetchMock, `PUT ${RATING}`)).toEqual({ stars: 4.5 });
+  expect(within(rating).getByRole('radio', { name: '4.5 stars' })).toBeChecked();
+  const mine = screen.getByRole('region', { name: 'Your film' });
+  expect(within(mine).getByLabelText('4.5 stars')).toBeInTheDocument();
+  expect(
+    within(mine).getByText('Each diary entry keeps the rating you gave that time.'),
+  ).toBeInTheDocument();
+  await waitFor(() =>
+    expect(requestedPaths(fetchMock).filter((path) => path === REVIEWS)).toHaveLength(2),
+  );
+});
+
+test('a rating can be removed', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi(
+    answers({ [STATE]: filmState({ rating: 3 }), [`DELETE ${RATING}`]: reply(204) }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  expect(await screen.findByRole('radio', { name: '3 stars' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Remove rating' }));
+
+  expect(await screen.findByText('Rating removed')).toBeInTheDocument();
+  expect(screen.getByRole('radio', { name: '3 stars' })).not.toBeChecked();
+  expect(requestedPaths(fetchMock)).toContain(`DELETE ${RATING}`);
+});
+
+test('a rating that cannot be saved goes back and says so', async () => {
+  signIn('token', me('deniz'));
+  stubApi(
+    answers({
+      [STATE]: filmState({ rating: 3 }),
+      [`PUT ${RATING}`]: reply(500, { error: { code: 'internal', message: 'Boom.' } }),
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('radio', { name: '5 stars' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(
+    "Couldn't save your rating. Try again.",
+  );
+  expect(screen.getByRole('radio', { name: '3 stars' })).toBeChecked();
+});
+
+test('W-LISTS-01: the film is added to a list and taken off again (FR-07.7)', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi(
+    answers({
+      'POST /api/lists/l1/films': reply(204),
+      'DELETE /api/lists/l1/films/666277': reply(204),
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add to list' });
+  expect(dialog).toHaveAttribute('data-testid', 'W-LISTS-01');
+  expect(await within(dialog).findByText('14 films')).toBeInTheDocument();
+  expect(within(dialog).getByText('1 film')).toBeInTheDocument();
+  await user.click(within(dialog).getByRole('button', { name: 'Add to Rainy Sunday' }));
+
+  expect(await screen.findByText('Added to Rainy Sunday')).toBeInTheDocument();
+  expect(sentBody(fetchMock, 'POST /api/lists/l1/films')).toEqual({ film_id: 666277 });
+  await user.click(within(dialog).getByRole('button', { name: 'Remove from Rainy Sunday' }));
+
+  expect(await screen.findByText('Removed from Rainy Sunday')).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Add to Rainy Sunday' })).toBeInTheDocument();
+});
+
+test('a film already on the list shows that, not an error', async () => {
+  signIn('token', me('deniz'));
+  stubApi(
+    answers({
+      'POST /api/lists/l1/films': reply(409, {
+        error: { code: 'conflict', message: 'this film is already on the list' },
+      }),
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  await user.click(await screen.findByRole('button', { name: 'Add to Rainy Sunday' }));
+
+  expect(await screen.findByText('Already on Rainy Sunday')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Remove from Rainy Sunday' })).toBeInTheDocument();
+});
+
+test('a new list is made with the film on it', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi(
+    answers({
+      'POST /api/lists': reply(201, { id: 'l3' } satisfies Schemas['CreatedList']),
+      'POST /api/lists/l3/films': reply(204),
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add to list' });
+  await user.type(within(dialog).getByLabelText('New list'), 'Best of 2026');
+  await user.click(within(dialog).getByRole('button', { name: 'Create and add' }));
+
+  expect(await screen.findByText('Added to Best of 2026')).toBeInTheDocument();
+  expect(sentBody(fetchMock, 'POST /api/lists')).toEqual({
+    title: 'Best of 2026',
+    description: null,
+  });
+  expect(sentBody(fetchMock, 'POST /api/lists/l3/films')).toEqual({ film_id: 666277 });
+});
+
+test('a list that was made without the film is not made twice', async () => {
+  signIn('token', me('deniz'));
+  const replies: Record<string, unknown> = answers({
+    'POST /api/lists': reply(201, { id: 'l3' }),
+    'POST /api/lists/l3/films': reply(500, { error: { code: 'internal', message: 'Boom.' } }),
+  });
+  const fetchMock = stubApi(replies);
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  await user.type(screen.getByLabelText('New list'), 'Best of 2026');
+  replies[LISTS] = { lists: [list('l3', 'Best of 2026', 0)], page: 1, has_more: false };
+  await user.click(screen.getByRole('button', { name: 'Create and add' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't add the film. Try again.");
+  replies['POST /api/lists/l3/films'] = reply(204);
+  await user.click(await screen.findByRole('button', { name: 'Add to Best of 2026' }));
+
+  expect(await screen.findByText('Added to Best of 2026')).toBeInTheDocument();
+  expect(requestedPaths(fetchMock).filter((path) => path === 'POST /api/lists')).toHaveLength(1);
+});
+
+test('who logged the film is not told to log it, and finds the diary', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers({ [STATE]: filmState({ logged: true, rating: 4 }) }));
+  open();
+
+  const mine = await screen.findByRole('region', { name: 'Your film' });
+  expect(within(mine).getByText('You logged this film.')).toBeInTheDocument();
+  expect(within(mine).getByRole('link', { name: 'Open your diary' })).toHaveAttribute(
+    'href',
+    '/u/deniz?tab=diary',
+  );
+  expect(
+    await screen.findByText('Write the first one from your entry in the diary.'),
+  ).toBeInTheDocument();
+  expect(screen.queryByText('Log the film and write the first one.')).not.toBeInTheDocument();
+});
+
+test('a guest sees no rating or lists, and is asked to log in to write a review', async () => {
+  const fetchMock = stubApi(answers());
+  open();
+
+  expect(
+    await screen.findByRole('link', { name: 'Log in to write the first one' }),
+  ).toHaveAttribute('href', '/login?next=%2Ffilm%2F666277');
+  expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Add to list' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('region', { name: 'Your film' })).not.toBeInTheDocument();
+  expect(requestedPaths(fetchMock)).not.toContain(STATE);
+});

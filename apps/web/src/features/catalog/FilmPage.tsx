@@ -4,9 +4,9 @@ import { Link, useParams } from 'react-router';
 import { useCurrentUser, useSession } from '../../api/session.ts';
 import { DEFAULT_COUNTRY, countryName } from '../identity/countries.ts';
 import { loginPath } from '../identity/next.ts';
+import { FilmActions, MyFilmCard } from '../profile/FilmActions.tsx';
 import { FilmReviews } from '../profile/FilmReviews.tsx';
-import { LogFilmButton } from '../profile/LogFilmButton.tsx';
-import { WatchlistButton } from '../profile/WatchlistButton.tsx';
+import { useFilmState } from '../profile/filmState.ts';
 import FilmAlsoLikedShelf from '../recommender/FilmAlsoLikedShelf.tsx';
 import { formatRuntime, parseId, tmdbImage, useApi } from './data.ts';
 import { LoadFailed, Loading, NothingHere, TmdbAttribution } from './parts.tsx';
@@ -18,9 +18,10 @@ type FilmDetails = Schemas['FilmDetailsDto'];
 /**
  * The film page (W-FILM-01; FR-05.3, FR-05.7, FR-05.8, FR-05.11, FR-05.14, UC-05.1): the film,
  * its directors, facts, overview and cast, "Where to watch" with a search link per platform,
- * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution. Public: guests see Turkey's
- * platforms, the API's default, and members those of their country (FR-05.10). The profile area adds "Log this film" for a signed-in viewer and the Solaris average with the reviews
- * (FR-08.1, FR-08.7).
+ * "People who liked this also liked" (FR-10.2, from the recommender) and the TMDB attribution.
+ * Public: guests see Turkey's platforms, the API's default, and members those of their country
+ * (FR-05.10). The profile area adds the actions of a signed-in viewer (log, rate, watchlist,
+ * lists) and the Solaris average with the reviews (FR-08.1, FR-08.2, FR-08.7).
  */
 export default function FilmPage() {
   const { id } = useParams();
@@ -44,15 +45,18 @@ export default function FilmPage() {
     case 'error':
       return <LoadFailed retry={retry} />;
     case 'ok':
-      return <Film page={film.data} />;
+      return <Film key={film.data.film.id} page={film.data} />;
   }
 }
 
 function Film({ page }: { page: FilmPageDto }) {
   const { film, details } = page;
   const backdrop = tmdbImage(details?.backdrop_path, 'w1280');
-  // Logging the film can change its Solaris average: the reviews load again.
+  // A log can change the viewer's own state (it takes the film off the watchlist), and a log or a
+  // rating the film's Solaris average: they load again.
   const [logs, setLogs] = useState(0);
+  const [ratings, setRatings] = useState(0);
+  const [state, changeState] = useFilmState(film.id, logs);
 
   return (
     <article data-testid="W-FILM-01" className="pb-12">
@@ -91,11 +95,13 @@ function Film({ page }: { page: FilmPageDto }) {
                 ))}
               </p>
             )}
-            <div className="flex flex-wrap gap-2">
-              <LogFilmButton film={film} onLogged={() => setLogs((count) => count + 1)} />
-              {/* Logging takes the film off the watchlist: read its state again. */}
-              <WatchlistButton key={logs} filmId={film.id} />
-            </div>
+            <FilmActions
+              film={film}
+              state={state}
+              onState={changeState}
+              onLogged={() => setLogs((count) => count + 1)}
+              onRated={() => setRatings((count) => count + 1)}
+            />
           </div>
         </div>
       </header>
@@ -120,9 +126,10 @@ function Film({ page }: { page: FilmPageDto }) {
               The overview, cast and where to watch can't be loaded right now. Try again later.
             </p>
           )}
-          <FilmReviews key={logs} filmId={film.id} />
+          <FilmReviews filmId={film.id} logged={state?.logged} version={logs + ratings} />
         </div>
         <aside className="space-y-6">
+          <MyFilmCard state={state} />
           {details && <WhereToWatch details={details} filmId={film.id} />}
         </aside>
       </div>
