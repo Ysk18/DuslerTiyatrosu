@@ -20,7 +20,7 @@ String roleOf(PersonCardDto person) => switch (person.knownForDepartment) {
   final other => other ?? '',
 };
 
-/// The filters of a search (FR-05.6). Genres must all match.
+/// The filters of a search (FR-05.6). A film has any of the genres.
 @immutable
 class SearchFilters {
   const SearchFilters({
@@ -112,7 +112,7 @@ String? _yearsError(String from, String to) {
   return null;
 }
 
-/// M-SEARCH-01: the filters sheet. Genres (all of), release years, director and actor, with
+/// M-SEARCH-01: the filters sheet. Genres (any of), release years, director and actor, with
 /// "Show films" always in view below them.
 class FiltersSheet extends StatefulWidget {
   const FiltersSheet({super.key, required this.initial});
@@ -228,7 +228,7 @@ class _FiltersSheetState extends State<FiltersSheet> {
                       ],
                     ),
                     const SizedBox(height: SolarisSpacing.s3),
-                    Text('Genres · all of', style: label),
+                    Text('Genres · any of', style: label),
                     const SizedBox(height: SolarisSpacing.s2),
                     Wrap(
                       spacing: SolarisSpacing.s2,
