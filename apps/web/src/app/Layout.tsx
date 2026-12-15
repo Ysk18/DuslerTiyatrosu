@@ -1,4 +1,5 @@
-import { Link, Outlet, useLocation, useNavigate } from 'react-router';
+import { useLayoutEffect, useRef } from 'react';
+import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { useCurrentUser, useSession } from '../api/session.ts';
 import Icon from '../design/Icon.tsx';
 import { Disc, Wordmark } from '../design/Logo.tsx';
@@ -12,12 +13,28 @@ import { cinemaPath } from './sections.ts';
 import SideNav from './SideNav.tsx';
 
 /**
+ * Starts every newly opened page at its top; a single-page app would keep the last page's place.
+ * Back and Forward, a filter in the address and a link to a part of a page keep theirs.
+ */
+function useTopOfNewPage() {
+  const { pathname, hash } = useLocation();
+  const back = useNavigationType() === 'POP';
+  const shown = useRef(pathname);
+  useLayoutEffect(() => {
+    if (shown.current === pathname) return;
+    shown.current = pathname;
+    if (!back && hash === '') window.scrollTo(0, 0);
+  }, [pathname, hash, back]);
+}
+
+/**
  * The frame around every page (W-SYSTEM-05, C-WEB-SHELL): a skip link, the navigation, the header
  * and the page. From 1024 px (`lg`) a member has the sidebar and a top bar with the search field;
  * below, the app bar and the bottom bar of the app (C-APP-BAR, C-BOTTOM-NAV). Guests have the header
  * only.
  */
 export default function Layout() {
+  useTopOfNewPage();
   const user = useCurrentUser();
   const guest = useSession().status === 'anonymous';
   const { pathname } = useLocation();

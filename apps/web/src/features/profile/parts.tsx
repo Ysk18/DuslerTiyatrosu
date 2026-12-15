@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import type { Schemas } from '@solaris/api-types';
 import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
 
@@ -16,6 +17,31 @@ export function Poster({ film, className = '' }: { film: FilmCard; className?: s
     >
       {film.title}
     </div>
+  );
+}
+
+/**
+ * Opens the page of `film` (W-FILM-01) from its poster, caption or title (`C-POSTER-CARD`).
+ * `decorative` hides the link from keyboards and screen readers: for a poster beside a title that
+ * is a link itself.
+ */
+export function FilmLink({
+  film,
+  decorative = false,
+  children,
+}: {
+  film: FilmCard;
+  decorative?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      to={`/film/${film.id}`}
+      {...(decorative ? { 'aria-hidden': true, tabIndex: -1 } : {})}
+      className="block rounded-md hover:underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
+    >
+      {children}
+    </Link>
   );
 }
 

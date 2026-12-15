@@ -7,6 +7,7 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../profile/profile_parts.dart' show FilmLink;
 import 'diary_format.dart';
 import 'diary_widgets.dart';
 import 'entry_edit_screen.dart';
@@ -526,11 +527,14 @@ class _EntryTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              film.releaseYear == null
-                  ? film.title
-                  : '${film.title} · ${film.releaseYear}',
-              style: theme.textTheme.titleMedium,
+            FilmLink(
+              film: film,
+              child: Text(
+                film.releaseYear == null
+                    ? film.title
+                    : '${film.title} · ${film.releaseYear}',
+                style: theme.textTheme.titleMedium,
+              ),
             ),
             const SizedBox(height: SolarisSpacing.s1),
             Wrap(

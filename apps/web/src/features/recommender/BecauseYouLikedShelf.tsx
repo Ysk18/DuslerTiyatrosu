@@ -1,4 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
+import { Link } from 'react-router';
 import { useSession } from '../../api/session.ts';
 import { Shelf } from './Shelf.tsx';
 import { useApiData } from './useApiData.ts';
@@ -18,5 +19,23 @@ export default function BecauseYouLikedShelf() {
   if (!signedIn || state.status !== 'ready') return null;
   const { film, films } = state.data;
   if (!film || films.length === 0) return null;
-  return <Shelf title={`People who liked ${film.title} also liked`} films={films} />;
+  return (
+    <Shelf
+      title={`People who liked ${film.title} also liked`}
+      heading={
+        <>
+          People who liked{' '}
+          <Link
+            to={`/film/${film.id}`}
+            className="underline decoration-neutral-600 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-rose-500"
+          >
+            {film.title}
+          </Link>{' '}
+          also liked
+        </>
+      }
+      testId="W-HOME-01.also-liked"
+      films={films}
+    />
+  );
 }
