@@ -188,3 +188,64 @@ test('a failed search says so and "Try again" searches again', async () => {
 
   expect(await screen.findByRole('link', { name: /Parasite/ })).toBeInTheDocument();
 });
+
+test('narrow screens: the filters open in a dialog and act at once (W-SEARCH-02)', async () => {
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/films': page([PARASITE, PARIS], true),
+    '/api/films?genre=18': page([PARASITE, PARIS]),
+    '/api/films?genre=18&year_from=2000': page([PARASITE]),
+  });
+  const user = userEvent.setup();
+  const router = open('/search');
+
+  const button = await screen.findByRole('button', { name: 'Filters' });
+  await user.click(button);
+  const dialog = screen.getByRole('dialog', { name: 'Filters' });
+  expect(await within(dialog).findByRole('button', { name: 'Show 2+ films' })).toBeInTheDocument();
+  await user.click(await within(dialog).findByRole('button', { name: 'Drama' }));
+  // Years typed here count without "Apply years": leaving the field is enough.
+  await user.type(within(dialog).getByLabelText('From year'), '2000');
+  await user.click(within(dialog).getByRole('button', { name: /^Show/ }));
+
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(router.state.location.search).toBe('?genre=18&year_from=2000');
+  expect(screen.getByRole('button', { name: 'Filters, 2 active' })).toHaveFocus();
+});
+
+test('active filters are chips that can be removed one by one or all at once', async () => {
+  stubApi({
+    '/api/genres': GENRES,
+    '/api/people/1599133': {
+      id: 1599133,
+      name: 'Celine Song',
+      biography: '',
+      directed: [],
+      acted: [],
+    },
+    '/api/films?q=par&genre=18%2C35&year_from=2000&year_to=2026&director=1599133': page([PARASITE]),
+    '/api/films?q=par&genre=35&year_from=2000&year_to=2026&director=1599133': page([PARASITE]),
+    '/api/films?q=par&genre=35&director=1599133': page([PARASITE]),
+    '/api/films?q=par': page([PARASITE, PARIS]),
+    '/api/people?q=par': [],
+  });
+  const user = userEvent.setup();
+  const router = open('/search?q=par&genre=18,35&year_from=2000&year_to=2026&director=1599133');
+
+  expect(await screen.findByRole('button', { name: 'Filters, 4 active' })).toBeInTheDocument();
+  const chips = screen.getByRole('list', { name: 'Active filters' });
+  expect(
+    await within(chips).findByRole('button', { name: 'Remove filter Celine Song' }),
+  ).toBeInTheDocument();
+  await user.click(await within(chips).findByRole('button', { name: 'Remove filter Drama' }));
+  expect(new URLSearchParams(router.state.location.search).get('genre')).toBe('35');
+  await user.click(within(chips).getByRole('button', { name: 'Remove filter 2000–2026' }));
+  expect(router.state.location.search).toBe('?q=par&genre=35&director=1599133');
+  // The fields of the panel follow the address.
+  expect(screen.getByLabelText('From year')).toHaveValue('');
+
+  await user.click(screen.getByRole('button', { name: 'Clear all' }));
+  expect(router.state.location.search).toBe('?q=par');
+  expect(screen.queryByRole('list', { name: 'Active filters' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Filters' })).toHaveFocus();
+});

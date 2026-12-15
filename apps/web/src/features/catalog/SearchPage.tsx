@@ -1,7 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
+import Dialog from '../identity/Dialog.tsx';
 import { tmdbImage } from './data.ts';
 import { roleOf, searchPeople, useTypedSearch } from './people.ts';
 import { TmdbAttribution } from './parts.tsx';
@@ -32,7 +33,8 @@ type Results =
 /**
  * W-SEARCH-02: results for a search, with the filters (FR-05.5, FR-05.6, UC-05.1). Everything
  * lives in the address (`/search?q=par&genre=18%2C35&year_from=2000&director=1`), so a result
- * can be shared and Back works. Genres must all match. Public.
+ * can be shared and Back works. Genres must all match. From 1280 px the filters are a panel beside
+ * the results; below, a button opens them in a dialog and the active ones show as chips. Public.
  */
 export default function SearchPage() {
   const [params, setParams] = useSearchParams();
@@ -93,15 +95,28 @@ export default function SearchPage() {
     setParams(next);
   }
 
+  const clearFilters = () => update((next) => FILTERS.forEach((key) => next.delete(key)));
   const filtered = FILTERS.some((key) => params.get(key));
+  const genres = useGenres();
+  const names = {
+    director: usePersonName(params.get('director'), 'Director'),
+    actor: usePersonName(params.get('actor'), 'Actor'),
+  };
+  const filters = { params, update, genres, names };
 
   return (
-    <div data-testid="W-SEARCH-02" className="grid gap-8 py-8 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <Filters params={params} update={update} />
+    <div data-testid="W-SEARCH-02" className="grid gap-8 py-8 xl:grid-cols-[16rem_minmax(0,1fr)]">
+      <section aria-labelledby="filters-heading" className="hidden space-y-6 xl:block">
+        <h2 id="filters-heading" className="text-2xl font-black uppercase">
+          Filters
+        </h2>
+        <Filters {...filters} />
+      </section>
       <div className="min-w-0 space-y-6">
         <h1 className="text-3xl font-black uppercase">
           {q ? `Results for “${q}”` : 'Browse films'}
         </h1>
+        <FilterBar {...filters} clear={clearFilters} showText={showText(state)} />
         {state.status === 'loading' && (
           <p role="status" className="text-neutral-400">
             Loading…
@@ -129,7 +144,7 @@ export default function SearchPage() {
                   <h2 className="text-xl font-bold">No films match</h2>
                   <button
                     type="button"
-                    onClick={() => update((next) => FILTERS.forEach((key) => next.delete(key)))}
+                    onClick={clearFilters}
                     className="font-semibold text-rose-400 underline underline-offset-4"
                   >
                     Clear filters
@@ -256,13 +271,16 @@ function Films({ films }: { films: FilmCard[] }) {
   );
 }
 
-function Filters({
-  params,
-  update,
-}: {
+interface FiltersProps {
   params: URLSearchParams;
   update: (change: (next: URLSearchParams) => void) => void;
-}) {
+  genres: Schemas['GenreDto'][];
+  /** The chosen people's names, for their chips. */
+  names: { director: string; actor: string };
+}
+
+/** Every genre; empty while loading or when it failed. */
+function useGenres(): Schemas['GenreDto'][] {
   const [genres, setGenres] = useState<Schemas['GenreDto'][]>([]);
   useEffect(() => {
     const controller = new AbortController();
@@ -271,19 +289,156 @@ function Filters({
       .catch(() => {});
     return () => controller.abort();
   }, []);
+  return genres;
+}
 
-  const selected = (params.get('genre') ?? '').split(',').filter(Boolean);
+const selectedGenres = (params: URLSearchParams) =>
+  (params.get('genre') ?? '').split(',').filter(Boolean);
 
-  function toggle(id: string) {
-    const next = selected.includes(id) ? selected.filter((g) => g !== id) : [...selected, id];
-    update((p) => (next.length > 0 ? p.set('genre', next.join(',')) : p.delete('genre')));
+function toggleGenre(params: URLSearchParams, id: string) {
+  const selected = selectedGenres(params);
+  const next = selected.includes(id) ? selected.filter((g) => g !== id) : [...selected, id];
+  if (next.length > 0) params.set('genre', next.join(','));
+  else params.delete('genre');
+}
+
+/** What the button that closes the filter dialog says about the results behind it. */
+function showText(state: Results): string {
+  if (state.status !== 'ok') return 'Show films';
+  const count = state.films.length;
+  // The API gives no total, only that there are more.
+  if (state.hasMore) return `Show ${count}+ films`;
+  return count === 1 ? 'Show 1 film' : `Show ${count} films`;
+}
+
+/** The active filters as chips: the years are one filter, each genre is its own. */
+function activeFilters({ params, genres, names }: FiltersProps) {
+  const chips = selectedGenres(params).map((id) => ({
+    key: `genre-${id}`,
+    text: genres.find((genre) => String(genre.id) === id)?.name ?? `Genre ${id}`,
+    remove: (next: URLSearchParams) => toggleGenre(next, id),
+  }));
+  const from = params.get('year_from');
+  const to = params.get('year_to');
+  if (from || to) {
+    chips.push({
+      key: 'years',
+      text: from && to ? `${from}–${to}` : from ? `From ${from}` : `Until ${to}`,
+      remove: (next) => {
+        next.delete('year_from');
+        next.delete('year_to');
+      },
+    });
   }
+  for (const role of ['director', 'actor'] as const) {
+    if (params.get(role)) {
+      chips.push({ key: role, text: names[role], remove: (next) => next.delete(role) });
+    }
+  }
+  return chips;
+}
+
+/** Below 1280 px: the button that opens the filters, and the active ones as removable chips. */
+function FilterBar({
+  clear,
+  showText,
+  ...filters
+}: FiltersProps & { clear: () => void; showText: string }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const chips = activeFilters(filters);
 
   return (
-    <section aria-labelledby="filters-heading" className="space-y-6">
-      <h2 id="filters-heading" className="text-2xl font-black uppercase">
-        Filters
-      </h2>
+    <div className="flex flex-wrap items-center gap-2 xl:hidden">
+      <button
+        ref={button}
+        type="button"
+        data-testid="W-SEARCH-02.filters"
+        aria-haspopup="dialog"
+        aria-label={chips.length > 0 ? `Filters, ${chips.length} active` : 'Filters'}
+        onClick={() => setOpen(true)}
+        className={`min-h-11 rounded-full border px-4 text-sm font-semibold ${
+          chips.length > 0
+            ? 'border-rose-400 bg-rose-950 text-rose-100'
+            : 'border-neutral-500 hover:bg-neutral-800'
+        }`}
+      >
+        {chips.length > 0 ? `Filters · ${chips.length}` : 'Filters'}
+      </button>
+      {chips.length > 0 && (
+        <>
+          <ul aria-label="Active filters" className="contents">
+            {chips.map((chip) => (
+              <li key={chip.key} className="max-w-full">
+                <button
+                  type="button"
+                  aria-label={`Remove filter ${chip.text}`}
+                  onClick={() => {
+                    filters.update(chip.remove);
+                    // The chip is gone: the focus stays in the bar.
+                    button.current?.focus();
+                  }}
+                  className="flex min-h-11 max-w-full items-center gap-2 rounded-full border border-neutral-500 bg-neutral-900 px-4 text-sm font-semibold hover:bg-neutral-800"
+                >
+                  <span className="truncate">{chip.text}</span>
+                  <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            data-testid="W-SEARCH-02.clear-filters"
+            onClick={() => {
+              clear();
+              button.current?.focus();
+            }}
+            className="min-h-11 px-2 text-sm font-semibold text-rose-400 underline underline-offset-4"
+          >
+            Clear all
+          </button>
+        </>
+      )}
+      {open && (
+        <Dialog title="Filters" testId="W-SEARCH-02.filter-dialog" onClose={() => setOpen(false)}>
+          <div className="-mx-2 max-h-[60dvh] space-y-6 overflow-y-auto px-2 pb-2">
+            <Filters {...filters} />
+          </div>
+          <div className="flex justify-end gap-3">
+            {chips.length > 0 && (
+              <button
+                type="button"
+                data-testid="W-SEARCH-02.filter-dialog.clear"
+                onClick={(event) => {
+                  clear();
+                  // This button is gone with the last filter: the focus stays in the dialog.
+                  (event.currentTarget.nextElementSibling as HTMLElement | null)?.focus();
+                }}
+                className="min-h-11 rounded-md border border-neutral-700 px-4 font-semibold hover:bg-neutral-800"
+              >
+                Clear filters
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="W-SEARCH-02.filter-dialog.show"
+              onClick={() => setOpen(false)}
+              className="min-h-11 rounded-md bg-rose-700 px-4 font-semibold hover:bg-rose-600"
+            >
+              {showText}
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
+}
+
+function Filters({ params, update, genres, names }: FiltersProps) {
+  const selected = selectedGenres(params);
+
+  return (
+    <>
       <div className="space-y-2">
         <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">
           Genres · all of
@@ -298,7 +453,7 @@ function Filters({
                 type="button"
                 data-testid={`W-SEARCH-02.genre.${genre.id}`}
                 aria-pressed={on}
-                onClick={() => toggle(id)}
+                onClick={() => update((next) => toggleGenre(next, id))}
                 className={`rounded-full border px-3 py-1 text-sm ${
                   on
                     ? 'border-rose-400 bg-rose-950 text-rose-200'
@@ -312,21 +467,49 @@ function Filters({
         </div>
       </div>
       <Years params={params} update={update} />
-      <PersonFilter role="director" label="Director" params={params} update={update} />
-      <PersonFilter role="actor" label="Actor" params={params} update={update} />
-    </section>
+      <PersonFilter
+        role="director"
+        label="Director"
+        name={names.director}
+        params={params}
+        update={update}
+      />
+      <PersonFilter role="actor" label="Actor" name={names.actor} params={params} update={update} />
+    </>
   );
 }
 
-function Years({
-  params,
-  update,
-}: {
-  params: URLSearchParams;
-  update: (change: (next: URLSearchParams) => void) => void;
-}) {
-  const [from, setFrom] = useState(params.get('year_from') ?? '');
-  const [to, setTo] = useState(params.get('year_to') ?? '');
+/**
+ * The release year range. Typed years count on "Apply years", on Enter and when the focus leaves
+ * the fields, so closing the filter dialog does not lose them.
+ */
+function Years({ params, update }: Pick<FiltersProps, 'params' | 'update'>) {
+  const id = useId();
+  const active = { from: params.get('year_from') ?? '', to: params.get('year_to') ?? '' };
+  const [from, setFrom] = useState(active.from);
+  const [to, setTo] = useState(active.to);
+  // The fields follow the address: a removed chip, "Clear all", or Back.
+  const [seen, setSeen] = useState(active);
+  if (seen.from !== active.from || seen.to !== active.to) {
+    setSeen(active);
+    setFrom(active.from);
+    setTo(active.to);
+  }
+
+  function apply() {
+    const valid = (year: string) => (/^\d{4}$/.test(year) ? year : '');
+    if (valid(from) === active.from && valid(to) === active.to) return;
+    update((p) => {
+      for (const [key, value] of [
+        ['year_from', valid(from)],
+        ['year_to', valid(to)],
+      ] as const) {
+        if (value) p.set(key, value);
+        else p.delete(key);
+      }
+    });
+  }
+
   const input =
     'w-24 rounded-md border border-neutral-700 bg-neutral-900 px-2 py-1 focus:border-rose-400 focus:outline-none';
   return (
@@ -334,24 +517,19 @@ function Years({
       className="space-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        update((p) => {
-          for (const [key, value] of [
-            ['year_from', from],
-            ['year_to', to],
-          ] as const) {
-            if (/^\d{4}$/.test(value)) p.set(key, value);
-            else p.delete(key);
-          }
-        });
+        apply();
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) apply();
       }}
     >
       <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">Release year</p>
       <div className="flex items-center gap-2">
-        <label className="sr-only" htmlFor="year-from">
+        <label className="sr-only" htmlFor={`${id}-from`}>
           From year
         </label>
         <input
-          id="year-from"
+          id={`${id}-from`}
           inputMode="numeric"
           maxLength={4}
           placeholder="From"
@@ -360,11 +538,11 @@ function Years({
           className={input}
         />
         <span aria-hidden="true">–</span>
-        <label className="sr-only" htmlFor="year-to">
+        <label className="sr-only" htmlFor={`${id}-to`}>
           To year
         </label>
         <input
-          id="year-to"
+          id={`${id}-to`}
           inputMode="numeric"
           maxLength={4}
           placeholder="To"
@@ -386,23 +564,9 @@ function Years({
 /** Names of people picked in this tab, so a chip does not ask the API again. */
 const knownNames = new Map<string, string>();
 
-function PersonFilter({
-  role,
-  label,
-  params,
-  update,
-}: {
-  role: 'director' | 'actor';
-  label: string;
-  params: URLSearchParams;
-  update: (change: (next: URLSearchParams) => void) => void;
-}) {
-  const listId = useId();
-  const inputId = useId();
-  const chosen = params.get(role);
-  const [text, setText] = useState('');
-  const found = useTypedSearch(text, searchPeople);
-  const [name, setName] = useState<{ id: string; name: string } | null>(null);
+/** The name of the person in a filter: `label #id` until it is known. */
+function usePersonName(chosen: string | null, label: string): string {
+  const [loaded, setLoaded] = useState<{ id: string; name: string } | null>(null);
 
   useEffect(() => {
     if (!chosen || knownNames.has(chosen)) return;
@@ -412,25 +576,46 @@ function PersonFilter({
     })
       .then((person) => {
         knownNames.set(chosen, person.name);
-        setName({ id: chosen, name: person.name });
+        setLoaded({ id: chosen, name: person.name });
       })
       .catch(() => {});
     return () => controller.abort();
   }, [chosen]);
 
+  if (!chosen) return '';
+  return knownNames.get(chosen) ?? (loaded?.id === chosen ? loaded.name : `${label} #${chosen}`);
+}
+
+function PersonFilter({
+  role,
+  label,
+  name,
+  params,
+  update,
+}: {
+  role: 'director' | 'actor';
+  label: string;
+  name: string;
+  params: URLSearchParams;
+  update: (change: (next: URLSearchParams) => void) => void;
+}) {
+  const listId = useId();
+  const inputId = useId();
+  const chosen = params.get(role);
+  const [text, setText] = useState('');
+  const found = useTypedSearch(text, searchPeople);
+
   if (chosen) {
-    const shown =
-      knownNames.get(chosen) ?? (name?.id === chosen ? name.name : `${label} #${chosen}`);
     return (
       <div className="space-y-2">
         <p className="font-mono text-xs tracking-widest text-neutral-400 uppercase">{label}</p>
         <button
           type="button"
-          aria-label={`Remove ${role} ${shown}`}
+          aria-label={`Remove ${role} ${name}`}
           onClick={() => update((p) => p.delete(role))}
           className="rounded-full border border-rose-400 bg-rose-950 px-3 py-1 text-sm text-rose-200"
         >
-          {shown} ×
+          {name} ×
         </button>
       </div>
     );
