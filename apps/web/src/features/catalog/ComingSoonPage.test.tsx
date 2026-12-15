@@ -40,6 +40,7 @@ test('W-SOON-01: the wall groups films by month, nearest first, with their dates
   open('/coming-soon');
 
   expect(await screen.findByRole('heading', { name: 'Coming soon', level: 1 })).toBeInTheDocument();
+  expect(screen.getByText('Turkish release dates, nearest first')).toBeInTheDocument();
   const november = await screen.findByRole('region', { name: 'November 2026' });
   expect(within(november).getByText('1 film')).toBeInTheDocument();
   expect(within(november).getByRole('link', { name: /The Long Light/ })).toHaveAttribute(

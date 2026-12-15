@@ -173,3 +173,18 @@ test('people in the search results link to their page', async () => {
     await screen.findByRole('heading', { level: 1, name: 'Nuri Bilge Ceylan' }),
   ).toBeInTheDocument();
 });
+
+test('a person without a photo shows their initials', async () => {
+  stubApi({
+    '/api/people/1203': {
+      ...CEYLAN,
+      name: 'Maria del Carmen Dominguez-Echeverría',
+      profile_path: null,
+    },
+  });
+
+  open('/person/1203');
+
+  await screen.findByRole('heading', { level: 1, name: /Maria del Carmen/ });
+  expect(screen.getByText('MC')).toHaveAttribute('aria-hidden', 'true');
+});

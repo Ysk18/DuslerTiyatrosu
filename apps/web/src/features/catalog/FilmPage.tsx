@@ -112,32 +112,33 @@ function Film({ page }: { page: FilmPageDto }) {
         </div>
       </header>
 
-      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem]">
+      {/* One column in reading order; from 1024 px the aside stands beside both parts. The second
+          row takes the height a long aside leaves, so no gap opens under the overview. */}
+      <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
         <div className="min-w-0 space-y-8">
           <Facts film={film} />
-          {details ? (
-            <>
-              {details.overview && (
-                <p
-                  data-testid="W-FILM-01.overview"
-                  className="max-w-prose text-lg leading-relaxed text-neutral-200"
-                >
-                  {details.overview}
-                </p>
-              )}
-              <Cast cast={details.cast} />
-            </>
-          ) : (
+          {details?.overview && (
+            <p
+              data-testid="W-FILM-01.overview"
+              className="max-w-prose text-lg leading-relaxed text-neutral-200"
+            >
+              {details.overview}
+            </p>
+          )}
+          {!details && (
             <p className="rounded-lg border border-neutral-800 bg-neutral-900 p-4 text-neutral-300">
               The overview, cast and where to watch can't be loaded right now. Try again later.
             </p>
           )}
+        </div>
+        <aside className="space-y-6 empty:hidden lg:col-start-2 lg:row-span-2 lg:row-start-1">
+          {details && <WhereToWatch details={details} filmId={film.id} />}
+          <MyFilmCard state={state} />
+        </aside>
+        <div className="min-w-0 space-y-8">
+          {details && <Cast cast={details.cast} />}
           <FilmReviews filmId={film.id} logged={state?.logged} version={logs + ratings} />
         </div>
-        <aside className="space-y-6">
-          <MyFilmCard state={state} />
-          {details && <WhereToWatch details={details} filmId={film.id} />}
-        </aside>
       </div>
 
       {/* FR-10.2: loads on its own and is simply absent while loading, empty or failed. Keyed by

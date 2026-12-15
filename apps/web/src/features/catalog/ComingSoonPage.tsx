@@ -127,7 +127,10 @@ export default function ComingSoonPage() {
   return (
     <div data-testid="W-SOON-01" className="space-y-6 py-8">
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <h1 className="text-3xl font-black uppercase">Coming soon</h1>
+        <div>
+          <h1 className="text-3xl font-black uppercase">Coming soon</h1>
+          <p className="text-neutral-400">Turkish release dates, nearest first</p>
+        </div>
         <ViewSwitch view={view} setView={setView} />
       </div>
       <GenreChips genres={genres} selected={genre} choose={chooseGenre} />
