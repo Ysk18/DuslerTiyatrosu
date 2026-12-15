@@ -115,7 +115,9 @@ test('without a biography or credits in a role, those parts are left out', async
   open('/person/1203');
 
   expect(await screen.findByRole('region', { name: 'Directed 3' })).toBeInTheDocument();
-  expect(screen.getByText('Director')).toBeInTheDocument();
+  // Once in the header (no Actor) and once per directed film.
+  expect(screen.getAllByText('Director')).toHaveLength(4);
+  expect(screen.queryByText(/Actor/)).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: /Acted in/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Born/)).not.toBeInTheDocument();
 });
