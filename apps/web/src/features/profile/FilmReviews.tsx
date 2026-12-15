@@ -23,10 +23,13 @@ const countFormat = new Intl.NumberFormat('en-GB');
 export function FilmReviews({
   filmId,
   logged = false,
+  unreleased = false,
   version = 0,
 }: {
   filmId: number;
   logged?: boolean;
+  /** The film is not out yet: nobody can log or review it. */
+  unreleased?: boolean;
   version?: number;
 }) {
   const headingId = useId();
@@ -52,7 +55,9 @@ export function FilmReviews({
         {({ items, hasMore, first }) => (
           <>
             <Average average={first.average_rating ?? null} count={first.rating_count} />
-            {items.length === 0 ? (
+            {items.length === 0 && unreleased ? (
+              <EmptyState title="No reviews yet" text="Reviews can be written once it is out." />
+            ) : items.length === 0 ? (
               <NoReviews filmId={filmId} logged={logged} />
             ) : (
               <ol className="divide-y divide-neutral-800">

@@ -152,6 +152,7 @@ class _Film extends StatelessWidget {
   Widget build(BuildContext context) {
     final film = page.film;
     final details = page.details;
+    final unreleased = page.upcoming?.released == false;
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
 
@@ -247,10 +248,7 @@ class _Film extends StatelessWidget {
                 // Log this film, the viewer's rating and watchlist (diary, WBS-8.3), near the top.
                 if (page.upcoming case final upcoming?)
                   _ReleaseBanner(upcoming: upcoming),
-                FilmDiaryActions(
-                  film: film,
-                  unreleased: page.upcoming?.released == false,
-                ),
+                FilmDiaryActions(film: film, unreleased: unreleased),
                 if (film.originalTitle.isNotEmpty &&
                     film.originalTitle != film.title) ...[
                   const SizedBox(height: SolarisSpacing.s3),
@@ -306,7 +304,7 @@ class _Film extends StatelessWidget {
                 ],
                 // The Solaris average and the reviews (diary, FR-08.7).
                 const SizedBox(height: SolarisSpacing.s6),
-                FilmDiaryReviews(filmId: film.id),
+                FilmDiaryReviews(filmId: film.id, unreleased: unreleased),
               ],
             ),
           ),
