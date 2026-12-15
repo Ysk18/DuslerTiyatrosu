@@ -148,7 +148,7 @@ function Person({ person }: { person: PersonPageDto }) {
             id="directed"
             title="Directed"
             watched={watched}
-            rows={order(person.directed).map((film) => ({ film, role: null }))}
+            rows={order(person.directed).map((film) => ({ film, role: 'Director' }))}
           />
         )}
         {person.acted.length > 0 && (
