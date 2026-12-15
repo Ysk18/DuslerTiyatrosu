@@ -213,7 +213,102 @@ One class diagram for each designed software component: major classes and interf
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class SolarisApp {
+        <<StatefulWidget>>
+        +session: SessionController
+        +routerOf(context: BuildContext) GoRouter$
+    }
+    class AppScope {
+        <<InheritedWidget>>
+        +session: SessionController
+        +api: SolarisApi
+        +google: GoogleAuth
+        +live: LiveConnection
+        +notifications: NotificationCenter
+        +of(context: BuildContext) AppScope$
+        +maybeOf(context: BuildContext) AppScope$
+    }
+    class SessionController {
+        <<ChangeNotifier>>
+        -_store: TokenStore
+        -_ended: SessionEnd
+        +me: Me
+        +restore() Future
+        +logIn(email: String, password: String) Future~Me~
+        +signInWithGoogle(idToken: String) Future~Me~
+        +logOut() Future
+        +end(reason: SessionEnd) Future
+        +updateMe(me: Me)
+    }
+    class TokenStore {
+        <<interface>>
+        +read() Future~Tokens~
+        +write(tokens: Tokens) Future
+        +clear() Future
+    }
+    class SecureTokenStore
+    class SolarisApi {
+        <<generated client>>
+    }
+    class AuthInterceptor {
+        <<Dio Interceptor>>
+        +session: SessionController
+        +refresher: TokenRefresher
+        +onRequest(options, handler)
+        +onError(error, handler)
+    }
+    class TokenRefresher {
+        <<interface>>
+        +refresh(refreshToken: String) Future~Tokens~
+    }
+    class ApiTokenRefresher
+    class ApiError {
+        +status: int
+        +code: String
+        +message: String
+        +retryAfter: Duration
+        +from(error: DioException) ApiError$
+    }
+    class LiveConnection {
+        -_session: SessionController
+        +state: ValueListenable~LiveState~
+        +listen(listener: LiveListener) VoidCallback
+        +dispose()
+    }
+    class LiveUpdates {
+        <<mixin>>
+        +onLiveFrame(frame: LiveFrame)
+        +onLiveResync()
+    }
+    class NotificationCenter {
+        <<ChangeNotifier>>
+        +unread: int
+        +arrival: ValueListenable~Arrival~
+    }
+    class TestId {
+        <<StatelessWidget>>
+        +id: String
+        +child: Widget
+    }
+    SolarisApp ..> AppScope : reads
+    AppScope "1" *-- "1" SessionController
+    AppScope "1" *-- "1" SolarisApi
+    AppScope "1" o-- "0..1" LiveConnection
+    AppScope "1" o-- "0..1" NotificationCenter
+    SessionController "1" --> "1" TokenStore
+    SecureTokenStore ..|> TokenStore
+    SolarisApi "1" --> "1" AuthInterceptor : Dio interceptor
+    AuthInterceptor --> TokenRefresher
+    ApiTokenRefresher ..|> TokenRefresher
+    AuthInterceptor ..> ApiError : maps failures
+    LiveConnection --> SessionController : follows
+    NotificationCenter --> LiveConnection : listens
+    LiveUpdates ..> LiveConnection : listen
+```
+
+The app is one Flutter project for iOS and Android. `main.dart` builds the `SessionController`, the generated `SolarisApi` over Dio, the `LiveConnection` and the `NotificationCenter`, and gives them to every screen through `AppScope`; go_router's redirect (`buildRouter(session)`) sends signed-out users to Welcome. Tokens live only in secure storage. `AuthInterceptor` adds the access token, shares one refresh among parallel `401`s and ends the session when the refresh is refused. `ApiError` brings the server's code, message and `Retry-After` to the screen. A screen with live data mixes in `LiveUpdates`: a frame reloads it, a reconnect resyncs over REST. `TestId` puts the design ID on every screen and control a test touches.
 
 #### 3.1.3 CMP-03 — API host
 
@@ -374,7 +469,100 @@ Operations return `Result<T, AppError>`; the diagram shows `T`. A user is verifi
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class ModerationService {
+        -db: PgPool
+        -identity: IdentityService
+        -filter: RwLock~Filter~
+        -sources: Sources, one ContentSource per ContentKind
+        -events: EventBus
+        ~report_limit: KeyedLimit
+        +screen(author: UserId, target: ContentRef, text: str) Result
+        +check_link(url: str) Result
+        +report(reporter: Actor, input: NewReport) Result
+        +queue(actor: Actor, query: QueueQuery) QueuePage
+        +decide(actor: Actor, item: Uuid, input: DecisionInput) Decision
+        +spoiler_marks(author: UserId, marks: Vec~SpoilerMark~) Result
+        +block_domain(actor: Actor, input: NewBlockedDomain) BlockedDomain
+        +scan_linked_content() u32
+        +set_source(kind: ContentKind, source: ContentSource)
+    }
+    class Filter {
+        -words: map of entry to WordAction
+        -blocked_domains: Vec~String~
+        -flag_only: bool
+        +check(text: str) Verdict
+        +check_link(url: str) Result
+    }
+    class Verdict {
+        <<enumeration>>
+        Allow
+        Flag
+        Block
+    }
+    class Reason {
+        <<enumeration>>
+        BlockedWord
+        FlaggedWord
+        InsecureLink
+        BlockedDomain
+    }
+    class ContentSource {
+        <<trait>>
+        +snapshot(viewer: Actor, id: Uuid) ContentSnapshot
+        +remove(id: Uuid) Result
+    }
+    class ContentRef {
+        +kind: ContentKind
+        +id: Uuid
+    }
+    class ContentKind {
+        <<enumeration>>
+        User
+        Review
+        List
+        Message
+        Room
+        MovieNight
+        FilmEvent
+    }
+    class QueueItem {
+        +id: Uuid
+        +target: ContentRef
+        +author_name: String
+        +text: String
+        +report_reasons: Vec~ReportReason~
+        +filter_reasons: Vec~Reason~
+        +report_count: i64
+        +flag_count: i64
+    }
+    class DecisionInput {
+        +action: DecisionAction
+        +reason: Option~ReportReason~
+        +details: Option~String~
+        +suspend_days: Option~u16~
+    }
+    class LinkCheck {
+        <<trait>>
+        +check_link(url: str) Result
+    }
+    class MovieNightSource
+    class MessageSource
+    ModerationService "1" *-- "1" Filter
+    Filter ..> Verdict : returns
+    Verdict --> Reason
+    ModerationService "1" o-- "0..7" ContentSource : one per kind
+    MovieNightSource ..|> ContentSource
+    MessageSource ..|> ContentSource
+    ModerationService ..|> LinkCheck
+    ModerationService "1" --> "0..*" QueueItem : groups reports and flags
+    ModerationService ..> DecisionInput : decide
+    QueueItem --> ContentRef
+    ContentRef --> ContentKind
+```
+
+Every user text passes `screen` before it is stored. The in-memory `Filter` checks the word lists, phrases and links (`https` only, no blocked domain). A block is refused with its reason, a flag is stored and queued, and `screen` also indexes link hosts for the five-minute scan of newly blocked domains (FR-15.4). Moderation reads no other schema: each area registers a `ContentSource` (e.g. `MovieNightSource`, `MessageSource`) that gives the current text and removes content. Reports keep a content copy (20 an hour). The queue groups reports, flags and spoiler marks per content. `decide` closes an item under a lock, may ask identity to suspend, removes through the source and publishes `ContentRemoved` and `ReportsReviewed`. Moderation implements identity's `LinkCheck`.
 
 #### 3.1.11 CMP-11 — Recommender
 
@@ -481,7 +669,104 @@ Operations return `Result<T, AppError>`; the diagram shows `T`. Ratings belong t
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class ScreeningsService {
+        ~db: PgPool
+        ~chat: ChatService
+        ~moderation: ModerationService
+        ~catalog: CatalogService
+        ~films: GroupFilms
+        ~write_limit: KeyedLimit
+        -clock: Clock
+        ~events: Option~EventBus~
+        +create_night(actor: Actor, input: NewMovieNight) MovieNight
+        +movie_night(actor: Actor, id: MovieNightId) MovieNight
+        +join_night(actor: Actor, id: MovieNightId) Result
+        +add_candidate(actor: Actor, id: MovieNightId, film: FilmId) Result
+        +vote(actor: Actor, id: MovieNightId, film: FilmId, yes: bool) Result
+        +change_night_time(actor: Actor, id: MovieNightId, change: NightTimeChange) MovieNight
+        +pick_film(actor: Actor, id: MovieNightId, film: FilmId) Result
+        +create_event(actor: Actor, input: NewFilmEvent) FilmEvent
+        +join_event(actor: Actor, id: FilmEventId) Result
+        +set_ticket(actor: Actor, id: FilmEventId, has_ticket: bool) Result
+        +tickets(actor: Actor) Vec~FilmEvent~
+        +run_due(now: OffsetDateTime) DueReport
+        +handle_event(event: DomainEvent) Result
+    }
+    class GroupFilms {
+        <<trait>>
+        +suggestions(group: UserId[], exclude: FilmId[], limit: usize) Vec~FilmId~
+        +scores(group: UserId[], films: FilmId[]) Option~TieScores~
+    }
+    class RecommendedFilms
+    class MovieNight {
+        +id: MovieNightId
+        +room: RoomId
+        +title: Option~String~
+        +starts_at: OffsetDateTime
+        +voting_deadline: OffsetDateTime
+        +state: NightState
+        +winner: Option~ScreeningFilm~
+        +candidates: Vec~Candidate~
+        +me: MyNightPart
+    }
+    class NightState {
+        <<enumeration>>
+        Voting
+        AwaitingPick
+        Scheduled
+        Live
+        Ended
+        Cancelled
+    }
+    class MyNightPart {
+        +participant: bool
+        +can_manage: bool
+        +can_pick: bool
+        +can_report: bool
+    }
+    class FilmEvent {
+        +id: FilmEventId
+        +room: RoomId
+        +film: ScreeningFilm
+        +starts_at: OffsetDateTime
+        +venue_name: String
+        +ticket_url: Option~String~
+        +going_count: i64
+        +me: MyAttendance
+    }
+    class MyAttendance {
+        +going: bool
+        +has_ticket: bool
+        +can_manage: bool
+        +can_report: bool
+    }
+    class DueReport {
+        +decided: u32
+        +live: u32
+        +ended: u32
+        +vote_reminders: u32
+        +event_reminders: u32
+    }
+    class ContentSource {
+        <<trait>>
+    }
+    class MovieNightSource
+    class FilmEventSource
+    RecommendedFilms ..|> GroupFilms
+    ScreeningsService "1" --> "1" GroupFilms
+    ScreeningsService ..> MovieNight : builds
+    ScreeningsService ..> FilmEvent : builds
+    ScreeningsService ..> DueReport : run_due
+    MovieNight --> NightState
+    MovieNight "1" *-- "1" MyNightPart
+    FilmEvent "1" *-- "1" MyAttendance
+    MovieNightSource ..|> ContentSource
+    FilmEventSource ..|> ContentSource
+```
+
+Nights and events live in chat rooms: every use case first asks chat for the actor's membership, so a non-member gets `NotFound`, and writes are limited per user. Titles, venues, notes and links go through moderation's `screen`. Group suggestions and the tie-break come from the recommender through the `GroupFilms` port. After a commit the service posts the room card, sends a `screenings.*_updated` frame to the room and publishes a `ScreeningNotice` for notification. `run_due`, the minute job, sends reminders, closes the vote, starts and ends nights, each step once under a row lock. `MyNightPart` and `MyAttendance` tell clients which actions to show; the service checks each again. `MovieNightSource` and `FilmEventSource` let moderation read and remove them.
 
 ### 3.2 Sequence or Collaboration Diagrams
 
@@ -808,19 +1093,177 @@ A film's group score is the participants' mean predicted rating; a film anyone i
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-13.1 |
+| **Use case name** | Plan a Movie Night |
+| **Related Project Plan task(s)** | T-13 / WBS-13.1, WBS-13.2, WBS-13.3 |
+| **Related functional requirement(s)** | FR-13.1–FR-13.4, FR-13.10–FR-13.12, FR-13.16 |
+| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-14 Screenings, CMP-13 Chat, CMP-10 Moderation, CMP-11 Recommender, CMP-12 Notification |
+| **Pre-condition(s)** | The user is a member of the room, or of a private conversation with a match. |
+| **Post-condition(s)** | The night is in `Voting` with suggested candidates; its card is in the room and the members are notified. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Room member
+    participant UI as Clients (W-NIGHT-03 / M-NIGHT-02)
+    participant S as ScreeningsService
+    participant C as ChatService
+    participant M as ModerationService
+    participant G as GroupFilms (recommender)
+    participant DB as screenings schema
+    participant N as NotificationService
+
+    U->>UI: New Movie Night: title, start, deadline
+    UI->>S: POST /api/movie-nights → create_night(actor, NewMovieNight)
+    S->>S: write_limit.check
+    S->>C: ensure_member(actor, room)
+    C-->>S: Membership (kind, role)
+    alt E1: deadline not before the start, or a time in the past
+        S-->>UI: 422 with the field's message
+    else not a member, or a hidden room
+        C-->>S: NotFound
+        S-->>UI: 404
+    else the title is refused by the filter
+        S->>M: screen(actor, night, title)
+        M-->>S: Validation(reason)
+        S-->>UI: 422 with the reason
+    else valid
+        S->>M: screen(actor, night, title)
+        S->>DB: insert night, creator takes part (A1: both users of a private conversation)
+        S->>G: suggestions(participants, exclude, 5)
+        G-->>S: film ids
+        S->>DB: add suggested candidates
+        S->>C: post_card(room, MovieNight), broadcast night_updated
+        S--)N: ScreeningNotice night_created (the other members)
+        S-->>UI: 201 MovieNight (Voting, candidates, me)
+    end
+    U->>UI: another member joins and adds a film
+    UI->>S: join_night / add_candidate
+```
+
+**Main success flow:** `create_night` counts the write, asks chat for the membership and checks the times (deadline in the future, before the start, start at most 180 days ahead). The title goes through `screen`. The night is stored with the creator as the first participant, and up to five group suggestions come from the recommender, leaving out films a participant has watched. After the commit the card goes into the room timeline, the room gets a live update and the other members a notice. Members then join and add films, which the room sees live.
+
+**Alternative / exception flows:** A1: in a private conversation with a match, both users take part at once. E1: invalid times answer `422` naming the field; nothing is stored. A non-member gets `404`, as if the room did not exist. A refused title answers `422` with the filter's reason. If the recommender cannot answer, popular films are suggested; a failed card or notice is logged and does not undo the night.
 
 #### 3.2.15 UC-14.1 — Organize a Film Event
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-14.1 |
+| **Use case name** | Organize a Film Event |
+| **Related Project Plan task(s)** | T-14 / WBS-14.1, WBS-14.2, WBS-14.3 |
+| **Related functional requirement(s)** | FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10 |
+| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-14 Screenings, CMP-13 Chat, CMP-10 Moderation, CMP-07 Catalog, CMP-12 Notification |
+| **Pre-condition(s)** | The user is a member of a room that is not a private conversation. |
+| **Post-condition(s)** | The event and its card are in the room; members can say they are going. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Room member
+    participant UI as Clients (W-EVENT-01 / M-EVENT-01)
+    participant S as ScreeningsService
+    participant C as ChatService
+    participant M as ModerationService
+    participant K as CatalogService
+    participant DB as screenings schema
+    participant N as NotificationService
+
+    U->>UI: film, date, venue, ticket and festival links, note
+    UI->>S: POST /api/film-events → create_event(actor, NewFilmEvent)
+    S->>S: write_limit.check
+    S->>C: ensure_member(actor, room)
+    C-->>S: Membership (kind, role)
+    S->>K: summaries([film])
+    alt private conversation
+        S-->>UI: 422 "A Film Event cannot be created in a private conversation."
+    else E1: a link is not https, or goes to a blocked domain
+        S->>M: check_link(url)
+        M-->>S: InsecureLink / BlockedDomain
+        S-->>UI: 422 with the reason
+    else valid
+        S->>M: check_link(festival_url), check_link(ticket_url)
+        S->>M: screen(actor, event, venue + note + links)
+        S->>DB: insert event, creator is going
+        S->>C: post_card(room, FilmEvent), broadcast event_updated
+        S-->>UI: 201 FilmEvent (me: going, can_manage)
+    end
+    opt A1: the creator changes or cancels it
+        U->>UI: Change / Cancel
+        UI->>S: change_event / cancel_event
+        S--)N: ScreeningNotice event_changed / event_cancelled (the others going)
+    end
+```
+
+**Main success flow:** `create_event` counts the write, checks membership and that the room is not a private conversation, and checks the film in the catalogue and the date. Each link must be `https` and not on the blocked list (`check_link`); venue, note and links then go through `screen`, which also indexes the links for a domain blocked later. The event is stored with the creator going, and its card and a live update reach the room. Solaris never sells tickets: the ticket link opens the seller's site.
+
+**Alternative / exception flows:** A private conversation answers `422`. E1: a non-`https` or blocked link answers `422` with the reason; nothing is stored. A non-member gets `404`. A1: the creator or a room moderator changes or cancels the event before it starts; the others going get a notice and their ticket cards follow.
 
 #### 3.2.16 UC-15.1 — Check content when it is posted
 
 <!-- Owner: Ali Eren Çiftçi -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-15.1 |
+| **Use case name** | Check content when it is posted |
+| **Related Project Plan task(s)** | T-15 / WBS-15.1 |
+| **Related functional requirement(s)** | FR-15.1–FR-15.3 (and FR-15.4 for the link index) |
+| **Actor(s)** | UT-02 — Registered user |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat (or any area that stores text), CMP-10 Moderation, CMP-08 Realtime |
+| **Pre-condition(s)** | The user may post there (here: a member of the room). |
+| **Post-condition(s)** | Only accepted text is stored; doubtful text is also in the moderator queue. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant UI as Clients (W-CHAT-07 / M-CHAT-10)
+    participant C as ChatService
+    participant M as ModerationService
+    participant F as Filter (memory)
+    participant MDB as moderation schema
+    participant CDB as chat schema
+    participant H as Hub (realtime)
+
+    U->>UI: send a message
+    UI->>C: POST /api/rooms/{room}/messages → send(actor, room, NewMessage)
+    C->>C: membership and rate limit
+    C->>M: screen(author, ContentRef(Message, id), text)
+    M->>F: check(text)
+    alt E1: Block(reason): a blocked word, a non-https link or a blocked domain
+        F-->>M: Block(reason)
+        M-->>C: Validation(reason)
+        C-->>UI: 422 with the reason, nothing stored
+    else A1: Flag(reasons): a flagged word, or flag-only mode
+        F-->>M: Flag(reasons)
+        M->>MDB: join or open the queue item, add the flag with a text copy
+        M-->>C: Ok
+        C->>CDB: store the message
+        C->>H: publish chat.message to the room
+    else Allow
+        F-->>M: Allow
+        M-->>C: Ok
+        C->>CDB: store the message
+        C->>H: publish chat.message to the room
+    end
+    opt the text has links
+        M->>MDB: record_links(target, author, hosts)
+    end
+```
+
+**Main success flow:** every area calls `screen` with the content's id before storing a text: chat for messages and room texts, profile through its `TextScreen` port, screenings for titles and venues. The `Filter` runs in memory, so the check adds no database query for most texts (NFR-31). It matches the Turkish and English word lists as whole words and phrases, ignoring case, and checks every link. Clean text is stored and delivered as usual.
+
+**Alternative / exception flows:** A1: a flagged word, or any reason in flag-only mode, stores the text and opens or joins a queue item with a copy, for a moderator to decide (UC-15.2). E1: a blocked word or link refuses the text with a reason that never repeats the word. The hosts of every stored link are kept, so a domain blocked later finds the content (FR-15.4).
 
 ### 3.3 Data Flow Diagrams
 
