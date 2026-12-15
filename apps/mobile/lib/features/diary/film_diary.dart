@@ -135,14 +135,20 @@ class FilmDiaryActions extends StatelessWidget {
 /// The film's Solaris average and reviews for everyone (FR-08.7); an author's name opens their
 /// cinema.
 class FilmDiaryReviews extends StatelessWidget {
-  const FilmDiaryReviews({super.key, required this.filmId});
+  const FilmDiaryReviews({
+    super.key,
+    required this.filmId,
+    this.unreleased = false,
+  });
 
   final int filmId;
+  final bool unreleased;
 
   @override
   Widget build(BuildContext context) => FilmReviews(
     key: ValueKey(_FilmDiaryVersion.of(context)?.version ?? 0),
     filmId: filmId,
+    unreleased: unreleased,
     onOpenCinema: (username) => context.push(Routes.cinema(username)),
   );
 }

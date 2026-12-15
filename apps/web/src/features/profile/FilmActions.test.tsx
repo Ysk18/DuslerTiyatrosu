@@ -302,6 +302,11 @@ test('a film that is not out has its date and the watchlist, but no log or ratin
   expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'Your rating' })).not.toBeInTheDocument();
+  expect(await screen.findByText('Reviews can be written once it is out.')).toBeInTheDocument();
+  // Without platforms and a log the side column is empty; the reviews stay in the main one.
+  expect(screen.getByRole('region', { name: 'Reviews' }).parentElement).toHaveClass(
+    'lg:col-start-1',
+  );
 });
 
 test('a guest is not offered to log or rate a film that is not out', async () => {
@@ -318,6 +323,8 @@ test('a guest is not offered to log or rate a film that is not out', async () =>
   expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
+  expect(await screen.findByText('Reviews can be written once it is out.')).toBeInTheDocument();
+  expect(screen.queryByText('Log in to write the first one')).not.toBeInTheDocument();
 });
 
 test('a film that is out abroad can be logged before it comes to Turkey', async () => {

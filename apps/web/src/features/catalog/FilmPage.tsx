@@ -122,7 +122,7 @@ function Film({ page }: { page: FilmPageDto }) {
       {/* One column in reading order; from 1024 px the aside stands beside both parts. The second
           row takes the height a long aside leaves, so no gap opens under the overview. */}
       <div className="mt-6 grid gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:grid-rows-[auto_1fr]">
-        <div className="min-w-0 space-y-8">
+        <div className="min-w-0 space-y-8 lg:col-start-1">
           <Facts film={film} />
           {details?.overview && (
             <p
@@ -142,9 +142,14 @@ function Film({ page }: { page: FilmPageDto }) {
           {details && <WhereToWatch details={details} filmId={film.id} />}
           <MyFilmCard state={state} />
         </aside>
-        <div className="min-w-0 space-y-8">
+        <div className="min-w-0 space-y-8 lg:col-start-1">
           {details && <Cast cast={details.cast} />}
-          <FilmReviews filmId={film.id} logged={state?.logged} version={logs + ratings} />
+          <FilmReviews
+            filmId={film.id}
+            unreleased={unreleased}
+            logged={state?.logged}
+            version={logs + ratings}
+          />
         </div>
       </div>
 
