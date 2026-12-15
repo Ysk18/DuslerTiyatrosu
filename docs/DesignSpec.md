@@ -171,8 +171,8 @@ classDiagram
     class State {
         -buffer: usize
         -connections: HashMap~ConnectionId, Entry~
-        -by_user: HashMap~UserId, ConnectionId[]~
-        -by_room: HashMap~RoomId, ConnectionId[]~
+        -by_user: HashMap~UserId, HashSet~ConnectionId~~
+        -by_room: HashMap~RoomId, HashSet~ConnectionId~~
     }
     class Entry {
         -user: UserId
@@ -221,7 +221,7 @@ classDiagram
     NotificationService --> Hub : user frames
 ```
 
-The hub decides who receives a frame and never touches a socket. A client gets a single-use ticket (`POST /api/auth/ws-ticket`, 30 s) and opens `GET /ws?ticket=…`; the API host redeems it with identity, calls `connect`, lets chat `subscribe_rooms`, and pumps each `Outgoing` into the socket as JSON `{"type", "data"}`. `Topic::User` reaches every device of a user (notifications); `Topic::Room`, every connection subscribed to a room (chat, Movie Night updates). `publish` never waits: a connection with 256 frames waiting is dropped (close `1013`), and the client reloads over REST, since every area stores before it publishes. A sixth connection closes the user's oldest (`4008`, NFR-42). `handle_event` closes connections on `UserSuspended` (`4003`) and `SessionsRevoked` (`4001`). The server pings every 30 s and lets a silent client go.
+The hub decides who receives a frame and never touches a socket. A client gets a single-use ticket (`POST /api/auth/ws-ticket`, 30 s) and opens `GET /ws?ticket=…`; the API host redeems it with identity, calls `connect`, lets chat `subscribe_rooms`, and pumps each `Outgoing` into the socket as JSON `{"type", "data"}`. `Topic::User` reaches every device of a user (notifications); `Topic::Room`, every connection subscribed to a room (chat, Movie Night updates). `publish` never waits: a connection with 256 frames waiting is dropped (close `1013`), and the client reloads over REST, since every area stores before it publishes. A sixth connection closes the user's oldest (`4008`, NFR-42). `handle_event` closes connections on `UserSuspended` (`4003`) and `SessionsRevoked` (`4001`).
 
 #### 3.1.9 CMP-09 — Profile
 
@@ -295,6 +295,8 @@ classDiagram
         +actor: Option~NotificationUser~
         +target_kind: String
         +target_id: Uuid
+        +film: Option~i64~
+        +room: Option~Uuid~
         +count: i32
         +read: bool
         +time: OffsetDateTime
@@ -328,7 +330,7 @@ classDiagram
     NotificationService --> Hub : notification.* frames
 ```
 
-Notifications are created only from domain events: `handle_event` turns 15 event types into one `Notice` per recipient and ignores the rest. `notify` drops a notice whose actor is the recipient, is suspended, or is blocked with them (FR-12.5). One `INSERT … ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL` stores it: the same event again changes nothing (FR-12.6), and another private message adds to the unread notice's `count` (FR-12.7). The row then goes to `Topic::User` as `notification.created` or `notification.updated` with the new counter. Reading and deletions send `notification.read` and `notification.deleted`, so every device's bell stays in step (FR-12.9). Lists have 20 per page and hide blocked and suspended actors when read. The hourly job deletes notices untouched for 90 days (FR-12.8). Release-day reminders use the `ReleaseWatchers` port, which the API host implements with profile's watchlists and catalog's titles.
+Notifications are created only from domain events: `handle_event` turns 15 event types into one `Notice` per recipient and ignores the rest. `notify` drops a notice whose actor is the recipient, is suspended, or is blocked with them (FR-12.5). One `INSERT … ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL` stores it, so a repeated event changes nothing (FR-12.6) and another private message only raises `count` (FR-12.7). The row then goes to `Topic::User` as `notification.created` or `notification.updated` with the new counter. Reading and deletions send `notification.read` and `notification.deleted`, so every device's bell stays in step (FR-12.9). Lists have 20 per page and hide blocked and suspended actors when read. The hourly job deletes notices untouched for 90 days (FR-12.8). Release-day reminders use the `ReleaseWatchers` port, which the API host implements with profile's watchlists and catalog's titles.
 
 #### 3.1.13 CMP-13 — Chat
 
@@ -446,7 +448,7 @@ classDiagram
     RoomAccess ..> ChatService : built from
 ```
 
-Operations return `Result<T, AppError>`; the diagram shows `T`. A room is public, private or a private conversation (`Direct`), with up to 100 members, each an owner, room moderator or member. `ensure_member` checks membership in the database on every call, so a removed user loses access at once; for a non-member a room is `NotFound`. `send` checks the limit (30 messages a minute), the membership and the length (1 to 2,000 characters), asks moderation's `screen`, stores the message, publishes `MessageSent`, and pushes `chat.message` to the room, skipping members blocked with the author (FR-11.13). Moderation reaches messages and rooms through `MessageSource` and `RoomSource`; identity reaches chat for account deletion and platform counts. Screenings posts its cards with `post_card` and checks members with `RoomAccess`, which holds only the pool and the hub, so no reference cycle forms. `my_rooms` counts unread messages from `read_marks` (FR-11.14).
+Operations return `Result<T, AppError>`; the diagram shows `T`. A room is public, private or a private conversation (`Direct`), with up to 100 members. `ensure_member` checks membership in the database on every call, so a removed user loses access at once; for a non-member a room is `NotFound`. `send` checks the limit (30 messages a minute), the membership and the length (1 to 2,000 characters), asks moderation's `screen`, stores the message, publishes `MessageSent`, and pushes `chat.message` to the room, skipping members blocked with the author (FR-11.13). Moderation reaches messages and rooms through `MessageSource` and `RoomSource`; identity reaches chat for account deletion and platform counts. Screenings posts its cards with `post_card` and checks members with `RoomAccess`, which holds only the pool and the hub, so no reference cycle forms. `my_rooms` counts unread messages from `read_marks` (FR-11.14).
 
 #### 3.1.14 CMP-14 — Screenings
 
@@ -555,7 +557,7 @@ Structure for every use case subsection (template 3.2.2):
 | **Use case ID** | UC-11.1 |
 | **Use case name** | Chat in a room |
 | **Related Project Plan task(s)** | T-11 / WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
-| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15 |
+| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15; FR-11.18 (Could) is optional and not part of this design |
 | **Actor(s)** | UT-02 — Registered user (member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user is logged in and a member of the room; their client has an open `/ws` connection subscribed to the room. |
@@ -632,6 +634,7 @@ sequenceDiagram
 sequenceDiagram
     actor U as Registered user
     participant UI as Client (W-NOTIF-01/02, M-NOTIF-01)
+    participant H as API host: notification router
     participant A as Area service (e.g. RecommenderService)
     participant B as EventBus
     participant N as NotificationService
@@ -659,8 +662,9 @@ sequenceDiagram
                 UI-->>U: bell counter and list update
             else A1: offline
                 U->>UI: later, open the app
-                UI->>N: GET /api/notifications/unread, GET /api/notifications?page=1
-                N-->>UI: UnreadCount, NotificationPage (20)
+                UI->>H: GET /api/notifications/unread, GET /api/notifications?page=1
+                H->>N: unread(actor), list(actor, 1)
+                N-->>UI: 200 UnreadCount, NotificationPage (20)
             end
         end
     end
