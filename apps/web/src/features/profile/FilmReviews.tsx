@@ -1,7 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import { useSession } from '../../api/session.ts';
 import ReportDialog from '../identity/ReportDialog.tsx';
+import { loginPath } from '../identity/next.ts';
 import { paths, useMe, usePaged, watchDate } from './data.ts';
 import { EmptyState, LoadMore, LoadState, ReviewText, Stars } from './parts.tsx';
 
@@ -15,14 +17,24 @@ const countFormat = new Intl.NumberFormat('en-GB');
  * ratings with their count, then the reviews the viewer may see, newest first, 30 at a time.
  * Each review links to its author's cinema (FR-07.8); a spoiler review stays hidden until the
  * reader shows it (FR-08.3). The signed-in viewer's own review is marked, with a link to their
- * diary, where it is edited. Public: guests see it too.
+ * diary, where it is edited. Public: guests see it too. `logged`: the viewer logged the film;
+ * a new `version` reads the reviews again.
  */
-export function FilmReviews({ filmId }: { filmId: number }) {
+export function FilmReviews({
+  filmId,
+  logged = false,
+  version = 0,
+}: {
+  filmId: number;
+  logged?: boolean;
+  version?: number;
+}) {
   const headingId = useId();
   const me = useMe();
   const list = usePaged(
     (page) => paths.filmReviews(filmId, page),
     (answer: ReviewsPage) => answer.reviews,
+    version,
   );
   const mine = (review: Review) =>
     me !== null && me.username.toLowerCase() === review.username.toLowerCase();
@@ -41,7 +53,7 @@ export function FilmReviews({ filmId }: { filmId: number }) {
           <>
             <Average average={first.average_rating ?? null} count={first.rating_count} />
             {items.length === 0 ? (
-              <EmptyState title="No reviews yet" text="Log the film and write the first one." />
+              <NoReviews filmId={filmId} logged={logged} />
             ) : (
               <ol className="divide-y divide-neutral-800">
                 {items.map((review) => (
@@ -59,6 +71,34 @@ export function FilmReviews({ filmId }: { filmId: number }) {
         )}
       </LoadState>
     </section>
+  );
+}
+
+/** What to do about it depends on the viewer: log in, log the film, or write in the diary. */
+function NoReviews({ filmId, logged }: { filmId: number; logged: boolean }) {
+  const guest = useSession().status !== 'authenticated';
+  if (!guest) {
+    return (
+      <EmptyState
+        title="No reviews yet"
+        text={
+          logged
+            ? 'Write the first one from your entry in the diary.'
+            : 'Log the film and write the first one.'
+        }
+      />
+    );
+  }
+  return (
+    <div className="py-10 text-center">
+      <p className="font-semibold">No reviews yet</p>
+      <Link
+        to={loginPath(`/film/${filmId}`)}
+        className="mt-1 inline-block text-sm text-neutral-300 underline underline-offset-4 hover:text-white"
+      >
+        Log in to write the first one
+      </Link>
+    </div>
   );
 }
 

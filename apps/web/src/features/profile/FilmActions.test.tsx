@@ -215,6 +215,7 @@ test('a list that was made without the film is not made twice', async () => {
 
   await user.click(await screen.findByRole('button', { name: 'Add to list' }));
   await user.type(screen.getByLabelText('New list'), 'Best of 2026');
+  replies[LISTS] = { lists: [list('l3', 'Best of 2026', 0)], page: 1, has_more: false };
   await user.click(screen.getByRole('button', { name: 'Create and add' }));
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't add the film. Try again.");
   replies['POST /api/lists/l3/films'] = reply(204);
