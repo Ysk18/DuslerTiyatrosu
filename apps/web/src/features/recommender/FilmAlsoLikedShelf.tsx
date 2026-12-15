@@ -20,7 +20,6 @@ export default function FilmAlsoLikedShelf({ filmId }: { filmId: number }) {
         title="People who liked this also liked"
         films={state.data.films}
         testId="W-FILM-01.also-liked"
-        linked
       />
     </div>
   );

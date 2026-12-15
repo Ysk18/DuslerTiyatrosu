@@ -9,23 +9,23 @@ export type ShelfFilm = Schemas['FilmCard'] & { predicted_rating?: number | null
 /**
  * A titled row of poster tiles with arrow buttons, as on W-HOME-01 (and the film page's
  * "also liked"). `chip` sits next to the title; `children` between the title and the row.
- * `linked` makes every tile a link to its film page (the film page's "also liked"), with the
- * test id `<testId>.<film id>`.
+ * Every tile is a link to its film page, with the test id `<testId>.<film id>`. `heading` is the
+ * title with a link in it (the liked film of "People who liked X also liked").
  */
 export function Shelf({
   title,
+  heading = title,
   chip,
   films,
   testId,
-  linked = false,
   children,
 }: {
   title: string;
+  heading?: ReactNode;
   /** The shelf's test id (`W-HOME-01.for-you`). */
   testId?: string;
   chip?: string;
   films: ShelfFilm[];
-  linked?: boolean;
   children?: ReactNode;
 }) {
   const titleId = useId();
@@ -44,7 +44,7 @@ export function Shelf({
     <section aria-labelledby={titleId} data-testid={testId} className="flex w-full flex-col gap-3">
       <div className="flex items-center gap-3">
         <h2 id={titleId} className="text-3xl font-extrabold tracking-tight uppercase">
-          {title}
+          {heading}
         </h2>
         {chip && (
           <span className="rounded-full border border-neutral-600 px-2.5 py-0.5 font-mono text-[11px] tracking-wider text-neutral-300 uppercase">
@@ -64,19 +64,13 @@ export function Shelf({
       <ul ref={row} className="flex gap-3 overflow-x-auto pb-2">
         {films.map((film) => (
           <li key={film.id} className="w-36 shrink-0">
-            {linked ? (
-              <Link
-                to={`/film/${film.id}`}
-                data-testid={testId ? `${testId}.${film.id}` : undefined}
-                className="group flex flex-col gap-1 rounded focus-visible:outline-2 focus-visible:outline-rose-500"
-              >
-                <Tile film={film} />
-              </Link>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <Tile film={film} />
-              </div>
-            )}
+            <Link
+              to={`/film/${film.id}`}
+              data-testid={testId ? `${testId}.${film.id}` : undefined}
+              className="group flex flex-col gap-1 rounded focus-visible:outline-2 focus-visible:outline-rose-500"
+            >
+              <Tile film={film} />
+            </Link>
           </li>
         ))}
       </ul>
