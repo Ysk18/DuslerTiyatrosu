@@ -333,3 +333,16 @@ test('a tile opens its film, whose page asks for its own "also liked"', async ()
   // Aftersun's list is empty: the old film's shelf does not stay on the page.
   expect(screen.queryByTestId('W-FILM-01.also-liked')).not.toBeInTheDocument();
 });
+
+test('"Where to watch" comes after the overview and before the cast and the reviews', async () => {
+  stubApi({ '/api/films/666277': PAST_LIVES });
+
+  open('/film/666277');
+
+  const where = await screen.findByRole('region', { name: 'Where to watch' });
+  const before = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(before(screen.getByTestId('W-FILM-01.overview'), where)).toBe(true);
+  expect(before(where, screen.getByRole('region', { name: 'Cast' }))).toBe(true);
+  expect(before(where, screen.getByTestId('W-FILM-01.reviews'))).toBe(true);
+});
