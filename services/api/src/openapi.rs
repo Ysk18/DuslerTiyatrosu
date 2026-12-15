@@ -90,3 +90,23 @@ const SWAGGER_UI: &str = r##"<!doctype html>
   <script>SwaggerUIBundle({ url: "/api/openapi.json", dom_id: "#swagger-ui" });</script>
 </body>
 </html>"##;
+
+#[cfg(test)]
+mod tests {
+    use super::SWAGGER_UI;
+
+    /// The page shares the web app's origin, so a changed file at unpkg could act as the user
+    /// (SEC-OPS-06). The browser refuses a file that does not match its hash.
+    #[test]
+    fn every_file_from_the_cdn_has_an_integrity_hash() {
+        let files: Vec<&str> = SWAGGER_UI
+            .lines()
+            .filter(|line| line.contains("https://"))
+            .collect();
+        assert_eq!(files.len(), 2, "{files:?}");
+        for file in files {
+            assert!(file.contains(r#" integrity="sha384-"#), "{file}");
+            assert!(file.contains(r#" crossorigin="anonymous""#), "{file}");
+        }
+    }
+}
