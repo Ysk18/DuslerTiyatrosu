@@ -39,13 +39,13 @@ export default function RegionPage() {
     : [...COUNTRIES, [choice, choice] as [string, string]];
 
   return (
-    <section data-testid="W-SETTINGS-01" className="flex flex-col gap-6">
-      <h1 className="text-4xl font-extrabold uppercase">Region</h1>
-      <p className="text-neutral-300">
+    <section data-testid="W-SETTINGS-01" className="flex max-w-[560px] flex-col gap-4">
+      <h1 className="text-4xl leading-10">Region</h1>
+      <p className="text-[15px] leading-[22px] text-secondary">
         Your country decides what "Where to watch" shows on every film page.
       </p>
-      <div className="flex max-w-sm flex-col gap-1.5">
-        <label htmlFor="region-country" className="text-sm font-semibold text-neutral-200">
+      <div className="flex flex-col gap-1.5">
+        <label htmlFor="region-country" className="text-xs font-semibold text-secondary">
           Country
         </label>
         <select
@@ -57,7 +57,7 @@ export default function RegionPage() {
             setChoice(event.target.value);
             void save(event.target.value);
           }}
-          className="h-12 rounded-xl border border-neutral-600 bg-neutral-900 px-3 text-neutral-100 focus:border-rose-400 focus:outline-none focus:ring-2 focus:ring-rose-400/30"
+          className="h-[52px] rounded-m border border-outline-strong bg-surface-1 px-3 text-[15px] text-primary focus-visible:outline-2 focus-visible:outline-accent-text disabled:opacity-60"
         >
           {options.map(([code, name]) => (
             <option key={code} value={code}>
@@ -67,7 +67,7 @@ export default function RegionPage() {
         </select>
       </div>
       {failed && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-orange-300">
+        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm text-danger-text">
           {copy.saveFailed}
           <button
             type="button"
