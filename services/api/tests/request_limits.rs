@@ -138,6 +138,31 @@ async fn addresses_of_one_ipv6_64_share_a_budget(db: PgPool) {
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
 }
 
+/// Searches cost more than other requests, so they have a smaller budget of their own (SR-26).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn searches_have_their_own_smaller_budget(db: PgPool) {
+    let settings = RequestLimitSettings {
+        searches_per_ip_per_minute: 2,
+        ..RequestLimitSettings::default()
+    };
+    let app = api::app(state(db, None, settings));
+    let get =
+        async |uri: &str, peer: &str| send(&app, Request::get(uri), peer, Body::empty()).await;
+    let (ada, ben) = ("198.51.100.7:4000", "198.51.100.8:4000");
+
+    // Film and people searches share it.
+    assert_eq!(get("/api/films?q=dune", ada).await.0, StatusCode::OK);
+    assert_eq!(get("/api/people?q=nolan", ada).await.0, StatusCode::OK);
+    for uri in ["/api/films?q=dune", "/api/films", "/api/people?q=nolan"] {
+        let (status, headers, body) = get(uri, ada).await;
+        assert_rate_limited(status, &headers, &body);
+    }
+    // Film pages and the rest are not searches, and another address has its own budget.
+    assert_eq!(get("/api/films/1", ada).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get("/api/genres", ada).await.0, StatusCode::OK);
+    assert_eq!(get("/api/films?q=dune", ben).await.0, StatusCode::OK);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_ws_upgrade_counts_per_client_ip(db: PgPool) {
     // Behind Caddy: `/ws` must key by the visitor's X-Real-IP like `/api`, not by Caddy's address.
