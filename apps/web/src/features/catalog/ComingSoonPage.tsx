@@ -521,14 +521,17 @@ function ListRow({ film, bookmark }: { film: Film; bookmark: BookmarkOf }) {
           compact
           className="w-[52px] shrink-0 rounded-poster"
         />
-        <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-          <span className="text-[15px] font-semibold group-hover:underline">{film.title}</span>
-          {film.genres.length > 0 && (
-            <span className="text-[13px] text-secondary">{film.genres.join(', ')}</span>
-          )}
-          <span className="sr-only">{date?.full ?? film.release_date}</span>
+        {/* On a phone the label goes under the genres: beside them it leaves no room. */}
+        <span className="flex min-w-0 flex-1 items-center gap-3 max-sm:flex-col max-sm:items-start max-sm:gap-1.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
+            <span className="text-[15px] font-semibold group-hover:underline">{film.title}</span>
+            {film.genres.length > 0 && (
+              <span className="text-[13px] text-secondary">{film.genres.join(', ')}</span>
+            )}
+            <span className="sr-only">{date?.full ?? film.release_date}</span>
+          </span>
+          <Worldwide film={film} />
         </span>
-        <Worldwide film={film} />
       </Link>
       {bookmark(film, 'row')}
     </div>
