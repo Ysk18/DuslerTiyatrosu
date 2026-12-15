@@ -113,3 +113,20 @@ test('on phones a page that is not a section has a Back button instead of the lo
   expect(links('Sections')[0]).toHaveAttribute('aria-current', 'page');
   expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
 });
+
+test('Rooms shows how many messages are unread', async () => {
+  const rooms = [{ unread: 2 }, { unread: 0 }, { unread: 3 }];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/rooms/mine' ? Response.json(rooms) : new Response(null, { status: 404 }),
+    ),
+  );
+  signIn('token', ada);
+  openAt('/');
+
+  for (const navigation of ['Main', 'Sections']) {
+    const bar = screen.getByRole('navigation', { name: navigation });
+    expect(await within(bar).findByRole('link', { name: 'Rooms, 5 unread' })).toBeInTheDocument();
+  }
+});
