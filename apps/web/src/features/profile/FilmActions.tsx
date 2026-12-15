@@ -1,18 +1,20 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link } from 'react-router';
+import Icon from '../../design/Icon.tsx';
+import { linkClass } from '../../design/styles.ts';
 import { AddToListDialog } from './AddToListDialog.tsx';
 import { useMe, useToast } from './data.ts';
+import { actionRow, secondaryAction } from './filmActionStyles.ts';
 import type { FilmResult } from './FilmSearch.tsx';
 import type { FilmState } from './filmState.ts';
 import { LogFilmButton } from './LogFilmButton.tsx';
 import { Stars, Toast } from './parts.tsx';
 import { RatingControl } from './RatingControl.tsx';
-import { buttonStyles } from './styles.ts';
 import { WatchlistButton } from './WatchlistButton.tsx';
 
 /**
  * The signed-in viewer's actions on the film page (W-FILM-01): log, rate, watchlist and Add to
- * list. Guests see none of them. Rating and watchlist wait for the film's `state`. A film that is
+ * list. Rate opens the stars under the row (C-RATING-INPUT). Guests see none of them. Rating and watchlist wait for the film's `state`. A film that is
  * not released yet cannot be logged or rated: the watchlist is its main action.
  */
 export function FilmActions({
@@ -32,27 +34,35 @@ export function FilmActions({
 }) {
   const me = useMe();
   const [listing, setListing] = useState(false);
+  const [rating, setRating] = useState(false);
+  const starsId = useId();
   const [toast, showToast] = useToast();
 
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <div className={actionRow}>
       {!unreleased && <LogFilmButton film={film} onLogged={onLogged} />}
       {state && (
         <>
           {!unreleased && (
-            <RatingControl
-              filmId={film.id}
-              rating={state.rating ?? null}
-              onSaved={(rating) => {
-                onState({ rating });
-                onRated();
-                showToast(
-                  rating === null
-                    ? 'Rating removed'
-                    : `Rated ${rating === 1 ? '1 star' : `${rating} stars`}`,
-                );
-              }}
-            />
+            <button
+              type="button"
+              data-testid="W-FILM-01.rate"
+              aria-label={
+                state.rating == null
+                  ? undefined
+                  : `Rate, now ${state.rating === 1 ? '1 star' : `${state.rating} stars`}`
+              }
+              aria-expanded={rating}
+              aria-controls={rating ? starsId : undefined}
+              onClick={() => setRating((open) => !open)}
+              className={secondaryAction}
+            >
+              <Icon
+                name={state.rating == null ? 'star' : 'star-fill'}
+                className={`size-5 ${state.rating == null ? '' : 'text-accent-text'}`}
+              />
+              {state.rating == null ? 'Rate' : `Rate · ${state.rating}`}
+            </button>
           )}
           <WatchlistButton
             filmId={film.id}
@@ -67,10 +77,28 @@ export function FilmActions({
           type="button"
           data-testid="W-FILM-01.add-to-list"
           onClick={() => setListing(true)}
-          className={buttonStyles.secondary}
+          className={secondaryAction}
         >
+          <Icon name="playlist_add" className="size-5" />
           Add to list
         </button>
+      )}
+      {state && rating && !unreleased && (
+        <div id={starsId} className="col-span-full rounded-ticket bg-surface-1 px-4 py-3">
+          <RatingControl
+            filmId={film.id}
+            rating={state.rating ?? null}
+            onSaved={(rating) => {
+              onState({ rating });
+              onRated();
+              showToast(
+                rating === null
+                  ? 'Rating removed'
+                  : `Rated ${rating === 1 ? '1 star' : `${rating} stars`}`,
+              );
+            }}
+          />
+        </div>
       )}
       {listing && me && (
         <AddToListDialog
@@ -95,31 +123,34 @@ export function MyFilmCard({ state }: { state: FilmState | null }) {
     <section
       data-testid="W-FILM-01.my-film"
       aria-labelledby="my-film-heading"
-      className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-900 p-4"
+      className="flex gap-3 rounded-ticket bg-surface-1 p-4"
     >
-      <h2 id="my-film-heading" className="text-xl font-black uppercase">
-        Your film
-      </h2>
-      {state.logged && <p className="font-semibold">You logged this film.</p>}
-      {state.rating != null && (
-        <>
-          <p>
-            Your current rating: <Stars rating={state.rating} />
-          </p>
-          <p className="text-sm text-neutral-400">
-            Each diary entry keeps the rating you gave that time.
-          </p>
-        </>
-      )}
-      {state.logged && (
-        <Link
-          to={`/u/${encodeURIComponent(me.username)}?tab=diary`}
-          data-testid="W-FILM-01.my-film.diary"
-          className="inline-block text-sm underline underline-offset-4 hover:text-white"
-        >
-          Open your diary
-        </Link>
-      )}
+      <Icon name="history" className="size-5 text-success-text" />
+      <div className="flex flex-col gap-1">
+        <h2 id="my-film-heading" className="sr-only">
+          Your film
+        </h2>
+        {state.logged && <p className="text-sm">You logged this film.</p>}
+        {state.rating != null && (
+          <>
+            <p className="text-sm">
+              Your current rating: <Stars rating={state.rating} />
+            </p>
+            <p className="text-xs text-tertiary">
+              Each diary entry keeps the rating you gave that time.
+            </p>
+          </>
+        )}
+        {state.logged && (
+          <Link
+            to={`/u/${encodeURIComponent(me.username)}?tab=diary`}
+            data-testid="W-FILM-01.my-film.diary"
+            className={`${linkClass} self-start text-sm`}
+          >
+            Open your diary
+          </Link>
+        )}
+      </div>
     </section>
   );
 }

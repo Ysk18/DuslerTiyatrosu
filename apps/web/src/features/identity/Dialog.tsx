@@ -1,3 +1,5 @@
+import { iconButtonClass } from '../../design/styles.ts';
+import Icon from '../../design/Icon.tsx';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 const FOCUSABLE =
@@ -7,19 +9,24 @@ const FOCUSABLE =
  * C-DIALOG: a modal over the page, named by its title. Focus moves into it (the first field, or
  * the first button) and stays there; Escape closes it; the focus goes back to the element that
  * opened it (or to `returnFocusTo`, for a dialog that replaces another one, whose opener is
- * already gone). A bottom sheet on phones, centred from 640 px.
+ * already gone). A bottom sheet on phones, centred from 640 px. `eyebrow` stands above the title;
+ * `closable` adds the round close button.
  */
 export default function Dialog({
   testId,
   title,
   onClose,
   returnFocusTo,
+  eyebrow,
+  closable = false,
   children,
 }: {
   testId?: string;
   title: string;
   onClose: () => void;
   returnFocusTo?: HTMLElement | null;
+  eyebrow?: ReactNode;
+  closable?: boolean;
   children: ReactNode;
 }) {
   const titleId = useId();
@@ -67,19 +74,33 @@ export default function Dialog({
   }, [opener]);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/70 sm:items-center sm:p-6">
+    <div className="fixed inset-0 z-40 flex items-end justify-center bg-[rgba(5,3,3,.72)] sm:items-center sm:p-6">
       <div
         ref={box}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         data-testid={testId}
-        className="flex w-full max-w-[480px] flex-col gap-4 rounded-t-2xl bg-neutral-900 p-6 shadow-2xl ring-1 ring-neutral-700 sm:rounded-2xl"
+        className="relative flex max-h-[90vh] w-full max-w-[480px] flex-col gap-3.5 overflow-y-auto rounded-t-sheet bg-surface-3 p-6 shadow-2xl sm:rounded-sheet"
       >
-        <h2 id={titleId} className="text-2xl font-extrabold uppercase">
+        {eyebrow}
+        <h2
+          id={titleId}
+          className={`text-[30px] leading-[30px] ${closable && !eyebrow ? 'pr-10' : ''}`}
+        >
           {title}
         </h2>
         {children}
+        {closable && (
+          <button
+            type="button"
+            aria-label="Close"
+            onClick={onClose}
+            className={`${iconButtonClass} absolute top-2.5 right-2.5 hover:bg-surface-2`}
+          >
+            <Icon name="close" />
+          </button>
+        )}
       </div>
     </div>
   );

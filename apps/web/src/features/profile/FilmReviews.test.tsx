@@ -5,7 +5,8 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
-import { FilmReviews, SolarisRating, useFilmReviews } from './FilmReviews.tsx';
+import { useFilmReviews } from './filmReviewList.ts';
+import { FilmReviews, SolarisRating } from './FilmReviews.tsx';
 import { me, reply, requestedPaths, stubApi } from './testing.ts';
 
 const DUNE = 438631;

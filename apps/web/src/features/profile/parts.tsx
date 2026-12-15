@@ -1,6 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Schemas } from '@solaris/api-types';
+import Icon from '../../design/Icon.tsx';
+import { linkClass } from '../../design/styles.ts';
 import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
 
 /** A film poster (`C-POSTER`): the image, or the title on a frame when there is none. */
@@ -60,15 +62,20 @@ export function FilmCaption({ film }: { film: FilmCard }) {
 /** A rating in stars (0.5–5), read by screen readers as "4.5 stars". */
 export function Stars({ rating }: { rating: number }) {
   return (
-    <span aria-label={`${rating} stars`} className="font-mono text-amber-300">
-      ★ {rating}
+    <span
+      role="img"
+      aria-label={`${rating} stars`}
+      className="font-mono text-xs font-semibold text-accent-text"
+    >
+      {'★'.repeat(Math.floor(rating))}
+      {rating % 1 !== 0 && '½'}
     </span>
   );
 }
 
 /**
- * A review (FR-08.3). A spoiler review stays hidden until the reader chooses to show it. `testId`
- * marks the text once it is shown.
+ * A review (FR-08.3), cut to four lines until "Read more". A spoiler review stays hidden behind a
+ * veil until the reader chooses to show it. `testId` marks the text once it is shown.
  */
 export function ReviewText({
   review,
@@ -78,24 +85,47 @@ export function ReviewText({
   testId?: string;
 }) {
   const [shown, setShown] = useState(!review.spoiler);
+  const [open, setOpen] = useState(false);
+  const [cut, setCut] = useState(false);
+  const text = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    const box = text.current;
+    if (box && !open) setCut(box.scrollHeight > box.clientHeight + 1);
+  }, [shown, open, review.text]);
   if (!shown) {
     return (
-      <p className="flex items-center gap-3 text-sm text-neutral-400">
+      <button
+        type="button"
+        aria-label="Show spoiler"
+        onClick={() => setShown(true)}
+        className="flex h-16 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(135deg,var(--color-spoiler-container)_0_2px,#241b36_2px_9px)] text-sm font-semibold text-spoiler-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+      >
+        <Icon name="visibility_off" className="size-5" />
         <span>Contains spoilers</span>
-        <button
-          type="button"
-          onClick={() => setShown(true)}
-          className="rounded border border-neutral-600 px-2 py-0.5 text-neutral-200 hover:bg-neutral-800"
-        >
-          Show spoiler
-        </button>
-      </p>
+        <span>· show</span>
+      </button>
     );
   }
   return (
-    <p data-testid={testId} className="text-sm whitespace-pre-line text-neutral-200">
-      {review.text}
-    </p>
+    <div>
+      <p
+        ref={text}
+        data-testid={testId}
+        className={`max-w-[720px] text-[15px] leading-[22px] whitespace-pre-line ${open ? '' : 'line-clamp-4'}`}
+      >
+        {review.text}
+      </p>
+      {cut && (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className={`${linkClass} h-8 cursor-pointer text-sm`}
+        >
+          {open ? 'Show less' : 'Read more'}
+        </button>
+      )}
+    </div>
   );
 }
 

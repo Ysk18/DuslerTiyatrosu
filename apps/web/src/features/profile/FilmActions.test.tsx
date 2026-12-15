@@ -6,7 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
-import { buttonStyles } from './styles.ts';
+import { primaryAction, secondaryAction } from './filmActionStyles.ts';
 import { card, me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
 
 // Rate and Add to list on the film page, and the viewer's own film card (W-FILM-01, W-LISTS-01).
@@ -310,7 +310,7 @@ test('a film that is not out has its date and the watchlist, but no log or ratin
     'Releases in Turkey on Sat 30 Jan 2027',
   );
   const watchlist = await screen.findByTestId('W-FILM-01.watchlist');
-  expect(watchlist).toHaveClass(...buttonStyles.primary.split(' '));
+  expect(watchlist).toHaveClass(...primaryAction.split(' '));
   expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
   expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
@@ -365,6 +365,6 @@ test('Log stays the only filled button when the film is on the watchlist', async
 
   const watchlist = await screen.findByRole('button', { name: 'On your watchlist' });
   expect(watchlist).toHaveAttribute('aria-pressed', 'true');
-  expect(watchlist).toHaveClass(...buttonStyles.secondary.split(' '));
-  expect(screen.getByTestId('W-FILM-01.log-film')).toHaveClass(...buttonStyles.primary.split(' '));
+  expect(watchlist).toHaveClass(...secondaryAction.split(' '));
+  expect(screen.getByTestId('W-FILM-01.log-film')).toHaveClass(...primaryAction.split(' '));
 });
