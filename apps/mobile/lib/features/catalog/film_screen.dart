@@ -164,10 +164,13 @@ class _Film extends StatelessWidget {
         slivers: [
           SliverAppBar(
             pinned: true,
-            expandedHeight: 200,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _Backdrop(path: details?.backdropPath),
-            ),
+            // Without a backdrop the poster follows the bar, with no empty band between.
+            expandedHeight: details?.backdropPath == null ? null : 200,
+            flexibleSpace: details?.backdropPath == null
+                ? null
+                : FlexibleSpaceBar(
+                    background: _Backdrop(path: details?.backdropPath),
+                  ),
           ),
           SliverPadding(
             padding: const EdgeInsets.all(SolarisSpacing.s4),
@@ -240,6 +243,8 @@ class _Film extends StatelessWidget {
                     ),
                   ],
                 ),
+                // Log this film, the viewer's rating and watchlist (diary, WBS-8.3), near the top.
+                FilmDiaryActions(film: film),
                 if (film.originalTitle.isNotEmpty &&
                     film.originalTitle != film.title) ...[
                   const SizedBox(height: SolarisSpacing.s3),
@@ -260,8 +265,6 @@ class _Film extends StatelessWidget {
                     ],
                   ),
                 ],
-                // The viewer's rating, watchlist and Log this film (diary, WBS-8.3).
-                FilmDiaryActions(film: film),
                 const SizedBox(height: SolarisSpacing.s4),
                 if (details == null)
                   Container(

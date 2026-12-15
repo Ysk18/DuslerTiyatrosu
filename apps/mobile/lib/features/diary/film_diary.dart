@@ -94,6 +94,15 @@ class FilmDiaryActions extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              TestId(
+                logId,
+                child: FilledButton.icon(
+                  onPressed: () => _log(context),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Log this film'),
+                ),
+              ),
+              const SizedBox(height: SolarisSpacing.s3),
               FilmActions(key: ValueKey(version), filmId: film.id),
               const SizedBox(height: SolarisSpacing.s2),
               Text(
@@ -102,15 +111,6 @@ class FilmDiaryActions extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: context.palette.textSecondary),
-              ),
-              const SizedBox(height: SolarisSpacing.s3),
-              TestId(
-                logId,
-                child: FilledButton.icon(
-                  onPressed: () => _log(context),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Log this film'),
-                ),
               ),
             ],
           ),
