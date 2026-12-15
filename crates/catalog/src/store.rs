@@ -259,6 +259,9 @@ pub async fn save_details(db: &PgPool, details: &DetailsRows) -> sqlx::Result<u6
              original_language = EXCLUDED.original_language,
              backdrop_path = EXCLUDED.backdrop_path,
              permanent = catalog.film_details.permanent OR EXCLUDED.permanent,
+             last_viewed_at = CASE WHEN catalog.film_details.trimmed THEN now()
+                                   ELSE catalog.film_details.last_viewed_at END,
+             trimmed = false,
              fetched_at = now()",
     )
     .bind(film_id)
@@ -734,10 +737,11 @@ async fn delete_people_without_credits(
     Ok(deleted.rows_affected())
 }
 
-/// Deletes up to `batch` non-permanent details not viewed for `days` days, or beyond the `max`
-/// most recently viewed ones, with their credits and providers (`ON DELETE CASCADE`), then the people left without credits, in one
-/// transaction; the film rows stay. Details a save is writing right now are skipped
-/// (`SKIP LOCKED`) and taken on a later run. Returns `(details, people)` deleted.
+/// Trims up to `batch` non-permanent details not viewed for `days` days, or beyond the `max`
+/// most recently viewed ones: deletes their texts, providers and credits except the directors',
+/// then the people left without credits, in one transaction. What [`film_summaries`] reads (the
+/// runtime and the directors) stays. Details a save is writing right now are skipped
+/// (`SKIP LOCKED`) and taken on a later run. Returns `(details trimmed, people deleted)`.
 pub async fn evict_unviewed_details(
     db: &PgPool,
     days: i32,
@@ -747,10 +751,10 @@ pub async fn evict_unviewed_details(
     let mut tx = db.begin().await?;
     let films: Vec<i64> = sqlx::query_scalar(
         "SELECT film_id FROM catalog.film_details
-         WHERE NOT permanent
+         WHERE NOT permanent AND NOT trimmed
            AND (last_viewed_at < now() - make_interval(days => $1)
                 OR film_id IN (SELECT film_id FROM catalog.film_details
-                               WHERE NOT permanent
+                               WHERE NOT permanent AND NOT trimmed
                                ORDER BY last_viewed_at DESC, film_id
                                OFFSET $2))
          ORDER BY film_id
@@ -767,17 +771,28 @@ pub async fn evict_unviewed_details(
         return Ok((0, 0));
     }
 
-    let people: Vec<i64> = sqlx::query_scalar(
-        "SELECT DISTINCT person_id FROM catalog.credits WHERE film_id = ANY($1)",
+    sqlx::query("DELETE FROM catalog.film_providers WHERE film_id = ANY($1)")
+        .bind(&films)
+        .execute(&mut *tx)
+        .await?;
+    let mut people: Vec<i64> = sqlx::query_scalar(
+        "DELETE FROM catalog.credits
+         WHERE film_id = ANY($1) AND job IS DISTINCT FROM 'Director'
+         RETURNING person_id",
     )
     .bind(&films)
     .fetch_all(&mut *tx)
     .await?;
-    let details = sqlx::query("DELETE FROM catalog.film_details WHERE film_id = ANY($1)")
-        .bind(&films)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
+    people.sort_unstable();
+    people.dedup();
+    let details = sqlx::query(
+        "UPDATE catalog.film_details SET overview = '', backdrop_path = NULL, trimmed = true
+         WHERE film_id = ANY($1)",
+    )
+    .bind(&films)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     let people = delete_people_without_credits(&mut tx, &people).await?;
     tx.commit().await?;
     Ok((details, people))
@@ -959,11 +974,12 @@ pub async fn genres(db: &PgPool) -> sqlx::Result<Vec<(i32, String)>> {
 }
 
 /// `None`: the film is not in the catalogue. Otherwise whether its page should fetch the details
-/// now: none are stored, and no failed fetch is waiting for its next try.
+/// now: none are stored or the clean-up trimmed them, and no failed fetch is waiting for its next try.
 pub async fn film_needs_details(db: &PgPool, film: i64) -> sqlx::Result<Option<bool>> {
     sqlx::query_scalar(
         "SELECT (f.details_retry_at IS NULL OR f.details_retry_at <= now())
-                AND NOT EXISTS (SELECT 1 FROM catalog.film_details d WHERE d.film_id = f.id)
+                AND NOT EXISTS (SELECT 1 FROM catalog.film_details d
+                                WHERE d.film_id = f.id AND NOT d.trimmed)
          FROM catalog.films f WHERE f.id = $1",
     )
     .bind(film)
@@ -997,15 +1013,18 @@ pub async fn person_retry_after(db: &PgPool, person: i64, minutes: i32) -> sqlx:
     Ok(())
 }
 
-/// `(overview, backdrop_path)` of a film with stored details.
+/// `(overview, backdrop_path)` of a film with stored details; `None` after the clean-up trimmed them.
 pub async fn film_details(
     db: &PgPool,
     film: i64,
 ) -> sqlx::Result<Option<(String, Option<String>)>> {
-    sqlx::query_as("SELECT overview, backdrop_path FROM catalog.film_details WHERE film_id = $1")
-        .bind(film)
-        .fetch_optional(db)
-        .await
+    sqlx::query_as(
+        "SELECT overview, backdrop_path FROM catalog.film_details
+         WHERE film_id = $1 AND NOT trimmed",
+    )
+    .bind(film)
+    .fetch_optional(db)
+    .await
 }
 
 /// `(person id, name, character, profile_path)`

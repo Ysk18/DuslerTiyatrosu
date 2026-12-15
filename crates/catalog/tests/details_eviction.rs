@@ -1,9 +1,11 @@
 //! Clean-up of film details nobody opens (SR-11, #264): details fetched when a page was opened
-//! (`permanent = false`) are deleted after 30 days without a view, with their credits and
-//! providers, and the people left without credits go with them. The film row stays, so the film
-//! is still listed and its page fetches the details again on the next opening.
+//! (`permanent = false`) are trimmed after 30 days without a view: their texts, cast and providers
+//! go, and the people left without credits with them. The runtime and the directors stay, because
+//! other areas read them through `summaries` (profile's yearly statistics, the end of a Movie
+//! Night). The film is still listed and its page fetches the details again on the next opening.
 
-use catalog::evict_unviewed_details;
+use catalog::{CatalogService, evict_unviewed_details};
+use kernel::{FilmId, PersonId};
 use sqlx::PgPool;
 
 /// A film with details last viewed `days` days ago, one provider row in Turkey and a credit for
@@ -72,7 +74,7 @@ async fn count(db: &PgPool, sql: &'static str, id: i64) -> i64 {
 async fn has_details(db: &PgPool, film: i64) -> bool {
     count(
         db,
-        "SELECT count(*) FROM catalog.film_details WHERE film_id = $1",
+        "SELECT count(*) FROM catalog.film_details WHERE film_id = $1 AND NOT trimmed",
         film,
     )
     .await
@@ -141,12 +143,13 @@ async fn deletes_every_old_row_in_one_run(db: PgPool) {
     let report = evict_unviewed_details(&db).await.unwrap();
 
     assert_eq!(report.details, 1200);
-    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM catalog.film_details")
-        .fetch_one(&db)
-        .await
-        .unwrap();
+    let left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM catalog.film_details WHERE NOT trimmed")
+            .fetch_one(&db)
+            .await
+            .unwrap();
     assert_eq!(left, 0);
-    // Nothing is left to do: a second run deletes nothing.
+    // Nothing is left to do: trimmed details are not trimmed again.
     assert_eq!(evict_unviewed_details(&db).await.unwrap().details, 0);
 }
 
@@ -218,4 +221,43 @@ async fn keeps_only_the_most_recently_viewed_details_over_the_cap(db: PgPool) {
     for film in [4, 10_003, 10_004, 10_010] {
         assert!(has_details(&db, film).await, "film {film}");
     }
+}
+
+/// Profile's yearly statistics (FR-08.8) and the end of a Movie Night read the runtime and the
+/// directors of films whose page nobody may have opened for months.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn summaries_keep_the_runtime_and_the_directors(db: PgPool) {
+    film(&db, 1, false, 31, &[10]).await;
+    sqlx::raw_sql(
+        "UPDATE catalog.film_details
+             SET runtime_minutes = 95, overview = 'Özet', backdrop_path = '/b.jpg';
+         INSERT INTO catalog.people (id, name) VALUES (20, 'Yönetmen'), (21, 'Görüntü yönetmeni');
+         INSERT INTO catalog.credits (id, film_id, person_id, kind, department, job) VALUES
+             ('director', 1, 20, 'crew', 'Directing', 'Director'),
+             ('camera', 1, 21, 'crew', 'Camera', 'Director of Photography');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let report = evict_unviewed_details(&db).await.unwrap();
+
+    assert_eq!((report.details, report.people), (1, 2));
+    let summaries = CatalogService::new(db.clone())
+        .summaries(&[FilmId(1)])
+        .await
+        .unwrap();
+    let summary = &summaries[&FilmId(1)];
+    assert_eq!(summary.runtime_minutes, Some(95));
+    let directors: Vec<_> = summary.directors.iter().map(|d| d.id).collect();
+    assert_eq!(directors, [PersonId(20)]);
+
+    assert!(!person_exists(&db, 10).await && !person_exists(&db, 21).await);
+    let (overview, backdrop): (String, Option<String>) = sqlx::query_as(
+        "SELECT overview, backdrop_path FROM catalog.film_details WHERE film_id = 1",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!((overview.as_str(), backdrop), ("", None));
 }
