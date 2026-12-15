@@ -362,7 +362,76 @@ Operations return `Result<T, AppError>`; the diagram shows `T`. A user is verifi
 
 <!-- Owner: Taha Çali -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class Hub {
+        -state: Arc~Mutex~State~~
+        +new() Hub$
+        +connect(user: UserId, session: SessionId) Connection
+        +subscribe(connection: ConnectionId, room: RoomId)
+        +join_room(user: UserId, room: RoomId)
+        +leave_room(user: UserId, room: RoomId)
+        +publish(topic: Topic, envelope: Envelope) usize
+        +publish_except(topic: Topic, envelope: Envelope, skip: UserId[]) usize
+        +disconnect_user(user: UserId) usize
+        +disconnect_sessions(sessions: SessionId[]) usize
+        +handle_event(event: DomainEvent)
+        +drop_all() usize
+    }
+    class State {
+        -buffer: usize
+        -connections: HashMap~ConnectionId, Entry~
+        -by_user: HashMap~UserId, HashSet~ConnectionId~~
+        -by_room: HashMap~RoomId, HashSet~ConnectionId~~
+    }
+    class Entry {
+        -user: UserId
+        -session: SessionId
+        -rooms: HashSet~RoomId~
+        -sender: Sender~Outgoing~
+    }
+    class Connection {
+        -id: ConnectionId
+        -receiver: Receiver~Outgoing~
+        +recv() Option~Outgoing~
+        +activate()
+        +is_closed() bool
+    }
+    class Topic {
+        <<enumeration>>
+        User(UserId)
+        Room(RoomId)
+    }
+    class Envelope {
+        +kind: String
+        +data: Value
+    }
+    class Outgoing {
+        <<enumeration>>
+        Frame(Envelope)
+        Close(CloseReason)
+    }
+    class CloseReason {
+        <<enumeration>>
+        Suspended
+        SessionEnded
+        Replaced
+    }
+    class ChatService
+    class NotificationService
+    Hub "1" *-- "1" State
+    State "1" *-- "0..*" Entry : one per connection
+    Hub ..> Connection : creates
+    Connection --> Hub : unregisters when dropped
+    Entry ..> Outgoing : queues up to 256
+    Outgoing --> Envelope
+    Outgoing --> CloseReason
+    Hub ..> Topic
+    ChatService --> Hub : room frames
+    NotificationService --> Hub : user frames
+```
+
+The hub decides who receives a frame and never touches a socket. A client gets a single-use ticket (`POST /api/auth/ws-ticket`, 30 s) and opens `GET /ws?ticket=…`; the API host redeems it with identity, calls `connect`, lets chat `subscribe_rooms`, and pumps each `Outgoing` into the socket as JSON `{"type", "data"}`. `Topic::User` reaches every device of a user (notifications); `Topic::Room`, every connection subscribed to a room (chat, Movie Night updates). `publish` never waits: a connection with 256 frames waiting is dropped (close `1013`), and the client reloads over REST, since every area stores before it publishes. A sixth connection closes the user's oldest (`4008`, NFR-42). `handle_event` closes connections on `UserSuspended` (`4003`) and `SessionsRevoked` (`4001`).
 
 #### 3.1.9 CMP-09 — Profile
 
@@ -469,13 +538,210 @@ Operations return `Result<T, AppError>`; the diagram shows `T`. Ratings belong t
 
 <!-- Owner: Taha Çali -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class NotificationService {
+        -db: PgPool
+        -identity: IdentityService
+        -verification: VerificationService
+        -hub: Hub
+        -release_watchers: Option~ReleaseWatchers~
+        +handle_event(event: DomainEvent)
+        +list(actor: Actor, page: u32) NotificationPage
+        +list_unread(actor: Actor, page: u32) NotificationPage
+        +unread(actor: Actor) UnreadCount
+        +mark_read(actor: Actor, id: Uuid)
+        +mark_all_read(actor: Actor)
+        +delete_older_than(now: OffsetDateTime) u64
+        -notify(notice: Notice)
+        -hidden(user: UserId) Vec~Uuid~
+    }
+    class Notice {
+        -recipient: UserId
+        -kind: NotificationKind
+        -actor: Option~UserId~
+        -target_kind: str
+        -target_id: Uuid
+        -room: Option~Uuid~
+        -event_key: String
+    }
+    class NotificationKind {
+        <<enumeration>>
+        MatchRequested
+        MatchApproved
+        DirectMessage
+        RoomModerator
+        RemovedFromRoom
+        SpoilerMarked
+        ContentRemoved
+        NightCreated
+        VoteReminder
+        EventReminder
+        VerificationApproved
+        ReleaseReminder
+        … 22 kinds
+    }
+    class NotificationView {
+        +id: Uuid
+        +kind: NotificationKind
+        +text: String
+        +actor: Option~NotificationUser~
+        +target_kind: String
+        +target_id: Uuid
+        +film: Option~i64~
+        +room: Option~Uuid~
+        +count: i32
+        +read: bool
+        +time: OffsetDateTime
+    }
+    class NotificationPage {
+        +items: Vec~NotificationView~
+        +page: u32
+        +has_more: bool
+        +unread: i64
+    }
+    class NotificationFrame {
+        +notification: NotificationView
+        +unread: i64
+    }
+    class ReleaseWatchers {
+        <<trait>>
+        +released(film: FilmId) Option~ReleasedFilm~
+    }
+    class WatchlistReleaseWatchers
+    class AccessPolicy
+    class Hub
+    NotificationService ..> Notice : one per recipient of an event
+    Notice --> NotificationKind
+    NotificationPage "1" *-- "0..20" NotificationView
+    NotificationFrame "1" *-- "1" NotificationView
+    NotificationService ..> NotificationPage : list
+    NotificationService ..> NotificationFrame : pushes
+    NotificationService --> ReleaseWatchers
+    WatchlistReleaseWatchers ..|> ReleaseWatchers
+    NotificationService --> AccessPolicy : blocks, suspensions
+    NotificationService --> Hub : notification.* frames
+```
+
+Notifications are created only from domain events: `handle_event` turns 15 event types into one `Notice` per recipient and ignores the rest. `notify` drops a notice whose actor is the recipient, is suspended, or is blocked with them (FR-12.5). One `INSERT … ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL` stores it, so a repeated event changes nothing (FR-12.6) and another private message only raises `count` (FR-12.7). The row then goes to `Topic::User` as `notification.created` or `notification.updated` with the new counter. Reading and deletions send `notification.read` and `notification.deleted`, so every device's bell stays in step (FR-12.9). Lists have 20 per page and hide blocked and suspended actors when read. The hourly job deletes notices untouched for 90 days (FR-12.8). Release-day reminders use the `ReleaseWatchers` port, which the API host implements with profile's watchlists and catalog's titles.
 
 #### 3.1.13 CMP-13 — Chat
 
 <!-- Owner: Taha Çali -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class ChatService {
+        ~db: PgPool
+        ~events: EventBus
+        -moderation: ModerationService
+        -hub: Hub
+        -identity: IdentityService
+        -recommender: RecommenderService
+        -limits: Limits
+        +create_room(actor: Actor, new: NewRoom) RoomId
+        +public_rooms(search: Option~str~, page: u32) Vec~PublicRoom~
+        +join_public_room(actor: Actor, room: RoomId) Membership
+        +join_with_code(actor: Actor, ip: IpAddr, code: str) Membership
+        +leave_room(actor: Actor, room: RoomId)
+        +my_rooms(actor: Actor) Vec~MyRoom~
+        +mark_read(actor: Actor, room: RoomId)
+        +create_invite(actor: Actor, room: RoomId) Invite
+        +set_room_role(actor: Actor, room: RoomId, target: UserId, role: RoomRole)
+        +remove_member(actor: Actor, room: RoomId, target: UserId)
+        +send(actor: Actor, room: RoomId, message: NewMessage) TimelineItem
+        +history(actor: Actor, room: RoomId, before: Option~MessageId~) Vec~TimelineItem~
+        +delete_message(actor: Actor, room: RoomId, message: MessageId)
+        +mark_spoiler(actor: Actor, room: RoomId, message: MessageId)
+        +open_conversation(actor: Actor, other: UserId) OpenedConversation
+        +subscribe_rooms(actor: Actor, connection: ConnectionId)
+        +ensure_member(user: UserId, room: RoomId) Membership
+        +post_card(author: UserId, room: RoomId, card: RoomCard) MessageId
+        +broadcast(room: RoomId, kind: str, data: Serialize)
+    }
+    class Membership {
+        +room: RoomId
+        +kind: RoomKind
+        +role: RoomRole
+    }
+    class RoomKind {
+        <<enumeration>>
+        Public
+        Private
+        Direct
+    }
+    class RoomRole {
+        <<enumeration>>
+        Owner
+        Moderator
+        Member
+        +can_moderate() bool
+    }
+    class MyRoom {
+        +id: RoomId
+        +kind: RoomKind
+        +name: Option~String~
+        +role: RoomRole
+        +members: i64
+        +unread: i64
+    }
+    class TimelineItem {
+        +id: MessageId
+        +room: RoomId
+        +author: Option~UserId~
+        +content: ItemContent
+        +removed: bool
+    }
+    class ItemContent {
+        <<enumeration>>
+        Text(body, spoiler: Option~Spoiler~, marked: bool)
+        Deleted
+        Card(card: RoomCard)
+    }
+    class NewMessage {
+        +text: String
+        +spoiler: Option~Spoiler~
+    }
+    class Spoiler {
+        +film: Option~FilmId~
+    }
+    class ContentSource {
+        <<trait>>
+        +snapshot(viewer: Actor, id: Uuid) ContentSnapshot
+        +remove(id: Uuid)
+    }
+    class AccountDeletionStep {
+        <<trait>>
+        +before_delete(conn: PgConnection, user: UserId) AfterCommit
+    }
+    class StatsSource {
+        <<trait>>
+        +counts() Vec~PlatformCount, u64~
+    }
+    class MessageSource
+    class RoomSource
+    class AccountDeletion
+    class ChatCounts
+    class RoomAccess {
+        +ensure_member(user: UserId, room: RoomId) Membership
+        +broadcast(room: RoomId, kind: str, data: Serialize)
+    }
+    ChatService ..> Membership
+    Membership --> RoomKind
+    Membership --> RoomRole
+    ChatService ..> MyRoom : room list with unread
+    ChatService ..> TimelineItem : history, send
+    TimelineItem "1" *-- "1" ItemContent
+    ItemContent ..> Spoiler
+    NewMessage "1" o-- "0..1" Spoiler
+    MessageSource ..|> ContentSource
+    RoomSource ..|> ContentSource
+    AccountDeletion ..|> AccountDeletionStep
+    ChatCounts ..|> StatsSource
+    RoomAccess ..> ChatService : built from
+```
+
+Operations return `Result<T, AppError>`; the diagram shows `T`. A room is public, private or a private conversation (`Direct`), with up to 100 members. `ensure_member` checks membership in the database on every call, so a removed user loses access at once; for a non-member a room is `NotFound`. `send` checks the limit (30 messages a minute), the membership and the length (1 to 2,000 characters), asks moderation's `screen`, stores the message, publishes `MessageSent`, and pushes `chat.message` to the room, skipping members blocked with the author (FR-11.13). Moderation reaches messages and rooms through `MessageSource` and `RoomSource`; identity reaches chat for account deletion and platform counts. Screenings posts its cards with `post_card` and checks members with `RoomAccess`, which holds only the pool and the hub, so no reference cycle forms. `my_rooms` counts unread messages from `read_marks` (FR-11.14).
 
 #### 3.1.14 CMP-14 — Screenings
 
@@ -796,13 +1062,127 @@ A film's group score is the participants' mean predicted rating; a film anyone i
 
 <!-- Owner: Taha Çali -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-11.1 |
+| **Use case name** | Chat in a room |
+| **Related Project Plan task(s)** | T-11 / WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
+| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15; FR-11.18 (Could) is optional and not part of this design |
+| **Actor(s)** | UT-02 — Registered user (member) |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation, CMP-08 Realtime |
+| **Pre-condition(s)** | The user is logged in and a member of the room; their client has an open `/ws` connection subscribed to the room. |
+| **Post-condition(s)** | The message is stored, and every member online sees it, except members blocked with the author. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Member
+    participant UI as Client (W-CHAT-07, M-CHAT-10)
+    participant H as API host: chat router
+    participant C as ChatService
+    participant P as AccessPolicy
+    participant M as ModerationService
+    participant DB as chat.messages
+    participant R as Hub
+    participant O as Other members' clients
+
+    U->>UI: open the room
+    UI->>H: GET /api/rooms/{room}/messages
+    H->>C: history(actor, room, None)
+    C->>C: ensure_member(user, room)
+    C->>P: blocked_with(user), suspended_now()
+    C->>DB: 50 newest items, without hidden authors
+    C-->>UI: 200 MessageView[]
+    UI->>H: POST /api/rooms/{room}/read
+    H->>C: mark_read(actor, room)
+    U->>UI: write a message, optionally tag a spoiler (A1)
+    UI->>H: POST /api/rooms/{room}/messages {text, spoiler}
+    H->>C: send(actor, room, NewMessage)
+    C->>C: limits.send.check, ensure_member, message_text
+    alt E1: over 30 messages a minute
+        C-->>UI: 429 rate_limited
+    else
+        C->>M: screen(author, ContentRef(Message, id), text)
+        alt E1: blocked by the content filter
+            M-->>C: Validation(reason)
+            C-->>UI: 422, nothing stored
+            UI-->>U: the reason
+        else allowed or flagged
+            C->>DB: insert_message(id, room, author, text, spoiler)
+            C->>C: events.publish(MessageSent)
+            C->>P: blocked_with(author)
+            C->>R: publish_except(Room(room), chat.message, blocked)
+            R-->>O: chat.message frame
+            C-->>UI: 201 MessageView
+        end
+    end
+```
+
+**Main success flow:** The client loads the 50 newest items, without authors blocked with the user or suspended, and pages back with `before`. Opening the room calls `mark_read`, which resets its unread counter (FR-11.14). `send` checks the limit, the membership and the length, and moderation's `screen` runs before anything is stored. Stored first and announced second, a lost frame never loses a message. The hub sends `chat.message` to the room's connections, except those of members blocked with the author (FR-11.13). Night and event cards join the same timeline through `post_card` (FR-11.15).
+
+**Alternative / exception flows:** A1: a spoiler tag, optionally with its film, stores the message veiled until "Show spoiler" (FR-11.11). E1: a 31st message in a minute answers `429` with `Retry-After`; a blocked text answers `422` with the reason, and nothing is stored or sent. A flagged text is stored and queued for moderators. A non-member, or a member removed meanwhile, gets `404`.
 
 #### 3.2.13 UC-12.1 — Receive a notification
 
 <!-- Owner: Taha Çali -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-12.1 |
+| **Use case name** | Receive a notification |
+| **Related Project Plan task(s)** | T-12 / WBS-12.1, WBS-12.2, WBS-12.3, WBS-16.6 |
+| **Related functional requirement(s)** | FR-12.1–FR-12.3, FR-12.5–FR-12.7, FR-12.9 |
+| **Actor(s)** | UT-02 — Registered user |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-12 Notification, CMP-05 Identity (`AccessPolicy`), CMP-08 Realtime; the area that publishes the event (e.g. CMP-11, CMP-13, CMP-14) |
+| **Pre-condition(s)** | An area stored an action that concerns the user and published its domain event (FR-12.1). |
+| **Post-condition(s)** | One unread notification exists for the event, and the user's open clients show it with the new counter. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Registered user
+    participant UI as Client (W-NOTIF-01/02, M-NOTIF-01)
+    participant H as API host: notification router
+    participant A as Area service (e.g. RecommenderService)
+    participant B as EventBus
+    participant N as NotificationService
+    participant P as AccessPolicy
+    participant DB as notification.notifications
+    participant R as Hub
+
+    A->>B: publish(DomainEvent) after storing its action
+    B-->>N: handle_event(event)
+    N->>N: one Notice per recipient (kind, actor, target, event_key)
+    N->>P: is_suspended(actor), is_blocked(actor, recipient)
+    alt E1: the actor is suspended, blocked either way, or the recipient
+        N-->>B: nothing stored
+    else
+        N->>DB: INSERT … ON CONFLICT (recipient_id, event_key) WHERE unread
+        alt the same event again
+            DB-->>N: no row, nothing sent
+        else new, or added to an unread message notice
+            DB-->>N: row (count)
+            N->>P: blocked_with(recipient), suspended_now()
+            N->>DB: unread(recipient, hidden)
+            N->>R: publish(User(recipient), notification.created / .updated)
+            alt the user is online
+                R-->>UI: {notification, unread}
+                UI-->>U: bell counter and list update
+            else A1: offline
+                U->>UI: later, open the app
+                UI->>H: GET /api/notifications/unread, GET /api/notifications?page=1
+                H->>N: unread(actor), list(actor, 1)
+                N-->>UI: 200 UnreadCount, NotificationPage (20)
+            end
+        end
+    end
+```
+
+**Main success flow:** The area stores its action and publishes the event; notification listens on its own subscription, so a slow listener cannot delay it. `handle_event` builds a `Notice` per recipient, keyed by the event. `notify` checks the actor, stores the row in one statement, counts the unread notifications and sends the frame to all the user's devices (FR-12.3, FR-12.9). Each carries a type, text, time, actor and target (FR-12.2).
+
+**Alternative / exception flows:** A1: nothing waits for an offline user; the bell and the list load the stored notifications on the next visit. A private message while that conversation's notice is unread raises its `count` (`notification.updated`, FR-12.7). E1: nothing is created from a suspended actor or across a block in either direction (FR-12.5). The same event twice finds the unread row with its key and changes nothing (FR-12.6).
 
 #### 3.2.14 UC-13.1 — Plan a Movie Night
 
