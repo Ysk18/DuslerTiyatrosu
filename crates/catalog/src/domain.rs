@@ -251,6 +251,11 @@ pub fn keeps_crew_credit(job: &str) -> bool {
 
 /// Longest search text, in characters after trimming.
 pub const SEARCH_MAX_CHARS: usize = 100;
+/// Searches of films and people that run at once; the API has 10 database connections for
+/// everything, so slow searches never take them all (SR-26; provisional number).
+pub const MAX_CONCURRENT_SEARCHES: usize = 3;
+/// How long a search waits for its turn before it is refused.
+pub const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Film cards per page of `GET /api/films`.
 pub const FILMS_PER_PAGE: i64 = 20;
 /// Last page of `GET /api/films`, so a search can never walk the whole catalogue.
@@ -383,18 +388,23 @@ pub fn parse_id(value: &str) -> Option<i64> {
     value.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-/// A `LIKE`/`ILIKE` pattern that finds `text` anywhere, with `\`, `%` and `_` taken literally.
-pub fn contains_pattern(text: &str) -> String {
-    let mut pattern = String::with_capacity(text.len() + 2);
-    pattern.push('%');
+/// The two `ILIKE` patterns of a search, either of which may match, with `\`, `%` and `_` in
+/// `text` taken literally. Text of three or more characters is found anywhere. Shorter text is in
+/// nearly every title and no trigram index helps, so "anywhere" would read the whole table
+/// (SR-26): one character matches a whole title or name, two the start of a word.
+pub fn search_patterns(text: &str) -> [String; 2] {
+    let mut literal = String::with_capacity(text.len());
     for c in text.chars() {
         if matches!(c, '\\' | '%' | '_') {
-            pattern.push('\\');
+            literal.push('\\');
         }
-        pattern.push(c);
+        literal.push(c);
     }
-    pattern.push('%');
-    pattern
+    match text.chars().count() {
+        0 | 1 => [literal.clone(), literal],
+        2 => [format!("{literal}%"), format!("% {literal}%")],
+        _ => [format!("%{literal}%"), format!("%{literal}%")],
+    }
 }
 
 /// The "Where to watch" country: an ISO 3166-1 code of two capital letters, [`DEFAULT_COUNTRY`]
@@ -902,9 +912,15 @@ mod tests {
     }
 
     #[test]
-    fn contains_pattern_escapes_like_wildcards() {
-        assert_eq!(contains_pattern("nolan"), "%nolan%");
-        assert_eq!(contains_pattern("50%_off\\"), "%50\\%\\_off\\\\%");
+    fn search_patterns_escape_like_wildcards_and_narrow_short_text() {
+        assert_eq!(search_patterns("nolan"), ["%nolan%", "%nolan%"]);
+        assert_eq!(
+            search_patterns("50%_off\\"),
+            ["%50\\%\\_off\\\\%", "%50\\%\\_off\\\\%"]
+        );
+        assert_eq!(search_patterns("up"), ["up%", "% up%"]);
+        assert_eq!(search_patterns("şu"), ["şu%", "% şu%"]);
+        assert_eq!(search_patterns("%"), ["\\%", "\\%"]);
     }
 
     #[test]
