@@ -292,3 +292,43 @@ test('an empty watchlist and no lists show their empty states', async () => {
   await user.click(screen.getByRole('tab', { name: 'Lists' }));
   expect(await screen.findByText('No lists yet')).toBeInTheDocument();
 });
+
+test('every film of a cinema opens its film page (UI-004)', async () => {
+  stubApi({
+    '/api/profiles/deniz': { username: 'deniz', favorites: [DUNE] },
+    '/api/profiles/deniz/shelves?page=1&sort=watched': {
+      films: [{ film: ARRIVAL, last_watched: '2026-11-01', rating: null }],
+      page: 1,
+      has_more: false,
+    },
+    '/api/profiles/deniz/diary?page=1': {
+      entries: [
+        {
+          id: 'e1',
+          film: ARRIVAL,
+          watched_on: '2026-11-02',
+          rating: null,
+          rewatch: false,
+          review: null,
+        },
+      ],
+      page: 1,
+      has_more: false,
+    },
+    '/api/profiles/deniz/watchlist?page=1': { films: [ARRIVAL], page: 1, has_more: false },
+  });
+  const user = userEvent.setup();
+  open('/u/deniz');
+
+  const favorites = await screen.findByRole('region', { name: 'Now showing · Favorites' });
+  expect(within(favorites).getByRole('link', { name: /^Dune/ })).toHaveAttribute(
+    'href',
+    '/film/438631',
+  );
+  for (const tab of ['Watched', 'Diary', 'Watchlist']) {
+    await user.click(screen.getByRole('tab', { name: tab }));
+    const panel = screen.getByRole('tabpanel');
+    const link = await within(panel).findByRole('link', { name: /^Arrival/ });
+    expect(link, tab).toHaveAttribute('href', '/film/329865');
+  }
+});

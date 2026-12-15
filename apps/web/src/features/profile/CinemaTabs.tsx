@@ -8,6 +8,7 @@ import { DeleteEntryDialog, EntryDialog, ReviewDialog } from './OwnerDialogs.tsx
 import {
   EmptyState,
   FilmCaption,
+  FilmLink,
   LoadMore,
   LoadState,
   Poster,
@@ -95,8 +96,10 @@ export function ShelvesTab({ username, own }: TabProps) {
               <PosterGrid>
                 {items.map((item) => (
                   <li key={item.film.id}>
-                    <Poster film={item.film} />
-                    <FilmCaption film={item.film} />
+                    <FilmLink film={item.film}>
+                      <Poster film={item.film} />
+                      <FilmCaption film={item.film} />
+                    </FilmLink>
                     {item.rating != null && <Stars rating={item.rating} />}
                   </li>
                 ))}
@@ -246,17 +249,21 @@ function DiaryEntries({
               {items.map((entry) => (
                 <li key={entry.id} className="flex gap-4 py-4">
                   <div className="w-16 shrink-0">
-                    <Poster film={entry.film} />
+                    <FilmLink film={entry.film} decorative>
+                      <Poster film={entry.film} />
+                    </FilmLink>
                   </div>
                   <div className="min-w-0 space-y-1">
                     <p className="font-semibold">
-                      {entry.film.title}
-                      {entry.film.release_year != null && (
-                        <span className="font-normal text-neutral-400">
-                          {' '}
-                          · {entry.film.release_year}
-                        </span>
-                      )}
+                      <FilmLink film={entry.film}>
+                        {entry.film.title}
+                        {entry.film.release_year != null && (
+                          <span className="font-normal text-neutral-400">
+                            {' '}
+                            · {entry.film.release_year}
+                          </span>
+                        )}
+                      </FilmLink>
                     </p>
                     <p className="flex flex-wrap items-center gap-3 text-sm text-neutral-400">
                       <time dateTime={entry.watched_on}>{watchDate(entry.watched_on)}</time>
@@ -359,8 +366,10 @@ export function WatchlistTab({ username, own, changed }: TabProps) {
             <PosterGrid>
               {items.map((film) => (
                 <li key={film.id}>
-                  <Poster film={film} />
-                  <FilmCaption film={film} />
+                  <FilmLink film={film}>
+                    <Poster film={film} />
+                    <FilmCaption film={film} />
+                  </FilmLink>
                   {own && (
                     <button
                       type="button"
