@@ -1113,6 +1113,88 @@ async fn mark_all_as_read_sets_the_counter_to_zero_for_that_user_only(db: PgPool
     assert_eq!(h.unread(&bob).await, 3);
 }
 
+// Reading a conversation (BG-CHAT-14, UI-091)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reading_a_conversation_marks_its_message_notice_read(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+    h.message(conversation, &bob, &ada).await;
+    h.message(conversation, &bob, &ada).await;
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    let notice = h.list(&ada).await[1].id;
+    let (mut laptop, mut bobs) = (h.connect(&ada), h.connect(&bob));
+
+    h.notifications
+        .mark_conversation_read(&ada, conversation)
+        .await
+        .unwrap();
+
+    assert_eq!(h.unread(&ada).await, 1);
+    assert!(h.list(&ada).await[1].read);
+    let received = frames(&mut laptop);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.read");
+    assert_eq!(received[0].data, json!({ "id": notice, "unread": 1 }));
+    assert!(frames(&mut bobs).is_empty());
+}
+
+/// Only the reader's own message notice of that conversation: not another conversation's, not
+/// the other person's, not another kind of notice with the same room.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reading_marks_only_that_conversations_notice(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let (with_bob, with_cem) = (room(), room());
+    h.message(with_bob, &bob, &ada).await;
+    h.message(with_bob, &ada, &bob).await;
+    h.message(with_cem, &cem, &ada).await;
+    h.notice("night_created", with_bob, Uuid::now_v7(), &[&ada])
+        .await;
+
+    h.notifications
+        .mark_conversation_read(&ada, with_bob)
+        .await
+        .unwrap();
+
+    let unread = h.notifications.list_unread(&ada, 1).await.unwrap();
+    assert_eq!(
+        kinds(&unread.items),
+        vec![
+            NotificationKind::NightCreated,
+            NotificationKind::DirectMessage
+        ]
+    );
+    assert_eq!(unread.items[1].room, Some(with_cem.0));
+    assert_eq!(h.unread(&bob).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn nothing_to_mark_is_fine(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+    h.message(conversation, &bob, &ada).await;
+    h.notifications.mark_all_read(&ada).await.unwrap();
+    let mut laptop = h.connect(&ada);
+
+    for room in [conversation, room()] {
+        h.notifications
+            .mark_conversation_read(&ada, room)
+            .await
+            .unwrap();
+    }
+
+    assert_eq!(h.unread(&ada).await, 0);
+    assert!(frames(&mut laptop).is_empty());
+}
+
 // Live delivery (FR-12.3)
 
 #[sqlx::test(migrations = "../../db/migrations")]
