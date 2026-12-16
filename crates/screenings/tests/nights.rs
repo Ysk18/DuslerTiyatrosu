@@ -747,3 +747,51 @@ async fn a_blocked_user_is_hidden_from_participants_and_added_by(db: PgPool) {
         (None, None)
     );
 }
+
+// BG-SCR-03: who finished voting (UI-024, UI-077, W-NIGHT-04, M-NIGHT-03)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_night_marks_who_finished_voting(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, false)
+        .await
+        .unwrap();
+
+    let seen = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(seen.finished_voter_ids, vec![r.bob.id]);
+    assert_eq!(seen.finished_voters, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_participants_mark_is_hidden_but_counted(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.cem, night.id, MATRIX, false)
+        .await
+        .unwrap();
+
+    // Ada blocks Bob (A2): his mark is left out, Cem's stays, the count keeps both.
+    identity::testing::block(&r.world.db, r.ada.id, r.bob.id).await;
+    let seen = r.seen_by(&r.ada, night.id).await;
+    assert_eq!(seen.finished_voter_ids, vec![r.cem.id]);
+    assert_eq!(seen.finished_voters, 2);
+}
