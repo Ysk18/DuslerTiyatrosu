@@ -14,9 +14,12 @@
 use kernel::{MessageId, RoomId, UserId};
 use serde::Serialize;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::People;
-use crate::domain::{ChatUser, ItemContent, RoomCard, RoomCardSchema, Spoiler, TimelineItem};
+use crate::domain::{
+    self, ChatUser, ItemContent, Reply, RoomCard, RoomCardSchema, Spoiler, TimelineItem,
+};
 
 /// One item of the room timeline (FR-11.9, FR-11.15), and the data of the `chat.message` frame.
 /// `kind` says which fields are there: `body` (and maybe `spoiler` and `spoiler_marked`) for
@@ -56,10 +59,6 @@ pub(crate) struct MessageView {
 
 /// The message a reply quotes, as the reader may see it now (BG-CHAT-11).
 #[derive(Serialize, ToSchema)]
-#[allow(
-    dead_code,
-    reason = "contract placeholder: built once replies land (BG-CHAT-11)"
-)]
 pub(crate) struct ReplyView {
     #[schema(value_type = uuid::Uuid)]
     id: MessageId,
@@ -77,10 +76,6 @@ pub(crate) struct ReplyView {
 /// How a quoted message reads.
 #[derive(Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
-#[allow(
-    dead_code,
-    reason = "contract placeholder: built once replies land (BG-CHAT-11)"
-)]
 pub(crate) enum ReplyState {
     Text,
     /// Deleted by its author or a room moderator: "Message deleted".
@@ -90,8 +85,41 @@ pub(crate) enum ReplyState {
     Unavailable,
 }
 
+impl ReplyView {
+    /// `hidden`: the authors the reader does not see. Only a quote in the state `text` carries
+    /// anything of the message.
+    fn new(reply: Reply, people: &People, hidden: &[Uuid]) -> Self {
+        let hidden_author = reply
+            .author
+            .is_some_and(|author| hidden.contains(&author.0));
+        let state = if reply.removed || hidden_author {
+            ReplyState::Unavailable
+        } else if reply.deleted {
+            ReplyState::Deleted
+        } else {
+            ReplyState::Text
+        };
+        let shown = matches!(state, ReplyState::Text);
+        Self {
+            id: reply.id,
+            state,
+            author: reply
+                .author
+                .filter(|_| shown)
+                .and_then(|author| people.get(author)),
+            preview: reply
+                .body
+                .filter(|_| shown && !reply.spoiler)
+                .map(|body| domain::preview(&body)),
+            spoiler: shown && reply.spoiler,
+        }
+    }
+}
+
 impl MessageView {
-    pub(crate) fn new(item: TimelineItem, people: &People) -> Self {
+    /// `item` as one reader sees it: `people` names its users for them and `hidden` are the authors
+    /// they do not see (`ChatService::hidden_authors`), whose words a quote must not repeat.
+    pub(crate) fn new(item: TimelineItem, people: &People, hidden: &[Uuid]) -> Self {
         let (kind, body, spoiler, marked, card) = match item.content {
             ItemContent::Text {
                 body,
@@ -115,8 +143,9 @@ impl MessageView {
             spoiler_marked: marked,
             card,
             removed: item.removed,
-            // Contract placeholder (BG-CHAT-11): the quote comes with the logic.
-            reply_to: None,
+            reply_to: item
+                .reply
+                .map(|reply| ReplyView::new(reply, people, hidden)),
         }
     }
 }

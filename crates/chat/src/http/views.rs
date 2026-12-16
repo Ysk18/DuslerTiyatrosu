@@ -78,7 +78,15 @@ pub(crate) struct LastMessageView {
 impl LastMessageView {
     fn new(item: TimelineItem, people: &People) -> Self {
         let preview = item.content.preview();
-        let item = MessageView::new(item, people);
+        // The row shows no quote, so there are no hidden authors to keep out of it.
+        let item = MessageView::new(
+            TimelineItem {
+                reply: None,
+                ..item
+            },
+            people,
+            &[],
+        );
         Self {
             id: item.id,
             author: item.author,

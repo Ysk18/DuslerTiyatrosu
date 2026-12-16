@@ -330,6 +330,14 @@ pub struct TimelineItem {
     pub removed: bool,
 }
 
+impl TimelineItem {
+    /// Everyone an answer names for this item: its author and the author it quotes.
+    pub(crate) fn people(&self) -> impl Iterator<Item = UserId> + use<> {
+        let quoted = self.reply.as_ref().and_then(|reply| reply.author);
+        self.author.into_iter().chain(quoted)
+    }
+}
+
 /// The message a reply quotes, as stored. Nothing is hidden here: what a reader may see of it is
 /// decided when the answer is built (`ReplyView`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

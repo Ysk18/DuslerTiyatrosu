@@ -22,43 +22,32 @@ pub struct ItemRow {
     pub removed: bool,
     /// A room moderator marked it as a spoiler (FR-11.17).
     pub marked: bool,
+    /// The message it answers (BG-CHAT-11); the other `quoted_` columns mean nothing without it.
+    pub quoted_id: Option<Uuid>,
+    pub quoted_author: Option<Uuid>,
+    pub quoted_body: Option<String>,
+    pub quoted_spoiler: bool,
+    pub quoted_deleted: bool,
+    pub quoted_removed: bool,
 }
 
-/// The columns of an [`ItemRow`] read from `chat.messages` under the alias `$m`, as a literal so
-/// that queries stay `&'static str`.
-macro_rules! item_columns {
-    ($m:literal) => {
-        concat!(
-            $m,
-            ".id, ",
-            $m,
-            ".room_id, ",
-            "COALESCE(",
-            $m,
-            ".author_id, ",
-            $m,
-            ".card_author_id) AS author_id, ",
-            "chat.rfc3339(",
-            $m,
-            ".created_at) AS created_at, ",
-            $m,
-            ".body, ",
-            $m,
-            ".spoiler, ",
-            $m,
-            ".spoiler_film_id, ",
-            $m,
-            ".card_kind, ",
-            $m,
-            ".card_id, ",
-            $m,
-            ".deleted_at IS NOT NULL AS deleted, ",
-            $m,
-            ".removed_at IS NOT NULL AS removed, ",
-            "EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = ",
-            $m,
-            ".id) AS marked"
-        )
+/// `SELECT` of [`ItemRow`]s: `chat.messages m` with the message `q` it quotes. A literal, so that
+/// queries stay `&'static str`; append the `WHERE`.
+macro_rules! select_items {
+    () => {
+        "SELECT m.id, m.room_id, COALESCE(m.author_id, m.card_author_id) AS author_id,
+                chat.rfc3339(m.created_at) AS created_at, m.body, m.spoiler, m.spoiler_film_id,
+                m.card_kind, m.card_id, m.deleted_at IS NOT NULL AS deleted,
+                m.removed_at IS NOT NULL AS removed,
+                EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = m.id) AS marked,
+                q.id AS quoted_id, q.author_id AS quoted_author, q.body AS quoted_body,
+                COALESCE(q.spoiler, false)
+                  OR EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = q.id)
+                  AS quoted_spoiler,
+                q.deleted_at IS NOT NULL AS quoted_deleted,
+                q.removed_at IS NOT NULL AS quoted_removed
+           FROM chat.messages m
+           LEFT JOIN chat.messages q ON q.id = m.reply_to"
     };
 }
 
@@ -69,11 +58,13 @@ pub async fn insert_message(
     author: Uuid,
     body: &str,
     spoiler_film: Option<(bool, Option<i64>)>,
+    reply_to: Option<Uuid>,
 ) -> sqlx::Result<()> {
     let (spoiler, film) = spoiler_film.unwrap_or((false, None));
     sqlx::query(
-        "INSERT INTO chat.messages (id, room_id, author_id, body, spoiler, spoiler_film_id)
-         VALUES ($1, $2, $3, $4, $5, $6)",
+        "INSERT INTO chat.messages
+                (id, room_id, author_id, body, spoiler, spoiler_film_id, reply_to)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
     )
     .bind(id)
     .bind(room)
@@ -81,6 +72,7 @@ pub async fn insert_message(
     .bind(body)
     .bind(spoiler)
     .bind(film)
+    .bind(reply_to)
     .execute(db)
     .await?;
     Ok(())
@@ -120,26 +112,18 @@ pub async fn insert_card(
 }
 
 pub async fn item(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ItemRow>> {
-    sqlx::query_as(concat!(
-        "SELECT ",
-        item_columns!("m"),
-        " FROM chat.messages m WHERE m.id = $1"
-    ))
-    .bind(id)
-    .fetch_optional(db)
-    .await
+    sqlx::query_as(concat!(select_items!(), " WHERE m.id = $1"))
+        .bind(id)
+        .fetch_optional(db)
+        .await
 }
 
 /// The timeline items `ids`, in no particular order; unknown ids are missing.
 pub async fn items(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<ItemRow>> {
-    sqlx::query_as(concat!(
-        "SELECT ",
-        item_columns!("m"),
-        " FROM chat.messages m WHERE m.id = ANY($1)"
-    ))
-    .bind(ids)
-    .fetch_all(db)
-    .await
+    sqlx::query_as(concat!(select_items!(), " WHERE m.id = ANY($1)"))
+        .bind(ids)
+        .fetch_all(db)
+        .await
 }
 
 /// One history page of `room`: up to `limit` items before the item `before`, newest first.
@@ -153,10 +137,8 @@ pub async fn history(
     limit: i64,
 ) -> sqlx::Result<Vec<ItemRow>> {
     sqlx::query_as(concat!(
-        "SELECT ",
-        item_columns!("m"),
-        " FROM chat.messages m
-          WHERE m.room_id = $1
+        select_items!(),
+        " WHERE m.room_id = $1
             AND ($3 OR m.removed_at IS NULL)
             AND (m.author_id IS NULL OR m.author_id <> ALL($5))
             AND ($2::uuid IS NULL
