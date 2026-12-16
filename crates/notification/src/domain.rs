@@ -144,101 +144,174 @@ pub const CONTENT_KINDS: [&str; 7] = [
     "film_event",
 ];
 
-/// Contract placeholder (BG-SOC-07): one plain run until the parts land.
+/// The short text of a notification in runs (FR-12.2), written when it is read (design B3).
+/// `actor` is the current username of the user who caused it; `subject` is the stored name of
+/// what it is about (BG-SOC-07), `None` for old rows and failed lookups, which read with a
+/// generic text. The wording follows `design/copy.md` (NOTIFICATIONS); the strong run is the key
+/// part.
 pub fn parts(
     kind: NotificationKind,
     actor: Option<&str>,
     count: i32,
     target_kind: &str,
     detail: Option<&str>,
-    _subject: Option<&str>,
+    subject: Option<&str>,
 ) -> Vec<NotificationTextPart> {
-    vec![NotificationTextPart {
-        text: generic(kind, actor, count, target_kind, detail),
-        strong: false,
-    }]
-}
-
-/// The text of a notice: its parts joined.
-pub fn joined(parts: &[NotificationTextPart]) -> String {
-    parts.iter().map(|part| part.text.as_str()).collect()
-}
-
-/// The short text of a notification (FR-12.2), written when it is read (design B3). `actor` is
-/// the current username of the user who caused it. The wording follows the hand-off's
-/// `design/copy.md` (NOTIFICATIONS, #56), except where it names a room, night or event: the
-/// events carry no names (design §3).
-fn generic(
-    kind: NotificationKind,
-    actor: Option<&str>,
-    count: i32,
-    target_kind: &str,
-    detail: Option<&str>,
-) -> String {
     let actor = actor.unwrap_or("Someone");
+    let subject = subject.filter(|subject| !subject.is_empty());
+    let detail = detail.filter(|detail| !detail.is_empty());
     match kind {
-        NotificationKind::MatchRequested => format!("Match request from {actor}"),
-        NotificationKind::MatchApproved => format!("{actor} accepted your match request"),
-        NotificationKind::DirectMessage if count > 1 => {
-            format!("{count} new messages from {actor}")
+        NotificationKind::MatchRequested => vec![plain("Match request from "), strong(actor)],
+        NotificationKind::MatchApproved => {
+            vec![strong(actor), plain(" accepted your match request")]
         }
-        NotificationKind::DirectMessage => format!("New message from {actor}"),
-        NotificationKind::RoomModerator => "You are now a moderator of a room".into(),
-        NotificationKind::RoomOwner => "You're now the owner of a room".into(),
-        NotificationKind::RemovedFromRoom => "You were removed from a room".into(),
-        NotificationKind::ContentRemoved => {
-            let what = match target_kind {
-                "user" => "profile".to_owned(),
-                other => other.replace('_', " "),
+        NotificationKind::DirectMessage => {
+            let messages = match count {
+                ..=1 => "New message".to_owned(),
+                _ => format!("{count} new messages"),
             };
-            match detail {
-                Some(reason) if !reason.is_empty() => {
-                    format!(
-                        "Your {what} was removed because it broke the community rules. {reason}"
-                    )
-                }
-                _ => format!("Your {what} was removed because it broke the community rules."),
-            }
+            vec![strong(messages), plain(format!(" from {actor}"))]
         }
-        NotificationKind::NightCreated => "A new Movie Night was planned in your room".into(),
-        NotificationKind::VoteReminder => "Voting for the Movie Night closes in an hour".into(),
-        NotificationKind::NightDecided => "The film for the Movie Night was chosen".into(),
-        NotificationKind::NightPickNeeded => "Pick the film for your Movie Night".into(),
-        NotificationKind::NightLive => "The Movie Night is starting".into(),
-        NotificationKind::NightChanged => "A Movie Night you joined was changed".into(),
-        NotificationKind::NightCancelled => "A Movie Night you joined was cancelled".into(),
-        NotificationKind::EventChanged => "A Film Event you are going to was changed".into(),
-        NotificationKind::EventCancelled => "A Film Event you are going to was cancelled".into(),
-        NotificationKind::EventReminder => {
-            "A Film Event you are going to starts in 24 hours".into()
+        NotificationKind::RoomModerator => vec![
+            strong("You're now a room moderator"),
+            plain(format!(" in {}", subject.unwrap_or("a room"))),
+        ],
+        NotificationKind::RoomOwner => vec![
+            strong("You're now the owner"),
+            plain(format!(" of {}", subject.unwrap_or("a room"))),
+        ],
+        NotificationKind::RemovedFromRoom => vec![
+            strong("You were removed"),
+            plain(format!(" from {}", subject.unwrap_or("a room"))),
+        ],
+        // The room moderator is not named (FR-11.17).
+        NotificationKind::SpoilerMarked => {
+            let mut parts = vec![strong("A room moderator marked your message as a spoiler")];
+            parts.extend(subject.map(|room| plain(format!(" in {room}"))));
+            parts
         }
-        NotificationKind::VerificationApproved => "Your application was approved".into(),
+        NotificationKind::ContentRemoved => {
+            let reason = detail.map(|reason| format!(" {reason}"));
+            vec![
+                strong(format!(
+                    "Your {} was removed",
+                    removed(target_kind, subject)
+                )),
+                plain(format!(
+                    " because it broke the community rules.{}",
+                    reason.unwrap_or_default()
+                )),
+            ]
+        }
+        NotificationKind::NightCreated => vec![
+            strong("New Movie Night"),
+            plain(format!(" in {}", subject.unwrap_or("your room"))),
+        ],
+        NotificationKind::VoteReminder => {
+            let mut parts = vec![strong("Voting closes in 1 hour")];
+            parts.extend(subject.map(|night| plain(format!(": {night}"))));
+            parts
+        }
+        NotificationKind::NightDecided => match subject {
+            Some(film) => vec![strong(film), plain(" won the vote")],
+            None => vec![strong("The film for the Movie Night was chosen")],
+        },
+        NotificationKind::NightPickNeeded => vec![
+            strong("Pick the film"),
+            plain(format!(" for {}", subject.unwrap_or("your Movie Night"))),
+        ],
+        NotificationKind::NightLive => {
+            labelled("Starting now:", subject, "The Movie Night is starting")
+        }
+        NotificationKind::NightChanged => labelled(
+            "Time changed:",
+            subject,
+            "A Movie Night you joined was changed",
+        ),
+        NotificationKind::NightCancelled => labelled(
+            "Cancelled:",
+            subject,
+            "A Movie Night you joined was cancelled",
+        ),
+        NotificationKind::EventChanged => labelled(
+            "Changed:",
+            subject,
+            "A Film Event you are going to was changed",
+        ),
+        NotificationKind::EventCancelled => labelled(
+            "Cancelled:",
+            subject,
+            "A Film Event you are going to was cancelled",
+        ),
+        NotificationKind::EventReminder => labelled(
+            "Tomorrow:",
+            subject,
+            "A Film Event you are going to starts in 24 hours",
+        ),
+        // The title is the detail (FR-06.7).
+        NotificationKind::ReleaseReminder => labelled(
+            "Today in cinemas:",
+            detail,
+            "A film on your watchlist is in cinemas today",
+        ),
+        NotificationKind::VerificationApproved => vec![strong("Your application was approved")],
         NotificationKind::VerificationRejected => {
             with_reason("Your application was not approved", detail)
         }
         NotificationKind::VerificationRevoked => with_reason("Your blue tick was removed", detail),
-        // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows: "Today in cinemas: {film}".
-        NotificationKind::ReleaseReminder => match detail {
-            Some(title) if !title.is_empty() => format!("Today in cinemas: {title}"),
-            _ => "A film on your watchlist is in cinemas today".into(),
-        },
-        // design/copy.md, M-NOTIF-01 / W-NOTIF-02 rows; no actor and no decision (D7).
-        NotificationKind::ReportReviewed => {
-            "Your report was reviewed. Thanks for helping keep Solaris kind.".into()
-        }
-        // The room moderator is not named (FR-11.17).
-        NotificationKind::SpoilerMarked => {
-            "A room moderator marked your message as a spoiler".into()
-        }
+        // No actor and no decision (D7).
+        NotificationKind::ReportReviewed => vec![
+            strong("Your report was reviewed."),
+            plain(" Thanks for helping keep Solaris kind."),
+        ],
+    }
+}
+
+/// The whole text of a notice: its parts joined.
+pub fn joined(parts: &[NotificationTextPart]) -> String {
+    parts.iter().map(|part| part.text.as_str()).collect()
+}
+
+fn strong(text: impl Into<String>) -> NotificationTextPart {
+    NotificationTextPart {
+        text: text.into(),
+        strong: true,
+    }
+}
+
+fn plain(text: impl Into<String>) -> NotificationTextPart {
+    NotificationTextPart {
+        text: text.into(),
+        strong: false,
+    }
+}
+
+/// `**label** name`, or the generic text as the key part without a name.
+fn labelled(label: &str, name: Option<&str>, generic: &str) -> Vec<NotificationTextPart> {
+    match name {
+        Some(name) => vec![strong(label), plain(format!(" {name}"))],
+        None => vec![strong(generic)],
     }
 }
 
 /// `text`, then the reason as its own sentence when there is one: the same words the applicant
 /// reads on their status card (M-VERIFIED-04, W-VERIFIED-03).
-fn with_reason(text: &str, reason: Option<&str>) -> String {
-    match reason {
-        Some(reason) if !reason.is_empty() => format!("{text}. {reason}"),
-        _ => text.to_owned(),
+fn with_reason(text: &str, reason: Option<&str>) -> Vec<NotificationTextPart> {
+    let mut parts = vec![strong(text)];
+    parts.extend(reason.map(|reason| plain(format!(". {reason}"))));
+    parts
+}
+
+/// What was removed, for "Your … was removed": the content kind with the stored name.
+fn removed(target_kind: &str, name: Option<&str>) -> String {
+    match (target_kind, name) {
+        ("user", _) => "profile".into(),
+        ("review", Some(film)) => format!("review of {film}"),
+        ("list", Some(title)) => format!("list {title}"),
+        ("room", Some(room)) => format!("room {room}"),
+        ("movie_night", Some(room)) => format!("Movie Night in {room}"),
+        ("film_event", Some(room)) => format!("Film Event in {room}"),
+        (other, _) => other.replace('_', " "),
     }
 }
 
