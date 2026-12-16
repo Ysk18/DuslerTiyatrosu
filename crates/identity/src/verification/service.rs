@@ -305,9 +305,20 @@ impl VerificationService {
         &self,
         users: &[UserId],
     ) -> Result<HashMap<UserId, AccountType>, AppError> {
-        // Contract placeholder (BG-SOC-01): the query comes with the logic.
-        let _ = users;
-        Ok(HashMap::new())
+        if users.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        store::verified_types(&self.db, users)
+            .await?
+            .into_iter()
+            .map(|(user, account_type)| {
+                Ok((
+                    user,
+                    AccountType::from_db(&account_type).ok_or_else(corrupt)?,
+                ))
+            })
+            .collect()
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
