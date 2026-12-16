@@ -5,6 +5,7 @@ mod common;
 
 use chat::{NewRoom, RoomKind, RoomRole, testing};
 use common::*;
+use kernel::{Actor, RoomId, UserId};
 use sqlx::PgPool;
 
 // Creating and editing (FR-11.1, FR-11.6)
@@ -332,6 +333,58 @@ async fn without_room_moderators_the_longest_standing_member_takes_over(db: PgPo
         h.chat.ensure_member(first.id, room).await.unwrap().role,
         RoomRole::Owner
     );
+}
+
+/// Whom `actor` is shown as the next owner, if any (BG-CHAT-05).
+async fn successor(h: &Harness, actor: &Actor, room: RoomId) -> Option<UserId> {
+    let details = h.chat.room(actor, room).await.unwrap();
+    details.successor.map(|user| user.id)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_owner_sees_the_longest_standing_room_moderator_as_successor(db: PgPool) {
+    let h = harness(&db);
+    let people = users(&db, 4).await;
+    let (owner, member, first, second) = (&people[0], &people[1], &people[2], &people[3]);
+    let room = private_room(&h.chat, owner, &[member, first, second]).await;
+    testing::set_role(&h.chat, room, second.id, RoomRole::Moderator).await;
+    testing::set_role(&h.chat, room, first.id, RoomRole::Moderator).await;
+
+    assert_eq!(successor(&h, owner, room).await, Some(first.id));
+
+    // The confirmation names exactly who gets the room.
+    h.chat.leave_room(owner, room).await.unwrap();
+    let details = h.chat.room(first, room).await.unwrap();
+    assert_eq!(details.role, RoomRole::Owner);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn without_room_moderators_the_successor_is_the_longest_standing_member(db: PgPool) {
+    let h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+
+    assert_eq!(successor(&h, &owner, room).await, Some(first.id));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_the_owner_sees_a_successor(db: PgPool) {
+    let h = harness(&db);
+    let (owner, moderator, member) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&moderator, &member]).await;
+    testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
+
+    assert_eq!(successor(&h, &moderator, room).await, None);
+    assert_eq!(successor(&h, &member, room).await, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_lone_owner_has_no_successor(db: PgPool) {
+    let h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    assert_eq!(successor(&h, &owner, room).await, None);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
