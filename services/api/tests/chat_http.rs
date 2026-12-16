@@ -3,17 +3,19 @@
 //! are tested in `crates/chat/tests`; these check the routes, the answers' shape and the error
 //! contract.
 
-use std::{net::IpAddr, sync::Arc};
+use std::{collections::HashMap, net::IpAddr, sync::Arc};
 
 use api::AppState;
+use async_trait::async_trait;
 use axum::{
     Router,
     body::Body,
     http::{HeaderMap, Method, Request, StatusCode, header},
 };
+use chat::ChatPhotos;
 use http_body_util::BodyExt;
 use identity::{AccountType, ApplicationForm, LoginInput, mail::MemoryMailer, testing};
-use kernel::{Actor, Role, SessionId, UserId};
+use kernel::{Actor, AppError, Role, SessionId, UserId};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -36,6 +38,11 @@ impl TestApp {
     fn new(db: PgPool) -> Self {
         let mailer = Arc::new(MemoryMailer::default());
         let state = AppState::new(db, testing::test_config(), mailer.clone());
+        Self::from_state(state, mailer)
+    }
+
+    /// An app whose `state` a test changed, such as another photo port of chat.
+    fn from_state(state: AppState, mailer: Arc<MemoryMailer>) -> Self {
         Self {
             app: api::app(state.clone()),
             state,
@@ -173,6 +180,38 @@ impl TestApp {
 }
 
 impl TestApp {
+    /// `who` uploads a profile photo (FR-07.4); returns its version.
+    async fn upload_photo(&self, who: &Account) -> String {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/profiles/me/photo")
+            .header(header::AUTHORIZATION, format!("Bearer {}", who.token))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(profile::photo_samples::png(300, 300, "photo")))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let saved: Value = serde_json::from_slice(&bytes).unwrap();
+        saved["photo_version"].as_str().unwrap().to_owned()
+    }
+
+    /// The `photo_version` of every member of `room`, by username, as `who` sees them.
+    async fn member_photos(&self, room: &str, who: &Account) -> HashMap<String, Value> {
+        let (status, members) = self.get(&format!("/api/rooms/{room}/members"), who).await;
+        assert_eq!(status, StatusCode::OK, "{members}");
+        members
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|member| {
+                let user = &member["user"];
+                let name = user["username"].as_str().unwrap().to_owned();
+                (name, user["photo_version"].clone())
+            })
+            .collect()
+    }
+
     /// Makes `a` and `b` a match: `a` asks and `b` approves (FR-09.4).
     async fn matched(&self, a: &Account, b: &Account) {
         let actor = |id| Actor {
@@ -603,4 +642,75 @@ async fn a_conversation_needs_a_match_and_another_user(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     assert_eq!(body["error"]["code"], "validation");
+}
+
+// Profile photos on names (BG-CHAT-01, SEC-CHAT-10)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn names_carry_the_photo_version_the_port_gives(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &deniz).await;
+    let version = app.upload_photo(&ada).await;
+
+    let photos = app.member_photos(&room, &deniz).await;
+
+    assert_eq!(photos["ada"], version.as_str());
+    assert_eq!(photos["deniz"], Value::Null, "deniz has no photo");
+}
+
+/// Profile's privacy rule decides per reader: a block hides the photo, not the member row.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn member_rows_show_a_public_photo_and_hide_a_blocked_users_photo(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &deniz).await;
+    let version = app.upload_photo(&ada).await;
+    assert_eq!(
+        app.member_photos(&room, &deniz).await["ada"],
+        version.as_str()
+    );
+
+    let blocked = format!("/api/users/me/blocks/{}", deniz.id);
+    let (status, _, body) = app.call(Method::PUT, &blocked, &ada, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    assert_eq!(app.member_photos(&room, &deniz).await["ada"], Value::Null);
+    assert_eq!(
+        app.member_photos(&room, &ada).await["ada"],
+        version.as_str(),
+        "one's own photo stays"
+    );
+}
+
+struct FailingPhotos;
+
+#[async_trait]
+impl ChatPhotos for FailingPhotos {
+    async fn photo_versions(
+        &self,
+        _viewer: Option<&Actor>,
+        _users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        Err(AppError::internal("the photos cannot be read"))
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_failing_photo_port_leaves_the_photos_out(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let mut state = AppState::new(db, testing::test_config(), mailer.clone());
+    state.chat = state.chat.clone().with_photos(Arc::new(FailingPhotos));
+    let app = TestApp::from_state(state, mailer);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &deniz).await;
+    app.upload_photo(&ada).await;
+
+    let photos = app.member_photos(&room, &deniz).await;
+
+    assert_eq!(photos.len(), 2, "the list still answers");
+    assert!(photos.values().all(Value::is_null), "{photos:?}");
 }
