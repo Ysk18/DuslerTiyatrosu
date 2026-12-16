@@ -1038,13 +1038,13 @@ async fn live_night_view_always_has_ends_at(db: PgPool) {
         .unwrap();
     let starts_at = night.starts_at;
     // Without a stored runtime: the default length (V6).
-    let ends_at = Some(starts_at + Duration::minutes(120));
+    let ends_at = starts_at + Duration::minutes(120);
 
     screenings.run_due(night.voting_deadline).await.unwrap();
     let scheduled = r.seen_by(&r.cem, night.id).await;
     screenings.run_due(starts_at).await.unwrap();
     let live = r.seen_by(&r.cem, night.id).await;
-    screenings.run_due(ends_at.unwrap()).await.unwrap();
+    screenings.run_due(ends_at).await.unwrap();
     let ended = r.seen_by(&r.cem, night.id).await;
 
     for (seen, state) in [
@@ -1054,6 +1054,6 @@ async fn live_night_view_always_has_ends_at(db: PgPool) {
     ] {
         assert_eq!(seen.state, state);
         assert!(seen.winner.is_some());
-        assert_eq!(seen.ends_at, ends_at, "{state:?}");
+        assert_eq!(seen.ends_at, Some(ends_at), "{state:?}");
     }
 }
