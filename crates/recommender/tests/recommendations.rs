@@ -493,6 +493,127 @@ async fn without_a_model_a_group_gets_popular_films_and_no_scores(db: PgPool) {
     );
 }
 
+/// [`service`] with identity's access policy, as `services/api` builds it (#268).
+fn service_with_people(db: PgPool, ratings: impl RatingsSource + 'static) -> RecommenderService {
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let verification = identity::VerificationService::new(db.clone());
+    service(db, ratings).with_people(identity, verification)
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn a_visible_diary_leaves_its_films_out_of_a_group(db: PgPool) {
+    let service = service_with_people(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    // User 50's diary is public (the default): films 6–8, which only they watched, stay out.
+    let group = [user(60), user(50)];
+
+    let list = service.group_suggestions(&group, &[], 10).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Personal);
+    assert!(list.films.iter().all(|f| ![6, 7, 8].contains(&f.0)));
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn a_private_diary_does_not_leave_its_films_out_of_a_group(db: PgPool) {
+    identity::testing::set_privacy(
+        &db,
+        user(50),
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    let service = service_with_people(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    let group = [user(60), user(50)];
+
+    let list = service.group_suggestions(&group, &[], 10).await.unwrap();
+
+    // User 60 watched films 1–5 and 9–13; what user 50 watched (1–9) is theirs to keep, so
+    // films 6–8, group A's best for user 60, come first (SR-15, #268).
+    let mut first: Vec<i64> = list.films[..3].iter().map(|f| f.0).collect();
+    first.sort_unstable();
+    assert_eq!(first, vec![6, 7, 8]);
+    assert!(list.films.iter().all(|f| !(1..=5).contains(&f.0)));
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn a_matches_only_diary_counts_only_when_every_participant_is_a_match(db: PgPool) {
+    identity::testing::set_privacy(
+        &db,
+        user(50),
+        identity::Scope::Diary,
+        identity::PrivacyLevel::MatchesOnly,
+    )
+    .await;
+    // No `RelationshipLookup` is bound, so nobody is a match: `matches_only` acts as `private`.
+    let service = service_with_people(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+
+    let list = service
+        .group_suggestions(&[user(60), user(50)], &[], 10)
+        .await
+        .unwrap();
+
+    assert!(list.films.iter().any(|f| [6, 7, 8].contains(&f.0)));
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn the_popular_fallback_keeps_a_private_diary_too(db: PgPool) {
+    identity::testing::set_privacy(
+        &db,
+        user(50),
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    let service = service_with_people(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+    // Nobody can be scored (user 50 has 9 ratings, user 77 none): popular films, and the films
+    // user 50 watched (1–9) are not left out for user 77 to notice.
+    let group = [user(50), user(77)];
+
+    let list = service.group_suggestions(&group, &[], 5).await.unwrap();
+
+    assert_eq!(list.source, RecommendationSource::Popular);
+    assert_eq!(list.films, [1, 2, 3, 4, 5].map(FilmId).to_vec());
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn a_participant_alone_never_sees_their_own_watched_films(db: PgPool) {
+    identity::testing::set_privacy(
+        &db,
+        user(50),
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    let service = service_with_people(db, with_group_users());
+    service.recompute_twins().await.unwrap();
+
+    let list = service
+        .group_suggestions(&[user(50)], &[], 5)
+        .await
+        .unwrap();
+
+    // Nobody else takes part, so a private diary hides nothing from anyone here.
+    assert!(list.films.iter().all(|f| !(1..=9).contains(&f.0)));
+}
+
 #[sqlx::test(
     migrations = "../../db/migrations",
     fixtures(path = "fixtures", scripts("users"))

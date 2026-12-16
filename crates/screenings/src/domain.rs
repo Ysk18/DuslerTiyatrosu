@@ -772,6 +772,23 @@ mod tests {
         assert!(take_suggestions(&Refresh { ask: 0, ..plan }, &[film(5)]).is_empty());
     }
 
+    #[test]
+    fn only_two_participants_or_the_creator_alone_refresh() {
+        let creator = UserId(Uuid::from_u128(1));
+        let other = UserId(Uuid::from_u128(2));
+        assert!(may_refresh(&[creator, other], Some(creator)));
+        assert!(may_refresh(
+            &[other, UserId(Uuid::from_u128(3))],
+            Some(creator)
+        ));
+        assert!(may_refresh(&[creator], Some(creator)));
+        // A match left alone would see their own personal list (SR-15, #268).
+        assert!(!may_refresh(&[other], Some(creator)));
+        // The creator deleted their account (`created_by` is null).
+        assert!(!may_refresh(&[other], None));
+        assert!(!may_refresh(&[], Some(creator)));
+    }
+
     // V2
 
     #[test]
