@@ -686,3 +686,49 @@ async fn an_unknown_film_leaves_the_list_unchanged(db: PgPool) {
         Err(AppError::Validation(_))
     ));
 }
+
+/// BG-PROF-12: moving one film shifts the films between its old and new place, and keeps the
+/// rest; moving it to its own place changes nothing.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_one_film_keeps_the_others_in_order(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B, C, D, E] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    let old = age_list(&db, list).await;
+    service.move_list_film(owner, list, D, 2).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![A, D, B, C, E]);
+    assert!(
+        updated_at(&service, list).await > old,
+        "the list time moves"
+    );
+    service.move_list_film(owner, list, A, 5).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, B, C, E, A]);
+    service.move_list_film(owner, list, C, 3).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, B, C, E, A]);
+
+    assert!(matches!(
+        service.move_list_film(owner, list, C, 6).await,
+        Err(AppError::Validation(_))
+    ));
+    assert!(matches!(
+        service.move_list_film(owner, list, FilmId(999), 1).await,
+        Err(AppError::NotFound)
+    ));
+    assert!(matches!(
+        service.move_list_film(other, list, C, 1).await,
+        Err(AppError::NotFound)
+    ));
+    service.list_source().remove(list).await.unwrap();
+    assert!(matches!(
+        service.move_list_film(owner, list, C, 1).await,
+        Err(AppError::Conflict(_))
+    ));
+}

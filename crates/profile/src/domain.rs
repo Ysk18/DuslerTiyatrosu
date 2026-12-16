@@ -383,9 +383,45 @@ pub fn check_list_films(films: &[FilmId]) -> Result<(), AppError> {
     }
 }
 
+/// `current` with `film` moved to `position` (1 = first), the others keeping their order
+/// (BG-PROF-12).
+///
+/// - `NotFound`: `film` is not in `current`.
+/// - `Validation`: `position` is 0 or beyond the end.
+pub fn move_film(current: &[FilmId], film: FilmId, position: u32) -> Result<Vec<FilmId>, AppError> {
+    // Contract placeholder (BG-PROF-12): the move comes with the logic.
+    let _ = (film, position);
+    Ok(current.to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn move_film_to_first_last_and_middle() {
+        let films = [FilmId(1), FilmId(2), FilmId(3), FilmId(4)];
+        let ids = |order: Vec<FilmId>| order.iter().map(|film| film.0).collect::<Vec<_>>();
+        assert_eq!(ids(move_film(&films, FilmId(3), 1).unwrap()), [3, 1, 2, 4]);
+        assert_eq!(ids(move_film(&films, FilmId(1), 4).unwrap()), [2, 3, 4, 1]);
+        assert_eq!(ids(move_film(&films, FilmId(4), 2).unwrap()), [1, 4, 2, 3]);
+        assert_eq!(ids(move_film(&films, FilmId(2), 2).unwrap()), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn move_film_out_of_range() {
+        let films = [FilmId(1), FilmId(2), FilmId(3)];
+        for position in [0, 4] {
+            assert!(matches!(
+                move_film(&films, FilmId(1), position),
+                Err(AppError::Validation(message)) if message == "Choose a position from 1 to 3."
+            ));
+        }
+        assert!(matches!(
+            move_film(&films, FilmId(9), 1),
+            Err(AppError::NotFound)
+        ));
+    }
 
     #[test]
     fn check_list_films_refuses_duplicates_and_501() {
