@@ -564,3 +564,51 @@ async fn removing_a_reported_review_and_profile_hides_them_in_profile(db: PgPool
     assert_eq!(lobby["bio"], Value::Null, "{lobby}");
     assert_eq!(lobby["photo_version"], Value::Null, "{lobby}");
 }
+
+// BG-STAFF-03: source and reason filters (W-MOD-01)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn unknown_source_is_422_json(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, moderator) = app.user("deniz", Role::Moderator).await;
+
+    for query in [
+        "source=users",
+        "source=Reports",
+        "report_reason=rude",
+        "filter_reason=spam",
+    ] {
+        let (status, body) = app
+            .get(&format!("/api/moderation/queue?{query}"), Some(&moderator))
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        assert_eq!(body["error"]["code"], "validation");
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("`source`")),
+            "{body}"
+        );
+    }
+    let (status, body) = app
+        .get(
+            "/api/moderation/queue?source=spoiler_marks&report_reason=spam&filter_reason=flagged_word",
+            Some(&moderator),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "positive control: {body}");
+    assert_eq!(body["total"], 0);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn non_staff_gets_403_before_query_errors(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, user) = app.user("ada", Role::User).await;
+
+    let (status, body) = app
+        .get("/api/moderation/queue?source=users", Some(&user))
+        .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["error"]["code"], "forbidden");
+}

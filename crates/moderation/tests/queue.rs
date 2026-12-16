@@ -4,11 +4,13 @@
 mod common;
 
 use common::*;
-use kernel::{AppError, Role};
+use kernel::{AppError, Role, RoomId};
 use moderation::{
-    ContentKind, Filter, QUEUE_PAGE, QueueQuery, REPORTS_PER_HOUR, Reason, ReportReason, WordAction,
+    ContentKind, ContentRef, Filter, QUEUE_PAGE, QueueQuery, QueueSource, REPORTS_PER_HOUR, Reason,
+    ReportReason, SpoilerMark, WordAction,
 };
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 fn all() -> QueueQuery {
@@ -400,4 +402,266 @@ async fn an_unknown_item_is_not_found(db: PgPool) {
     let deniz = world.user("deniz", Role::Moderator).await;
     let result = world.moderation.queue_item(&deniz, Uuid::now_v7()).await;
     assert!(matches!(result, Err(AppError::NotFound)), "{result:?}");
+}
+
+// BG-STAFF-03: source and reason filters, and the total (W-MOD-01)
+
+/// One open item of each signal mix, opened in this order.
+struct Signals {
+    world: World,
+    staff: kernel::Actor,
+    /// A message with a spam report.
+    reported: ContentRef,
+    /// A message with a flagged word.
+    flagged: ContentRef,
+    /// A review with a harassment report and a flagged word.
+    both: ContentRef,
+    /// A user item opened by room moderators' spoiler marks.
+    marked: ContentRef,
+    /// A message with an "other" report and a blocked-domain flag (the linked content scan).
+    domain: ContentRef,
+}
+
+impl Signals {
+    async fn new(db: PgPool) -> Self {
+        let world = World::new(db);
+        let ada = world.user("ada", Role::User).await;
+        let bob = world.user("bob", Role::User).await;
+        let staff = world.user("deniz", Role::Moderator).await;
+        flag_word(&world, "rubbish");
+        let moderation = &world.moderation;
+
+        let reported = world.message(&ada, "buy now");
+        moderation
+            .report(&bob, report(reported, ReportReason::Spam))
+            .await
+            .unwrap();
+        let flagged = world.message(&ada, "what rubbish");
+        moderation
+            .screen(ada.id, flagged, "what rubbish")
+            .await
+            .unwrap();
+        let both = world.content(ContentKind::Review, &ada, "rubbish film");
+        moderation
+            .screen(ada.id, both, "rubbish film")
+            .await
+            .unwrap();
+        moderation
+            .report(&bob, report(both, ReportReason::Harassment))
+            .await
+            .unwrap();
+        let marks = vec![SpoilerMark {
+            message: Uuid::now_v7(),
+            room: RoomId(Uuid::now_v7()),
+            room_name: "Friday Club".into(),
+            text: "the twist is".into(),
+            marked_by: Some(bob.id),
+            marked_at: OffsetDateTime::now_utc(),
+        }];
+        moderation.spoiler_marks(ada.id, marks, true).await.unwrap();
+        let marked = ContentRef {
+            kind: ContentKind::User,
+            id: ada.id.0,
+        };
+        let domain = world.message(&ada, "see bad.example");
+        moderation
+            .report(&bob, report(domain, ReportReason::Other))
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO moderation.flags (id, item_id, reasons, text)
+             SELECT $1, i.id, '{blocked_domain}', 'see bad.example'
+               FROM moderation.queue_items i WHERE i.target_id = $2 AND i.closed_at IS NULL",
+        )
+        .bind(Uuid::now_v7())
+        .bind(domain.id)
+        .execute(&world.db)
+        .await
+        .unwrap();
+        Self {
+            world,
+            staff,
+            reported,
+            flagged,
+            both,
+            marked,
+            domain,
+        }
+    }
+
+    /// The targets of the first page for `query`, and its total.
+    async fn queue(&self, query: QueueQuery) -> (Vec<ContentRef>, u64) {
+        let page = self
+            .world
+            .moderation
+            .queue(&self.staff, query)
+            .await
+            .unwrap();
+        let targets = page.items.into_iter().map(|item| item.target).collect();
+        (targets, page.total)
+    }
+}
+
+fn from(source: QueueSource) -> QueueQuery {
+    QueueQuery {
+        source: Some(source),
+        ..all()
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn source_reports_lists_only_reported_items(db: PgPool) {
+    let s = Signals::new(db).await;
+
+    assert_eq!(
+        s.queue(from(QueueSource::Reports)).await,
+        (vec![s.reported, s.both, s.domain], 3)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn source_filter_lists_only_flagged_items(db: PgPool) {
+    let s = Signals::new(db).await;
+
+    assert_eq!(
+        s.queue(from(QueueSource::Filter)).await,
+        (vec![s.flagged, s.both, s.domain], 3)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn source_spoiler_marks(db: PgPool) {
+    let s = Signals::new(db).await;
+
+    assert_eq!(
+        s.queue(from(QueueSource::SpoilerMarks)).await,
+        (vec![s.marked], 1)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn report_reason_filters(db: PgPool) {
+    let s = Signals::new(db).await;
+    let reason = |reason| QueueQuery {
+        report_reason: Some(reason),
+        ..all()
+    };
+
+    assert_eq!(
+        s.queue(reason(ReportReason::Spam)).await,
+        (vec![s.reported], 1)
+    );
+    assert_eq!(
+        s.queue(reason(ReportReason::Harassment)).await,
+        (vec![s.both], 1)
+    );
+    assert_eq!(s.queue(reason(ReportReason::Spoiler)).await, (vec![], 0));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn filter_reason_filters(db: PgPool) {
+    let s = Signals::new(db).await;
+    let reason = |reason| QueueQuery {
+        filter_reason: Some(reason),
+        ..all()
+    };
+
+    assert_eq!(
+        s.queue(reason(Reason::FlaggedWord)).await,
+        (vec![s.flagged, s.both], 2)
+    );
+    assert_eq!(
+        s.queue(reason(Reason::BlockedDomain)).await,
+        (vec![s.domain], 1)
+    );
+    assert_eq!(s.queue(reason(Reason::InsecureLink)).await, (vec![], 0));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn filters_combine_with_kind(db: PgPool) {
+    let s = Signals::new(db).await;
+    let messages = |query: QueueQuery| QueueQuery {
+        kind: Some(ContentKind::Message),
+        ..query
+    };
+
+    assert_eq!(
+        s.queue(messages(from(QueueSource::Reports))).await,
+        (vec![s.reported, s.domain], 2)
+    );
+    assert_eq!(
+        s.queue(QueueQuery {
+            kind: Some(ContentKind::Review),
+            ..from(QueueSource::Filter)
+        })
+        .await,
+        (vec![s.both], 1)
+    );
+    assert_eq!(
+        s.queue(messages(QueueQuery {
+            report_reason: Some(ReportReason::Harassment),
+            ..all()
+        }))
+        .await,
+        (vec![], 0)
+    );
+    assert_eq!(
+        s.queue(QueueQuery {
+            source: Some(QueueSource::Filter),
+            report_reason: Some(ReportReason::Other),
+            ..all()
+        })
+        .await,
+        (vec![s.domain], 1),
+        "source and reason together"
+    );
+    assert_eq!(s.queue(all()).await.1, 5, "positive control: every item");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn total_counts_all_pages_and_ignores_after(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let bob = world.user("bob", Role::User).await;
+    let deniz = world.user("deniz", Role::Moderator).await;
+    flag_word(&world, "rubbish");
+    for _ in 0..=QUEUE_PAGE {
+        let target = world.message(&ada, "rubbish");
+        world
+            .moderation
+            .screen(ada.id, target, "rubbish")
+            .await
+            .unwrap();
+    }
+    let reported = world.message(&ada, "buy now");
+    world
+        .moderation
+        .report(&bob, report(reported, ReportReason::Spam))
+        .await
+        .unwrap();
+
+    let first = world.moderation.queue(&deniz, all()).await.unwrap();
+    let second = world
+        .moderation
+        .queue(
+            &deniz,
+            QueueQuery {
+                after: first.next,
+                ..all()
+            },
+        )
+        .await
+        .unwrap();
+    let flagged = world
+        .moderation
+        .queue(&deniz, from(QueueSource::Filter))
+        .await
+        .unwrap();
+
+    let all_items = u64::try_from(QUEUE_PAGE).unwrap() + 2;
+    assert_eq!(first.items.len(), QUEUE_PAGE);
+    assert_eq!(first.total, all_items);
+    assert_eq!(second.items.len(), 2);
+    assert_eq!(second.total, all_items, "`after` does not change the total");
+    assert_eq!(flagged.total, all_items - 1);
 }
