@@ -3,10 +3,12 @@
 
 mod common;
 
-use chat::{NewRoom, RoomKind, RoomRole, testing};
+use chat::{NewRoom, RoomKind, RoomRole, RoomSource, testing};
 use common::*;
 use kernel::{Actor, RoomId, UserId};
+use moderation::ContentSource;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 // Creating and editing (FR-11.1, FR-11.6)
 
@@ -211,6 +213,48 @@ async fn a_search_has_at_most_100_characters(db: PgPool) {
 }
 
 // Joining (FR-11.2, FR-11.4)
+
+// The preview of one public room (BG-CHAT-09, SEC-CHAT-12)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn anyone_can_preview_an_open_public_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    public_room(&h.chat, &member, &[]).await;
+
+    let preview = h.chat.public_room(room).await.unwrap();
+
+    assert_eq!((preview.id, preview.owner), (room, owner.id));
+    assert_eq!(preview.members, 2);
+    let listed = h.chat.public_rooms(None, 0).await.unwrap();
+    assert!(listed.contains(&preview), "the same as its Discover row");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_room_has_no_preview(db: PgPool) {
+    let h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    assert_not_found(h.chat.public_room(room).await);
+    assert!(h.chat.room(&owner, room).await.is_ok(), "members read it");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_and_a_closed_room_have_no_preview(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let closed = public_room(&h.chat, &ada, &[]).await;
+    testing::close(&h.chat, closed).await;
+    let removed = public_room(&h.chat, &ada, &[]).await;
+    RoomSource::new(&h.chat).remove(removed.0).await.unwrap();
+
+    for room in [conversation, closed, removed, RoomId(Uuid::now_v7())] {
+        assert_not_found(h.chat.public_room(room).await);
+    }
+}
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn anyone_joins_a_public_room_and_joining_again_changes_nothing(db: PgPool) {

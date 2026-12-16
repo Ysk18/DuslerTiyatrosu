@@ -289,6 +289,42 @@ async fn a_verified_user_opens_a_public_room_that_others_find_and_join(db: PgPoo
     );
 }
 
+/// A shared link to a public room opens for anyone (UI-032).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_room_preview_shows_what_discover_shows(db: PgPool) {
+    let app = TestApp::new(db);
+    let (club, ada) = (app.user("club").await, app.user("ada").await);
+    app.verify(&club).await;
+    let (status, room) = app
+        .post(
+            "/api/rooms",
+            &club,
+            json!({"kind": "public", "name": "Kadraj", "description": "Open to everyone"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{room}");
+    let id = room["id"].as_str().unwrap();
+
+    let (status, preview) = app.get(&format!("/api/rooms/{id}/preview"), &ada).await;
+
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["owner"], user_json(&club, "club", true));
+    let (_, listed) = app.get("/api/rooms/public", &ada).await;
+    assert_eq!(listed, json!([preview]));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_private_room_preview_is_not_found(db: PgPool) {
+    let app = TestApp::new(db);
+    let ada = app.user("ada").await;
+    let room = app.private_room(&ada, "Film night").await;
+
+    let (status, body) = app.get(&format!("/api/rooms/{room}/preview"), &ada).await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn an_unverified_user_cannot_open_a_public_room(db: PgPool) {
     let app = TestApp::new(db);
