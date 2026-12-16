@@ -222,9 +222,11 @@ mod tests {
     #[test]
     fn the_description_length_is_counted_in_characters_after_trimming() {
         assert!(validate(&form(&"ç".repeat(20), "https://a.org")).is_ok());
-        assert!(validate(&form(&"ç".repeat(1000), "https://a.org")).is_ok());
+        // 20–500 on every platform (BG-SOC-06, UI-151).
+        assert!(validate(&form(&"ç".repeat(500), "https://a.org")).is_ok());
+        assert!(validate(&form(&"ç".repeat(501), "https://a.org")).is_err());
         assert!(validate(&form(&format!("   {}   ", "a".repeat(19)), "https://a.org")).is_err());
-        assert!(validate(&form(&"a".repeat(1001), "https://a.org")).is_err());
+        assert!(validate(&form(&format!("  {}  ", "a".repeat(500)), "https://a.org")).is_ok());
         assert!(validate(&form("", "https://a.org")).is_err());
     }
 

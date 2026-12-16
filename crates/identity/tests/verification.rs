@@ -939,3 +939,24 @@ async fn unbound_cards_give_null(db: PgPool) {
         (None, None)
     );
 }
+
+/// BG-SOC-06 (UI-151, W-VERIFIED-02, M-VERIFIED-03): descriptions are 20–500 characters
+/// everywhere; a longer one is `422` and stores nothing.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_501_character_description_is_refused(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let user = actor(&db, Role::User).await;
+    let mut long = form();
+    long.description = "a".repeat(501);
+
+    let refused = service.apply(&user, long).await;
+    assert!(
+        matches!(&refused, Err(AppError::Validation(m)) if m == "description must be 20–500 characters"),
+        "{refused:?}"
+    );
+    assert!(service.my_status(&user).await.unwrap().is_none());
+
+    let mut longest = form();
+    longest.description = "a".repeat(500);
+    service.apply(&user, longest).await.unwrap();
+}
