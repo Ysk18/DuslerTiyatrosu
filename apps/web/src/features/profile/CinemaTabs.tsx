@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
+import { ListablePoster } from './AddToListPoster.tsx';
 import { failureText, type Paged, paths, usePaged, watchDate } from './data.ts';
 import { ListTextsDialog } from './ListDialogs.tsx';
 import { DeleteEntryDialog, EntryDialog, ReviewDialog } from './OwnerDialogs.tsx';
@@ -96,10 +97,12 @@ export function ShelvesTab({ username, own }: TabProps) {
               <PosterGrid>
                 {items.map((item) => (
                   <li key={item.film.id}>
-                    <FilmLink film={item.film}>
-                      <Poster film={item.film} />
-                      <FilmCaption film={item.film} />
-                    </FilmLink>
+                    <ListablePoster film={item.film}>
+                      <FilmLink film={item.film}>
+                        <Poster film={item.film} />
+                        <FilmCaption film={item.film} />
+                      </FilmLink>
+                    </ListablePoster>
                     {item.rating != null && <Stars rating={item.rating} />}
                   </li>
                 ))}
@@ -366,10 +369,12 @@ export function WatchlistTab({ username, own, changed }: TabProps) {
             <PosterGrid>
               {items.map((film) => (
                 <li key={film.id}>
-                  <FilmLink film={film}>
-                    <Poster film={film} />
-                    <FilmCaption film={film} />
-                  </FilmLink>
+                  <ListablePoster film={film}>
+                    <FilmLink film={film}>
+                      <Poster film={film} />
+                      <FilmCaption film={film} />
+                    </FilmLink>
+                  </ListablePoster>
                   {own && (
                     <button
                       type="button"
