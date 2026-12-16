@@ -615,3 +615,83 @@ async fn a_room_moderators_cancel_note_is_422(db: PgPool) {
         .await;
     assert_eq!(night["state"], "voting");
 }
+
+// BG-SCR-01, BG-SCR-02: my nights and events across my rooms (W-HOME-01, M-HOME-01, UI-010)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, page) = app
+        .call(Method::GET, "/api/movie-nights/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["page"], 1);
+    assert_eq!(page["has_more"], false);
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], id.as_str());
+    assert_eq!(page["items"][0]["me"]["participant"], true);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_refuses_page_0(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+
+    for uri in [
+        "/api/movie-nights/mine?page=0",
+        "/api/film-events/mine?page=0",
+    ] {
+        let refused = app.call(Method::GET, uri, &token, None).await;
+        assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_events_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let (status, event) = app
+        .call(
+            Method::POST,
+            "/api/film-events",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "film": MATRIX,
+                "starts_at": in_days(3),
+                "venue_name": "Atlas 1948",
+                "venue_address": "İstiklal Cd. 131, Beyoğlu",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+
+    let (status, page) = app
+        .call(
+            Method::GET,
+            "/api/film-events/mine?page=1",
+            &ada_token,
+            None,
+        )
+        .await;
+    let (_, not_going) = app
+        .call(Method::GET, "/api/film-events/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(
+        (page["page"].clone(), page["has_more"].clone()),
+        (json!(1), json!(false))
+    );
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], event["id"]);
+    assert_eq!(not_going["items"], json!([]), "Bob is not going");
+}
