@@ -182,6 +182,17 @@ pub async fn room_name(db: &PgPool, room: Uuid) -> sqlx::Result<Option<Option<St
         .await
 }
 
+/// `(kind, name)` of `room` in any state; `None` for an unknown room.
+pub async fn room_kind_and_name(
+    db: &PgPool,
+    room: Uuid,
+) -> sqlx::Result<Option<(String, Option<String>)>> {
+    sqlx::query_as("SELECT kind, name FROM chat.rooms WHERE id = $1")
+        .bind(room)
+        .fetch_optional(db)
+        .await
+}
+
 /// A row of a user's own room list.
 #[derive(Debug, sqlx::FromRow)]
 pub struct MyRoomRow {

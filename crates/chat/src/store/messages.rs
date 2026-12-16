@@ -180,6 +180,73 @@ pub async fn message_snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uui
     .await
 }
 
+/// A timeline item as a Moderator sees it around a reported message (BG-CHAT-16).
+#[derive(Debug, sqlx::FromRow)]
+pub struct AroundRow {
+    pub id: Uuid,
+    pub author_id: Option<Uuid>,
+    pub created_at: OffsetDateTime,
+    /// `None` for a card or a deleted message.
+    pub text: Option<String>,
+    pub deleted: bool,
+    pub removed: bool,
+}
+
+/// The [`AroundRow`]s of the room `$1` next to the message `$2`; append the comparison with it.
+macro_rules! select_around {
+    () => {
+        "SELECT m.id, COALESCE(m.author_id, m.card_author_id) AS author_id, m.created_at,
+                CASE WHEN m.deleted_at IS NULL THEN m.body END AS text,
+                m.deleted_at IS NOT NULL AS deleted, m.removed_at IS NOT NULL AS removed
+           FROM chat.messages m
+          WHERE m.room_id = $1
+            AND (m.created_at, m.id) "
+    };
+}
+
+/// `message` with up to `around` items of `room` before it and after it, oldest first, deleted and
+/// removed ones included. Only for the staff tools: nothing is hidden here.
+pub async fn messages_around(
+    db: &PgPool,
+    room: Uuid,
+    message: Uuid,
+    around: i64,
+) -> sqlx::Result<Vec<AroundRow>> {
+    let mut rows: Vec<AroundRow> = sqlx::query_as(concat!(
+        select_around!(),
+        "<= (SELECT t.created_at, t.id FROM chat.messages t WHERE t.id = $2)
+          ORDER BY m.created_at DESC, m.id DESC
+          LIMIT $3"
+    ))
+    .bind(room)
+    .bind(message)
+    .bind(around + 1)
+    .fetch_all(db)
+    .await?;
+    rows.reverse();
+    let after: Vec<AroundRow> = sqlx::query_as(concat!(
+        select_around!(),
+        "> (SELECT t.created_at, t.id FROM chat.messages t WHERE t.id = $2)
+          ORDER BY m.created_at, m.id
+          LIMIT $3"
+    ))
+    .bind(room)
+    .bind(message)
+    .bind(around)
+    .fetch_all(db)
+    .await?;
+    rows.extend(after);
+    Ok(rows)
+}
+
+/// The room a message or card is in, whatever the state of either.
+pub async fn room_of_message(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar("SELECT room_id FROM chat.messages WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}
+
 /// Removes a message by moderation (FR-15.6) and returns its room if this call removed it.
 /// Repeating it changes nothing and returns `None`.
 pub async fn remove_message(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
