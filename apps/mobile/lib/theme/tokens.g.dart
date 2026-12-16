@@ -25,6 +25,8 @@ class SolarisPalette {
     required this.warningText,
     required this.warningContainer,
     required this.dangerText,
+    required this.dangerFill,
+    required this.dangerOnFill,
     required this.dangerContainer,
     required this.verifiedTick,
     required this.verifiedContainer,
@@ -62,7 +64,7 @@ class SolarisPalette {
   /// Tertiary text, inactive icons · contrast 6.0:1 on surface.0
   final Color textTertiary;
 
-  /// Primary buttons, active nav marker, badges · contrast 2.97:1 on surface.0 as a fill. Never the only signal: buttons carry on-fill text, the active tab also gets a filled icon and primary text. Candidate fix: #C0242F (3.3:1), see open-questions.md
+  /// Primary buttons, active nav marker, badges · contrast 3.3:1 on surface.0 as a fill. Never the only signal: buttons carry on-fill text, the active tab also gets a filled icon and primary text. Decided in open-questions.md (11).
   final Color accentFill;
 
   /// Text on accent.fill · contrast 6.2:1 on accent.fill
@@ -88,6 +90,12 @@ class SolarisPalette {
 
   /// Destructive actions, errors · contrast 8.5:1 on surface.0
   final Color dangerText;
+
+  /// The filled destructive verb in a confirmation (C-BUTTON destructive-confirm: Suspend user, Remove message)
+  final Color dangerFill;
+
+  /// Text on danger.fill · contrast 7.8:1 on danger.fill
+  final Color dangerOnFill;
 
   /// Error banners, failed bubbles
   final Color dangerContainer;
@@ -123,7 +131,7 @@ class SolarisPalette {
     textPrimary: Color(0xFFF5EDE7),
     textSecondary: Color(0xFFC5B7AF),
     textTertiary: Color(0xFF9A8B84),
-    accentFill: Color(0xFFB3202B),
+    accentFill: Color(0xFFC0242F),
     accentOnFill: Color(0xFFFFF4F0),
     accentText: Color(0xFFFF6A63),
     accentContainer: Color(0xFF3A1417),
@@ -132,6 +140,8 @@ class SolarisPalette {
     warningText: Color(0xFFF0B44C),
     warningContainer: Color(0xFF2B2111),
     dangerText: Color(0xFFFF8A5C),
+    dangerFill: Color(0xFF8E2A1E),
+    dangerOnFill: Color(0xFFFFF4F0),
     dangerContainer: Color(0xFF2E1810),
     verifiedTick: Color(0xFF5AA9FF),
     verifiedContainer: Color(0xFF112640),
@@ -166,6 +176,8 @@ class SolarisPalette {
     warningText: Color(0xFF8A5A00),
     warningContainer: Color(0xFFF6E8CC),
     dangerText: Color(0xFFB23A12),
+    dangerFill: Color(0xFFB23A12),
+    dangerOnFill: Color(0xFFFFF4F0),
     dangerContainer: Color(0xFFF8DDD2),
     verifiedTick: Color(0xFF1F6FD1),
     verifiedContainer: Color(0xFFDCEBFF),
