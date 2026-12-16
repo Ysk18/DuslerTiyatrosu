@@ -986,3 +986,177 @@ async fn queue_rows_take_room_and_diary_entry_from_the_fake_source(db: PgPool) {
         .unwrap();
     assert_eq!(history[0].item.diary_entry_id, Some(entry));
 }
+
+// BG-STAFF-04: the author card on the queue item (W-MOD-01 panel, `.author-is-a-moderator`).
+// Needs identity's real `staff_user_cards` (--identity-providers): red until it lands.
+
+fn removal() -> DecisionInput {
+    DecisionInput {
+        action: DecisionAction::Remove,
+        reason: Some(ReportReason::Spam),
+        details: None,
+        suspend_days: None,
+    }
+}
+
+/// `author`'s new message reported by a new reporter; returns the open item's id.
+async fn reported_item(world: &World, staff: &kernel::Actor, author: &kernel::Actor) -> Uuid {
+    let target = world.message(author, "buy now");
+    let reporter = world
+        .user(
+            &format!("r{}", &Uuid::now_v7().simple().to_string()[24..]),
+            Role::User,
+        )
+        .await;
+    world
+        .moderation
+        .report(&reporter, report(target, ReportReason::Spam))
+        .await
+        .unwrap();
+    let page = world.moderation.queue(staff, all()).await.unwrap();
+    page.items
+        .into_iter()
+        .find(|item| item.target == target)
+        .unwrap()
+        .id
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn item_detail_has_author_card(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    world.cards.put(ada.id, "Ada Lovelace", "v1");
+    let item = reported_item(&world, &staff, &ada).await;
+
+    let author = world
+        .moderation
+        .queue_item(&staff, item)
+        .await
+        .unwrap()
+        .author
+        .expect("the author's card");
+
+    assert_eq!(author.id, ada.id.0);
+    assert_eq!(author.username, "ada");
+    assert_eq!(author.display_name.as_deref(), Some("Ada Lovelace"));
+    assert_eq!(author.photo_version.as_deref(), Some("v1"));
+    assert_eq!(author.role, identity::UserRole::User);
+    let age = OffsetDateTime::now_utc() - author.joined_at;
+    assert!(age < time::Duration::minutes(5), "joined just now: {age}");
+    assert_eq!(
+        (author.removals, author.suspensions, author.suspended_now),
+        (0, 0, false)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn removals_leave_out_the_item_itself(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    let earlier = reported_item(&world, &staff, &ada).await;
+    world
+        .moderation
+        .decide(
+            &staff,
+            earlier,
+            DecisionInput {
+                suspend_days: Some(1),
+                ..removal()
+            },
+        )
+        .await
+        .unwrap();
+    let item = reported_item(&world, &staff, &ada).await;
+
+    let card = |detail: moderation::QueueItemDetail| detail.author.expect("the author's card");
+    let open = card(world.moderation.queue_item(&staff, item).await.unwrap());
+    assert_eq!(
+        (open.removals, open.suspensions, open.suspended_now),
+        (1, 1, true),
+        "one earlier removal and its suspension"
+    );
+
+    world
+        .moderation
+        .decide(&staff, item, removal())
+        .await
+        .unwrap();
+    let removed = card(world.moderation.queue_item(&staff, item).await.unwrap());
+    assert_eq!(removed.removals, 1, "the item's own removal is not counted");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn author_card_null_after_account_deletion(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    let item = reported_item(&world, &staff, &ada).await;
+    let before = world.moderation.queue_item(&staff, item).await.unwrap();
+    assert!(
+        before.author.is_some(),
+        "positive control: the card is there"
+    );
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(ada.id.0)
+        .execute(&world.db)
+        .await
+        .unwrap();
+
+    let after = world.moderation.queue_item(&staff, item).await.unwrap();
+    assert_eq!(after.author, None);
+    assert_eq!(after.item.author_name, "ada");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moderator_author_shows_role_moderator(db: PgPool) {
+    let world = World::new(db);
+    let mia = world.user("mia", Role::Moderator).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    let item = reported_item(&world, &staff, &mia).await;
+
+    let author = world
+        .moderation
+        .queue_item(&staff, item)
+        .await
+        .unwrap()
+        .author;
+
+    assert_eq!(
+        author.map(|card| card.role),
+        Some(identity::UserRole::Moderator)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_authors_card_has_no_display_name(db: PgPool) {
+    // Decision 7: no staff bypass; the profile card follows what this viewer may see.
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let deniz = world.user("deniz", Role::Moderator).await;
+    let ece = world.user("ece", Role::Moderator).await;
+    world.cards.put(ada.id, "Ada Lovelace", "v1");
+    world.cards.hide(ada.id, deniz.id);
+    let item = reported_item(&world, &deniz, &ada).await;
+
+    let hidden = world
+        .moderation
+        .queue_item(&deniz, item)
+        .await
+        .unwrap()
+        .author;
+    let shown = world
+        .moderation
+        .queue_item(&ece, item)
+        .await
+        .unwrap()
+        .author;
+
+    let hidden = hidden.expect("the card itself stays");
+    assert_eq!(hidden.username, "ada");
+    assert_eq!((hidden.display_name, hidden.photo_version), (None, None));
+    let shown = shown.expect("positive control");
+    assert_eq!(shown.display_name.as_deref(), Some("Ada Lovelace"));
+}
