@@ -1547,3 +1547,81 @@ async fn a_failed_lookup_still_notifies(db: PgPool) {
     assert_eq!(subjects.asked().len(), 1);
     assert_eq!(h.list(&ada).await[0].text, "New Movie Night in your room");
 }
+
+// Posters (BG-SOC-08)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn night_live_carries_the_winners_poster(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 986_056, "Fallen Leaves").await;
+    h.name_subjects(Some(in_room("Moda Night Owls")));
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    h.name_subjects(Some(Subject {
+        film: Some(subject_film(986_056, "Fallen Leaves")),
+        ..in_room("Moda Night Owls")
+    }));
+    let night = Uuid::now_v7();
+
+    h.notice("night_live", room(), night, &[&ada]).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[0].text, "Starting now: Fallen Leaves");
+    assert_eq!(items[0].film, Some(986_056));
+    assert_eq!(items[0].poster_path.as_deref(), Some("/986056.jpg"));
+    // The film is for the poster; the notice still opens the night.
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("movie_night", night)
+    );
+    // No winner yet, no film.
+    assert_eq!((items[1].film, &items[1].poster_path), (None, &None));
+}
+
+/// Reminders from before the `film_id` column keep their film in the target only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_old_release_reminder_still_names_its_film(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    sqlx::query(
+        "INSERT INTO notification.notifications
+                (id, recipient_id, kind, target_kind, target_id, detail, event_key, source)
+         VALUES ($1, $2, 'release_reminder', 'film', $3, 'Inception', 'release:27205', 'r')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ada.id.0)
+    .bind(Uuid::from_u64_pair(0, 27205))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[0].text, "Today in cinemas: Inception");
+    assert_eq!((items[0].film, &items[0].poster_path), (Some(27205), &None));
+}
+
+/// A missing user means the account is gone, which is fine; a missing film is a defect and must
+/// not drop the notice without a trace.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_missing_from_the_catalogue_is_an_error(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    h.name_subjects(Some(Subject {
+        film: Some(subject_film(1, "Not stored")),
+        ..Subject::default()
+    }));
+
+    let result = h
+        .notifications
+        .handle_event(&DomainEvent::ScreeningNotice {
+            kind: "night_live",
+            room: room(),
+            target: Uuid::now_v7(),
+            recipients: vec![ada.id],
+        })
+        .await;
+
+    assert!(matches!(result, Err(AppError::Internal(_))), "{result:?}");
+    assert!(h.list(&ada).await.is_empty());
+}
