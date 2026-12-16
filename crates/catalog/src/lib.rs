@@ -5,6 +5,7 @@
 mod domain;
 mod http;
 mod jobs;
+mod screen;
 mod service;
 mod store;
 mod tmdb;
@@ -19,5 +20,6 @@ pub use jobs::{
     CleanupReport, ImportError, ImportOptions, ImportReport, UpcomingReport, initial_import,
     today_in_istanbul, upcoming_cleanup, upcoming_sync,
 };
+pub use screen::{AnyText, FilmTextScreen};
 pub use service::CatalogService;
 pub use tmdb::{TmdbClient, TmdbConfig, TmdbError};
