@@ -17,6 +17,8 @@ pub const MAX_PAGE: u32 = 1000;
 pub const KEEP_DAYS: i64 = 90;
 /// The longest subject phrase kept with a notice (BG-SOC-07).
 pub const SUBJECT_MAX: usize = 300;
+/// The longest poster path kept with a notice; TMDB's are about 35 characters.
+pub const POSTER_MAX: usize = 200;
 /// The longest reason kept with a `content_removed` or verification notice.
 pub const DETAIL_MAX: usize = 1000;
 

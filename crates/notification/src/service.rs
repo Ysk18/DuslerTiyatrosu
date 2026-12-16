@@ -16,7 +16,8 @@ use uuid::Uuid;
 
 use crate::domain::{
     self, CONTENT_KINDS, KEEP_DAYS, NotificationDeletedFrame, NotificationFrame, NotificationKind,
-    NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
+    NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, POSTER_MAX,
+    UnreadCount,
 };
 use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
@@ -49,11 +50,29 @@ struct Notice {
     target_id: Uuid,
     room: Option<Uuid>,
     detail: Option<String>,
-    /// The stored name of what it is about (`domain::subject`).
-    subject: Option<String>,
+    about: About,
     event_key: String,
     /// The event's own id when it has one; otherwise the key.
     source: Option<String>,
+}
+
+/// What a notice keeps of its subject (BG-SOC-07, BG-SOC-08).
+#[derive(Debug, Clone, Default)]
+struct About {
+    /// The stored name (`domain::subject`).
+    phrase: Option<String>,
+    film: Option<FilmId>,
+    poster_path: Option<String>,
+}
+
+impl About {
+    fn of_film(film: FilmId, poster_path: Option<String>) -> Self {
+        Self {
+            phrase: None,
+            film: Some(film),
+            poster_path: poster_path.filter(|path| path.chars().count() <= POSTER_MAX),
+        }
+    }
 }
 
 impl Notice {
@@ -71,7 +90,7 @@ impl Notice {
             target_id,
             room: None,
             detail: None,
-            subject: None,
+            about: About::default(),
             event_key: format!("{}:{target_id}", kind.as_str()),
             source: None,
         }
@@ -167,14 +186,14 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*user, NotificationKind::RoomModerator, "room", room.0);
                 notice.room = Some(room.0);
-                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             // The previous owner left or deleted their account (FR-11.7, BG-CHAT-13).
             DomainEvent::RoomOwnerChanged { room, owner } => {
                 let mut notice = Notice::new(*owner, NotificationKind::RoomOwner, "room", room.0);
                 notice.room = Some(room.0);
-                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             // FR-11.17: the author learns that their message was marked; the marker is not
@@ -187,7 +206,7 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*author, NotificationKind::SpoilerMarked, "room", room.0);
                 notice.room = Some(room.0);
-                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 notice.event_key = spoiler_key(*message);
                 self.notify(notice).await
             }
@@ -206,7 +225,7 @@ impl NotificationService {
                 // No `room`: the notice stays after the room's other notices went.
                 let mut notice =
                     Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
-                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             DomainEvent::RoomMemberLeft { room, user } => {
@@ -241,7 +260,7 @@ impl NotificationService {
                     Notice::new(*author, NotificationKind::ContentRemoved, target_kind, *id);
                 notice.event_key = format!("content_removed:{target_kind}:{id}");
                 notice.detail = Some(domain::detail(reason));
-                notice.subject = self.subject_of(notice.kind, target_kind, *id).await;
+                notice.about = self.about(notice.kind, target_kind, *id).await;
                 self.notify(notice).await
             }
             DomainEvent::ScreeningNotice {
@@ -257,11 +276,11 @@ impl NotificationService {
                 if recipients.is_empty() {
                     return Ok(());
                 }
-                let subject = self.subject_of(kind, target_kind, *target).await;
+                let about = self.about(kind, target_kind, *target).await;
                 for recipient in recipients {
                     let mut notice = Notice::new(*recipient, kind, target_kind, *target);
                     notice.room = Some(room.0);
-                    notice.subject = subject.clone();
+                    notice.about = about.clone();
                     self.notify(notice).await?;
                 }
                 Ok(())
@@ -356,6 +375,7 @@ impl NotificationService {
             );
             notice.event_key = key.clone();
             notice.detail = Some(title.clone()).filter(|title| !title.is_empty());
+            notice.about = About::of_film(film, released.poster_path.clone());
             // One watcher's failure does not hold up the others.
             if let Err(error) = self.notify(notice).await {
                 tracing::error!(%error, film = film.0, "a release reminder failed");
@@ -465,29 +485,32 @@ impl NotificationService {
         Ok(store::delete_updated_before(&self.db, now - Duration::days(KEEP_DAYS)).await?)
     }
 
-    /// The name a notice of `kind` about `id` keeps (BG-SOC-07), asked once per event, never per
-    /// recipient or per read. `None`, and so the generic text, without the port, for a target
-    /// without a name and when the lookup fails: a missing name never holds back the notice.
-    async fn subject_of(
-        &self,
-        kind: NotificationKind,
-        target_kind: &str,
-        id: Uuid,
-    ) -> Option<String> {
-        let subjects = self.subjects.as_ref()?;
+    /// The name and film a notice of `kind` about `id` keeps (BG-SOC-07, BG-SOC-08), asked once
+    /// per event, never per recipient or per read. Empty, and so the generic text, without the
+    /// port, for a target without a name and when the lookup fails: a missing name never holds
+    /// back the notice.
+    async fn about(&self, kind: NotificationKind, target_kind: &str, id: Uuid) -> About {
+        let Some(subjects) = &self.subjects else {
+            return About::default();
+        };
         let of = match target_kind {
             "room" => SubjectOf::Room(RoomId(id)),
             "movie_night" => SubjectOf::MovieNight(MovieNightId(id)),
             "film_event" => SubjectOf::FilmEvent(FilmEventId(id)),
             "review" => SubjectOf::Review(id),
             "list" => SubjectOf::List(id),
-            _ => return None,
+            _ => return About::default(),
         };
         match subjects.subject(of).await {
-            Ok(subject) => domain::subject(kind, target_kind, &subject),
+            Ok(subject) => About {
+                phrase: domain::subject(kind, target_kind, &subject),
+                ..subject.film.map_or_else(About::default, |film| {
+                    About::of_film(film.id, film.poster_path)
+                })
+            },
             Err(error) => {
                 tracing::warn!(%error, ?of, "could not read what a notice is about");
-                None
+                About::default()
             }
         }
     }
@@ -515,7 +538,9 @@ impl NotificationService {
             target_id: notice.target_id,
             room: notice.room,
             detail: notice.detail.as_deref(),
-            subject: notice.subject.as_deref(),
+            subject: notice.about.phrase.as_deref(),
+            film: notice.about.film.map(|film| film.0),
+            poster_path: notice.about.poster_path.as_deref(),
             event_key: &notice.event_key,
             source,
             combine: notice.kind == NotificationKind::DirectMessage,
@@ -524,8 +549,12 @@ impl NotificationService {
             Ok(Some(row)) => row,
             // The same event again (FR-12.6).
             Ok(None) => return Ok(()),
-            // The recipient or the actor is gone (account deleted in between).
-            Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
+            // The recipient or the actor is gone (account deleted in between). A missing film is
+            // a defect instead, so it goes on as an error.
+            Err(sqlx::Error::Database(error))
+                if error.is_foreign_key_violation()
+                    && error.constraint() != Some(store::FILM_KEY) =>
+            {
                 return Ok(());
             }
             Err(error) => return Err(error.into()),
@@ -665,9 +694,11 @@ impl NotificationService {
                     text: domain::joined(&parts),
                     parts,
                     actor,
-                    // Contract placeholder (BG-SOC-08): the poster comes with the logic.
-                    poster_path: None,
-                    film: (row.target_kind == "film").then(|| release::film_of(row.target_id)),
+                    // Reminders from before the column have their film in the target only.
+                    film: row.film_id.or_else(|| {
+                        (row.target_kind == "film").then(|| release::film_of(row.target_id))
+                    }),
+                    poster_path: row.poster_path,
                     target_kind: row.target_kind,
                     target_id: row.target_id,
                     room: row.room_id,
