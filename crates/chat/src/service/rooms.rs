@@ -234,10 +234,10 @@ impl ChatService {
                 "A private conversation cannot be left.".into(),
             ));
         }
-        let closed = leave_locked(&mut tx, room, actor.id, role).await?;
+        let left = leave_locked(&mut tx, room, actor.id, role).await?;
         tx.commit().await?;
 
-        announce_left(&self.hub, &self.events, room, actor.id, closed);
+        announce_left(&self.hub, &self.events, room, actor.id, left);
         Ok(())
     }
 
@@ -397,10 +397,19 @@ async fn members_with_roles(
         .collect()
 }
 
+/// What a leave did to the room besides removing the member.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Left {
+    /// The last member left, so the room is closed.
+    closed: bool,
+    /// Who became the owner because the owner left.
+    new_owner: Option<UserId>,
+}
+
 /// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
 /// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
 /// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
-/// closed (FR-11.7). Returns whether it closed the room. Shared by `leave_room` and account
+/// closed (FR-11.7). Shared by `leave_room` and account
 /// deletion (`AccountDeletion`), so the rule exists once. Publishes nothing: call
 /// [`announce_left`] after the commit.
 pub(super) async fn leave_locked(
@@ -408,35 +417,32 @@ pub(super) async fn leave_locked(
     room: RoomId,
     user: UserId,
     role: RoomRole,
-) -> Result<bool, AppError> {
+) -> Result<Left, AppError> {
     store::delete_member(&mut *conn, room.0, user.0).await?;
     if role != RoomRole::Owner {
-        return Ok(false);
+        return Ok(Left {
+            closed: false,
+            new_owner: None,
+        });
     }
     let remaining = members_with_roles(&mut *conn, room).await?;
-    match domain::next_owner(&remaining) {
-        Some(next) => {
-            store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
-            Ok(false)
-        }
-        None => {
-            store::close_room(&mut *conn, room.0).await?;
-            Ok(true)
-        }
-    }
+    let new_owner = domain::next_owner(&remaining);
+    match new_owner {
+        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
+        None => store::close_room(&mut *conn, room.0).await?,
+    };
+    Ok(Left {
+        closed: new_owner.is_none(),
+        new_owner: new_owner.map(UserId),
+    })
 }
 
-/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left`,
-/// then the user's sockets leave the room, screenings gets `RoomMemberLeft` and, when the room
-/// closed, `RoomClosed`. The frame goes first, so the user's other devices hear it too
+/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with
+/// the new owner, if any, then the user's sockets leave the room, screenings gets
+/// `RoomMemberLeft` and, when the room closed, `RoomClosed`. `RoomOwnerChanged` is for the new
+/// owner's notice (BG-CHAT-13). The frame goes first, so the user's other devices hear it too
 /// (design D17).
-pub(super) fn announce_left(
-    hub: &Hub,
-    events: &EventBus,
-    room: RoomId,
-    user: UserId,
-    closed: bool,
-) {
+pub(super) fn announce_left(hub: &Hub, events: &EventBus, room: RoomId, user: UserId, left: Left) {
     push(
         hub,
         room,
@@ -444,13 +450,15 @@ pub(super) fn announce_left(
         &MemberLeftFrame {
             room,
             user,
-            // Contract placeholder (BG-CHAT-13): the new owner comes with the logic.
-            owner: None,
+            owner: left.new_owner,
         },
     );
     hub.leave_room(user, room);
     events.publish(DomainEvent::RoomMemberLeft { room, user });
-    if closed {
+    if let Some(owner) = left.new_owner {
+        events.publish(DomainEvent::RoomOwnerChanged { room, owner });
+    }
+    if left.closed {
         events.publish(DomainEvent::RoomClosed { room });
     }
 }
