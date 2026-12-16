@@ -938,3 +938,61 @@ pub async fn lobby_counts(db: &PgPool, user: UserId) -> Result<(i64, i64, i64), 
     .fetch_one(db)
     .await
 }
+
+// ---------------------------------------------------------------------------------------------
+// Totals of the paged sections (BG-PROF-03): the same `WHERE` as each page query.
+// ---------------------------------------------------------------------------------------------
+
+/// The entries of [`diary`] with the same filters, over all pages.
+pub async fn diary_count(
+    db: &PgPool,
+    user: UserId,
+    year: Option<i32>,
+    month: Option<i32>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM profile.diary_entries e
+         WHERE e.user_id = $1
+           AND ($2::int IS NULL OR EXTRACT(YEAR FROM e.watched_on) = $2)
+           AND ($3::int IS NULL OR EXTRACT(MONTH FROM e.watched_on) = $3)",
+    )
+    .bind(user)
+    .bind(year)
+    .bind(month)
+    .fetch_one(db)
+    .await
+}
+
+/// The films of [`shelves`] in `year` (all years when `None`), each once.
+pub async fn shelves_count(
+    db: &PgPool,
+    user: UserId,
+    year: Option<i32>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(DISTINCT e.film_id) FROM profile.diary_entries e
+         WHERE e.user_id = $1 AND ($2::int IS NULL OR EXTRACT(YEAR FROM e.watched_on) = $2)",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_one(db)
+    .await
+}
+
+/// The films on the user's watchlist.
+pub async fn watchlist_count(db: &PgPool, user: UserId) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar("SELECT count(*) FROM profile.watchlist WHERE user_id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+}
+
+/// The user's lists that are not removed, as [`user_lists`] shows them.
+pub async fn lists_count(db: &PgPool, user: UserId) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM profile.lists WHERE user_id = $1 AND removed_at IS NULL",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
+}

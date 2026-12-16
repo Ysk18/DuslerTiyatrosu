@@ -960,8 +960,7 @@ impl ProfileService {
             items,
             page,
             has_more,
-            // Contract placeholder (BG-PROF-03): the count comes with the logic.
-            total: 0,
+            total: self.total(store::lists_count(&self.db, owner).await)?,
         })
     }
 
@@ -1354,8 +1353,9 @@ impl ProfileService {
             items,
             page,
             has_more,
-            // Contract placeholder (BG-PROF-03): the count comes with the logic.
-            total: 0,
+            total: self.total(
+                store::diary_count(&self.db, owner, year, month.map(|month| month as i32)).await,
+            )?,
         })
     }
 
@@ -1474,8 +1474,7 @@ impl ProfileService {
             items,
             page,
             has_more,
-            // Contract placeholder (BG-PROF-03): the count comes with the logic.
-            total: 0,
+            total: self.total(store::shelves_count(&self.db, owner, year).await)?,
         })
     }
 
@@ -1506,8 +1505,7 @@ impl ProfileService {
             items: self.cards(&films).await?,
             page,
             has_more,
-            // Contract placeholder (BG-PROF-03): the count comes with the logic.
-            total: 0,
+            total: self.total(store::watchlist_count(&self.db, owner).await)?,
         })
     }
 
@@ -1711,6 +1709,13 @@ impl ProfileService {
             .ensure_can_view(viewer, owner, scope)
             .await?;
         Ok(owner)
+    }
+
+    /// A section's total (BG-PROF-03) from its count query, read only after the section's
+    /// privacy check passed.
+    fn total(&self, count: Result<i64, sqlx::Error>) -> Result<u32, AppError> {
+        let count = count.map_err(AppError::internal)?;
+        Ok(u32::try_from(count).unwrap_or(u32::MAX))
     }
 
     /// Cards of `films` in the same order. A film missing from the catalogue is left out (the
