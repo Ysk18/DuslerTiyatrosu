@@ -30,6 +30,10 @@ pub const PUBLIC_ROOMS_PAGE: i64 = 20;
 pub const SEARCH_MAX: usize = 100;
 /// Invite codes are valid for 7 days (FR-11.3).
 pub const INVITE_VALID_DAYS: i32 = 7;
+/// Earlier invite codes are listed for this many days after they ended (BG-CHAT-08).
+pub const EARLIER_INVITE_DAYS: i32 = 30;
+/// The list of a room's earlier invite codes holds at most this many (design D13).
+pub const EARLIER_INVITES_MAX: i64 = 20;
 /// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes
 /// `0`, `O`, `1` and `I`. 32 characters, so 5 random bits each (D4).
 pub const INVITE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

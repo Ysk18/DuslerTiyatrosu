@@ -216,6 +216,31 @@ pub async fn active_invites(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<(String
     .await
 }
 
+/// `(code, revoked, ended_at)` of the codes of `room` that stopped working in the last `days`
+/// days, the latest first. A code revoked after it had expired ended when it expired.
+pub async fn earlier_invites(
+    db: &PgPool,
+    room: Uuid,
+    days: i32,
+    limit: i64,
+) -> sqlx::Result<Vec<(String, bool, String)>> {
+    sqlx::query_as(
+        "SELECT i.code, COALESCE(i.revoked_at < i.expires_at, false), chat.rfc3339(e.ended_at)
+           FROM chat.invites i
+          CROSS JOIN LATERAL (SELECT LEAST(i.revoked_at, i.expires_at) AS ended_at) e
+          WHERE i.room_id = $1
+            AND (i.revoked_at IS NOT NULL OR i.expires_at <= now())
+            AND e.ended_at > now() - make_interval(days => $2)
+          ORDER BY e.ended_at DESC, i.code
+          LIMIT $3",
+    )
+    .bind(room)
+    .bind(days)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn revoke_invite(db: &PgPool, room: Uuid, code: &str) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE chat.invites SET revoked_at = now()

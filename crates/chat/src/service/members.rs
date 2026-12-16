@@ -6,8 +6,9 @@ use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
 use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
 use crate::domain::{
-    self, ACTIVE_INVITES_PER_ROOM, EarlierInvite, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite,
-    Member, Membership, REMOVALS_PAGE, Removal, RoomKind, RoomRole,
+    self, ACTIVE_INVITES_PER_ROOM, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX, EarlierInvite,
+    INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, InviteEnd, Member, Membership, REMOVALS_PAGE,
+    Removal, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -119,8 +120,22 @@ impl ChatService {
         room: RoomId,
     ) -> Result<Vec<EarlierInvite>, AppError> {
         self.require_moderator(actor, room).await?;
-        // Contract placeholder (BG-CHAT-08): the codes come with the logic.
-        Ok(Vec::new())
+        let rows =
+            store::earlier_invites(&self.db, room.0, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(code, revoked, ended_at)| EarlierInvite {
+                code,
+                room,
+                ended: if revoked {
+                    InviteEnd::Revoked
+                } else {
+                    InviteEnd::Expired
+                },
+                ended_at,
+            })
+            .collect())
     }
 
     /// The owner or a room moderator lets `target` join `room` again (FR-11.5). Lifting a
