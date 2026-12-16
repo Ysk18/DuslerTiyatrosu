@@ -24,6 +24,7 @@ Future<bool> editAbout(
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     useSafeArea: true,
     // Leaving goes through Cancel, back or the barrier, which ask before dropping changes.

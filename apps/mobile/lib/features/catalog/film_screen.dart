@@ -8,12 +8,15 @@ import '../../app/app_scope.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../account/account_parts.dart';
 import '../diary/film_diary.dart';
 import '../home/film_also_liked_shelf.dart';
 import '../system/not_found_screen.dart';
+import 'coming_soon_screen.dart' show ReleaseDay;
 import 'parts.dart';
 import 'tmdb.dart';
 
@@ -25,8 +28,8 @@ Future<bool> openExternally(Uri uri) =>
     launchUrl(uri, mode: LaunchMode.externalApplication);
 
 /// M-FILM-01: the film page (FR-05.3, FR-05.7, FR-05.9, FR-05.11, FR-05.14, UC-05.1). The film,
-/// its facts, director, genres, overview and cast, "Where to watch" in Turkey with one row per
-/// platform, "People who liked this also liked" (FR-10.2) and the TMDB attribution.
+/// its facts, director, genres, overview and cast, "Where to watch" in the account's country
+/// (FR-05.10) with one row per platform, "People who liked this also liked" (FR-10.2) and the TMDB attribution.
 class FilmScreen extends StatefulWidget {
   const FilmScreen({
     super.key,
@@ -48,6 +51,10 @@ class _FilmScreenState extends State<FilmScreen> {
   _Status _status = _Status.loading;
   FilmPageDto? _page;
   int? _filmId;
+  SessionController? _session;
+
+  /// The country the shown film was asked for; `null` is the API's default, Turkey.
+  String? _country;
 
   @override
   void initState() {
@@ -59,16 +66,42 @@ class _FilmScreenState extends State<FilmScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_filmId != null && _page == null && _status == _Status.loading) {
+    final session = AppScope.of(context).session;
+    if (session == _session) return;
+    _session?.removeListener(_countryChanged);
+    _session = session..addListener(_countryChanged);
+    if (_filmId != null) _load();
+  }
+
+  @override
+  void dispose() {
+    _session?.removeListener(_countryChanged);
+    super.dispose();
+  }
+
+  /// The region was changed while this page is open: its platforms are asked for again.
+  void _countryChanged() {
+    final country = _session?.me?.country;
+    if (_status == _Status.ok && country != null && country != _country) {
       _load();
     }
   }
 
   Future<void> _load() async {
-    final api = AppScope.of(context).api;
+    final scope = AppScope.of(context);
     setState(() => _status = _Status.loading);
+    // After an app restart the account is not known yet. Without it the page shows Turkey.
+    if (scope.session.status == SessionStatus.signedIn &&
+        scope.session.me == null) {
+      await loadMe(context);
+      if (!mounted) return;
+    }
+    _country = scope.session.me?.country;
     try {
-      final page = await api.catalog.film(id: _filmId!);
+      final page = await scope.api.catalog.film(
+        id: _filmId!,
+        country: _country,
+      );
       if (!mounted) return;
       setState(() {
         _page = page;
@@ -119,6 +152,7 @@ class _Film extends StatelessWidget {
   Widget build(BuildContext context) {
     final film = page.film;
     final details = page.details;
+    final unreleased = page.upcoming?.released == false;
     final text = Theme.of(context).textTheme;
     final palette = context.palette;
 
@@ -132,10 +166,13 @@ class _Film extends StatelessWidget {
         slivers: [
           SliverAppBar(
             pinned: true,
-            expandedHeight: 200,
-            flexibleSpace: FlexibleSpaceBar(
-              background: _Backdrop(path: details?.backdropPath),
-            ),
+            // Without a backdrop the poster follows the bar, with no empty band between.
+            expandedHeight: details?.backdropPath == null ? null : 200,
+            flexibleSpace: details?.backdropPath == null
+                ? null
+                : FlexibleSpaceBar(
+                    background: _Backdrop(path: details?.backdropPath),
+                  ),
           ),
           SliverPadding(
             padding: const EdgeInsets.all(SolarisSpacing.s4),
@@ -208,6 +245,10 @@ class _Film extends StatelessWidget {
                     ),
                   ],
                 ),
+                // Log this film, the viewer's rating and watchlist (diary, WBS-8.3), near the top.
+                if (page.upcoming case final upcoming?)
+                  _ReleaseBanner(upcoming: upcoming),
+                FilmDiaryActions(film: film, unreleased: unreleased),
                 if (film.originalTitle.isNotEmpty &&
                     film.originalTitle != film.title) ...[
                   const SizedBox(height: SolarisSpacing.s3),
@@ -228,8 +269,6 @@ class _Film extends StatelessWidget {
                     ],
                   ),
                 ],
-                // The viewer's rating, watchlist and Log this film (diary, WBS-8.3).
-                FilmDiaryActions(film: film),
                 const SizedBox(height: SolarisSpacing.s4),
                 if (details == null)
                   Container(
@@ -265,7 +304,7 @@ class _Film extends StatelessWidget {
                 ],
                 // The Solaris average and the reviews (diary, FR-08.7).
                 const SizedBox(height: SolarisSpacing.s6),
-                FilmDiaryReviews(filmId: film.id),
+                FilmDiaryReviews(filmId: film.id, unreleased: unreleased),
               ],
             ),
           ),
@@ -286,6 +325,50 @@ class _Film extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// When a film that is still to come is released (M-FILM-01.upcoming), in Turkey if that date is
+/// known.
+class _ReleaseBanner extends StatelessWidget {
+  const _ReleaseBanner({required this.upcoming});
+
+  final UpcomingReleaseDto upcoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final date =
+        ReleaseDay.parse(upcoming.releaseDate)?.fullWithWeekday ??
+        upcoming.releaseDate;
+    return Padding(
+      padding: const EdgeInsets.only(top: SolarisSpacing.s4),
+      child: TestId(
+        '${ScreenIds.film}.release',
+        child: Container(
+          padding: const EdgeInsets.all(SolarisSpacing.s3),
+          decoration: BoxDecoration(
+            color: scheme.primaryContainer,
+            borderRadius: BorderRadius.circular(SolarisRadius.m),
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.event_outlined, color: scheme.onPrimaryContainer),
+              const SizedBox(width: SolarisSpacing.s3),
+              Expanded(
+                child: Text(
+                  upcoming.turkishDate
+                      ? 'Releases in Turkey on $date'
+                      : 'Releases on $date · worldwide date',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: scheme.onPrimaryContainer),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -362,7 +445,8 @@ class _Poster extends StatelessWidget {
   }
 }
 
-/// "Where to watch" in Turkey: one row per platform, opening its search (FR-05.7, FR-05.9).
+/// "Where to watch" in the account's country, with a link to change it (FR-05.10): one row per
+/// platform, opening its search (FR-05.7, FR-05.9).
 class _WhereToWatch extends StatelessWidget {
   const _WhereToWatch({required this.platforms, required this.openLink});
 
@@ -371,6 +455,7 @@ class _WhereToWatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final session = AppScope.of(context).session;
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     return TestId(
@@ -389,9 +474,17 @@ class _WhereToWatch extends StatelessWidget {
                 ),
               ),
               Text(
-                'Turkey',
+                countryName(session.me?.country ?? 'TR'),
                 style: text.bodyMedium?.copyWith(color: palette.textSecondary),
               ),
+              if (session.status == SessionStatus.signedIn)
+                TestId(
+                  '${ScreenIds.film}.change-country',
+                  child: TextButton(
+                    onPressed: () => context.push(Routes.region),
+                    child: const Text('Change'),
+                  ),
+                ),
             ],
           ),
           const SizedBox(height: SolarisSpacing.s2),

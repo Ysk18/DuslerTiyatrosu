@@ -8,7 +8,7 @@ import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
 import { FavoritesDialog } from './ListDialogs.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
-import { FilmCaption, LoadState, Poster, Toast, VerifiedTick } from './parts.tsx';
+import { FilmCaption, FilmLink, LoadState, Poster, Toast, VerifiedTick } from './parts.tsx';
 import { PhotoEditor, ProfilePhoto } from './ProfilePhoto.tsx';
 import { StatsTab } from './StatsTab.tsx';
 import { buttonStyles } from './styles.ts';
@@ -246,8 +246,10 @@ function Cinema({
           {frames.map((film, n) =>
             film ? (
               <li key={film.id}>
-                <Poster film={film} className="shadow-lg shadow-rose-950/40" />
-                <FilmCaption film={film} />
+                <FilmLink film={film}>
+                  <Poster film={film} className="shadow-lg shadow-rose-950/40" />
+                  <FilmCaption film={film} />
+                </FilmLink>
               </li>
             ) : (
               <li

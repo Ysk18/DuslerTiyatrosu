@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { vi } from 'vitest';
+import { forgetKept } from './kept.ts';
 
 export function card(id: number, title: string, year: number, genres: string[] = []) {
   return {
@@ -28,13 +29,16 @@ export const GENRES: Schemas['GenreDto'][] = [
 ];
 
 /**
- * Answers `fetch` from a map of API paths (with their query strings); any other path answers
- * `404 not_found`. Returns the mock, whose calls are the requested paths.
+ * Answers `fetch` from a map of API paths (with their query strings): a `Response` as it is,
+ * anything else as JSON. Any other path answers `404 not_found`. Returns the mock, whose calls are the requested paths.
  */
 export function stubApi(answers: Record<string, unknown>) {
+  forgetKept();
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
-    if (path in answers) return Response.json(answers[path]);
+    const answer = answers[path];
+    if (answer instanceof Response) return answer.clone();
+    if (path in answers) return Response.json(answer);
     return Response.json({ error: { code: 'not_found', message: 'Not found.' } }, { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);

@@ -92,7 +92,10 @@ test('W-STATS-01: a visitor sees the year in numbers, months, ratings, genres an
   expect(within(genres).getByText('2 films')).toBeInTheDocument();
 
   const directors = within(panel).getByRole('region', { name: 'Top directors' });
-  expect(within(directors).getByText('Denis Villeneuve')).toBeInTheDocument();
+  expect(within(directors).getByRole('link', { name: 'Denis Villeneuve' })).toHaveAttribute(
+    'href',
+    expect.stringMatching(/^\/person\/\d+$/),
+  );
 });
 
 test('the year picker reads another year and keeps it in the address', async () => {

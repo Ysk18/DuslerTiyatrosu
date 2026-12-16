@@ -42,7 +42,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
   `for_you(actor)` → `ForYou` also tells the caller's predicted ratings, rating count and
-  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms` and
+  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms`, without the films of
+  Home's other shelf (`because_you_liked`, UI-118), and
   `also_liked_films(film)` → `FilmCard`s are the same lists with a card per film (needs
   `.with_film_summaries(catalog)`); `also_liked_films` is `NotFound` for a film the catalog
   does not know. `because_you_liked(actor)` → Home's liked film and its list without watched

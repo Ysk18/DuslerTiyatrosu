@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-
+import 'package:solaris/features/profile/profile_parts.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
 import 'harness.dart';
@@ -191,6 +191,42 @@ void main() {
       expect(byId('M-PROFILE-01.load-more'), findsNothing);
     },
   );
+
+  testWidgets('every film of a cinema opens its film page (UI-004)', (
+    tester,
+  ) async {
+    await visit(tester, {
+      lobbyOfAda: [
+        ok(lobby(favorites: [fallenLeaves])),
+      ],
+      shelvesOfAda: [
+        ok(shelves([shelf(winterSleep)])),
+      ],
+      diaryOfAda: [
+        ok(diaryPage([entry('e-1', winterSleep)])),
+      ],
+      watchlistOfAda: [
+        ok(filmsPage([winterSleep])),
+      ],
+    });
+    Finder posterIn(String id) =>
+        find.descendant(of: byId(id), matching: find.byType(ProfilePoster));
+
+    await expectOpensFilm(tester, posterIn('M-PROFILE-01.favorite-1'), 986280);
+    await expectOpensFilm(
+      tester,
+      posterIn('M-PROFILE-01.shelf-265177'),
+      265177,
+    );
+    await openTab(tester, 'M-PROFILE-01', 'diary');
+    await expectOpensFilm(tester, posterIn('M-PROFILE-01.entry-e-1'), 265177);
+    await openTab(tester, 'M-PROFILE-01', 'watchlist');
+    await expectOpensFilm(
+      tester,
+      posterIn('M-PROFILE-01.watchlist-265177'),
+      265177,
+    );
+  });
 
   testWidgets('an empty watchlist says what it is for', (tester) async {
     await visit(tester, {

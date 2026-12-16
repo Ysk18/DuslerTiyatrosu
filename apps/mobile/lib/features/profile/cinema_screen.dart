@@ -344,15 +344,18 @@ class _CinemaViewState extends State<CinemaView> {
                   child: TestId(
                     '$id.favorite-${n + 1}',
                     child: n < lobby.favorites.length
-                        ? Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              ProfilePoster(
-                                film: lobby.favorites[n],
-                                width: width,
-                              ),
-                              FilmCaption(film: lobby.favorites[n]),
-                            ],
+                        ? FilmLink(
+                            film: lobby.favorites[n],
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                ProfilePoster(
+                                  film: lobby.favorites[n],
+                                  width: width,
+                                ),
+                                FilmCaption(film: lobby.favorites[n]),
+                              ],
+                            ),
                           )
                         : _EmptyFrame(width: width),
                   ),

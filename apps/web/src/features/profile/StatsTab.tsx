@@ -1,6 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import type { ReactNode } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import type { TabProps } from './CinemaTabs.tsx';
 import { paths, useResource } from './data.ts';
 import { EmptyState, LoadState } from './parts.tsx';
@@ -210,7 +210,12 @@ function YearFigures({ stats }: { stats: YearStats }) {
         </Section>
         <Section title="Top directors">
           <Ranking
-            rows={stats.directors.map((d) => ({ key: String(d.id), name: d.name, films: d.films }))}
+            rows={stats.directors.map((d) => ({
+              key: String(d.id),
+              name: d.name,
+              films: d.films,
+              to: `/person/${d.id}`,
+            }))}
             empty="No directors known for these films."
           />
         </Section>
@@ -289,7 +294,8 @@ function Ranking({
   rows,
   empty,
 }: {
-  rows: { key: string; name: string; films: number }[];
+  /** `to` makes the name a link. */
+  rows: { key: string; name: string; films: number; to?: string }[];
   empty: string;
 }) {
   if (rows.length === 0) return <p className="text-sm text-neutral-400">{empty}</p>;
@@ -300,7 +306,16 @@ function Ranking({
         <li key={row.key} className="text-sm">
           <div className="flex justify-between gap-3">
             <span className="min-w-0 truncate" title={row.name}>
-              {row.name}
+              {row.to ? (
+                <Link
+                  to={row.to}
+                  className="hover:underline focus-visible:outline-2 focus-visible:outline-rose-400"
+                >
+                  {row.name}
+                </Link>
+              ) : (
+                row.name
+              )}
             </span>
             <span className="shrink-0 text-neutral-400">{count(row.films, 'film', 'films')}</span>
           </div>
