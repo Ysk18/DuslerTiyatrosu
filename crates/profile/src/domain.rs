@@ -372,9 +372,15 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 
 /// A list's whole new film order (BG-PROF-11): at most [`MAX_LIST_FILMS`] films, none twice.
 pub fn check_list_films(films: &[FilmId]) -> Result<(), AppError> {
-    // Contract placeholder (BG-PROF-11): the rule comes with the logic.
-    let _ = films;
-    Ok(())
+    let mut seen = HashSet::new();
+    let fits = i64::try_from(films.len()).is_ok_and(|count| count <= MAX_LIST_FILMS);
+    if fits && films.iter().all(|film| seen.insert(film)) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "A list holds each film once, at most {MAX_LIST_FILMS}."
+        )))
+    }
 }
 
 #[cfg(test)]

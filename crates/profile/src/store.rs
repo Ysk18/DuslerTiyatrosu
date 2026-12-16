@@ -688,6 +688,33 @@ pub async fn remove_list_film(
     Ok(result.rows_affected() > 0)
 }
 
+/// Makes `films` the whole of `list`, in this order (BG-PROF-11): films left out are removed,
+/// new ones are added (with `added_at` now), and every position is rewritten. A film outside the
+/// catalogue fails the foreign key; the caller's transaction then changes nothing.
+pub async fn replace_list_films(
+    db: &mut PgConnection,
+    list: Uuid,
+    films: &[FilmId],
+) -> Result<(), sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query("DELETE FROM profile.list_films WHERE list_id = $1 AND film_id <> ALL($2)")
+        .bind(list)
+        .bind(&film_ids)
+        .execute(&mut *db)
+        .await?;
+    sqlx::query(
+        "INSERT INTO profile.list_films (list_id, film_id, position)
+         SELECT $1, o.film_id, o.position
+         FROM UNNEST($2::bigint[]) WITH ORDINALITY AS o (film_id, position)
+         ON CONFLICT (list_id, film_id) DO UPDATE SET position = EXCLUDED.position",
+    )
+    .bind(list)
+    .bind(&film_ids)
+    .execute(&mut *db)
+    .await?;
+    Ok(())
+}
+
 /// Marks `list` changed now (BG-PROF-10), in the transaction of the change to its films.
 pub async fn touch_list(db: &mut PgConnection, list: Uuid) -> Result<(), sqlx::Error> {
     sqlx::query("UPDATE profile.lists SET updated_at = now() WHERE id = $1")

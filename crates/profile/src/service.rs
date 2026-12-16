@@ -934,9 +934,19 @@ impl ProfileService {
         list: Uuid,
         films: &[FilmId],
     ) -> Result<(), AppError> {
-        // Contract placeholder (BG-PROF-11): the change comes with the logic.
-        let _ = (user, list, films);
-        Ok(())
+        domain::check_list_films(films)?;
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        store::replace_list_films(&mut tx, list, films)
+            .await
+            .map_err(unknown_film_is_not_found)?;
+        store::touch_list(&mut tx, list)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)
     }
 
     /// Moves one film of one of `user`'s lists to `position` (1 = first; BG-PROF-12). The caller
