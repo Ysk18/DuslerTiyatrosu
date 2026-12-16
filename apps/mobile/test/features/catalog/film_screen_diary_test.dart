@@ -13,6 +13,7 @@ import 'package:solaris/features/catalog/film_screen.dart';
 import 'package:solaris/features/diary/film_actions.dart';
 import 'package:solaris/features/diary/film_reviews.dart';
 import 'package:solaris/features/diary/log_film_screen.dart';
+import 'package:solaris/features/profile/add_to_list_sheet.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../core/api/fake_http.dart';
@@ -154,6 +155,35 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('Add to list opens the sheet of my lists (M-LISTS-01)', (
+    tester,
+  ) async {
+    final api = _api()
+      ..routes['GET /api/profiles/ada/lists'] = (request) => {
+        'lists': [
+          {
+            'id': 'l-1',
+            'title': 'Rainy Sunday',
+            'description': null,
+            'film_count': 24,
+            'preview': <Object>[],
+          },
+        ],
+        'page': 1,
+        'has_more': false,
+      };
+    await _pump(tester, api);
+
+    await _scrollTo(tester, byId(AddToListButton.id));
+    await tester.tap(byId(AddToListButton.id));
+    await tester.pumpAndSettle();
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(byId(ScreenIds.addToList), findsOneWidget);
+    expect(find.text('Rainy Sunday'), findsOneWidget);
+  });
 
   testWidgets('rating the film from its page saves the rating', (tester) async {
     final api = _api()..routes['PUT /api/ratings/$_filmId'] = (request) => null;
@@ -315,6 +345,7 @@ void main() {
     expect(find.text('Releases in Turkey on Sat 30 Jan 2027'), findsOneWidget);
     expect(byId('${ScreenIds.film}.log-film'), findsNothing);
     expect(byId('C-RATING-CONTROL'), findsNothing);
+    expect(byId(AddToListButton.id), findsNothing);
     expect(
       find.ancestor(
         of: find.text('Add to watchlist'),

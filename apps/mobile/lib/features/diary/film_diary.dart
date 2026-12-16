@@ -9,6 +9,7 @@ import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../profile/add_to_list_sheet.dart';
 import 'film_actions.dart';
 import 'film_reviews.dart';
 
@@ -54,7 +55,7 @@ class _FilmDiaryVersion extends InheritedWidget {
 }
 
 /// The signed-in viewer's rating and watchlist button (FR-08.2, FR-08.6) and "Log this film",
-/// which opens Log a film (M-DIARY-01) with the film chosen. Nothing without a session. A film
+/// which opens Log a film (M-DIARY-01) with the film chosen, and "Add to list" (M-LISTS-01). Nothing without a session. A film
 /// that is not released yet cannot be logged or rated: it has only the watchlist.
 class FilmDiaryActions extends StatelessWidget {
   const FilmDiaryActions({
@@ -124,6 +125,8 @@ class FilmDiaryActions extends StatelessWidget {
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: context.palette.textSecondary),
               ),
+              const SizedBox(height: SolarisSpacing.s3),
+              AddToListButton(filmId: film.id),
             ],
           ),
         );

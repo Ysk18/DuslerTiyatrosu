@@ -18,6 +18,7 @@ abstract final class ScreenIds {
   static const profilePhoto = 'M-PROFILE-03';
   static const aboutEditor = 'M-PROFILE-04';
   static const favoritesPicker = 'M-PROFILE-05';
+  static const addToList = 'M-LISTS-01';
   static const listEditor = 'M-LISTS-03';
   static const listDetail = 'M-LISTS-04';
   static const notifications = 'M-NOTIF-01';
@@ -86,6 +87,7 @@ abstract final class ScreenIds {
     profilePhoto,
     aboutEditor,
     favoritesPicker,
+    addToList,
     listEditor,
     listDetail,
     notifications,
