@@ -17,6 +17,7 @@ use crate::domain::{
 };
 use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
+use crate::subjects::NoticeSubjects;
 
 /// The answer to a page outside 1 to [`domain::MAX_PAGE`].
 pub(crate) const PAGE_RULE: &str = "`page` is a whole number from 1 to 1000.";
@@ -31,6 +32,9 @@ pub struct NotificationService {
     hub: Hub,
     /// Who waits for a film released today (FR-06.7); set by `services/api`.
     release_watchers: Option<Arc<dyn ReleaseWatchers>>,
+    /// What a notice's room, night, event, review or list is called (BG-SOC-07); set by
+    /// `services/api`. Without it notices use the generic texts.
+    subjects: Option<Arc<dyn NoticeSubjects>>,
 }
 
 /// A notification for one recipient, before the checks.
@@ -81,6 +85,7 @@ impl NotificationService {
             verification,
             hub,
             release_watchers: None,
+            subjects: None,
         }
     }
 
@@ -88,6 +93,13 @@ impl NotificationService {
     /// logged and dropped.
     pub fn with_release_watchers(mut self, watchers: Arc<dyn ReleaseWatchers>) -> Self {
         self.release_watchers = Some(watchers);
+        self
+    }
+
+    /// Sets where the names of a notice's subject come from (BG-SOC-07; `NoticeSubjectsAdapter`
+    /// in `services/api`). Without it, or when a lookup fails, the notice uses the generic text.
+    pub fn with_subjects(mut self, subjects: Arc<dyn NoticeSubjects>) -> Self {
+        self.subjects = Some(subjects);
         self
     }
 
@@ -389,6 +401,20 @@ impl NotificationService {
         Ok(())
     }
 
+    /// Called by chat when `actor` reads private conversation `room` (BG-CHAT-14): their unread
+    /// `direct_message` notice of it is marked read, and their other connections get
+    /// `notification.read` with its id and the new counter. Nothing to mark is `Ok`.
+    /// The caller has checked the membership.
+    pub async fn mark_conversation_read(
+        &self,
+        actor: &Actor,
+        room: kernel::RoomId,
+    ) -> Result<(), AppError> {
+        // Contract placeholder (BG-CHAT-14): the update comes with the logic.
+        let _ = (actor, room, &self.subjects);
+        Ok(())
+    }
+
     /// "Mark all as read" (FR-12.4).
     pub async fn mark_all_read(&self, actor: &Actor) -> Result<(), AppError> {
         store::mark_all_read(&self.db, actor.id.0).await?;
@@ -536,19 +562,29 @@ impl NotificationService {
                         id,
                         username: username.clone(),
                         verified: verified.contains(&id),
+                        // Contract placeholder (BG-SOC-09): the type comes with the logic.
+                        account_type: None,
                     })
                 });
+                let text = domain::text(
+                    kind,
+                    actor.as_ref().map(|a| a.username.as_str()),
+                    row.count,
+                    &row.target_kind,
+                    row.detail.as_deref(),
+                );
                 Ok(NotificationView {
                     id: row.id,
                     kind,
-                    text: domain::text(
-                        kind,
-                        actor.as_ref().map(|a| a.username.as_str()),
-                        row.count,
-                        &row.target_kind,
-                        row.detail.as_deref(),
-                    ),
+                    // Contract placeholder (BG-SOC-07): one plain run until the parts land.
+                    parts: vec![domain::NotificationTextPart {
+                        text: text.clone(),
+                        strong: false,
+                    }],
+                    text,
                     actor,
+                    // Contract placeholder (BG-SOC-08): the poster comes with the logic.
+                    poster_path: None,
                     film: (row.target_kind == "film").then(|| release::film_of(row.target_id)),
                     target_kind: row.target_kind,
                     target_id: row.target_id,

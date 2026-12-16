@@ -31,6 +31,7 @@ fn with_watchers(h: &Harness, watchers: &[&Actor]) -> NotificationService {
         .clone()
         .with_release_watchers(Arc::new(FakeWatchers(Some(ReleasedFilm {
             title: "Inception".into(),
+            poster_path: None,
             watchers: watchers.iter().map(|actor| actor.id).collect(),
         }))))
 }

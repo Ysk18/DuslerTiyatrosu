@@ -187,6 +187,7 @@ impl ReleaseWatchers for WatchlistReleaseWatchers {
             .collect();
         Ok(Some(ReleasedFilm {
             title: summary.title,
+            poster_path: summary.poster_path,
             watchers,
         }))
     }

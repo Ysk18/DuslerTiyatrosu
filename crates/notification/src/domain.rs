@@ -49,10 +49,13 @@ pub enum NotificationKind {
     /// The owner or a room moderator marked the user's message as a spoiler (FR-11.17); links
     /// to the room.
     SpoilerMarked,
+    /// The user became the owner of a room because its owner left (BG-CHAT-13); links to the
+    /// room.
+    RoomOwner,
 }
 
 impl NotificationKind {
-    const ALL: [Self; 22] = [
+    const ALL: [Self; 23] = [
         Self::MatchRequested,
         Self::MatchApproved,
         Self::DirectMessage,
@@ -75,6 +78,7 @@ impl NotificationKind {
         Self::ReleaseReminder,
         Self::ReportReviewed,
         Self::SpoilerMarked,
+        Self::RoomOwner,
     ];
 
     /// The stored name; the same as the JSON value.
@@ -102,6 +106,7 @@ impl NotificationKind {
             Self::ReleaseReminder => "release_reminder",
             Self::ReportReviewed => "report_reviewed",
             Self::SpoilerMarked => "spoiler_marked",
+            Self::RoomOwner => "room_owner",
         }
     }
 
@@ -159,6 +164,8 @@ pub fn text(
         }
         NotificationKind::DirectMessage => format!("New message from {actor}"),
         NotificationKind::RoomModerator => "You are now a moderator of a room".into(),
+        // Contract placeholder (BG-CHAT-13): the fallback text of the plan (BG-SOC-07).
+        NotificationKind::RoomOwner => "You're now the owner of a room".into(),
         NotificationKind::RemovedFromRoom => "You were removed from a room".into(),
         NotificationKind::ContentRemoved => {
             let what = match target_kind {
@@ -228,6 +235,15 @@ pub struct NotificationUser {
     pub id: UserId,
     pub username: String,
     pub verified: bool,
+    /// The blue tick's account type; `null` unless `verified`.
+    pub account_type: Option<identity::AccountType>,
+}
+
+/// A run of the notification text; `strong` runs are the key part (bold in the apps).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct NotificationTextPart {
+    pub text: String,
+    pub strong: bool,
 }
 
 /// One notification as the list and the live frames show it (FR-12.2).
@@ -236,6 +252,8 @@ pub struct NotificationView {
     pub id: Uuid,
     pub kind: NotificationKind,
     pub text: String,
+    /// `text` in runs: their texts joined are exactly `text`.
+    pub parts: Vec<NotificationTextPart>,
     /// The user who caused it; none for moderation and screening notices.
     pub actor: Option<NotificationUser>,
     /// What the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event`,
@@ -245,10 +263,14 @@ pub struct NotificationView {
     pub target_kind: String,
     /// The target's id. A `film` target is a TMDB id, which is in `film` instead.
     pub target_id: Uuid,
-    /// The film of a release reminder (`target_kind` `film`): it opens the film's page.
+    /// The film the notice names: a release reminder's (`target_kind` `film`, it opens the
+    /// film's page), and, once BG-SOC-08 lands, a night's winner, an event's film or a removed
+    /// review's film, for the poster.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false)]
     pub film: Option<i64>,
+    /// TMDB image path of `film`'s poster; `null` without a film or a poster.
+    pub poster_path: Option<String>,
     /// The room it belongs to, if any.
     pub room: Option<Uuid>,
     /// How many private messages it combines (FR-12.7); 1 for every other kind.
