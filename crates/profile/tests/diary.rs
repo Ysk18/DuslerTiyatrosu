@@ -645,3 +645,62 @@ async fn film_state_counts_viewings_and_names_the_latest_entry(db: PgPool) {
     let unknown = service.film_state(user, UNKNOWN_FILM).await.unwrap();
     assert_eq!((unknown.viewings, unknown.last_entry_id), (0, None));
 }
+
+/// BG-PROF-13: twelve months, January first, counting entries (a rewatch counts again).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn diary_months_count_entries_per_month(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username_of(&db, owner).await;
+    for (film, day) in [
+        (DUNE, "2026-01-05"),
+        (DUNE, "2026-01-20"),
+        (ARRIVAL, "2026-03-01"),
+        (STALKER, "2026-12-31"),
+        (STALKER, "2025-12-31"),
+    ] {
+        service.log_film(owner, log(film, day)).await.unwrap();
+    }
+
+    let months = service
+        .visible_diary_months(None, &name, 2026)
+        .await
+        .unwrap();
+
+    assert_eq!(months, [2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    assert_eq!(
+        service
+            .visible_diary_months(None, &name, 2024)
+            .await
+            .unwrap(),
+        [0; 12]
+    );
+}
+
+/// Hiding test (BG-PROF-13, SEC-PROF-02): the month counts are the diary's index, so they
+/// follow the diary's level, not the statistics'.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn diary_months_follow_the_diary_level_not_the_stats_level(db: PgPool) {
+    use identity::{PrivacyLevel, Scope, testing::set_privacy};
+    let (service, _) = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username_of(&db, owner).await;
+    service
+        .log_film(owner, log(DUNE, "2026-02-01"))
+        .await
+        .unwrap();
+
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    assert!(matches!(
+        service.visible_diary_months(None, &name, 2026).await,
+        Err(AppError::NotFound)
+    ));
+
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Public).await;
+    set_privacy(&db, owner, Scope::Stats, PrivacyLevel::Private).await;
+    let months = service
+        .visible_diary_months(None, &name, 2026)
+        .await
+        .unwrap();
+    assert_eq!(months[1], 1);
+}
