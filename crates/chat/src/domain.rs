@@ -321,8 +321,25 @@ pub struct TimelineItem {
     pub created_at: String,
     #[serde(flatten)]
     pub content: ItemContent,
+    /// The message this one answers (BG-CHAT-11); `None` also after the quoted message was deleted
+    /// with its author's account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<Reply>,
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+/// The message a reply quotes, as stored. Nothing is hidden here: what a reader may see of it is
+/// decided when the answer is built (`ReplyView`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reply {
+    pub id: MessageId,
+    pub author: Option<UserId>,
+    pub body: Option<String>,
+    /// The author's tag or a room moderator's mark.
+    pub spoiler: bool,
+    pub deleted: bool,
     pub removed: bool,
 }
 
@@ -666,6 +683,7 @@ mod tests {
                 }),
                 marked: false,
             },
+            reply: None,
             removed: false,
         };
         let json = serde_json::to_value(&item).unwrap();

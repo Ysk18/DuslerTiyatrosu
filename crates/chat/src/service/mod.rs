@@ -267,6 +267,7 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
         author: row.author_id.map(UserId),
         created_at: row.created_at,
         content,
+        reply: None,
         removed: row.removed,
     })
 }

@@ -753,6 +753,129 @@ async fn a_conversation_needs_a_match_and_another_user(db: PgPool) {
     assert_eq!(body["error"]["code"], "validation");
 }
 
+// Replies (BG-CHAT-11, SEC-CHAT-11)
+
+/// A room of `ada` with `deniz` and `bob`, where deniz answered bob's "Friday at nine?".
+struct Quoted {
+    app: TestApp,
+    ada: Account,
+    bob: Account,
+    /// `/api/rooms/{room}/messages`
+    messages: String,
+    /// The id of bob's message.
+    question: String,
+}
+
+impl Quoted {
+    async fn new(db: PgPool, spoiler: Value) -> Self {
+        let app = TestApp::new(db);
+        let ada = app.user("ada").await;
+        let (bob, deniz) = (app.user("bob").await, app.user("deniz").await);
+        let room = app.private_room(&ada, "Film night").await;
+        app.invite(&ada, &room, &bob).await;
+        app.invite(&ada, &room, &deniz).await;
+        let messages = format!("/api/rooms/{room}/messages");
+        let asked = json!({"text": "Friday\nat nine?", "spoiler": spoiler});
+        let (status, asked) = app.post(&messages, &bob, asked).await;
+        assert_eq!(status, StatusCode::CREATED, "{asked}");
+        assert_eq!(asked.get("reply_to"), None, "a plain message has no quote");
+        let question = asked["id"].as_str().unwrap().to_owned();
+        let answer = json!({"text": "Works for me", "reply_to": question});
+        let (status, answer) = app.post(&messages, &deniz, answer).await;
+        assert_eq!(status, StatusCode::CREATED, "{answer}");
+        Self {
+            app,
+            ada,
+            bob,
+            messages,
+            question,
+        }
+    }
+
+    /// The quote of deniz's answer, the newest message, as ada reads it.
+    async fn quote(&self) -> Value {
+        let (status, history) = self.app.get(&self.messages, &self.ada).await;
+        assert_eq!(status, StatusCode::OK, "{history}");
+        assert_eq!(history[0]["body"], "Works for me");
+        history[0]["reply_to"].clone()
+    }
+
+    /// What is left of a quote the reader may not see.
+    fn without_content(&self, state: &str) -> Value {
+        json!({"id": self.question, "state": state, "author": null})
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_reply_is_sent_and_read_back_with_its_quote(db: PgPool) {
+    let quoted = Quoted::new(db, Value::Null).await;
+
+    assert_eq!(
+        quoted.quote().await,
+        json!({
+            "id": quoted.question,
+            "state": "text",
+            "author": user_json(&quoted.bob, "bob", false),
+            "preview": "Friday at nine?",
+        })
+    );
+
+    let unknown = json!({"text": "Hm", "reply_to": Uuid::now_v7()});
+    let (app, messages) = (&quoted.app, &quoted.messages);
+    let (status, body) = app.post(messages, &quoted.ada, unknown).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["error"]["message"], "You can't reply to this message.");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_quoted_spoiler_has_no_preview(db: PgPool) {
+    let quoted = Quoted::new(db, json!({"film": null})).await;
+
+    assert_eq!(
+        quoted.quote().await,
+        json!({
+            "id": quoted.question,
+            "state": "text",
+            "author": user_json(&quoted.bob, "bob", false),
+            "spoiler": true,
+        })
+    );
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_deleted_quote_reads_deleted(db: PgPool) {
+    let quoted = Quoted::new(db, Value::Null).await;
+    let message = format!("{}/{}", quoted.messages, quoted.question);
+    let status = quoted.app.delete(&message, &quoted.bob).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    assert_eq!(quoted.quote().await, quoted.without_content("deleted"));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_removed_quote_reads_unavailable(db: PgPool) {
+    let quoted = Quoted::new(db, Value::Null).await;
+    let source = chat::MessageSource::new(&quoted.app.state.chat);
+    let id = quoted.question.parse().unwrap();
+    moderation::ContentSource::remove(&source, id)
+        .await
+        .unwrap();
+
+    assert_eq!(quoted.quote().await, quoted.without_content("unavailable"));
+}
+
+/// ada and bob are blocked with each other: deniz's answer stays, bob's words do not.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_blocked_readers_history_shows_the_quote_unavailable(db: PgPool) {
+    let quoted = Quoted::new(db, Value::Null).await;
+    let blocked = format!("/api/users/me/blocks/{}", quoted.bob.id);
+    let (app, ada) = (&quoted.app, &quoted.ada);
+    let (status, _, body) = app.call(Method::PUT, &blocked, ada, None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    assert_eq!(quoted.quote().await, quoted.without_content("unavailable"));
+}
+
 // Profile photos on names (BG-CHAT-01, SEC-CHAT-10)
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

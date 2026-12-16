@@ -10,7 +10,9 @@ use std::net::{IpAddr, Ipv4Addr};
 use identity::{AccountType, ApplicationForm, VerificationService};
 
 use chat::{ChatService, NewMessage, NewRoom, RoomKind, testing};
-use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, Role, RoomId, SessionId, UserId};
+use kernel::{
+    Actor, AppError, DomainEvent, EventBus, FilmId, MessageId, Role, RoomId, SessionId, UserId,
+};
 use moderation::ModerationService;
 use realtime::{Connection, Envelope, Hub, Outgoing};
 use recommender::RecommenderService;
@@ -208,6 +210,14 @@ pub fn text(body: &str) -> NewMessage {
         text: body.into(),
         spoiler: None,
         reply_to: None,
+    }
+}
+
+/// `body` as an answer to `message` (BG-CHAT-11).
+pub fn reply(body: &str, message: MessageId) -> NewMessage {
+    NewMessage {
+        reply_to: Some(message),
+        ..text(body)
     }
 }
 
