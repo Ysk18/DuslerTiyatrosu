@@ -1,6 +1,6 @@
 //! Pure business rules of the profile area: plain Rust, no database, HTTP or async.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kernel::{AppError, FilmId};
 
@@ -234,6 +234,34 @@ impl WatchlistSort {
     }
 }
 
+/// Most watchlist films the release sort and the Unreleased filter look at: every film any
+/// page can show (BG-PROF-05).
+pub const MAX_WATCHLIST_SCAN: i64 = MAX_PAGE as i64 * PAGE_SIZE;
+
+/// The watchlist (`films` most recently added first) as the sort and the filter show it
+/// (BG-PROF-05): with `unreleased`, only films whose date is after `today`; with
+/// [`WatchlistSort::Release`], the soonest date first, films without a date last, equal dates
+/// keeping the most recently added first.
+pub fn watchlist_view(
+    films: &[FilmId],
+    dates: &HashMap<FilmId, time::Date>,
+    sort: WatchlistSort,
+    unreleased: bool,
+    today: time::Date,
+) -> Vec<FilmId> {
+    let mut shown: Vec<(usize, FilmId, Option<time::Date>)> = films
+        .iter()
+        .enumerate()
+        .map(|(added, film)| (added, *film, dates.get(film).copied()))
+        // A film released today, and a film without a date, are not unreleased.
+        .filter(|(_, _, date)| !unreleased || date.is_some_and(|date| date > today))
+        .collect();
+    if sort == WatchlistSort::Release {
+        shown.sort_by_key(|(added, _, date)| (date.is_none(), *date, *added));
+    }
+    shown.into_iter().map(|(_, film, _)| film).collect()
+}
+
 /// Most film ids one `GET /api/profiles/me/films` names (BG-PROF-09).
 pub const MAX_FILM_STATES: usize = 100;
 
@@ -373,6 +401,32 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watchlist_view_filters_and_sorts_by_release() {
+        let day = |d: u8| time::Date::from_calendar_date(2026, time::Month::December, d).unwrap();
+        let films = [FilmId(1), FilmId(2), FilmId(3), FilmId(4), FilmId(5)];
+        let dates = HashMap::from([
+            (FilmId(1), day(20)),
+            (FilmId(2), day(16)),
+            (FilmId(4), day(20)),
+            (FilmId(5), day(15)),
+        ]);
+        let today = day(16);
+        let ids = |sort, unreleased| {
+            watchlist_view(&films, &dates, sort, unreleased, today)
+                .into_iter()
+                .map(|film| film.0)
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(ids(WatchlistSort::Added, false), [1, 2, 3, 4, 5]);
+        // Today (2) and undated (3) are not unreleased.
+        assert_eq!(ids(WatchlistSort::Added, true), [1, 4]);
+        // Equal dates keep the most recently added (1) first; undated last.
+        assert_eq!(ids(WatchlistSort::Release, false), [5, 2, 1, 4, 3]);
+        assert_eq!(ids(WatchlistSort::Release, true), [1, 4]);
+    }
 
     #[test]
     fn a_review_shows_its_viewing_only_with_the_authors_diary() {

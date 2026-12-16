@@ -78,6 +78,9 @@ pub struct FilmCard {
     pub directors: Vec<catalog::Director>,
 }
 
+/// Most ids one `CatalogService::release_dates` call takes.
+const CATALOG_DATES_BOUND: usize = 1000;
+
 /// One page of a list, [`domain::PAGE_SIZE`] items at most.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page<T> {
@@ -1451,12 +1454,13 @@ impl ProfileService {
         unreleased: bool,
         page: u32,
     ) -> Result<Page<FilmCard>, AppError> {
-        // Contract placeholder (BG-PROF-05): the sort and the filter come with the logic.
-        let _ = (sort, unreleased);
         domain::check_page(page)?;
         let owner = self
             .visible_owner(viewer, username, Scope::Watchlist)
             .await?;
+        if sort != WatchlistSort::Added || unreleased {
+            return self.dated_watchlist(owner, sort, unreleased, page).await;
+        }
         let films = store::watchlist(
             &self.db,
             owner,
@@ -1681,21 +1685,71 @@ impl ProfileService {
     /// film keys are `RESTRICT`, so it cannot happen).
     async fn cards(&self, films: &[FilmId]) -> Result<Vec<FilmCard>, AppError> {
         let mut summaries = self.catalog.summaries(films).await?;
+        // One more catalog call per page (BG-PROF-04); pages hold at most a few hundred films,
+        // under catalog's bound of 1000.
+        let dates = self.catalog.release_dates(films).await?;
         Ok(films
             .iter()
             .filter_map(|film| summaries.remove(film))
-            .map(|summary| FilmCard {
-                id: summary.id,
-                title: summary.title,
-                release_year: summary.release_year,
-                poster_path: summary.poster_path,
-                // Contract placeholder (BG-PROF-04): the date comes with catalog's
-                // `release_dates`.
-                release_date: None,
-                turkish_date: false,
-                directors: summary.directors,
+            .map(|summary| {
+                let date = dates.get(&summary.id);
+                FilmCard {
+                    id: summary.id,
+                    title: summary.title,
+                    release_year: summary.release_year,
+                    poster_path: summary.poster_path,
+                    release_date: date.map(|date| date.date.to_string()),
+                    turkish_date: date.is_some_and(|date| date.turkish),
+                    directors: summary.directors,
+                }
             })
             .collect())
+    }
+
+    /// One page of `owner`'s watchlist sorted by release or filtered to unreleased films
+    /// (BG-PROF-05): the newest [`domain::MAX_WATCHLIST_SCAN`] films, their dates from catalog
+    /// in chunks of its bound, then [`domain::watchlist_view`]. `total` counts the shown films
+    /// among those.
+    async fn dated_watchlist(
+        &self,
+        owner: UserId,
+        sort: WatchlistSort,
+        unreleased: bool,
+        page: u32,
+    ) -> Result<Page<FilmCard>, AppError> {
+        let films = store::watchlist(&self.db, owner, Some(domain::MAX_WATCHLIST_SCAN), 0)
+            .await
+            .map_err(AppError::internal)?;
+        let mut dates = HashMap::new();
+        for chunk in films.chunks(CATALOG_DATES_BOUND) {
+            dates.extend(
+                self.catalog
+                    .release_dates(chunk)
+                    .await?
+                    .into_iter()
+                    .map(|(film, date)| (film, date.date)),
+            );
+        }
+        let shown = domain::watchlist_view(
+            &films,
+            &dates,
+            sort,
+            unreleased,
+            catalog::today_in_istanbul(),
+        );
+        let total = u32::try_from(shown.len()).unwrap_or(u32::MAX);
+        let window: Vec<FilmId> = shown
+            .into_iter()
+            .skip(usize::try_from(domain::offset(page)).unwrap_or(usize::MAX))
+            .take(domain::PAGE_SIZE as usize + 1)
+            .collect();
+        let (films, has_more) = domain::split_page(window);
+        Ok(Page {
+            items: self.cards(&films).await?,
+            page,
+            has_more,
+            total,
+        })
     }
 
     /// Display names of those of `users` whose profile (`Scope::Profile`) `viewer` may see and

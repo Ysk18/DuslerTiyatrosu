@@ -47,13 +47,18 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   only what they may browse (authz-policy). Every browsing read uses `ensure_can_view` /
   `visible_owners`, where staff have no bypass (FR-02.4).
 - `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
-  `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
+  `visible_watchlist(viewer, username, WatchlistSort, unreleased, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
   `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
   pages 1–100, with `FilmCard`s.
 - `ProfileService::visible_shelves(viewer, username, ShelfSort, year, page)` (FR-07.6): each
   logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
   and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
   years.
+- Film cards (`FilmCard`, BG-PROF-04) carry the release date (Turkish when catalog knows it,
+  `turkish_date`), from one `CatalogService::release_dates` call per page, and the directors
+  from `summaries`. The watchlist's `Release` sort and Unreleased filter (BG-PROF-05) read the
+  newest `domain::MAX_WATCHLIST_SCAN` (3000) films, ask catalog for their dates in chunks of
+  1000, and order them in `domain::watchlist_view` (after today in Istanbul; undated last).
 - Lists (FR-07.7): `create_list`, `change_list`, `delete_list`, `add_to_list` (a film twice is
   `Conflict`), `remove_from_list`, `reorder_list` (exactly the list's films), `visible_lists`
   and `visible_list` (`Scope::Lists`). At most 100 lists per user and 500 films per list; texts
