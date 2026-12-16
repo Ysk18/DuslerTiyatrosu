@@ -62,6 +62,9 @@ fn card(film: FilmId) -> FilmCard {
         title: title.to_owned(),
         release_year: year,
         poster_path: Some(format!("/{}.jpg", film.0)),
+        release_date: None,
+        turkish_date: false,
+        directors: Vec::new(),
     }
 }
 
@@ -283,7 +286,11 @@ async fn the_film_state_is_the_callers_rating_watchlist_mark_and_log(db: PgPool)
         FilmState {
             rating: Some(3.5),
             on_watchlist: false,
-            logged: false
+            logged: false,
+            viewings: 0,
+            last_watched: None,
+            last_entry_id: None,
+            lists: Vec::new(),
         }
     );
     assert_eq!(
@@ -291,7 +298,11 @@ async fn the_film_state_is_the_callers_rating_watchlist_mark_and_log(db: PgPool)
         FilmState {
             rating: None,
             on_watchlist: true,
-            logged: false
+            logged: false,
+            viewings: 0,
+            last_watched: None,
+            last_entry_id: None,
+            lists: Vec::new(),
         }
     );
 

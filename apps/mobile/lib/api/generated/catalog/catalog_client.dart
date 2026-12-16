@@ -23,8 +23,11 @@ class CatalogClient {
     /// Title search, at most 100 characters
     String? q,
 
-    /// Genre id; repeat or comma-separate to require several
+    /// Genre id; repeat or comma-separate to combine several (see `genre_match`)
     String? genre,
+
+    /// `any` or `all` (default): how several genres combine
+    String? genreMatch,
 
     /// First release year
     int? yearFrom,
@@ -37,6 +40,9 @@ class CatalogClient {
 
     /// Person id of an actor
     int? actor,
+
+    /// `relevance` (default), `newest` or `rating`
+    String? sort,
 
     /// 1 to 50, default 1
     int? page,
@@ -54,10 +60,12 @@ class CatalogClient {
       queryParameters: <String, Object?>{
         if (q != null) "q": q,
         if (genre != null) "genre": genre,
+        if (genreMatch != null) "genre_match": genreMatch,
         if (yearFrom != null) "year_from": yearFrom,
         if (yearTo != null) "year_to": yearTo,
         if (director != null) "director": director,
         if (actor != null) "actor": actor,
+        if (sort != null) "sort": sort,
         if (page != null) "page": page,
       },
       cancelToken: cancelToken,
@@ -127,6 +135,9 @@ class CatalogClient {
 
     /// Name search, 1 to 100 characters
     required String q,
+
+    /// `director` or `actor`: only people with such a credit
+    String? role,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -138,7 +149,7 @@ class CatalogClient {
     final response = await _transport.request<dynamic>(
       "/api/people",
       options: _options,
-      queryParameters: <String, Object?>{"q": q},
+      queryParameters: <String, Object?>{"q": q, if (role != null) "role": role},
       cancelToken: cancelToken,
     );
     return (response.data as List<Object?>)
@@ -173,8 +184,9 @@ class CatalogClient {
     return models.PersonPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// "Coming Soon": upcoming films from today (Istanbul) on, nearest first, 20 per page
-  /// (FR-06.2–FR-06.5).
+  /// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
+  /// (Turkish when known, else worldwide), nearest first; on one day Turkish-dated films first, then
+  /// by popularity.
   Future<models.UpcomingFilmsDto> upcoming({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,

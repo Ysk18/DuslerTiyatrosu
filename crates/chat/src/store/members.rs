@@ -36,6 +36,21 @@ pub async fn members_with_roles(
     .await
 }
 
+/// `(user, role, joined_at)` of the members of `room`, longest-standing first; `joined_at` as
+/// RFC 3339 UTC text (BG-CHAT-04).
+pub async fn members_with_roles_and_dates(
+    db: impl PgExecutor<'_>,
+    room: Uuid,
+) -> sqlx::Result<Vec<(Uuid, String, String)>> {
+    sqlx::query_as(
+        "SELECT user_id, role, chat.rfc3339(joined_at)
+           FROM chat.members WHERE room_id = $1 ORDER BY joined_at, user_id",
+    )
+    .bind(room)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn insert_member(
     db: impl PgExecutor<'_>,
     room: Uuid,
@@ -113,9 +128,15 @@ pub async fn delete_removal(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result
 }
 
 /// The users removed from `room`, most recent first.
-pub async fn removals(db: &PgPool, room: Uuid, limit: i64, offset: i64) -> sqlx::Result<Vec<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT user_id FROM chat.removals WHERE room_id = $1
+/// `(user, removed_at)` of the removals of `room`, `removed_at` as RFC 3339 UTC text.
+pub async fn removals(
+    db: &PgPool,
+    room: Uuid,
+    limit: i64,
+    offset: i64,
+) -> sqlx::Result<Vec<(Uuid, String)>> {
+    sqlx::query_as(
+        "SELECT user_id, chat.rfc3339(removed_at) FROM chat.removals WHERE room_id = $1
           ORDER BY removed_at DESC, user_id
           LIMIT $2 OFFSET $3",
     )

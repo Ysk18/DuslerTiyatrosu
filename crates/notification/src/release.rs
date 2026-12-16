@@ -11,6 +11,8 @@ use uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleasedFilm {
     pub title: String,
+    /// TMDB image path of the poster, stored with the reminder (BG-SOC-08).
+    pub poster_path: Option<String>,
     pub watchers: Vec<UserId>,
 }
 

@@ -20,7 +20,9 @@ function review(
 ): Schemas['FilmReviewDto'] {
   return {
     id,
+    author_id: `u-${username}`,
     username,
+    verified: false,
     text: `${username} liked the sandworms.`,
     spoiler: false,
     watched_on: '2026-11-02',
@@ -34,7 +36,15 @@ function page(
   reviews: Schemas['FilmReviewDto'][],
   more: Partial<Schemas['FilmReviewsDto']> = {},
 ): Schemas['FilmReviewsDto'] {
-  return { average_rating: 4.25, rating_count: 12, reviews, page: 1, has_more: false, ...more };
+  return {
+    average_rating: 4.25,
+    rating_count: 12,
+    rating_distribution: [],
+    reviews,
+    page: 1,
+    has_more: false,
+    ...more,
+  };
 }
 
 function open(filmId = DUNE) {

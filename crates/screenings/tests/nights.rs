@@ -338,7 +338,7 @@ async fn for_a_non_member_the_room_and_its_nights_do_not_exist(db: PgPool) {
     assert_not_found(screenings.room_nights(&eve, r.room, 1).await);
     assert_not_found(screenings.join_night(&eve, night.id).await);
     assert_not_found(screenings.vote(&eve, night.id, MATRIX, true).await);
-    assert_not_found(screenings.cancel_night(&eve, night.id).await);
+    assert_not_found(screenings.cancel_night(&eve, night.id, None).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -622,7 +622,7 @@ async fn the_creator_and_room_moderators_change_the_time_and_others_may_not(db: 
             .change_night_time(&r.cem, night.id, later.clone())
             .await,
     );
-    assert_forbidden(screenings.cancel_night(&r.cem, night.id).await);
+    assert_forbidden(screenings.cancel_night(&r.cem, night.id, None).await);
 
     rooms::set_role(&r.world.chat, r.room, r.cem.id, RoomRole::Moderator).await;
     for who in [&r.bob, &r.ada, &r.cem] {
@@ -676,15 +676,18 @@ async fn cancelling_records_who_did_it_and_a_cancelled_night_is_closed(db: PgPoo
     let by_owner = r.night().await;
 
     let cancelled = screenings
-        .cancel_night(&r.bob, by_creator.id)
+        .cancel_night(&r.bob, by_creator.id, None)
         .await
         .unwrap();
     assert_eq!(cancelled.state, NightState::Cancelled);
     assert_eq!(cancelled.cancelled, Some(NightCancelReason::Creator));
-    let cancelled = screenings.cancel_night(&r.ada, by_owner.id).await.unwrap();
+    let cancelled = screenings
+        .cancel_night(&r.ada, by_owner.id, None)
+        .await
+        .unwrap();
     assert_eq!(cancelled.cancelled, Some(NightCancelReason::RoomModerator));
 
-    assert_conflict(screenings.cancel_night(&r.bob, by_creator.id).await);
+    assert_conflict(screenings.cancel_night(&r.bob, by_creator.id, None).await);
     assert_conflict(screenings.join_night(&r.cem, by_creator.id).await);
     assert_conflict(
         screenings

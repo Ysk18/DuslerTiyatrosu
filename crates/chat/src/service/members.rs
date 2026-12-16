@@ -6,8 +6,8 @@ use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
 use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
 use crate::domain::{
-    self, ACTIVE_INVITES_PER_ROOM, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership,
-    REMOVALS_PAGE, RoomKind, RoomRole,
+    self, ACTIVE_INVITES_PER_ROOM, EarlierInvite, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite,
+    Member, Membership, REMOVALS_PAGE, Removal, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -16,13 +16,14 @@ impl ChatService {
     /// list (FR-11.16).
     pub async fn member_list(&self, actor: &Actor, room: RoomId) -> Result<Vec<Member>, AppError> {
         self.ensure_member(actor.id, room).await?;
-        store::members_with_roles(&self.db, room.0)
+        store::members_with_roles_and_dates(&self.db, room.0)
             .await?
             .into_iter()
-            .map(|(user, role)| {
+            .map(|(user, role, joined_at)| {
                 Ok(Member {
                     user: UserId(user),
                     role: parse_role(&role)?,
+                    joined_at,
                 })
             })
             .collect()
@@ -67,7 +68,11 @@ impl ChatService {
         self.push(
             room,
             "chat.member_left",
-            &MemberLeftFrame { room, user: target },
+            &MemberLeftFrame {
+                room,
+                user: target,
+                owner: None,
+            },
         );
         self.hub.leave_room(target, room);
         self.events
@@ -82,16 +87,37 @@ impl ChatService {
         actor: &Actor,
         room: RoomId,
         page: u32,
-    ) -> Result<Vec<UserId>, AppError> {
+    ) -> Result<Vec<Removal>, AppError> {
         self.require_moderator(actor, room).await?;
-        let users = store::removals(
+        let rows = store::removals(
             &self.db,
             room.0,
             REMOVALS_PAGE,
             i64::from(page) * REMOVALS_PAGE,
         )
         .await?;
-        Ok(users.into_iter().map(UserId).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(user, removed_at)| Removal {
+                user: UserId(user),
+                removed_at,
+                // Contract placeholder (BG-CHAT-07): who removed them comes with the logic.
+                removed_by: None,
+                removed_by_name: None,
+            })
+            .collect())
+    }
+
+    /// The invite codes of `room` that no longer work, revoked or expired within the last 30
+    /// days, newest first, at most 20 (BG-CHAT-08). Owner and room moderators.
+    pub async fn earlier_invites(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Vec<EarlierInvite>, AppError> {
+        self.require_moderator(actor, room).await?;
+        // Contract placeholder (BG-CHAT-08): the codes come with the logic.
+        Ok(Vec::new())
     }
 
     /// The owner or a room moderator lets `target` join `room` again (FR-11.5). Lifting a

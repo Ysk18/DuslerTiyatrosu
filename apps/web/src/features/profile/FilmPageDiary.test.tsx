@@ -21,6 +21,8 @@ const state = (on_watchlist: boolean, logged = false): Schemas['FilmStateDto'] =
   rating: null,
   on_watchlist,
   logged,
+  viewings: logged ? 1 : 0,
+  lists: [],
 });
 
 const PAST_LIVES: Schemas['FilmPageDto'] = {
@@ -33,6 +35,9 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
     poster_path: null,
     genres: ['Drama'],
     directors: [],
+    release_date: '2023-06-02',
+    turkish_date: false,
+    upcoming: false,
   },
   details: null,
 };
@@ -40,10 +45,13 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
 const REVIEWS_PAGE: Schemas['FilmReviewsDto'] = {
   average_rating: 4.5,
   rating_count: 2,
+  rating_distribution: [],
   reviews: [
     {
       id: 'r1',
+      author_id: 'u-ece',
       username: 'ece',
+      verified: false,
       text: 'Quietly devastating.',
       spoiler: false,
       watched_on: '2026-11-02',

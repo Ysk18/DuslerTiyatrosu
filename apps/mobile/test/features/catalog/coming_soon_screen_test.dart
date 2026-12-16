@@ -21,6 +21,8 @@ Map<String, Object?> _film(
   bool turkish = true,
   List<String> genres = const ['Drama'],
 }) => {
+  'directors': <Object?>[],
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'original_title': title,
@@ -34,7 +36,7 @@ Map<String, Object?> _page(
   List<Object?> films, {
   bool more = false,
   int n = 1,
-}) => {'films': films, 'page': n, 'has_more': more};
+}) => {'total': 0, 'films': films, 'page': n, 'has_more': more};
 
 const _genres = [
   {'id': 18, 'name': 'Drama'},
@@ -300,6 +302,8 @@ void main() {
 
   group('M-SOON-01: the watchlist bookmark (FR-06.6)', () {
     Map<String, Object?> state(bool on) => {
+      'viewings': 0,
+      'lists': <Object?>[],
       'rating': null,
       'on_watchlist': on,
       'logged': false,

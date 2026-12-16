@@ -19,10 +19,10 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    Candidate, CandidateSource, EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage,
-    MovieNight, MovieNightPage, MyAttendance, MyNightPart, NewFilmEvent, NewMovieNight,
-    NightCancelReason, NightState, NightTimeChange, ScreeningFilm, ScreeningUser,
-    ScreeningsService, domain::PAGE_HINT,
+    CancelInput, Candidate, CandidateSource, EventCancelReason, FilmEvent, FilmEventChange,
+    FilmEventPage, MovieNight, MovieNightPage, MyAttendance, MyNightPart, NewFilmEvent,
+    NewMovieNight, NightCancelReason, NightDecision, NightState, NightTimeChange, ScreeningFilm,
+    ScreeningPerson, ScreeningPlatform, ScreeningUser, ScreeningsService, domain::PAGE_HINT,
 };
 
 /// OpenAPI description of the screenings routes. List every handler under `paths(...)` and every
@@ -32,6 +32,7 @@ use crate::{
     paths(
         create_night,
         movie_night,
+        my_nights,
         room_nights,
         change_night_time,
         cancel_night,
@@ -42,6 +43,7 @@ use crate::{
         vote,
         create_event,
         film_event,
+        my_events,
         room_events,
         change_event,
         cancel_event,
@@ -60,8 +62,12 @@ use crate::{
         CandidateSource,
         NightState,
         NightCancelReason,
+        NightDecision,
+        CancelInput,
         MyNightPart,
         ScreeningFilm,
+        ScreeningPerson,
+        ScreeningPlatform,
         ScreeningUser,
         CandidateInput,
         VoteInput,
@@ -79,6 +85,7 @@ pub struct ApiDoc;
 pub fn router(service: ScreeningsService) -> Router {
     Router::new()
         .route("/movie-nights", post(create_night))
+        .route("/movie-nights/mine", get(my_nights))
         .route(
             "/movie-nights/{id}",
             get(movie_night).patch(change_night_time),
@@ -94,6 +101,7 @@ pub fn router(service: ScreeningsService) -> Router {
         .route("/rooms/{room}/movie-nights", get(room_nights))
         .route("/film-events", post(create_event))
         .route("/film-events/tickets", get(tickets))
+        .route("/film-events/mine", get(my_events))
         .route("/film-events/{id}", get(film_event).patch(change_event))
         .route("/film-events/{id}/cancel", post(cancel_event))
         .route(
@@ -192,6 +200,29 @@ pub(crate) async fn movie_night(
     Ok(Json(service.movie_night(&actor, id).await?))
 }
 
+/// One page of the open Movie Nights the caller takes part in, across the rooms they can open:
+/// live first, then by the voting deadline or the start, soonest first; 20 a page (W-HOME-01,
+/// M-HOME-01; BG-SCR-01).
+#[utoipa::path(
+    get,
+    path = "/api/movie-nights/mine",
+    tag = "screenings",
+    security(("bearer" = [])),
+    params(PageQuery),
+    responses(
+        (status = 200, description = "The caller's nights", body = MovieNightPage),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: a page outside 1 to 1000"),
+    )
+)]
+pub(crate) async fn my_nights(
+    State(service): State<ScreeningsService>,
+    actor: Actor,
+    query: PageParam,
+) -> Result<Json<MovieNightPage>, AppError> {
+    Ok(Json(service.my_nights(&actor, page(query)?).await?))
+}
+
 /// One page of the room's Movie Nights, newest first, 20 a page.
 #[utoipa::path(
     get,
@@ -245,28 +276,36 @@ pub(crate) async fn change_night_time(
     Ok(Json(service.change_night_time(&actor, id, body).await?))
 }
 
-/// Cancels a Movie Night that is not live or over (FR-13.10).
+/// Cancels a Movie Night that is not live or over (FR-13.10), with an optional note. The body is
+/// required: send `{}` for no note.
 #[utoipa::path(
     post,
     path = "/api/movie-nights/{id}/cancel",
     tag = "screenings",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Movie Night id")),
+    request_body = CancelInput,
     responses(
         (status = 200, description = "Cancelled", body = MovieNight),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not the creator or a room moderator"),
         (status = 404, description = "`not_found`"),
         (status = 409, description = "`conflict`: live, ended or already cancelled"),
+        (status = 422, description = "`validation`: a malformed body, or the note is too long or blocked by the content filter"),
     )
 )]
 pub(crate) async fn cancel_night(
     State(service): State<ScreeningsService>,
     actor: Actor,
     path: IdPath,
+    JsonBody(body): JsonBody<CancelInput>,
 ) -> Result<Json<MovieNight>, AppError> {
     let id = MovieNightId(id(path)?);
-    Ok(Json(service.cancel_night(&actor, id).await?))
+    Ok(Json(
+        service
+            .cancel_night(&actor, id, body.note.as_deref())
+            .await?,
+    ))
 }
 
 /// Joins a Movie Night while voting is open (FR-13.3). Joining twice changes nothing.
@@ -472,6 +511,29 @@ pub(crate) async fn film_event(
     Ok(Json(service.film_event(&actor, id).await?))
 }
 
+/// One page of the Film Events the caller is going to, across the rooms they can open: not
+/// cancelled or removed, starting later or at most 36 hours ago, soonest first; 20 a page
+/// (W-HOME-01, M-HOME-01; BG-SCR-02).
+#[utoipa::path(
+    get,
+    path = "/api/film-events/mine",
+    tag = "screenings",
+    security(("bearer" = [])),
+    params(PageQuery),
+    responses(
+        (status = 200, description = "The caller's events", body = FilmEventPage),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: a page outside 1 to 1000"),
+    )
+)]
+pub(crate) async fn my_events(
+    State(service): State<ScreeningsService>,
+    actor: Actor,
+    query: PageParam,
+) -> Result<Json<FilmEventPage>, AppError> {
+    Ok(Json(service.my_events(&actor, page(query)?).await?))
+}
+
 /// The room's Film Events, latest date first (FR-14.2).
 #[utoipa::path(
     get,
@@ -525,28 +587,36 @@ pub(crate) async fn change_event(
     Ok(Json(service.change_event(&actor, id, body).await?))
 }
 
-/// Cancels a Film Event before it starts (FR-14.6).
+/// Cancels a Film Event before it starts (FR-14.6), with an optional note. The body is required:
+/// send `{}` for no note.
 #[utoipa::path(
     post,
     path = "/api/film-events/{id}/cancel",
     tag = "screenings",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Film Event id")),
+    request_body = CancelInput,
     responses(
         (status = 200, description = "Cancelled", body = FilmEvent),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not the creator or a room moderator"),
         (status = 404, description = "`not_found`"),
         (status = 409, description = "`conflict`: started or already cancelled"),
+        (status = 422, description = "`validation`: a malformed body, or the note is too long or blocked by the content filter"),
     )
 )]
 pub(crate) async fn cancel_event(
     State(service): State<ScreeningsService>,
     actor: Actor,
     path: IdPath,
+    JsonBody(body): JsonBody<CancelInput>,
 ) -> Result<Json<FilmEvent>, AppError> {
     let id = FilmEventId(id(path)?);
-    Ok(Json(service.cancel_event(&actor, id).await?))
+    Ok(Json(
+        service
+            .cancel_event(&actor, id, body.note.as_deref())
+            .await?,
+    ))
 }
 
 /// "Going" until the start (FR-14.3). Joining twice changes nothing.

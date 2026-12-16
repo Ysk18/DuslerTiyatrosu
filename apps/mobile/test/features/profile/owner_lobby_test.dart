@@ -16,6 +16,9 @@ final winters = {
 };
 
 Map<String, Object?> listDto(String id, String title) => {
+  'total': 0,
+  'owner': {'id': 'u-owner', 'username': 'owner', 'verified': false},
+  'updated_at': '2026-11-01T10:00:00Z',
   'id': id,
   'username': 'ada',
   'title': title,
@@ -26,8 +29,14 @@ Map<String, Object?> listDto(String id, String title) => {
 };
 
 Map<String, Object?> searchAnswer(Map<String, Object?> film) => {
+  'total': 0,
   'films': [
-    {...film, 'original_title': film['title'], 'genres': <String>[]},
+    {
+      'directors': <Object?>[],
+      ...film,
+      'original_title': film['title'],
+      'genres': <String>[],
+    },
   ],
   'has_more': false,
   'page': 1,

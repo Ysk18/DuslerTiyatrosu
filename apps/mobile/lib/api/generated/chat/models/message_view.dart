@@ -2,6 +2,7 @@
 
 import 'chat_user.dart';
 import 'item_kind.dart';
+import 'reply_view.dart';
 import 'room_card.dart';
 import 'spoiler.dart';
 
@@ -24,6 +25,7 @@ class MessageView {
 
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     this.removed,
+    this.replyTo,
     required this.room,
     this.spoiler,
 
@@ -49,6 +51,11 @@ class MessageView {
     id: json["id"] as String,
     kind: ItemKind.fromJson(json["kind"]),
     removed: json.containsKey("removed") ? json["removed"] as bool : null,
+    replyTo: json.containsKey("reply_to")
+        ? json["reply_to"] == null
+              ? null
+              : ReplyView.fromJson(json["reply_to"] as Map<String, Object?>)
+        : null,
     room: json["room"] as String,
     spoiler: json.containsKey("spoiler")
         ? json["spoiler"] == null
@@ -79,6 +86,8 @@ class MessageView {
   /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
   final bool? removed;
 
+  final ReplyView? replyTo;
+
   final String room;
 
   final Spoiler? spoiler;
@@ -95,6 +104,7 @@ class MessageView {
     "id",
     "kind",
     "removed",
+    "reply_to",
     "room",
     "spoiler",
     "spoiler_marked",
@@ -112,6 +122,7 @@ class MessageView {
     "id": this.id,
     "kind": this.kind.toJson(),
     if (this.removed != null) "removed": this.removed,
+    if (this.replyTo != null) "reply_to": this.replyTo?.toJson(),
     "room": this.room,
     if (this.spoiler != null) "spoiler": this.spoiler?.toJson(),
     if (this.spoilerMarked != null) "spoiler_marked": this.spoilerMarked,

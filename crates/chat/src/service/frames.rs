@@ -49,6 +49,45 @@ pub(crate) struct MessageView {
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     removed: bool,
+    /// The message this one answers, as the reader may see it now (BG-CHAT-11).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reply_to: Option<ReplyView>,
+}
+
+/// The message a reply quotes, as the reader may see it now (BG-CHAT-11).
+#[derive(Serialize, ToSchema)]
+#[allow(
+    dead_code,
+    reason = "contract placeholder: built once replies land (BG-CHAT-11)"
+)]
+pub(crate) struct ReplyView {
+    #[schema(value_type = uuid::Uuid)]
+    id: MessageId,
+    state: ReplyState,
+    /// `null` unless `state` is `text`, and for a card's creator who deleted their account.
+    author: Option<ChatUser>,
+    /// `text` only and not a spoiler: the first 140 characters (as `LastMessageView`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview: Option<String>,
+    /// The quoted text is a spoiler (tag or mark): show "Spoiler", no preview.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    spoiler: bool,
+}
+
+/// How a quoted message reads.
+#[derive(Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+#[allow(
+    dead_code,
+    reason = "contract placeholder: built once replies land (BG-CHAT-11)"
+)]
+pub(crate) enum ReplyState {
+    Text,
+    /// Deleted by its author or a room moderator: "Message deleted".
+    Deleted,
+    /// Removed by moderation, or its author is hidden from the reader (block, suspension):
+    /// "This message is unavailable". No author, no text.
+    Unavailable,
 }
 
 impl MessageView {
@@ -76,6 +115,8 @@ impl MessageView {
             spoiler_marked: marked,
             card,
             removed: item.removed,
+            // Contract placeholder (BG-CHAT-11): the quote comes with the logic.
+            reply_to: None,
         }
     }
 }
@@ -120,6 +161,9 @@ pub(crate) struct MemberLeftFrame {
     pub(crate) room: RoomId,
     #[schema(value_type = uuid::Uuid)]
     pub(crate) user: UserId,
+    /// The new owner when the owner left; otherwise `null`.
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub(crate) owner: Option<UserId>,
 }
 
 /// `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).

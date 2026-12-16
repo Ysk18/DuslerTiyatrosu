@@ -3,6 +3,7 @@
 import 'candidate.dart';
 import 'my_night_part.dart';
 import 'night_cancel_reason.dart';
+import 'night_decision.dart';
 import 'night_state.dart';
 import 'screening_film.dart';
 import 'screening_user.dart';
@@ -10,13 +11,26 @@ import 'screening_user.dart';
 /// A Movie Night as its card and detail screen show it (D1).
 class MovieNight {
   const MovieNight({
+    /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+    this.cancelNote,
     this.cancelled,
+    this.cancelledBy,
+    this.cancelledByName,
 
     /// Added first first (FR-13.7).
     required this.candidates,
     this.createdBy,
     required this.createdByName,
+    this.decision,
+
+    /// Set exactly when `winner` is set, so always set in the `scheduled`, `live` and `ended`
+    /// states; `null` while voting or without a pick (BG-CAT-11).
     this.endsAt,
+
+    /// The shown participants (`participants`) who voted on every current candidate (V2): a mark
+    /// next to each. Never says what anyone voted. Users hidden from the caller are left out,
+    /// like in `participants`; `finished_voters` still counts everyone.
+    required this.finishedVoterIds,
 
     /// Participants who voted on every candidate: "6 of 7 voted" (V2).
     required this.finishedVoters,
@@ -32,6 +46,10 @@ class MovieNight {
     /// Participants in the order they joined, without users blocked with the caller or
     /// suspended (FR-13.11).
     required this.participants,
+
+    /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+    /// never moved.
+    this.previousStartsAt,
     required this.room,
     required this.startsAt,
 
@@ -43,14 +61,26 @@ class MovieNight {
     this.title,
     required this.votingDeadline,
     this.winner,
+
+    /// "Yes" votes of the winner when it was decided; `None` while there is no winner.
+    this.winnerYes,
     this.additionalProperties = const {},
   });
 
   factory MovieNight.fromJson(Map<String, Object?> json) => MovieNight(
+    cancelNote: json.containsKey("cancel_note") ? json["cancel_note"] as String? : null,
     cancelled: json.containsKey("cancelled")
         ? json["cancelled"] == null
               ? null
               : NightCancelReason.fromJson(json["cancelled"])
+        : null,
+    cancelledBy: json.containsKey("cancelled_by")
+        ? json["cancelled_by"] == null
+              ? null
+              : ScreeningUser.fromJson(json["cancelled_by"] as Map<String, Object?>)
+        : null,
+    cancelledByName: json.containsKey("cancelled_by_name")
+        ? json["cancelled_by_name"] as String?
         : null,
     candidates: (json["candidates"] as List<Object?>)
         .map((item) => Candidate.fromJson(item as Map<String, Object?>))
@@ -61,11 +91,19 @@ class MovieNight {
               : ScreeningUser.fromJson(json["created_by"] as Map<String, Object?>)
         : null,
     createdByName: json["created_by_name"] as String,
+    decision: json.containsKey("decision")
+        ? json["decision"] == null
+              ? null
+              : NightDecision.fromJson(json["decision"])
+        : null,
     endsAt: json.containsKey("ends_at")
         ? json["ends_at"] == null
               ? null
               : DateTime.parse(json["ends_at"] as String).toUtc()
         : null,
+    finishedVoterIds: (json["finished_voter_ids"] as List<Object?>)
+        .map((item) => item as String)
+        .toList(),
     finishedVoters: json["finished_voters"] as int,
     id: json["id"] as String,
     me: MyNightPart.fromJson(json["me"] as Map<String, Object?>),
@@ -73,6 +111,11 @@ class MovieNight {
     participants: (json["participants"] as List<Object?>)
         .map((item) => ScreeningUser.fromJson(item as Map<String, Object?>))
         .toList(),
+    previousStartsAt: json.containsKey("previous_starts_at")
+        ? json["previous_starts_at"] == null
+              ? null
+              : DateTime.parse(json["previous_starts_at"] as String).toUtc()
+        : null,
     room: json["room"] as String,
     startsAt: DateTime.parse(json["starts_at"] as String).toUtc(),
     state: NightState.fromJson(json["state"]),
@@ -84,13 +127,21 @@ class MovieNight {
               ? null
               : ScreeningFilm.fromJson(json["winner"] as Map<String, Object?>)
         : null,
+    winnerYes: json.containsKey("winner_yes") ? json["winner_yes"] as int? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
 
+  /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+  final String? cancelNote;
+
   final NightCancelReason? cancelled;
+
+  final ScreeningUser? cancelledBy;
+
+  final String? cancelledByName;
 
   /// Added first first (FR-13.7).
   final List<Candidate> candidates;
@@ -99,7 +150,16 @@ class MovieNight {
 
   final String createdByName;
 
+  final NightDecision? decision;
+
+  /// Set exactly when `winner` is set, so always set in the `scheduled`, `live` and `ended`
+  /// states; `null` while voting or without a pick (BG-CAT-11).
   final DateTime? endsAt;
+
+  /// The shown participants (`participants`) who voted on every current candidate (V2): a mark
+  /// next to each. Never says what anyone voted. Users hidden from the caller are left out,
+  /// like in `participants`; `finished_voters` still counts everyone.
+  final List<String> finishedVoterIds;
 
   /// Participants who voted on every candidate: "6 of 7 voted" (V2).
   final int finishedVoters;
@@ -117,6 +177,10 @@ class MovieNight {
   /// suspended (FR-13.11).
   final List<ScreeningUser> participants;
 
+  /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+  /// never moved.
+  final DateTime? previousStartsAt;
+
   final String room;
 
   final DateTime startsAt;
@@ -133,17 +197,26 @@ class MovieNight {
 
   final ScreeningFilm? winner;
 
+  /// "Yes" votes of the winner when it was decided; `None` while there is no winner.
+  final int? winnerYes;
+
   static const _knownKeys = <String>{
+    "cancel_note",
     "cancelled",
+    "cancelled_by",
+    "cancelled_by_name",
     "candidates",
     "created_by",
     "created_by_name",
+    "decision",
     "ends_at",
+    "finished_voter_ids",
     "finished_voters",
     "id",
     "me",
     "participant_count",
     "participants",
+    "previous_starts_at",
     "room",
     "starts_at",
     "state",
@@ -151,6 +224,7 @@ class MovieNight {
     "title",
     "voting_deadline",
     "winner",
+    "winner_yes",
   };
 
   final Map<String, Object?> additionalProperties;
@@ -158,16 +232,23 @@ class MovieNight {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.cancelNote != null) "cancel_note": this.cancelNote,
     if (this.cancelled != null) "cancelled": this.cancelled?.toJson(),
+    if (this.cancelledBy != null) "cancelled_by": this.cancelledBy?.toJson(),
+    if (this.cancelledByName != null) "cancelled_by_name": this.cancelledByName,
     "candidates": this.candidates.map((item) => item.toJson()).toList(),
     if (this.createdBy != null) "created_by": this.createdBy?.toJson(),
     "created_by_name": this.createdByName,
+    if (this.decision != null) "decision": this.decision?.toJson(),
     if (this.endsAt != null) "ends_at": this.endsAt?.toUtc().toIso8601String(),
+    "finished_voter_ids": this.finishedVoterIds.map((item) => item).toList(),
     "finished_voters": this.finishedVoters,
     "id": this.id,
     "me": this.me.toJson(),
     "participant_count": this.participantCount,
     "participants": this.participants.map((item) => item.toJson()).toList(),
+    if (this.previousStartsAt != null)
+      "previous_starts_at": this.previousStartsAt?.toUtc().toIso8601String(),
     "room": this.room,
     "starts_at": this.startsAt.toUtc().toIso8601String(),
     "state": this.state.toJson(),
@@ -175,5 +256,6 @@ class MovieNight {
     if (this.title != null) "title": this.title,
     "voting_deadline": this.votingDeadline.toUtc().toIso8601String(),
     if (this.winner != null) "winner": this.winner?.toJson(),
+    if (this.winnerYes != null) "winner_yes": this.winnerYes,
   };
 }

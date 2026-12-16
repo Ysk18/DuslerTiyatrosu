@@ -26,12 +26,18 @@ type Details = Schemas['RoomDetails'];
 
 const mert: Schemas['ChatUser'] = { id: 'u-mert', username: 'mert', verified: false };
 
+/** A removed user as `/removals` answers them. */
+const removal = (user: Schemas['ChatUser']): Schemas['RemovalView'] => ({
+  user,
+  removed_at: '2026-11-20T18:00:00Z',
+});
+
 // Longest-standing first, as the API answers.
 const members: Member[] = [
-  { user: ada, role: 'owner' },
-  { user: deniz, role: 'moderator' },
-  { user: cem, role: 'member' },
-  { user: mert, role: 'member' },
+  { user: ada, role: 'owner', joined_at: '2026-11-01T10:00:00Z' },
+  { user: deniz, role: 'moderator', joined_at: '2026-11-02T10:00:00Z' },
+  { user: cem, role: 'member', joined_at: '2026-11-03T10:00:00Z' },
+  { user: mert, role: 'member', joined_at: '2026-11-04T10:00:00Z' },
 ];
 
 const invite = (code: string): Schemas['Invite'] => ({
@@ -134,7 +140,7 @@ test('removing a member asks first, then lists them under removed users', async 
       removed = [cem];
       return new Response(null, { status: 204 });
     },
-    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed),
+    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed.map(removal)),
     'DELETE /api/rooms/r-club/removals/u-cem': noContent(),
   });
   const user = userEvent.setup();
@@ -387,8 +393,8 @@ test('allowing a user back reads the removed users again from the first page', a
   }));
   let removed = page;
   const api = room({
-    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed.slice(0, 50)),
-    'GET /api/rooms/r-club/removals?page=1': () => Response.json(removed.slice(50)),
+    'GET /api/rooms/r-club/removals?page=0': () => Response.json(removed.slice(0, 50).map(removal)),
+    'GET /api/rooms/r-club/removals?page=1': () => Response.json(removed.slice(50).map(removal)),
     'DELETE /api/rooms/r-club/removals/u-r0': () => {
       removed = removed.filter((user) => user.id !== 'u-r0');
       return new Response(null, { status: 204 });
@@ -414,7 +420,7 @@ test('removed users that failed to load can be loaded again', async () => {
     'GET /api/rooms/r-club/removals?page=0': () =>
       fail
         ? Response.json({ error: { code: 'internal', message: 'x' } }, { status: 500 })
-        : Response.json([cem]),
+        : Response.json([removal(cem)]),
   });
   const user = userEvent.setup();
   renderAt('/rooms/r-club');

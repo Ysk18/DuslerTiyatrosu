@@ -161,9 +161,9 @@ pub fn check_password(password: &str, email: &Email, username: &Username) -> Res
 
 /// A country of "Where to watch" (FR-05.10): one of [`SUPPORTED_COUNTRIES`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Country(String);
+pub struct CountryCode(String);
 
-impl Country {
+impl CountryCode {
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -174,12 +174,12 @@ impl Country {
 pub const SUPPORTED_COUNTRIES: [&str; 8] = ["DE", "ES", "FR", "GB", "IT", "NL", "TR", "US"];
 
 /// Trims and upper-cases, then requires one of [`SUPPORTED_COUNTRIES`].
-pub fn parse_country(raw: &str) -> Result<Country, AppError> {
+pub fn parse_country(raw: &str) -> Result<CountryCode, AppError> {
     let code = raw.trim().to_ascii_uppercase();
     if !SUPPORTED_COUNTRIES.contains(&code.as_str()) {
         return Err(invalid("choose one of the supported countries"));
     }
-    Ok(Country(code))
+    Ok(CountryCode(code))
 }
 
 /// The level that applies to a section: the stricter of its own and the profile's (FR-02.4).
@@ -441,7 +441,7 @@ mod tests {
         .unwrap();
     }
 
-    fn country(raw: &str) -> Country {
+    fn country(raw: &str) -> CountryCode {
         parse_country(raw).unwrap()
     }
 

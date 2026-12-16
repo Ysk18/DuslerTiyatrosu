@@ -74,6 +74,7 @@ class FilmDiaryActions extends StatelessWidget {
         releaseYear: film.releaseYear,
         posterPath: film.posterPath,
         genres: film.genres,
+        directors: film.directors,
       ),
     );
     if (logged == true) scope?.reload();

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../api/generated/catalog/models/platform_dto.dart';
+import '../../api/generated/screenings/models/cancel_input.dart';
 import '../../api/generated/screenings/models/candidate.dart';
 import '../../api/generated/screenings/models/candidate_input.dart';
 import '../../api/generated/screenings/models/candidate_source.dart';
@@ -372,7 +373,10 @@ class _MovieNightScreenState extends State<MovieNightScreen> with LiveUpdates {
             }
             setState(() => _error = null);
             try {
-              final cancelled = await api.cancelNight(id: night.id);
+              final cancelled = await api.cancelNight(
+                id: night.id,
+                body: const CancelInput(),
+              );
               if (mounted) setState(() => _night = cancelled);
             } catch (error) {
               if (mounted) setState(() => _error = messageOf(error));

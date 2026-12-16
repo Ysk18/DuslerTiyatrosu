@@ -38,7 +38,7 @@ Map<String, Object?> page(
   List<Map<String, Object?>> items, {
   int number = 1,
   bool more = false,
-}) => {'items': items, 'page': number, 'has_more': more};
+}) => {'total': 0, 'items': items, 'page': number, 'has_more': more};
 
 void main() {
   group('M-SAFETY-03 Blocked users', () {

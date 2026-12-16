@@ -15,6 +15,9 @@ import '../../core/api/fake_http.dart';
 
 const _pastLives = {
   'film': {
+    'turkish_date': false,
+    'platforms': <Object?>[],
+    'upcoming': false,
     'id': 666277,
     'title': 'Past Lives',
     'original_title': '패스트 라이브즈',
@@ -46,11 +49,13 @@ const _pastLives = {
     ],
     'platforms': [
       {
+        'kinds': ['stream'],
         'key': 'netflix',
         'name': 'Netflix',
         'search_url': 'https://www.netflix.com/search?q=Past%20Lives',
       },
       {
+        'kinds': ['stream'],
         'key': 'prime_video',
         'name': 'Prime Video',
         'search_url': 'https://www.primevideo.com/search?phrase=Past%20Lives',
@@ -82,6 +87,8 @@ Future<FakeAdapter> pumpFilm(
     (request) => switch (request.path) {
       '/api/auth/me' => apiError(401, 'unauthorized'),
       final path when path.endsWith('/reviews') => json(200, {
+        'total': 0,
+        'rating_distribution': <Object?>[],
         'average_rating': null,
         'rating_count': 0,
         'reviews': <Object>[],
@@ -285,6 +292,9 @@ void main() {
             ? json(200, {
                 'films': [
                   {
+                    'directors': <Object?>[],
+                    'turkish_date': false,
+                    'platforms': <Object?>[],
                     'id': 965150,
                     'title': 'Aftersun',
                     'release_year': 2022,

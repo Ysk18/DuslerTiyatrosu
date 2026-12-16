@@ -8,6 +8,7 @@ use catalog::CatalogService;
 use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope, VerificationService};
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
@@ -68,6 +69,13 @@ pub struct FilmCard {
     pub release_year: Option<i32>,
     /// TMDB image path (`/abc.jpg`); clients build the image URL.
     pub poster_path: Option<String>,
+    /// `YYYY-MM-DD`: the Turkish release date when known, else the primary release date; `None`
+    /// when the catalogue has none (BG-PROF-04).
+    pub release_date: Option<String>,
+    /// `release_date` is the Turkish date.
+    pub turkish_date: bool,
+    /// Directors in credit order; empty when the film's details are not stored.
+    pub directors: Vec<catalog::Director>,
 }
 
 /// One page of a list, [`domain::PAGE_SIZE`] items at most.
@@ -76,6 +84,8 @@ pub struct Page<T> {
     pub items: Vec<T>,
     pub page: u32,
     pub has_more: bool,
+    /// Items matching the request's filters, over all pages (BG-PROF-03).
+    pub total: u32,
 }
 
 /// A diary entry with its film, as a visitor's diary shows it (FR-08.5).
@@ -125,13 +135,21 @@ pub struct ListView {
     pub description: Option<String>,
     /// In the owner's order.
     pub films: Page<FilmCard>,
+    /// The owner's display name, as the lobby shows it to the viewer (BG-PROF-10).
+    pub owner_display_name: Option<String>,
+    /// The owner's photo version, as the lobby shows it to the viewer.
+    pub owner_photo_version: Option<String>,
+    /// The owner is verified (blue tick).
+    pub owner_verified: bool,
+    /// Last change of the texts or the films.
+    pub updated_at: OffsetDateTime,
 }
 
 /// The texts a user writes about themselves in their lobby (FR-07.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct About {
-    /// 1–50 characters on one line.
-    pub display_name: String,
+    /// 1–50 characters on one line; `None`: no display name (BG-PROF-06).
+    pub display_name: Option<String>,
     /// At most 300 characters; `None`: no bio.
     pub bio: Option<String>,
 }
@@ -151,6 +169,69 @@ pub struct Lobby {
     pub photo_version: Option<String>,
     /// A verified account (FR-03.4): the apps show the blue tick after the username.
     pub verified: bool,
+    /// The blue tick's account type; `None` unless `verified` (BG-PROF-02).
+    pub account_type: Option<identity::AccountType>,
+    /// Which sections the viewer may open (BG-PROF-01).
+    pub sections: LobbySections,
+    /// Different films in the diary; `None` when the diary is hidden from the viewer.
+    pub film_count: Option<u32>,
+    /// Reviews not removed by moderation; `None` when the reviews are hidden.
+    pub review_count: Option<u32>,
+    /// Lists not removed by moderation; `None` when the lists are hidden.
+    pub list_count: Option<u32>,
+}
+
+/// Which sections of a cinema a viewer may open (FR-02.3, FR-07.8; BG-PROF-01).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct LobbySections {
+    /// The diary, the Watched shelf and individual ratings.
+    pub diary: bool,
+    pub reviews: bool,
+    pub lists: bool,
+    pub watchlist: bool,
+    pub stats: bool,
+}
+
+/// One film of the caller's many-film state (BG-PROF-09).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FilmStateItem {
+    pub film: FilmId,
+    /// The current rating in stars.
+    pub rating: Option<f32>,
+    pub on_watchlist: bool,
+    /// Diary entries of this film.
+    pub viewings: u32,
+    /// Rated or logged.
+    pub watched: bool,
+}
+
+/// One of a year's best-rated films (BG-PROF-16).
+#[derive(Debug, Clone, PartialEq)]
+pub struct TopRatedFilm {
+    pub film: FilmCard,
+    /// Current rating in stars.
+    pub rating: f32,
+}
+
+/// One diary entry with its owner, as a link opens it (BG-PROF-15).
+#[derive(Debug, Clone, PartialEq)]
+pub struct EntryView {
+    pub owner: UserId,
+    pub username: String,
+    pub item: DiaryItem,
+}
+
+/// The facts of a review a Moderator sees in the queue (W-MOD-01 `.1600-review`; BG-STAFF-05).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewFacts {
+    pub entry: Uuid,
+    pub film: FilmId,
+    pub film_title: String,
+    pub film_year: Option<i32>,
+    /// 1–10 half stars of that log; `None`: not rated.
+    pub half_stars: Option<i16>,
+    pub spoiler: bool,
+    pub watched_on: time::Date,
 }
 
 /// A profile photo as it is served.
@@ -163,13 +244,21 @@ pub struct Photo {
 }
 
 /// The caller's own state of one film, for the buttons of a film page.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FilmState {
     /// The current rating in stars.
     pub rating: Option<f32>,
     pub on_watchlist: bool,
     /// The film is in the diary at least once, so a new log is a rewatch (UC-08.1 A2).
     pub logged: bool,
+    /// Diary entries of this film (BG-PROF-08).
+    pub viewings: u32,
+    /// The latest watch date (`YYYY-MM-DD`); `None` without viewings.
+    pub last_watched: Option<String>,
+    /// The diary entry of that latest viewing; `None` without viewings.
+    pub last_entry_id: Option<Uuid>,
+    /// The caller's lists (not removed) that hold the film, newest list first.
+    pub lists: Vec<Uuid>,
 }
 
 /// A review as the film page shows it (FR-08.7).
@@ -196,6 +285,9 @@ pub struct FilmReview {
 /// viewer may see.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FilmReviews {
+    /// Ten half-star steps from 0.5 to 5 (index 0 is 0.5 stars), each with the ratings in the
+    /// average (BG-PROF-17).
+    pub rating_distribution: [i64; 10],
     /// Average of the current ratings in stars, two decimals; `None` without ratings.
     ///
     /// Every rating counts, whatever the rater's privacy levels, also when it is the only one
@@ -495,6 +587,24 @@ impl ProfileService {
         }
     }
 
+    /// Brings back one of `user`'s entries deleted in the last [`domain::UNDO_WINDOW`], with the
+    /// same id and its review (BG-PROF-14). A review removed by moderation comes back removed.
+    ///
+    /// - `NotFound`: no entry of `user` deleted within the window.
+    pub async fn restore_entry(&self, user: UserId, id: Uuid) -> Result<(), AppError> {
+        // Contract placeholder (BG-PROF-14): the trash table comes with the logic.
+        let _ = (user, id);
+        Err(AppError::NotFound)
+    }
+
+    /// Every hour: forgets deleted entries older than the undo window (BG-PROF-14). Returns how
+    /// many were purged.
+    pub async fn purge_deleted_entries(&self) -> Result<u64, AppError> {
+        // Contract placeholder (BG-PROF-14): nothing is kept yet, so nothing is purged.
+        let _ = domain::UNDO_WINDOW;
+        Ok(0)
+    }
+
     /// `user`'s diary, newest viewing first, optionally limited to a year or a month of a year
     /// (FR-08.5). This is the user's own data: a view of another user's diary must pass
     /// identity's privacy check (the diary section) first.
@@ -544,7 +654,35 @@ impl ProfileService {
             logged: store::has_logged(&self.db, user, film)
                 .await
                 .map_err(AppError::internal)?,
+            // Contract placeholder (BG-PROF-08): the viewings and lists come with the logic.
+            viewings: 0,
+            last_watched: None,
+            last_entry_id: None,
+            lists: Vec::new(),
         })
+    }
+
+    /// `user`'s own state of each of `films` (BG-PROF-09): one item per distinct film, in the
+    /// given order. Ids that are not films answer empty states. The caller passes 1–100 ids.
+    pub async fn film_states(
+        &self,
+        user: UserId,
+        films: &[FilmId],
+    ) -> Result<Vec<FilmStateItem>, AppError> {
+        // Contract placeholder (BG-PROF-09): the three queries come with the logic.
+        let _ = user;
+        let mut seen = HashSet::new();
+        Ok(films
+            .iter()
+            .filter(|film| seen.insert(**film))
+            .map(|film| FilmStateItem {
+                film: *film,
+                rating: None,
+                on_watchlist: false,
+                viewings: 0,
+                watched: false,
+            })
+            .collect())
     }
 
     /// Writes the review of one of `user`'s diary entries, or replaces its text and spoiler mark
@@ -742,6 +880,41 @@ impl ProfileService {
         tx.commit().await.map_err(AppError::internal)
     }
 
+    /// Replaces the films of one of `user`'s lists with `films`, in this order (BG-PROF-11): adds,
+    /// removes and orders at once. The caller counted the write first.
+    ///
+    /// - `NotFound`: not `user`'s list, or a film is not in the catalogue.
+    /// - `Conflict`: a moderator removed the list.
+    /// - `Validation`: more than [`domain::MAX_LIST_FILMS`] films, or one twice.
+    pub async fn replace_list_films(
+        &self,
+        user: UserId,
+        list: Uuid,
+        films: &[FilmId],
+    ) -> Result<(), AppError> {
+        // Contract placeholder (BG-PROF-11): the change comes with the logic.
+        let _ = (user, list, films);
+        Ok(())
+    }
+
+    /// Moves one film of one of `user`'s lists to `position` (1 = first; BG-PROF-12). The caller
+    /// counted the write first.
+    ///
+    /// - `NotFound`: not `user`'s list, or the film is not on it.
+    /// - `Conflict`: a moderator removed the list.
+    /// - `Validation`: `position` is 0 or beyond the end.
+    pub async fn move_list_film(
+        &self,
+        user: UserId,
+        list: Uuid,
+        film: FilmId,
+        position: u32,
+    ) -> Result<(), AppError> {
+        // Contract placeholder (BG-PROF-12): the move comes with the logic.
+        let _ = (user, list, film, position);
+        Ok(())
+    }
+
     /// One page of the lists of `username`, newest first, each with its first four films
     /// (FR-07.7, FR-07.8). Removed lists are left out.
     ///
@@ -787,6 +960,8 @@ impl ProfileService {
             items,
             page,
             has_more,
+            // Contract placeholder (BG-PROF-03): the count comes with the logic.
+            total: 0,
         })
     }
 
@@ -833,7 +1008,13 @@ impl ProfileService {
                 items: self.cards(&films).await?,
                 page,
                 has_more,
+                total: 0,
             },
+            // Contract placeholder (BG-PROF-10): the owner card and the time come with the logic.
+            owner_display_name: None,
+            owner_photo_version: None,
+            owner_verified: false,
+            updated_at: OffsetDateTime::UNIX_EPOCH,
         })
     }
 
@@ -901,6 +1082,7 @@ impl ProfileService {
         ReviewSource {
             db: self.db.clone(),
             policy: self.identity.policy(),
+            catalog: self.catalog.clone(),
         }
     }
 
@@ -920,7 +1102,7 @@ impl ProfileService {
             .await
             .map_err(AppError::internal)?;
         let (display_name, bio) = match self.about(owner).await? {
-            Some(about) => (Some(about.display_name), about.bio),
+            Some(about) => (about.display_name, about.bio),
             None => (None, None),
         };
         let verified = self
@@ -936,6 +1118,13 @@ impl ProfileService {
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
             verified,
+            // Contract placeholder (BG-PROF-01, BG-PROF-02): the type, sections and counts come
+            // with the logic.
+            account_type: None,
+            sections: LobbySections::default(),
+            film_count: None,
+            review_count: None,
+            list_count: None,
         })
     }
 
@@ -963,7 +1152,7 @@ impl ProfileService {
             .await
             .map_err(AppError::internal)?;
         Ok(About {
-            display_name: display_name.to_owned(),
+            display_name: Some(display_name.to_owned()),
             bio: bio.map(str::to_owned),
         })
     }
@@ -974,7 +1163,10 @@ impl ProfileService {
         let about = store::about_of(&self.db, user)
             .await
             .map_err(AppError::internal)?;
-        Ok(about.map(|(display_name, bio)| About { display_name, bio }))
+        Ok(about.map(|(display_name, bio)| About {
+            display_name: Some(display_name),
+            bio,
+        }))
     }
 
     /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
@@ -1122,7 +1314,40 @@ impl ProfileService {
             items,
             page,
             has_more,
+            // Contract placeholder (BG-PROF-03): the count comes with the logic.
+            total: 0,
         })
+    }
+
+    /// The viewings per month of `username`'s diary in `year`, January first (BG-PROF-13). It
+    /// follows the diary's level, not the statistics'.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their diary.
+    /// - `Validation`: a year outside 1–9999.
+    pub async fn visible_diary_months(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: i32,
+    ) -> Result<[u32; 12], AppError> {
+        domain::stats::check_year(year)?;
+        let _owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        // Contract placeholder (BG-PROF-13): the counts come with the logic.
+        Ok([0; 12])
+    }
+
+    /// One diary entry by id with its owner (BG-PROF-15), as `viewer` may see it: the diary
+    /// section must be visible, and the review only with the reviews section.
+    ///
+    /// - `NotFound`: no such entry, or the owner's diary is hidden from `viewer`.
+    pub async fn visible_entry(
+        &self,
+        viewer: Option<&Actor>,
+        id: Uuid,
+    ) -> Result<EntryView, AppError> {
+        // Contract placeholder (BG-PROF-15): the read comes with the logic.
+        let _ = (viewer, id);
+        Err(AppError::NotFound)
     }
 
     /// One page of the shelves of `username` (FR-07.6): every film they logged once, sorted
@@ -1209,6 +1434,8 @@ impl ProfileService {
             items,
             page,
             has_more,
+            // Contract placeholder (BG-PROF-03): the count comes with the logic.
+            total: 0,
         })
     }
 
@@ -1239,7 +1466,25 @@ impl ProfileService {
             items: self.cards(&films).await?,
             page,
             has_more,
+            // Contract placeholder (BG-PROF-03): the count comes with the logic.
+            total: 0,
         })
+    }
+
+    /// The year's best-rated films of `username` by current rating, at most six (BG-PROF-16);
+    /// `None` when `viewer` may see the statistics but not the diary (individual ratings are diary
+    /// data). The owner always gets them.
+    ///
+    /// - `NotFound`: no such user, or `viewer` may not see their statistics.
+    pub async fn visible_top_rated(
+        &self,
+        viewer: Option<&Actor>,
+        username: &str,
+        year: i32,
+    ) -> Result<Option<Vec<TopRatedFilm>>, AppError> {
+        // Contract placeholder (BG-PROF-16): the ranking comes with the logic.
+        let _ = (viewer, username, year);
+        Ok(None)
     }
 
     /// The statistics of `username` for `year` (FR-08.8): films and viewings, watch time, films
@@ -1398,12 +1643,16 @@ impl ProfileService {
             })
             .collect();
         Ok(FilmReviews {
+            // Contract placeholder (BG-PROF-17): the distribution comes with the logic.
+            rating_distribution: [0; 10],
             average_rating: average.map(domain::average_stars),
             rating_count,
             reviews: Page {
                 items,
                 page,
                 has_more,
+                // Not shown: the reviews page has no total.
+                total: 0,
             },
         })
     }
@@ -1436,8 +1685,55 @@ impl ProfileService {
                 title: summary.title,
                 release_year: summary.release_year,
                 poster_path: summary.poster_path,
+                // Contract placeholder (BG-PROF-04): the date comes with catalog's
+                // `release_dates`.
+                release_date: None,
+                turkish_date: false,
+                directors: summary.directors,
             })
             .collect())
+    }
+
+    /// Display names of those of `users` whose profile (`Scope::Profile`) `viewer` may see and
+    /// who set one (BG-PROF-19); everyone else is absent. Staff get no bypass. At most
+    /// [`domain::MAX_LOOKUP_USERS`] distinct users (`Internal` above: a caller bug).
+    pub async fn display_names(
+        &self,
+        viewer: Option<&Actor>,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
+        let _ = (viewer, users, domain::MAX_LOOKUP_USERS);
+        Ok(HashMap::new())
+    }
+
+    /// Photo versions (the lobby's `photo_version`) of those of `users` whose profile `viewer`
+    /// may see and who have a photo (BG-PROF-19, for chat's `ChatPhotos`); everyone else is
+    /// absent. Same rule and bound as [`Self::display_names`].
+    pub async fn photo_versions(
+        &self,
+        viewer: Option<&Actor>,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
+        let _ = (viewer, users);
+        Ok(HashMap::new())
+    }
+
+    /// The film of a review, removed or not (BG-PROF-19, for notification's subjects). No access
+    /// check: a server-side lookup for the notice to the review's own author; it backs no HTTP
+    /// answer.
+    pub async fn review_film(&self, review: Uuid) -> Result<Option<FilmId>, AppError> {
+        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
+        let _ = review;
+        Ok(None)
+    }
+
+    /// The title of a list, removed or not (BG-PROF-19). Same rule as [`Self::review_film`].
+    pub async fn list_title(&self, list: Uuid) -> Result<Option<String>, AppError> {
+        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
+        let _ = list;
+        Ok(None)
     }
 }
 
@@ -1594,6 +1890,9 @@ fn removed_review() -> AppError {
 pub struct ReviewSource {
     db: PgPool,
     policy: AccessPolicy,
+    /// Film titles and years for [`Self::context`]; `CatalogService` holds no moderation, so no
+    /// reference cycle.
+    catalog: CatalogService,
 }
 
 impl ReviewSource {
@@ -1616,6 +1915,14 @@ impl ReviewSource {
         store::remove_review(&self.db, id)
             .await
             .map_err(AppError::internal)
+    }
+
+    /// The facts of a review for the moderation queue (BG-STAFF-05): removed reviews included;
+    /// `None` for an unknown review. Staff tools only (no viewer).
+    pub async fn context(&self, review: Uuid) -> Result<Option<ReviewFacts>, AppError> {
+        // Contract placeholder (BG-STAFF-05): the read comes with the logic.
+        let _ = (review, &self.catalog);
+        Ok(None)
     }
 }
 

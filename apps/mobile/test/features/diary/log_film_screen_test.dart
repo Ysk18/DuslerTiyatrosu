@@ -142,6 +142,8 @@ void main() {
     Map<String, FakeRoute> history({required bool logged}) => {
       ..._routes(),
       'GET /api/profiles/me/films/603': (request) => {
+        'viewings': 0,
+        'lists': <Object?>[],
         'on_watchlist': false,
         'logged': logged,
       },

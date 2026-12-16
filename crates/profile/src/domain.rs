@@ -211,6 +211,64 @@ impl ShelfSort {
     }
 }
 
+/// How a watchlist is sorted (BG-PROF-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum WatchlistSort {
+    /// Most recently added first.
+    #[default]
+    Added,
+    /// Soonest release first; films without a date last.
+    Release,
+}
+
+impl WatchlistSort {
+    /// `added` or `release`; nothing means `added`.
+    pub fn parse(value: Option<&str>) -> Result<Self, AppError> {
+        match value.map(str::trim) {
+            None | Some("") | Some("added") => Ok(Self::Added),
+            Some("release") => Ok(Self::Release),
+            Some(_) => Err(AppError::Validation(
+                "Sort the watchlist by `added` or `release`.".to_owned(),
+            )),
+        }
+    }
+}
+
+/// Most film ids one `GET /api/profiles/me/films` names (BG-PROF-09).
+pub const MAX_FILM_STATES: usize = 100;
+
+/// Reads the `ids` of `GET /api/profiles/me/films`: 1–100 comma-separated positive whole
+/// numbers, de-duplicated keeping the first position (BG-PROF-09).
+pub fn film_ids(value: Option<&str>) -> Result<Vec<FilmId>, AppError> {
+    let invalid = || AppError::Validation("Send 1–100 film ids, separated by commas.".to_owned());
+    let value = value
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(invalid)?;
+    if value.split(',').count() > MAX_FILM_STATES {
+        return Err(invalid());
+    }
+    let mut ids: Vec<FilmId> = Vec::new();
+    for part in value.split(',') {
+        let id = part
+            .trim()
+            .parse::<i64>()
+            .ok()
+            .filter(|id| *id > 0)
+            .ok_or_else(invalid)?;
+        if !ids.contains(&FilmId(id)) {
+            ids.push(FilmId(id));
+        }
+    }
+    Ok(ids)
+}
+
+/// How long a deleted diary entry can be brought back (BG-PROF-14).
+pub const UNDO_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 * 60);
+
+/// Most users one per-viewer lookup for other areas reads (BG-PROF-19).
+pub const MAX_LOOKUP_USERS: usize = 200;
+
 /// Lists one user can have (abuse limit of FR-07.7).
 pub const MAX_LISTS: i64 = 100;
 

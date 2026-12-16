@@ -54,6 +54,8 @@ async fn returns_list_data_and_the_stored_details(db: PgPool) {
                     name: "Second Director".to_owned()
                 },
             ],
+            release_date: None,
+            turkish_date: false,
         }
     );
 

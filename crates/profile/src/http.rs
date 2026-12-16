@@ -22,12 +22,14 @@ use axum::{
 };
 use kernel::{Actor, AppError, FilmId, JsonBody};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    About, DiaryItem, EntryChange, FilmCard, FilmReviews, FilmState, ListSummary, ListTexts,
-    ListView, Lobby, LogFilm, Page, ProfileService, ShelfFilm, ShelfSort, YearStats,
+    About, DiaryItem, EntryChange, EntryView, FilmCard, FilmReviews, FilmState, FilmStateItem,
+    ListSummary, ListTexts, ListView, Lobby, LobbySections, LogFilm, Page, ProfileService,
+    ShelfFilm, ShelfSort, TopRatedFilm, WatchlistSort, YearStats,
 };
 use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
 
@@ -43,16 +45,20 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         log_film,
         edit_entry,
         delete_entry,
+        restore_entry,
+        entry_view,
         write_review,
         delete_review,
         set_favorites,
         set_about,
         film_state,
+        film_states,
         lobby,
         set_photo,
         remove_photo,
         photo,
         diary,
+        diary_months,
         shelves,
         watchlist,
         stats,
@@ -61,7 +67,9 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         change_list,
         delete_list,
         add_to_list,
+        replace_list_films,
         remove_from_list,
+        move_list_film,
         reorder_list,
         list,
         lists,
@@ -77,27 +85,38 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         ReviewRequest,
         ReviewDto,
         FilmStateDto,
+        FilmStateItemDto,
+        FilmStatesDto,
         ProfileFilmCard,
+        ProfilePersonDto,
         LobbyDto,
+        LobbySectionsDto,
         PhotoFile,
         PhotoSaved,
         DiaryEntryDto,
+        DiaryEntryViewDto,
         DiaryPageDto,
+        DiaryMonthsDto,
         WatchlistPageDto,
         YearStatsDto,
+        TopRatedFilmDto,
         MonthCountDto,
         RatingCountDto,
         GenreCountDto,
         DirectorCountDto,
         FilmReviewDto,
         FilmReviewsDto,
+        RatingBucketDto,
         ShelfFilmDto,
         ShelvesPageDto,
         ListRequest,
         CreatedList,
         AddFilmRequest,
+        ListFilmsRequest,
+        ListPositionRequest,
         ListOrderRequest,
         ListDto,
+        ListOwnerDto,
         ListSummaryDto,
         ListsPageDto,
     ))
@@ -113,13 +132,21 @@ pub fn router(service: ProfileService) -> Router {
             put(add_to_watchlist).delete(remove_from_watchlist),
         )
         .route("/diary", axum::routing::post(log_film))
-        .route("/diary/{entry_id}", put(edit_entry).delete(delete_entry))
+        .route(
+            "/diary/{entry_id}",
+            get(entry_view).put(edit_entry).delete(delete_entry),
+        )
+        .route(
+            "/diary/{entry_id}/restore",
+            axum::routing::post(restore_entry),
+        )
         .route(
             "/diary/{entry_id}/review",
             put(write_review).delete(delete_review),
         )
         .route("/profiles/me/favorites", put(set_favorites))
         .route("/profiles/me/about", put(set_about))
+        .route("/profiles/me/films", get(film_states))
         .route("/profiles/me/films/{film_id}", get(film_state))
         .route(
             "/profiles/me/photo",
@@ -130,6 +157,7 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/{username}", get(lobby))
         .route("/profiles/{username}/photo", get(photo))
         .route("/profiles/{username}/diary", get(diary))
+        .route("/profiles/{username}/diary/months", get(diary_months))
         .route("/profiles/{username}/shelves", get(shelves))
         .route("/profiles/{username}/watchlist", get(watchlist))
         .route("/profiles/{username}/stats", get(stats))
@@ -140,7 +168,14 @@ pub fn router(service: ProfileService) -> Router {
             "/lists/{list_id}",
             get(list).put(change_list).delete(delete_list),
         )
-        .route("/lists/{list_id}/films", axum::routing::post(add_to_list))
+        .route(
+            "/lists/{list_id}/films",
+            axum::routing::post(add_to_list).put(replace_list_films),
+        )
+        .route(
+            "/lists/{list_id}/films/{film_id}/position",
+            put(move_list_film),
+        )
         .route(
             "/lists/{list_id}/films/{film_id}",
             axum::routing::delete(remove_from_list),
@@ -379,7 +414,8 @@ pub(crate) async fn edit_entry(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Deletes one of the caller's diary entries (FR-08.4); the current rating stays.
+/// Deletes one of the caller's diary entries (FR-08.4); the current rating stays. Undo with
+/// `POST …/restore` within 10 minutes.
 #[utoipa::path(
     delete,
     path = "/api/diary/{entry_id}",
@@ -401,6 +437,73 @@ pub(crate) async fn delete_entry(
     service.check_write_limit(actor.id)?;
     service.delete_entry(actor.id, entry(entry_id)?).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Brings back one of the caller's diary entries deleted in the last 10 minutes, with the same id
+/// and its review (W-DIARY-03, M-DIARY-04; BG-PROF-14).
+#[utoipa::path(
+    post,
+    path = "/api/diary/{entry_id}/restore",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    responses(
+        (status = 204, description = "Restored"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no entry of the caller deleted in the last 10 minutes"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn restore_entry(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    entry_id: EntryPath,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    service.restore_entry(actor.id, entry(entry_id)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// One diary entry with its owner (M-DIARY-03, M-DIARY-02, W-DIARY-03; BG-PROF-15).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiaryEntryViewDto {
+    /// The diary's owner; their cinema is `GET /api/profiles/{username}`.
+    owner_id: Uuid,
+    username: String,
+    entry: DiaryEntryDto,
+}
+
+impl From<EntryView> for DiaryEntryViewDto {
+    fn from(view: EntryView) -> Self {
+        Self {
+            owner_id: view.owner.0,
+            username: view.username,
+            entry: view.item.into(),
+        }
+    }
+}
+
+/// One diary entry by id, as the caller may see it (BG-PROF-15). Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/diary/{entry_id}",
+    tag = "profile",
+    params(("entry_id" = Uuid, Path, description = "Diary entry id")),
+    responses(
+        (status = 200, description = "The entry and its owner", body = DiaryEntryViewDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such entry, or the owner's diary is hidden"),
+    )
+)]
+pub(crate) async fn entry_view(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    entry_id: EntryPath,
+) -> Result<Json<DiaryEntryViewDto>, AppError> {
+    let view = service
+        .visible_entry(actor.as_ref(), entry(entry_id)?)
+        .await?;
+    Ok(Json(view.into()))
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -500,8 +603,9 @@ pub(crate) async fn set_favorites(
 
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct AboutRequest {
-    /// 1–50 characters on one line, after surrounding spaces are removed.
-    display_name: String,
+    /// 1–50 characters on one line after trimming; `null` or blank removes it.
+    #[serde(default)]
+    display_name: Option<String>,
     /// At most 300 characters, line breaks allowed; `null` or blank removes the bio.
     #[serde(default)]
     bio: Option<String>,
@@ -509,8 +613,8 @@ pub struct AboutRequest {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AboutDto {
-    /// As stored: without surrounding spaces.
-    display_name: String,
+    /// As stored: without surrounding spaces; `null`: no display name (show the username).
+    display_name: Option<String>,
     /// `null`: no bio.
     bio: Option<String>,
 }
@@ -545,8 +649,13 @@ pub(crate) async fn set_about(
     JsonBody(body): JsonBody<AboutRequest>,
 ) -> Result<Json<AboutDto>, AppError> {
     service.check_write_limit(actor.id)?;
+    // Contract placeholder (BG-PROF-06): without a display name the old refusal stays until the
+    // logic lands.
+    let display_name = body
+        .display_name
+        .ok_or_else(|| AppError::Validation("Write a display name.".to_owned()))?;
     let about = service
-        .set_about(actor.id, &body.display_name, body.bio.as_deref())
+        .set_about(actor.id, &display_name, body.bio.as_deref())
         .await?;
     Ok(Json(about.into()))
 }
@@ -558,6 +667,15 @@ pub struct FilmStateDto {
     on_watchlist: bool,
     /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
     logged: bool,
+    /// Diary entries of this film.
+    viewings: u32,
+    /// The latest watch date (`YYYY-MM-DD`); `null` without viewings.
+    #[schema(format = Date)]
+    last_watched: Option<String>,
+    /// The diary entry of that latest viewing (diary order); `null` without viewings.
+    last_entry_id: Option<Uuid>,
+    /// The caller's lists (not removed by moderation) that hold the film, newest list first.
+    lists: Vec<Uuid>,
 }
 
 impl From<FilmState> for FilmStateDto {
@@ -566,6 +684,10 @@ impl From<FilmState> for FilmStateDto {
             rating: state.rating,
             on_watchlist: state.on_watchlist,
             logged: state.logged,
+            viewings: state.viewings,
+            last_watched: state.last_watched,
+            last_entry_id: state.last_entry_id,
+            lists: state.lists,
         }
     }
 }
@@ -593,6 +715,73 @@ pub(crate) async fn film_state(
     Ok(Json(state.into()))
 }
 
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct FilmIdsQuery {
+    /// Comma-separated TMDB ids, 1–100 of them, each a positive whole number.
+    ids: Option<String>,
+}
+
+/// The caller's state of one of many films.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmStateItemDto {
+    film_id: i64,
+    /// The caller's current rating in stars.
+    rating: Option<f32>,
+    on_watchlist: bool,
+    /// Diary entries of this film ("Watched 2×").
+    viewings: u32,
+    /// Rated or logged: what "watched" means everywhere (recommender D10).
+    watched: bool,
+}
+
+impl From<FilmStateItem> for FilmStateItemDto {
+    fn from(item: FilmStateItem) -> Self {
+        Self {
+            film_id: item.film.0,
+            rating: item.rating,
+            on_watchlist: item.on_watchlist,
+            viewings: item.viewings,
+            watched: item.watched,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FilmStatesDto {
+    /// One item per distinct requested id, in the request's order.
+    films: Vec<FilmStateItemDto>,
+}
+
+/// The caller's state of many films at once, for search results, a filmography and Coming Soon
+/// (SEARCH-02, PERSON-01, SOON-01; BG-PROF-09). Ids that are not films answer empty states.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/me/films",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(FilmIdsQuery),
+    responses(
+        (status = 200, description = "The caller's state of each film", body = FilmStatesDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: missing, empty, more than 100, non-numeric or non-positive ids"),
+    )
+)]
+pub(crate) async fn film_states(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    query: Result<Query<FilmIdsQuery>, QueryRejection>,
+) -> Result<Json<FilmStatesDto>, AppError> {
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation("Send 1–100 film ids, separated by commas.".to_owned())
+    })?;
+    let films = crate::domain::film_ids(query.ids.as_deref())?;
+    let states = service.film_states(actor.id, &films).await?;
+    Ok(Json(FilmStatesDto {
+        films: states.into_iter().map(Into::into).collect(),
+    }))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Visiting a cinema
 // ---------------------------------------------------------------------------------------------
@@ -605,6 +794,22 @@ pub struct ProfileFilmCard {
     release_year: Option<i32>,
     /// TMDB image path (`/abc.jpg`); clients build the image URL.
     poster_path: Option<String>,
+    /// `YYYY-MM-DD`: the Turkish release date when known, else the primary release date; `null`
+    /// when the catalogue has none.
+    #[schema(format = Date)]
+    release_date: Option<String>,
+    /// `release_date` is the Turkish date; `false` when it is the worldwide date or absent.
+    turkish_date: bool,
+    /// Directors in credit order; empty when the film's details are not stored.
+    directors: Vec<ProfilePersonDto>,
+}
+
+/// A person of a film.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ProfilePersonDto {
+    /// Catalog's person id (`GET /api/people/{id}`).
+    id: i64,
+    name: String,
 }
 
 impl From<FilmCard> for ProfileFilmCard {
@@ -614,6 +819,16 @@ impl From<FilmCard> for ProfileFilmCard {
             title: card.title,
             release_year: card.release_year,
             poster_path: card.poster_path,
+            release_date: card.release_date,
+            turkish_date: card.turkish_date,
+            directors: card
+                .directors
+                .into_iter()
+                .map(|director| ProfilePersonDto {
+                    id: director.id.0,
+                    name: director.name,
+                })
+                .collect(),
         }
     }
 }
@@ -636,6 +851,39 @@ pub struct LobbyDto {
     photo_version: Option<String>,
     /// A verified account (FR-03.4): show the blue tick after the @username.
     verified: bool,
+    /// The blue tick's account type; `null` unless `verified`.
+    account_type: Option<identity::AccountType>,
+    sections: LobbySectionsDto,
+    /// Different films in the diary; `null` when `sections.diary` is false.
+    film_count: Option<u32>,
+    /// Reviews not removed by moderation; `null` when `sections.reviews` is false.
+    review_count: Option<u32>,
+    /// Lists not removed by moderation; `null` when `sections.lists` is false.
+    list_count: Option<u32>,
+}
+
+/// Which sections of this cinema the caller may open (FR-02.3, FR-07.8). A `false` section is
+/// left out of the page with no lock or placeholder (SC-02.1).
+#[derive(Debug, Serialize, ToSchema)]
+pub struct LobbySectionsDto {
+    /// The diary, the Watched shelf and individual ratings.
+    diary: bool,
+    reviews: bool,
+    lists: bool,
+    watchlist: bool,
+    stats: bool,
+}
+
+impl From<LobbySections> for LobbySectionsDto {
+    fn from(sections: LobbySections) -> Self {
+        Self {
+            diary: sections.diary,
+            reviews: sections.reviews,
+            lists: sections.lists,
+            watchlist: sections.watchlist,
+            stats: sections.stats,
+        }
+    }
 }
 
 impl From<Lobby> for LobbyDto {
@@ -648,6 +896,11 @@ impl From<Lobby> for LobbyDto {
             favorites: lobby.favorites.into_iter().map(Into::into).collect(),
             photo_version: lobby.photo_version,
             verified: lobby.verified,
+            account_type: lobby.account_type,
+            sections: lobby.sections.into(),
+            film_count: lobby.film_count,
+            review_count: lobby.review_count,
+            list_count: lobby.list_count,
         }
     }
 }
@@ -860,29 +1113,34 @@ pub struct DiaryPageDto {
     entries: Vec<DiaryEntryDto>,
     page: u32,
     has_more: bool,
+    /// Items matching the request's filters, over all pages.
+    total: u32,
+}
+
+impl From<DiaryItem> for DiaryEntryDto {
+    fn from(item: DiaryItem) -> Self {
+        Self {
+            id: item.entry.id,
+            film: item.film.into(),
+            watched_on: item.entry.watched_on,
+            rating: item.entry.rating,
+            rewatch: item.entry.rewatch,
+            review: item.entry.review.map(|review| ReviewDto {
+                id: review.id,
+                text: review.text,
+                spoiler: review.spoiler,
+            }),
+        }
+    }
 }
 
 impl From<Page<DiaryItem>> for DiaryPageDto {
     fn from(page: Page<DiaryItem>) -> Self {
         Self {
-            entries: page
-                .items
-                .into_iter()
-                .map(|item| DiaryEntryDto {
-                    id: item.entry.id,
-                    film: item.film.into(),
-                    watched_on: item.entry.watched_on,
-                    rating: item.entry.rating,
-                    rewatch: item.entry.rewatch,
-                    review: item.entry.review.map(|review| ReviewDto {
-                        id: review.id,
-                        text: review.text,
-                        spoiler: review.spoiler,
-                    }),
-                })
-                .collect(),
+            entries: page.items.into_iter().map(Into::into).collect(),
             page: page.page,
             has_more: page.has_more,
+            total: page.total,
         }
     }
 }
@@ -917,6 +1175,57 @@ pub(crate) async fn diary(
         )
         .await?;
     Ok(Json(page.into()))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct DiaryMonthsQuery {
+    /// Required, 1–9999.
+    year: Option<i32>,
+}
+
+/// Viewings per month of one year of a diary.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct DiaryMonthsDto {
+    year: i32,
+    /// Twelve months, January first.
+    months: Vec<MonthCountDto>,
+}
+
+/// The diary's viewings per month of a year, for the month filter (W-DIARY-03, M-DIARY-04;
+/// BG-PROF-13). It follows the diary's privacy level, not the statistics'. Login is optional.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/{username}/diary/months",
+    tag = "profile",
+    params(("username" = String, Path, description = "Any case"), DiaryMonthsQuery),
+    responses(
+        (status = 200, description = "Twelve months of the year", body = DiaryMonthsDto),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 404, description = "`not_found`: no such user, or the diary is hidden"),
+        (status = 422, description = "`validation`: no year, or a year outside 1–9999"),
+    )
+)]
+pub(crate) async fn diary_months(
+    State(service): State<ProfileService>,
+    actor: Option<Actor>,
+    Path(username): Path<String>,
+    query: Result<Query<DiaryMonthsQuery>, QueryRejection>,
+) -> Result<Json<DiaryMonthsDto>, AppError> {
+    let Query(query) = query.map_err(bad_query)?;
+    let year = query
+        .year
+        .ok_or_else(|| AppError::Validation("Choose a year.".to_owned()))?;
+    let months = service
+        .visible_diary_months(actor.as_ref(), &username, year)
+        .await?;
+    Ok(Json(DiaryMonthsDto {
+        year,
+        months: (1..)
+            .zip(months)
+            .map(|(month, viewings)| MonthCountDto { month, viewings })
+            .collect(),
+    }))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -957,6 +1266,8 @@ pub struct ShelvesPageDto {
     films: Vec<ShelfFilmDto>,
     page: u32,
     has_more: bool,
+    /// Items matching the request's filters, over all pages.
+    total: u32,
 }
 
 /// The shelves of a cinema (FR-07.6): each watched film once. They show the diary, so they
@@ -994,37 +1305,62 @@ pub(crate) async fn shelves(
         films: page.items.into_iter().map(Into::into).collect(),
         page: page.page,
         has_more: page.has_more,
+        total: page.total,
     }))
 }
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WatchlistPageDto {
-    /// Most recently added first.
+    /// In the requested order (most recently added first by default).
     films: Vec<ProfileFilmCard>,
     page: u32,
     has_more: bool,
+    /// Items matching the request's filters, over all pages (with `sort=release` or
+    /// `unreleased=true`, of the 3000 most recently added films at most).
+    total: u32,
 }
 
-/// The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WatchlistQuery {
+    /// `added` (default, most recently added first) or `release` (soonest release first, films
+    /// without a date last).
+    sort: Option<String>,
+    /// `true`: only films whose release date (Turkish, else worldwide) is after today in
+    /// Istanbul. Default `false`.
+    unreleased: Option<bool>,
+    /// 1–100, default 1; 30 films per page.
+    page: Option<u32>,
+}
+
+/// The watchlist of a cinema (FR-07.5, FR-08.6). Login is optional.
 #[utoipa::path(
     get,
     path = "/api/profiles/{username}/watchlist",
     tag = "profile",
-    params(("username" = String, Path, description = "Any case"), PageQuery),
+    params(("username" = String, Path, description = "Any case"), WatchlistQuery),
     responses(
         (status = 200, description = "One page of the watchlist", body = WatchlistPageDto),
         (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
         (status = 404, description = "`not_found`: no such user, or the watchlist is hidden"),
-        (status = 422, description = "`validation`: bad page"),
+        (status = 422, description = "`validation`: bad sort or page"),
     )
 )]
 pub(crate) async fn watchlist(
     State(service): State<ProfileService>,
     actor: Option<Actor>,
     Path(username): Path<String>,
-    query: Result<Query<PageQuery>, QueryRejection>,
+    query: Result<Query<WatchlistQuery>, QueryRejection>,
 ) -> Result<Json<WatchlistPageDto>, AppError> {
-    let Query(query) = query.map_err(bad_query)?;
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation(
+            "Use `added` or `release` for `sort`, `true` or `false` for `unreleased` and a whole number (1–100) for `page`."
+                .to_owned(),
+        )
+    })?;
+    // Contract placeholder (BG-PROF-05): parsed, then ignored until the logic lands.
+    let _sort = WatchlistSort::parse(query.sort.as_deref())?;
+    let _unreleased = query.unreleased.unwrap_or(false);
     let page = service
         .visible_watchlist(actor.as_ref(), &username, query.page.unwrap_or(1))
         .await?;
@@ -1032,6 +1368,7 @@ pub(crate) async fn watchlist(
         films: page.items.into_iter().map(Into::into).collect(),
         page: page.page,
         has_more: page.has_more,
+        total: page.total,
     }))
 }
 
@@ -1099,11 +1436,41 @@ pub struct YearStatsDto {
     genres: Vec<GenreCountDto>,
     /// At most 10, most films first.
     directors: Vec<DirectorCountDto>,
+    /// The year's best-rated films by current rating, at most 6; `null` when the caller may see
+    /// the statistics but not the diary (individual ratings are diary data).
+    top_rated: Option<Vec<TopRatedFilmDto>>,
+}
+
+/// One of the year's best-rated films.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct TopRatedFilmDto {
+    film: ProfileFilmCard,
+    /// Current rating in stars.
+    rating: f32,
+}
+
+impl From<TopRatedFilm> for TopRatedFilmDto {
+    fn from(top: TopRatedFilm) -> Self {
+        Self {
+            film: top.film.into(),
+            rating: top.rating,
+        }
+    }
+}
+
+impl YearStatsDto {
+    fn new(stats: YearStats, top_rated: Option<Vec<TopRatedFilm>>) -> Self {
+        Self {
+            top_rated: top_rated.map(|films| films.into_iter().map(Into::into).collect()),
+            ..stats.into()
+        }
+    }
 }
 
 impl From<YearStats> for YearStatsDto {
     fn from(stats: YearStats) -> Self {
         Self {
+            top_rated: None,
             year: stats.year,
             films: stats.films,
             viewings: stats.viewings,
@@ -1169,7 +1536,10 @@ pub(crate) async fn stats(
     let stats = service
         .visible_stats(actor.as_ref(), &username, year)
         .await?;
-    Ok(Json(stats.into()))
+    let top_rated = service
+        .visible_top_rated(actor.as_ref(), &username, year)
+        .await?;
+    Ok(Json(YearStatsDto::new(stats, top_rated)))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1180,8 +1550,15 @@ pub(crate) async fn stats(
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FilmReviewDto {
     id: Uuid,
+    /// The author's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report address
+    /// them by it.
+    author_id: Uuid,
     /// The author; their cinema is `GET /api/profiles/{username}`.
     username: String,
+    /// The author's display name; `null` when unset or their profile is hidden from the caller.
+    display_name: Option<String>,
+    /// The author is verified (blue tick).
+    verified: bool,
     text: String,
     spoiler: bool,
     /// The viewing the review belongs to; `null` when the caller may not see the author's
@@ -1197,6 +1574,8 @@ pub struct FilmReviewDto {
 
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FilmReviewsDto {
+    /// Ten half-star steps from 0.5 to 5, each with the ratings in the average.
+    rating_distribution: Vec<RatingBucketDto>,
     /// Average of the current ratings, in stars with two decimals; `null` without ratings.
     /// Every rating counts, whatever the rater's privacy levels, also a single one, except the
     /// ratings of suspended users.
@@ -1209,9 +1588,24 @@ pub struct FilmReviewsDto {
     has_more: bool,
 }
 
+/// The ratings of one half-star step.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RatingBucketDto {
+    /// 0.5–5.
+    stars: f32,
+    ratings: i64,
+}
+
 impl From<FilmReviews> for FilmReviewsDto {
     fn from(film: FilmReviews) -> Self {
         Self {
+            rating_distribution: (1i16..)
+                .zip(film.rating_distribution)
+                .map(|(half_stars, ratings)| RatingBucketDto {
+                    stars: crate::domain::stars_from_half(half_stars),
+                    ratings,
+                })
+                .collect(),
             average_rating: film.average_rating,
             rating_count: film.rating_count,
             reviews: film
@@ -1220,7 +1614,11 @@ impl From<FilmReviews> for FilmReviewsDto {
                 .into_iter()
                 .map(|review| FilmReviewDto {
                     id: review.id,
+                    author_id: review.author.0,
                     username: review.username,
+                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
+                    display_name: None,
+                    verified: false,
                     text: review.text,
                     spoiler: review.spoiler,
                     watched_on: review.watched_on,
@@ -1441,6 +1839,85 @@ pub(crate) async fn remove_from_list(
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
+pub struct ListFilmsRequest {
+    /// The whole list in its new order: at most 500 films, none twice.
+    films: Vec<i64>,
+}
+
+/// Replaces the films of one of the caller's lists in one call: adds, removes and orders at once
+/// (W-LISTS-04, M-LISTS-03; BG-PROF-11). An empty list clears it.
+#[utoipa::path(
+    put,
+    path = "/api/lists/{list_id}/films",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(("list_id" = Uuid, Path, description = "List id")),
+    request_body = ListFilmsRequest,
+    responses(
+        (status = 204, description = "Saved"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list, or a film not in the catalogue"),
+        (status = 409, description = "`conflict`: the list was removed"),
+        (status = 422, description = "`validation`: more than 500 films, or a film twice"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn replace_list_films(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    list_path: ListPath,
+    JsonBody(body): JsonBody<ListFilmsRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    let films: Vec<FilmId> = body.films.into_iter().map(FilmId).collect();
+    service
+        .replace_list_films(actor.id, list_id(list_path)?, &films)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct ListPositionRequest {
+    /// 1 = first; at most the number of films on the list.
+    position: u32,
+}
+
+/// Moves one film of one of the caller's lists to a new position (M-LISTS-03, W-LISTS-04;
+/// BG-PROF-12). Moving to the same place changes nothing.
+#[utoipa::path(
+    put,
+    path = "/api/lists/{list_id}/films/{film_id}/position",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(
+        ("list_id" = Uuid, Path, description = "List id"),
+        ("film_id" = i64, Path, description = "TMDB movie id"),
+    ),
+    request_body = ListPositionRequest,
+    responses(
+        (status = 204, description = "Moved"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not the caller's list, or the film is not on it"),
+        (status = 409, description = "`conflict`: the list was removed"),
+        (status = 422, description = "`validation`: position 0 or beyond the end"),
+        (status = 429, description = "`rate_limited`"),
+    )
+)]
+pub(crate) async fn move_list_film(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    path: ListFilmPath,
+    JsonBody(body): JsonBody<ListPositionRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_write_limit(actor.id)?;
+    let Path((list, film)) = path.map_err(|_| AppError::NotFound)?;
+    service
+        .move_list_film(actor.id, list, FilmId(film), body.position)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
 pub struct ListOrderRequest {
     /// Every film of the list exactly once, in the new order.
     films: Vec<i64>,
@@ -1480,23 +1957,47 @@ pub(crate) async fn reorder_list(
 #[derive(Debug, Serialize, ToSchema)]
 pub struct ListDto {
     id: Uuid,
-    /// The owner.
+    /// The owner's username (the same as `owner.username`).
     username: String,
+    owner: ListOwnerDto,
     title: String,
     description: Option<String>,
+    /// Last change of the texts or the films (RFC 3339).
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    updated_at: OffsetDateTime,
     /// One page of the films, in the owner's order.
     films: Vec<ProfileFilmCard>,
     page: u32,
     has_more: bool,
 }
 
+/// The owner of a list, as their lobby shows them to the caller.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct ListOwnerDto {
+    id: Uuid,
+    username: String,
+    display_name: Option<String>,
+    /// As the lobby's: the photo is at `GET /api/profiles/{username}/photo?v=…`.
+    photo_version: Option<String>,
+    verified: bool,
+}
+
 impl From<ListView> for ListDto {
     fn from(view: ListView) -> Self {
         Self {
             id: view.id,
+            owner: ListOwnerDto {
+                id: view.owner.0,
+                username: view.username.clone(),
+                display_name: view.owner_display_name,
+                photo_version: view.owner_photo_version,
+                verified: view.owner_verified,
+            },
             username: view.username,
             title: view.title,
             description: view.description,
+            updated_at: view.updated_at,
             films: view.films.items.into_iter().map(Into::into).collect(),
             page: view.films.page,
             has_more: view.films.has_more,
@@ -1558,6 +2059,8 @@ pub struct ListsPageDto {
     lists: Vec<ListSummaryDto>,
     page: u32,
     has_more: bool,
+    /// Items matching the request's filters, over all pages.
+    total: u32,
 }
 
 /// The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.
@@ -1587,5 +2090,6 @@ pub(crate) async fn lists(
         lists: page.items.into_iter().map(Into::into).collect(),
         page: page.page,
         has_more: page.has_more,
+        total: page.total,
     }))
 }

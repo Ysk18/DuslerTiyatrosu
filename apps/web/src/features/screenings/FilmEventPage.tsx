@@ -274,7 +274,7 @@ function Manage({ event, show }: { event: FilmEvent; show: (next: FilmEvent) => 
           testId="W-EVENT-02.cancel-dialog"
           onConfirm={() =>
             void run(() =>
-              api<FilmEvent>(`/api/film-events/${event.id}/cancel`, { method: 'POST' }),
+              api<FilmEvent>(`/api/film-events/${event.id}/cancel`, { method: 'POST', body: {} }),
             )
           }
           onClose={() => setConfirmCancel(false)}

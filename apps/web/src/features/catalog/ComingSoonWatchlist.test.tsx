@@ -32,6 +32,8 @@ const state = (on_watchlist: boolean): Schemas['FilmStateDto'] => ({
   rating: null,
   on_watchlist,
   logged: false,
+  viewings: 0,
+  lists: [],
 });
 
 afterEach(() => signOutLocally());

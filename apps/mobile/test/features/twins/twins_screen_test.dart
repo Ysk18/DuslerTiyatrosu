@@ -16,7 +16,12 @@ Future<void> openTab(WidgetTester tester, String tab) async {
 }
 
 /// A private conversation, as `POST /api/conversations` answers.
-const conversation = {'room': 'r-1', 'kind': 'direct', 'role': 'member'};
+const conversation = {
+  'created': false,
+  'room': 'r-1',
+  'kind': 'direct',
+  'role': 'member',
+};
 
 void main() {
   testWidgets('asks for more ratings before twins can be found', (

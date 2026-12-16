@@ -9,9 +9,19 @@ class FilmInfoDto {
     required this.id,
     required this.originalTitle,
     this.posterPath,
+
+    /// `YYYY-MM-DD`: the Turkish release date when known, else TMDB's primary date; `null` when
+    /// TMDB has neither. Same rule as Coming Soon.
+    this.releaseDate,
     this.releaseYear,
     this.runtimeMinutes,
     required this.title,
+
+    /// `release_date` is the Turkish release date (else show "worldwide date").
+    required this.turkishDate,
+
+    /// `release_date` is after today in Istanbul: show the "Releases in Turkey on …" banner.
+    required this.upcoming,
     this.additionalProperties = const {},
   });
 
@@ -23,9 +33,12 @@ class FilmInfoDto {
     id: json["id"] as int,
     originalTitle: json["original_title"] as String,
     posterPath: json.containsKey("poster_path") ? json["poster_path"] as String? : null,
+    releaseDate: json.containsKey("release_date") ? json["release_date"] as String? : null,
     releaseYear: json.containsKey("release_year") ? json["release_year"] as int? : null,
     runtimeMinutes: json.containsKey("runtime_minutes") ? json["runtime_minutes"] as int? : null,
     title: json["title"] as String,
+    turkishDate: json["turkish_date"] as bool,
+    upcoming: json["upcoming"] as bool,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -42,11 +55,21 @@ class FilmInfoDto {
 
   final String? posterPath;
 
+  /// `YYYY-MM-DD`: the Turkish release date when known, else TMDB's primary date; `null` when
+  /// TMDB has neither. Same rule as Coming Soon.
+  final String? releaseDate;
+
   final int? releaseYear;
 
   final int? runtimeMinutes;
 
   final String title;
+
+  /// `release_date` is the Turkish release date (else show "worldwide date").
+  final bool turkishDate;
+
+  /// `release_date` is after today in Istanbul: show the "Releases in Turkey on …" banner.
+  final bool upcoming;
 
   static const _knownKeys = <String>{
     "directors",
@@ -54,9 +77,12 @@ class FilmInfoDto {
     "id",
     "original_title",
     "poster_path",
+    "release_date",
     "release_year",
     "runtime_minutes",
     "title",
+    "turkish_date",
+    "upcoming",
   };
 
   final Map<String, Object?> additionalProperties;
@@ -69,8 +95,11 @@ class FilmInfoDto {
     "id": this.id,
     "original_title": this.originalTitle,
     if (this.posterPath != null) "poster_path": this.posterPath,
+    if (this.releaseDate != null) "release_date": this.releaseDate,
     if (this.releaseYear != null) "release_year": this.releaseYear,
     if (this.runtimeMinutes != null) "runtime_minutes": this.runtimeMinutes,
     "title": this.title,
+    "turkish_date": this.turkishDate,
+    "upcoming": this.upcoming,
   };
 }

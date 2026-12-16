@@ -8,7 +8,7 @@ class ApplicationForm {
     /// What kind of account applies for the blue tick (FR-03.1).
     required this.accountType,
 
-    /// Who the account is and why it should be verified; 20–1000 characters.
+    /// Who the account is and why it should be verified; 20–500 characters after trimming.
     required this.description,
 
     /// A page that supports the application (website, festival page, published reviews).
@@ -29,7 +29,7 @@ class ApplicationForm {
   /// What kind of account applies for the blue tick (FR-03.1).
   final AccountType accountType;
 
-  /// Who the account is and why it should be verified; 20–1000 characters.
+  /// Who the account is and why it should be verified; 20–500 characters after trimming.
   final String description;
 
   /// A page that supports the application (website, festival page, published reviews).

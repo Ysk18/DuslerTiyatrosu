@@ -12,6 +12,7 @@ mod http;
 pub mod jobs;
 mod service;
 mod store;
+mod subjects;
 
 pub use counts::ScreeningsCounts;
 pub use domain::{MAX_PAGE, NightState, ROOM_LIST_PAGE, Source as CandidateSource, TieScore};
@@ -20,11 +21,14 @@ pub use service::due::DueReport;
 pub use service::events::{
     EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage, MyAttendance, NewFilmEvent,
 };
-pub use service::films::{GroupFilms, RecommendedFilms, ScreeningFilm};
+pub use service::films::{
+    GroupFilms, RecommendedFilms, ScreeningFilm, ScreeningPerson, ScreeningPlatform,
+};
 pub use service::nights::{
-    Candidate, MovieNight, MovieNightPage, MyNightPart, NewMovieNight, NightCancelReason,
-    NightTimeChange,
+    CancelInput, Candidate, MovieNight, MovieNightPage, MyNightPart, NewMovieNight,
+    NightCancelReason, NightDecision, NightTimeChange,
 };
 pub use service::people::ScreeningUser;
 pub use service::sources::{FilmEventSource, MovieNightSource};
 pub use service::{ScreeningsService, WRITES_PER_MINUTE};
+pub use subjects::{EventSubject, NightSubject, ScreeningSubjects};

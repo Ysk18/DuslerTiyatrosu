@@ -18,7 +18,9 @@ const reviewId = '0190e6c0-0000-7000-8000-0000000000e1';
 function filmReviews(): Schemas['FilmReviewsDto'] {
   const review = (id: string, username: string): Schemas['FilmReviewDto'] => ({
     id,
+    author_id: `u-${username}`,
     username,
+    verified: false,
     text: `${username} liked the sandworms.`,
     spoiler: false,
     watched_on: null,
@@ -28,6 +30,7 @@ function filmReviews(): Schemas['FilmReviewsDto'] {
   return {
     average_rating: null,
     rating_count: 0,
+    rating_distribution: [],
     reviews: [review(reviewId, 'ece'), review('0190e6c0-0000-7000-8000-0000000000e2', 'deniz')],
     page: 1,
     has_more: false,

@@ -118,7 +118,12 @@ test('the Matches tab messages a match: the private conversation opens', async (
     'GET /api/matches/twins': json(emptyList),
     'GET /api/matches/requests': json({ received: [], sent: [] }),
     'GET /api/matches': json({ matches: [{ user: ada, matched_at: '2026-11-26T09:00:00Z' }] }),
-    'POST /api/conversations': json({ room: 'r-ada', kind: 'direct', role: 'member' }),
+    'POST /api/conversations': json({
+      room: 'r-ada',
+      kind: 'direct',
+      role: 'member',
+      created: false,
+    }),
   });
   const router = renderAt('/twins?tab=matches');
 

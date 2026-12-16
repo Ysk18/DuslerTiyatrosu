@@ -23,7 +23,8 @@ enum NotificationKind {
   verificationRevoked("verification_revoked"),
   releaseReminder("release_reminder"),
   reportReviewed("report_reviewed"),
-  spoilerMarked("spoiler_marked");
+  spoilerMarked("spoiler_marked"),
+  roomOwner("room_owner");
 
   const NotificationKind(this.value);
 

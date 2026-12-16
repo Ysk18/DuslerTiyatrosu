@@ -231,6 +231,7 @@ async fn the_socket_receives_the_messages_of_the_users_rooms(db: PgPool) {
             NewMessage {
                 text: "Tonight at nine?".into(),
                 spoiler: None,
+                reply_to: None,
             },
         )
         .await

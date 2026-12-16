@@ -73,6 +73,9 @@ class FakeDiaryApi {
 Finder byId(String id) => find.byKey(ValueKey(id));
 
 Map<String, Object?> film(int id, String title, [int? year]) => {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'original_title': title,
@@ -82,6 +85,7 @@ Map<String, Object?> film(int id, String title, [int? year]) => {
 };
 
 Map<String, Object?> filmPage(List<Map<String, Object?>> films) => {
+  'total': 0,
   'films': films,
   'has_more': false,
   'page': 1,
@@ -112,6 +116,9 @@ Map<String, Object?> entry(
 }) => {
   'id': id,
   'film': {
+    'directors': <Object?>[],
+    'turkish_date': false,
+    'platforms': <Object?>[],
     'id': filmId,
     'title': title,
     'release_year': year,
@@ -129,7 +136,7 @@ Map<String, Object?> diaryPage(
   List<Map<String, Object?>> entries, {
   int page = 1,
   bool hasMore = false,
-}) => {'entries': entries, 'has_more': hasMore, 'page': page};
+}) => {'total': 0, 'entries': entries, 'has_more': hasMore, 'page': page};
 
 Map<String, Object?> yearStats(
   int year, {
@@ -175,6 +182,8 @@ Map<String, Object?> filmReview(
   String? watchedOn,
   bool? rewatch,
 }) => {
+  'author_id': 'u-author',
+  'verified': false,
   'id': id,
   'username': username,
   'text': text,
@@ -191,6 +200,8 @@ Map<String, Object?> reviewsPage(
   int page = 1,
   bool hasMore = false,
 }) => {
+  'total': 0,
+  'rating_distribution': <Object?>[],
   'average_rating': average,
   'rating_count': count,
   'reviews': reviews,

@@ -3,7 +3,8 @@
 import 'acted_film_dto.dart';
 import 'film_card_dto.dart';
 
-/// The person page. The filmography lists only films whose details are stored.
+/// The person page. The filmography lists every film of the catalogue the person directed or
+/// acted in, newest first, at most 300 each.
 class PersonPageDto {
   const PersonPageDto({
     /// Newest release first.
@@ -19,6 +20,9 @@ class PersonPageDto {
     /// Newest release first.
     required this.directed,
     required this.id,
+
+    /// TMDB's department, for example `Directing` or `Acting`; `null` when TMDB gives none.
+    this.knownForDepartment,
     required this.name,
     this.profilePath,
     this.additionalProperties = const {},
@@ -35,6 +39,9 @@ class PersonPageDto {
         .map((item) => FilmCardDto.fromJson(item as Map<String, Object?>))
         .toList(),
     id: json["id"] as int,
+    knownForDepartment: json.containsKey("known_for_department")
+        ? json["known_for_department"] as String?
+        : null,
     name: json["name"] as String,
     profilePath: json.containsKey("profile_path") ? json["profile_path"] as String? : null,
     additionalProperties: {
@@ -59,6 +66,9 @@ class PersonPageDto {
 
   final int id;
 
+  /// TMDB's department, for example `Directing` or `Acting`; `null` when TMDB gives none.
+  final String? knownForDepartment;
+
   final String name;
 
   final String? profilePath;
@@ -70,6 +80,7 @@ class PersonPageDto {
     "deathday",
     "directed",
     "id",
+    "known_for_department",
     "name",
     "profile_path",
   };
@@ -85,6 +96,7 @@ class PersonPageDto {
     if (this.deathday != null) "deathday": this.deathday,
     "directed": this.directed.map((item) => item.toJson()).toList(),
     "id": this.id,
+    if (this.knownForDepartment != null) "known_for_department": this.knownForDepartment,
     "name": this.name,
     if (this.profilePath != null) "profile_path": this.profilePath,
   };

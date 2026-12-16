@@ -14,12 +14,13 @@ use kernel::{Actor, AppError, JsonBody, Role};
 use uuid::Uuid;
 
 use crate::{
-    BlockedDomain, BlockedDomainList, ContentKind, ContentRef, Decision, DecisionAction,
-    DecisionEntry, DecisionInput, DecisionPage, HistoryQuery, ItemHistory, ModerationService,
-    ModerationSettings, MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag,
-    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSpoilerMark, Reason,
-    ReportReason, ReportStatus, SettingsChange, WordAction, WordChange, WordEntry, WordList,
-    WordListPage, WordListQuery,
+    BlockedDomain, BlockedDomainList, ContentKind, ContentRef, ContextMessage, ContextRoomKind,
+    ContextRoomView, Decision, DecisionAction, DecisionEntry, DecisionInput, DecisionPage,
+    HistoryQuery, ItemContext, ItemHistory, ModeratedUser, ModerationService, ModerationSettings,
+    MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag, QueueItem,
+    QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource, QueueSpoilerMark, Reason,
+    ReportReason, ReportStatus, ReviewContext, SettingsChange, WordAction, WordChange, WordEntry,
+    WordList, WordListPage, WordListQuery,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
@@ -51,8 +52,15 @@ use crate::{
         ReportReason,
         Reason,
         QueuePage,
+        QueueSource,
         QueueItem,
         QueueItemDetail,
+        ModeratedUser,
+        ItemContext,
+        ContextRoomView,
+        ContextRoomKind,
+        ContextMessage,
+        ReviewContext,
         QueueReport,
         QueueFlag,
         QueueSpoilerMark,
@@ -149,7 +157,7 @@ pub(crate) async fn report(
         (status = 200, description = "One page of open items", body = QueuePage),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not a Moderator or Admin"),
-        (status = 422, description = "`validation`: unknown `kind` or an `after` that is not an id"),
+        (status = 422, description = "`validation`: unknown `kind`, `source`, `report_reason` or `filter_reason`, or an `after` that is not an id"),
     )
 )]
 pub(crate) async fn queue(
@@ -161,7 +169,7 @@ pub(crate) async fn queue(
     actor.require(kernel::Role::Moderator)?;
     let Query(query) = query.map_err(|_| {
         AppError::Validation(
-            "Use a content kind such as `message` for `kind`, and an item id for `after`.".into(),
+            "Use a content kind for `kind`, `reports`, `filter` or `spoiler_marks` for `source`, a report reason for `report_reason`, a filter reason for `filter_reason`, and an item id for `after`.".into(),
         )
     })?;
     Ok(Json(service.queue(&actor, query).await?))
