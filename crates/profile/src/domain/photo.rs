@@ -392,6 +392,11 @@ mod tests {
             .any(|window| window == needle.as_bytes())
     }
 
+    /// BG-PROF-07 (UI-172): the right type that cannot be read, and an animated file, each get
+    /// their own refusal; a wrong type keeps "Use a JPEG, PNG or WebP image.".
+    const UNREADABLE: &str = "Couldn't read this image. Use a JPEG, PNG or WebP image.";
+    const ANIMATED: &str = "Animated images aren't supported. Use a still JPEG, PNG or WebP image.";
+
     fn refused(bytes: &[u8]) -> String {
         match check_photo(bytes) {
             Err(AppError::Validation(reason)) => reason,
@@ -461,13 +466,13 @@ mod tests {
             samples::webp(10, 10, "x"),
         ] {
             for cut in [file.len() / 2, 14, 20] {
-                assert_eq!(refused(&file[..cut]), "Use a JPEG, PNG or WebP image.");
+                assert_eq!(refused(&file[..cut]), UNREADABLE);
             }
         }
         // A PNG whose first chunk is not IHDR.
         let mut png = samples::png(10, 10, "x");
         png[12..16].copy_from_slice(b"IDAT");
-        assert_eq!(refused(&png), "Use a JPEG, PNG or WebP image.");
+        assert_eq!(refused(&png), UNREADABLE);
     }
 
     #[test]
@@ -485,10 +490,7 @@ mod tests {
         assert!(refused(&samples::png(PHOTO_MAX_SIDE + 1, 10, "x")).contains("larger than"));
         assert!(refused(&samples::jpeg(10, 60_000, "x")).contains("larger than"));
         assert!(refused(&samples::webp(PHOTO_MAX_SIDE + 1, 1, "x")).contains("larger than"));
-        assert_eq!(
-            refused(&samples::png(0, 10, "x")),
-            "Use a JPEG, PNG or WebP image."
-        );
+        assert_eq!(refused(&samples::png(0, 10, "x")), UNREADABLE);
         assert!(check_photo(&samples::png(PHOTO_MAX_SIDE, PHOTO_MAX_SIDE, "x")).is_ok());
     }
 
@@ -500,10 +502,10 @@ mod tests {
         actl.extend_from_slice(b"acTL");
         actl.extend_from_slice(&[0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0]);
         png.splice(at..at, actl);
-        assert_eq!(refused(&png), "Use a JPEG, PNG or WebP image.");
+        assert_eq!(refused(&png), ANIMATED);
 
         let mut webp = samples::webp(10, 10, "x");
         webp[20] |= WEBP_ANIMATION;
-        assert_eq!(refused(&webp), "Use a JPEG, PNG or WebP image.");
+        assert_eq!(refused(&webp), ANIMATED);
     }
 }
