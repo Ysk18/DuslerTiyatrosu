@@ -4,7 +4,9 @@ import '../api/generated/solaris_api.dart';
 import '../core/live/live_connection.dart';
 import '../core/session/google_auth.dart';
 import '../core/session/session_controller.dart';
-import '../features/notification/notification_center.dart';
+import 'app_shell.dart';
+import 'connection.dart';
+import 'notification_center.dart';
 
 /// Gives every screen the session, the generated API client (`AppScope.of(context).api`) and
 /// Google sign-in (`google`, off unless given).
@@ -16,6 +18,8 @@ class AppScope extends InheritedWidget {
     this.live,
     this.google = const NoGoogle(),
     this.notifications,
+    this.connection,
+    this.badges,
     required super.child,
   });
 
@@ -35,6 +39,13 @@ class AppScope extends InheritedWidget {
   /// (WBS-12.3). Tests that do not need it leave it out.
   final NotificationCenter? notifications;
 
+  /// Whether the app reaches the server, for the offline banner and the re-sync when it comes
+  /// back (UI-178). Tests that do not need it leave it out (always online).
+  final ConnectionMonitor? connection;
+
+  /// The Rooms tab's unread badge; the chat area sets it.
+  final ShellBadges? badges;
+
   static AppScope of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
     assert(scope != null, 'No AppScope above this widget');
@@ -47,5 +58,7 @@ class AppScope extends InheritedWidget {
       api != oldWidget.api ||
       live != oldWidget.live ||
       google != oldWidget.google ||
-      notifications != oldWidget.notifications;
+      notifications != oldWidget.notifications ||
+      connection != oldWidget.connection ||
+      badges != oldWidget.badges;
 }

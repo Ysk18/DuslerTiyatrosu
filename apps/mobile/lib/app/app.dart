@@ -4,11 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
-import '../features/notification/notification_banner.dart';
+import '../features/social/overlay.dart';
 import '../theme/solaris_theme.dart';
 import 'router.dart';
 
-/// The Solaris app: theme, router and session.
+/// The Solaris app: theme, router and session. The app is dark (the design's app theme); the
+/// light theme exists for the few light surfaces (`SolarisTheme.light()`).
 class SolarisApp extends StatefulWidget {
   const SolarisApp({super.key, required this.session});
 
@@ -35,10 +36,13 @@ class _SolarisAppState extends State<SolarisApp> {
     title: 'Solaris',
     debugShowCheckedModeBanner: false,
     theme: SolarisTheme.dark(),
+    darkTheme: SolarisTheme.dark(),
+    themeMode: ThemeMode.dark,
     routerConfig: _router,
-    // M-NOTIF-02: arrivals show over every screen.
-    builder: (context, child) => NotificationBanner(
+    // M-NOTIF-02: arrivals show over every screen (the social area).
+    builder: (context, child) => SocialOverlay(
       open: (path) => unawaited(_router.push(path)),
+      location: () => _router.state.uri.toString(),
       child: child ?? const SizedBox.shrink(),
     ),
   );
