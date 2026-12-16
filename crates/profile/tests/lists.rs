@@ -593,3 +593,96 @@ async fn a_hidden_lists_owner_is_not_revealed(db: PgPool) {
         .unwrap();
     assert_eq!(own.owner_display_name.as_deref(), Some("Ada"));
 }
+
+/// BG-PROF-11: one call adds, removes and orders the films.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_adds_removes_and_orders_at_once(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B, C] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    let old = age_list(&db, list).await;
+    service
+        .replace_list_films(owner, list, &[D, C, A])
+        .await
+        .unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, C, A]);
+    assert!(
+        updated_at(&service, list).await > old,
+        "the list time moves"
+    );
+
+    // An empty list clears it.
+    service.replace_list_films(owner, list, &[]).await.unwrap();
+    assert!(films_of(&service, list).await.is_empty());
+}
+
+/// BG-PROF-11: another user's list is `NotFound` and keeps its films.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_another_users_list_is_not_found(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    service.add_to_list(owner, list, A).await.unwrap();
+
+    for (user, id) in [(other, list), (owner, Uuid::now_v7())] {
+        assert!(matches!(
+            service.replace_list_films(user, id, &[B]).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert_eq!(films_of(&service, list).await, vec![A]);
+}
+
+/// BG-PROF-11: a list removed by a moderator cannot be changed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_a_removed_list_is_a_conflict(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    service.list_source().remove(list).await.unwrap();
+
+    assert!(matches!(
+        service.replace_list_films(owner, list, &[A]).await,
+        Err(AppError::Conflict(_))
+    ));
+}
+
+/// BG-PROF-11: a film outside the catalogue is `NotFound`, and the list stays as it was.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_film_leaves_the_list_unchanged(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    assert!(matches!(
+        service
+            .replace_list_films(owner, list, &[C, FilmId(999_999_999), A])
+            .await,
+        Err(AppError::NotFound)
+    ));
+    assert_eq!(films_of(&service, list).await, vec![A, B]);
+    assert!(matches!(
+        service.replace_list_films(owner, list, &[A, A]).await,
+        Err(AppError::Validation(_))
+    ));
+}

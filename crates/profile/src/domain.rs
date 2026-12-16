@@ -370,9 +370,31 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
     }
 }
 
+/// A list's whole new film order (BG-PROF-11): at most [`MAX_LIST_FILMS`] films, none twice.
+pub fn check_list_films(films: &[FilmId]) -> Result<(), AppError> {
+    // Contract placeholder (BG-PROF-11): the rule comes with the logic.
+    let _ = films;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn check_list_films_refuses_duplicates_and_501() {
+        let films: Vec<FilmId> = (1..=500).map(FilmId).collect();
+        assert!(check_list_films(&films).is_ok());
+        assert!(check_list_films(&[]).is_ok());
+        let too_many: Vec<FilmId> = (1..=501).map(FilmId).collect();
+        for films in [too_many, vec![FilmId(1), FilmId(2), FilmId(1)]] {
+            assert!(matches!(
+                check_list_films(&films),
+                Err(AppError::Validation(message))
+                    if message == "A list holds each film once, at most 500."
+            ));
+        }
+    }
 
     #[test]
     fn a_review_shows_its_viewing_only_with_the_authors_diary() {
