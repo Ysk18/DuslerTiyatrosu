@@ -22,43 +22,26 @@ pub struct NightRow {
     pub time_changed_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
     /// The winner's "yes" votes and how it was decided (BG-SCR-04); set with the winner.
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub winner_yes: Option<i32>,
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub decision: Option<String>,
     /// The start before the latest move (BG-SCR-05).
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub previous_starts_at: Option<OffsetDateTime>,
     /// Who cancelled it and their note (BG-SCR-06).
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancelled_by: Option<Uuid>,
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancelled_by_name: Option<String>,
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancel_note: Option<String>,
 }
 
 const COLUMNS: &str = "id, room_id, created_by, created_by_name, title, starts_at, \
      voting_deadline, state, winner_film_id, ends_at, time_changed_at, cancel_reason, \
      winner_yes, decision, previous_starts_at, cancelled_by, cancelled_by_name, cancel_note";
+
+/// Who cancelled a night or an event by hand, and the creator's note (BG-SCR-06).
+pub struct Canceller<'a> {
+    pub user: Uuid,
+    pub name: &'a str,
+    pub note: Option<&'a str>,
+}
 
 pub struct NewNightRow<'a> {
     pub id: Uuid,
@@ -315,13 +298,23 @@ pub async fn set_times(
 }
 
 /// Cancels a night that is still changeable (D3). False when another step got there first.
-pub async fn cancel(conn: &mut PgConnection, id: Uuid, reason: &str) -> sqlx::Result<bool> {
+pub async fn cancel(
+    conn: &mut PgConnection,
+    id: Uuid,
+    reason: &str,
+    by: Option<&Canceller<'_>>,
+) -> sqlx::Result<bool> {
     let done = sqlx::query(
-        "UPDATE screenings.movie_nights SET state = 'cancelled', cancel_reason = $2
+        "UPDATE screenings.movie_nights
+            SET state = 'cancelled', cancel_reason = $2, cancelled_by = $3,
+                cancelled_by_name = $4, cancel_note = $5
           WHERE id = $1 AND state IN ('voting', 'awaiting_pick', 'scheduled')",
     )
     .bind(id)
     .bind(reason)
+    .bind(by.map(|by| by.user))
+    .bind(by.map(|by| by.name))
+    .bind(by.and_then(|by| by.note))
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -445,9 +438,9 @@ pub async fn open_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
 pub async fn snapshot(
     db: &PgPool,
     id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>)>> {
+) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>, Option<String>)>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, title FROM screenings.movie_nights
+        "SELECT room_id, created_by, title, cancel_note FROM screenings.movie_nights
           WHERE id = $1 AND removed_at IS NULL",
     )
     .bind(id)

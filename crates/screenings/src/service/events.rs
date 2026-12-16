@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{ScreeningsService, acts_as_creator, may_manage};
+use super::{CancelView, ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
@@ -275,21 +275,29 @@ impl ScreeningsService {
         note: Option<&str>,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
-        // Contract placeholder (BG-SCR-06): the note is checked and stored with the logic.
-        let _ = note;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
         }
-        let reason = if acts_as_creator(actor, row.created_by) {
+        let by_creator = acts_as_creator(actor, row.created_by);
+        let reason = if by_creator {
             EventCancelReason::Creator
         } else {
             EventCancelReason::RoomModerator
         };
+        let note = self
+            .cancel_note(actor, by_creator, ContentKind::FilmEvent, id.0, note)
+            .await?;
+        let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
-        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
+        let by = store::events::Canceller {
+            user: actor.id.0,
+            name: &name,
+            note: note.as_deref(),
+        };
+        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now(), Some(&by)).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
         self.notify_event(kind::EVENT_CANCELLED, RoomId(row.room_id), id, Some(actor))
@@ -447,6 +455,7 @@ impl ScreeningsService {
             .values()
             .flatten()
             .map(|entry| UserId(entry.user_id))
+            .chain(rows.iter().filter_map(|row| row.cancelled_by.map(UserId)))
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
@@ -484,6 +493,14 @@ impl ScreeningsService {
                 .filter(|user| visible.contains(user))
                 .filter_map(|user| people.get(user))
                 .collect();
+            let cancel = CancelView::of(
+                row.cancel_reason.as_deref() == Some(EventCancelReason::Creator.as_str()),
+                row.cancelled_by,
+                row.cancelled_by_name.clone(),
+                row.cancel_note.clone(),
+                &visible,
+                &people,
+            );
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
@@ -499,10 +516,9 @@ impl ScreeningsService {
                 changed: row.changed_at.is_some(),
                 // The start before the latest move (BG-SCR-05).
                 previous_starts_at: row.previous_starts_at,
-                // Contract placeholders (BG-SCR-06): filled with the logic.
-                cancelled_by: None,
-                cancelled_by_name: None,
-                cancel_note: None,
+                cancelled_by: cancel.by,
+                cancelled_by_name: cancel.name,
+                cancel_note: cancel.note,
                 cancelled: row
                     .cancel_reason
                     .as_deref()

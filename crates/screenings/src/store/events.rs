@@ -4,6 +4,8 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub use super::nights::Canceller;
+
 /// The foreign key that refuses a film outside the catalogue.
 pub const FILM_KEY: &str = "film_events_film_id_fkey";
 
@@ -24,26 +26,10 @@ pub struct EventRow {
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
     /// The start before the latest move (BG-SCR-05).
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub previous_starts_at: Option<OffsetDateTime>,
     /// Who cancelled it and their note (BG-SCR-06).
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancelled_by: Option<Uuid>,
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancelled_by_name: Option<String>,
-    #[allow(
-        dead_code,
-        reason = "read by its item later in this round (BG-SCR-04 to -06)"
-    )]
     pub cancel_note: Option<String>,
 }
 
@@ -193,14 +179,20 @@ pub async fn cancel(
     id: Uuid,
     reason: &str,
     at: OffsetDateTime,
+    by: Option<&Canceller<'_>>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE screenings.film_events SET cancelled_at = $2, cancel_reason = $3
+        "UPDATE screenings.film_events
+            SET cancelled_at = $2, cancel_reason = $3, cancelled_by = $4,
+                cancelled_by_name = $5, cancel_note = $6
           WHERE id = $1 AND cancelled_at IS NULL",
     )
     .bind(id)
     .bind(at)
     .bind(reason)
+    .bind(by.map(|by| by.user))
+    .bind(by.map(|by| by.name))
+    .bind(by.and_then(|by| by.note))
     .execute(conn)
     .await
     .map(|_| ())
@@ -291,8 +283,8 @@ pub async fn upcoming_of_room(
 // Moderation (design M2, FR-15.6)
 // ---------------------------------------------------------------------------------------------
 
-/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url)` of an
-/// event that is not removed.
+/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
+/// cancel_note)` of an event that is not removed.
 pub type EventSnapshotRow = (
     Uuid,
     Option<Uuid>,
@@ -301,11 +293,13 @@ pub type EventSnapshotRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url
+        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
+                cancel_note
            FROM screenings.film_events
           WHERE id = $1 AND removed_at IS NULL",
     )
