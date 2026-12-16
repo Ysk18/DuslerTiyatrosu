@@ -19,6 +19,15 @@ the plan (`README.md`, "Security register"): SEC-ID-26 (BG-ID-01), SEC-ID-27 (BG
 > item here (all are new fields or routes); cite the frame and finding ids in the message, for
 > example `feat(identity): suspension notice for a suspended session (UI-014, W-AUTH-09, M-AUTH-08)`.
 
+> **Builder check 2026-12-16.** The `ProfileCards` port of BG-STAFF-02 is already complete from the
+> contract stage (`crates/identity/src/profile_cards.rs`): nothing to build. `staff_user_cards`
+> (BG-STAFF-04) goes first, alone, on `feat/backend-gaps--identity-providers` (moderation cannot fake a
+> concrete method). BG-ID-07 reads TMDB's regions from `crates/identity/src/countries.json`, committed
+> by @akifdundar before the agent starts. `crates/identity/src/verification/` is @Ysk18's. The new
+> domain functions use types declared in `service/` (`UsernameProblem`, `PasswordStrength`,
+> `PrivacySettings`, `PreviewViewer`): import them through the crate's re-exports (`crate::…`), as
+> `domain.rs` already does with `crate::PrivacyLevel`; do not move them.
+
 ## Items
 
 | Id       | What                                             | Frames                                                                      | Findings                                                                  |
@@ -113,7 +122,7 @@ to `Rule::ALL` (array length 19 → 21 with BG-ID-02).
 
 - `domain.rs`: `check_username_reports_invalid_format` (`"ab"`, `"a-b"`, 31 chars), `check_username_reports_reserved` (`"Admin"` → `Reserved`), `parse_username_messages_unchanged`.
 - `crates/identity/tests/username_available.rs` (`#[sqlx::test]`): `free_name_is_available`; `taken_name_is_taken_in_any_case` (`"ADA"` vs `ada`); `unverified_accounts_name_is_taken`; `own_name_is_available_to_its_owner` (actor given); `own_name_is_taken_for_others`; `reserved_and_invalid_answer_reasons_without_query`; `sixty_first_check_in_a_minute_is_rate_limited`.
-- `services/api/tests/users_http.rs`: `username_available_is_anonymous` (200 without token), `missing_username_is_422_json`, `429_has_retry_after`.
+- `services/api/tests/users_http.rs`: `username_available_is_anonymous` (200 without token), `missing_username_is_422_json`, `rate_limited_check_has_retry_after`.
 
 **Contract placeholder.** Handler returns `UsernameAvailability { available: true, reason: None }`.
 
@@ -329,8 +338,11 @@ disclosure. It does not reveal who suspended or from where (`suspended_by`, `ori
 **Data.** No migration (`identity.suspensions` has `reason`, `starts_at`, `ends_at`; index
 `suspensions_by_user` serves the lookup).
 
-**Tests.** `crates/identity/tests/suspension_notice.rs` (`#[sqlx::test]`, `testing::suspend`,
-`FixedClock`):
+**Tests.** `crates/identity/tests/suspension_notice.rs` (`#[sqlx::test]`, `FixedClock`). Suspensions
+with an end come from `IdentityService::suspend` (`service/suspend.rs`) by a Moderator actor, with an
+`ends_at`; `testing::suspend` gives only an indefinite one that starts at the database's `now()`, so
+use it only for `indefinite_suspension_has_null_end` (or add a `testing::suspend_until(db, user,
+starts_at, ends_at)` helper next to it):
 
 - `refresh_token_proof_returns_reason_and_end`; `refresh_token_proof_issues_and_rotates_nothing`
   (afterwards, after lifting, the same token still refreshes once);
@@ -338,10 +350,11 @@ disclosure. It does not reveal who suspended or from where (`suspended_by`, `ori
 - `password_proof_returns_notice`; `wrong_password_is_401_and_counts_as_a_login_failure`;
   `unknown_email_is_401`;
 - `google_proof_returns_notice` (`google_test_service`);
-- `not_suspended_is_404`; `lifted_or_ended_suspension_is_404`; `indefinite_suspension_has_null_end`;
-- `two_proofs_or_none_is_422`.
+- `not_suspended_is_404`; `lifted_or_ended_suspension_is_404`; `indefinite_suspension_has_null_end`.
   HTTP (`services/api/tests/suspension_http.rs`): `cookie_proof_needs_site_origin` (foreign Origin →
-  401); `notice_route_never_sets_a_cookie`; `notice_body_is_json`.
+  401); `notice_route_never_sets_a_cookie`; `notice_body_is_json`; `two_proofs_or_none_is_422` (the
+  handler parses the proofs, `http/auth.rs`; `SuspensionProof` cannot hold zero or two, so this is an
+  HTTP test; it is green by placeholder).
 
 **Contract placeholder.** Handler returns `Err(AppError::NotFound)`.
 
@@ -488,12 +501,20 @@ list grows, and the clients get it from the server instead of hard-coding eight 
 
 **Contract.**
 
+- **The source.** `crates/identity/src/countries.json` is TMDB's
+  `GET /3/watch/providers/regions?language=en-US` answer (`{"results": [{"iso_3166_1": "AR",
+"english_name": "Argentina", "native_name": …}, …]}`), committed by @akifdundar before the agent
+  starts as `chore(identity): TMDB watch-provider regions` (he runs the `curl` in his own terminal with
+  his token, then `prettier --write` on the file; the token never reaches the agent). If the file is
+  missing, the agent stops and asks for it. Identity never calls TMDB, has no TMDB client and must not
+  get one. To refresh the list later, rerun the same step.
 - `crates/identity/src/domain.rs`: replace `SUPPORTED_COUNTRIES: [&str; 8]` with
-  `pub const COUNTRIES: &[(&str, &str)]` = `(ISO 3166-1 alpha-2 code, English name)`, sorted by code:
-  the `iso_3166_1` / `english_name` pairs of TMDB's `GET /3/watch/providers/regions?language=en-US`
-  answer on the day of implementation, copied into the source (no runtime TMDB call from identity;
-  identity has no TMDB client and must not get one). Keep `parse_country` (trim, uppercase, must be in
-  the list, else the same `Validation`).
+  `pub static COUNTRIES: LazyLock<Vec<(String, String)>>` = `(ISO 3166-1 alpha-2 code, English
+name)`, sorted by code: `include_str!("countries.json")`, parsed once with `serde_json` (already an
+  identity dependency) into private `#[derive(Deserialize)]` structs that read only `iso_3166_1` and
+  `english_name`; codes that are not two capital letters are dropped. A malformed file panics on first
+  use, so the unit tests below catch it before CI passes. Keep `parse_country` (trim, uppercase, must
+  be in the list, else the same `Validation`).
 - New route in `crates/identity/src/http/users.rs`:
 
 ```
@@ -506,7 +527,9 @@ GET /api/users/countries      anonymous; tag "users"
 pub struct Country { pub code: String, pub name: String }
 ```
 
-Rename the existing domain newtype `Country` to `CountryCode` to free the name.
+The domain newtype is already `CountryCode` (renamed by the contract stage), and `Country` with
+`IdentityService::countries()` is in `service/settings.rs`; the placeholder there lists the eight
+old codes. Build `countries()` from `COUNTRIES`, sorted by name.
 
 - `ChangeCountryRequest` doc: "One of `GET /api/users/countries`; case and surrounding spaces do not
   matter." Update the `422` description of `PATCH /api/users/me/country` and the `crates/identity/CLAUDE.md`
@@ -520,8 +543,10 @@ their value (all eight old codes are in TMDB's list; a test proves it).
 
 **Tests.** `domain.rs`: `countries_sorted_unique_two_capitals`, `countries_include_the_old_eight`,
 `parse_country_accepts_ar_and_au`. `crates/identity/tests/account_settings.rs`: `change_country_to_ar`.
-HTTP (`users_http.rs`): `countries_is_anonymous_and_sorted_by_name`. Catalog (`crates/catalog/tests/film_api.rs`):
-`film_page_shows_platforms_of_any_stored_country` (seed `film_providers` for `AR`, ask `?country=AR`).
+HTTP (`users_http.rs`): `countries_is_anonymous_and_sorted_by_name`. Catalog (`crates/catalog/tests/film_api.rs`,
+on the catalog branch `feat/backend-gaps--catalog`, which owns that file, not on `--identity`):
+`film_page_shows_platforms_of_any_stored_country` (seed `film_providers` for `AR`, ask `?country=AR`;
+green by placeholder, since catalog already stores every country).
 
 **Contract placeholder.** Route returns the eight existing codes with English names.
 
@@ -531,6 +556,8 @@ HTTP (`users_http.rs`): `countries_is_anonymous_and_sorted_by_name`. Catalog (`c
 
 ## Order of work and estimate
 
+0. BG-STAFF-04's `staff_user_cards`, alone on `feat/backend-gaps--identity-providers` (moderation
+   waits for it) — 1.5 h
 1. BG-ID-05 (migration + one field; touches `Me`, so do it first to settle the contract) — 1.5 h
 2. BG-ID-01 and BG-ID-02 together (both add `Rule`s, both refactor a domain check) — 3 h
 3. BG-ID-03 — 1 h
@@ -553,6 +580,18 @@ identity parts, counted in the plan).
 - The city in the Home greeting (HOME-01 kicker): would need new personal data.
 - The support e-mail line on the suspended page (W-AUTH-09): no backend change; decision 12 sets
   it to solaris.sinema@gmail.com in `design/copy.md`, the design pages, web and mobile.
+
+## Docs in the same PR
+
+- `crates/identity/CLAUDE.md`: the new routes (`GET /api/users/username-available`,
+  `POST /api/auth/password-strength`, `POST /api/auth/password/reset/check`,
+  `POST /api/auth/suspension`, `GET /api/users/me/privacy/preview`, `GET /api/users/countries`) with
+  their limits; the two new `Rule`s; the password-strength and suspension-notice bodies in the
+  "never log" list (BG-ID-02, BG-ID-04); the sentence that lists the eight countries (BG-ID-07) now
+  points to `countries.json` and how it is refreshed; `password_changed_at` and which writers set it
+  (BG-ID-05); `staff_user_cards` among the lookups for other areas (BG-STAFF-04).
+- `docs/security.md`: SEC-ID-26 … SEC-ID-29 filled and `done`; SEC-03 gets
+  `preview_agrees_with_access_policy`.
 
 ## Needs the coordinator
 

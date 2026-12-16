@@ -99,10 +99,16 @@ there holds; this spec only adds. Times leave the database as RFC 3339 UTC text 
    `chat.with_photos(Arc::new(ProfileChatPhotos::new(profile.clone())))`.
 7. **Tests:**
    - `crates/chat/tests/people.rs` (new) with a fake `ChatPhotos`:
-     `names_carry_the_photo_version_the_port_gives` (fake returns `{ada: "v1"}`, the member list
-     shows `photo_version: Some("v1")` for ada and `None` for deniz);
-     `a_failing_photo_port_leaves_the_photos_out` (fake errs, `member_list` view still answers);
-     `live_frames_ask_for_the_anonymous_view` (fake records `viewer`; `send` calls it with `None`).
+     `live_frames_ask_for_the_anonymous_view` (fake records `viewer`; `send` calls it with `None`;
+     the `chat.message` frame JSON carries the fake's version).
+   - `services/api/tests/chat_http.rs` (the member list's `ChatUser`s exist only in the HTTP view:
+     `member_list` returns user ids and `people` is crate-internal, so these two run over HTTP):
+     `names_carry_the_photo_version_the_port_gives` (ada has a photo on a public profile, deniz has
+     none: `GET /api/rooms/{room}/members` shows `photo_version` for ada and `null` for deniz);
+     `a_failing_photo_port_leaves_the_photos_out` (build the `AppState`, replace `state.chat` with
+     `state.chat.clone().with_photos(<failing fake>)` and build the app from it, as
+     `TestApp::with_google` replaces `state.identity`: the member list still answers `200`, every
+     `photo_version` `null`).
    - `services/api/tests/chat_http.rs`:
      `member_rows_show_a_public_photo_and_hide_a_blocked_users_photo` (ada uploads a photo,
      public profile → deniz sees `photo_version`; ada blocks deniz → deniz's view of ada's
@@ -182,7 +188,9 @@ pub(super) joined_at: String`. `domain::Member` gains `pub joined_at: String`.
 6. **Cross-crate:** none.
 7. **Tests:** `crates/chat/tests/members.rs::members_come_with_their_join_dates_longest_standing_first`.
 8. **Placeholder:** none: an empty string would break clients that parse the date, so the
-   contract stage reads the real column (one SQL change, no logic).
+   contract stage reads the real column (one SQL change, no logic; `store::members_with_roles_and_dates`,
+   `ChatService::member_list`, the route text). The owner adds only the test, green from the start
+   ("green by placeholder" in the PR body), in the `test(chat)` commit; no `feat` commit.
 9. **Frontend:** member rows show "Since {date}".
 
 ### BG-CHAT-05 The next owner, and the order the server uses
@@ -276,8 +284,12 @@ pub removed_by_name: Option<String> }` in `domain.rs`.
    `UPDATE chat.removals r SET removed_by_name = u.username FROM identity.users u WHERE u.id =
 r.removed_by;` (a migration may read `identity.users`, as the recommender keys migration does).
    No check constraint (the pair would block account deletion; the name column is the record).
-   Update the comment in the migration: chat now shows the remover's name, so the snapshot exists
-   (db/CLAUDE.md rule).
+   The comment of this part goes in the new migration (see "Migrations" below; never edit an
+   older migration): chat now shows the remover's name, so the snapshot exists (db/CLAUDE.md rule).
+   The example in `db/CLAUDE.md` (lines 41-44: chat's `removed_by` takes `SET NULL` without a
+   snapshot) becomes wrong: update it in the chat PR and name @akifdundar (owner of `db/`) for
+   review. This item creates `20261216130600_chat_add_backend_gaps.sql`; BG-CHAT-12 and BG-CHAT-11
+   add their parts to it.
 6. **Cross-crate:** `IdentityService::usernames` (exists).
 7. **Tests:** `crates/chat/tests/members.rs`: `removals_show_when_and_by_whom`,
    `a_removal_keeps_the_removers_name_after_their_account_is_deleted` (delete the remover's
@@ -401,15 +413,19 @@ ORDER BY 3 DESC, code LIMIT $3`.
 5. **Data:** one `LEFT JOIN LATERAL (SELECT ... FROM chat.messages g WHERE g.room_id = r.id AND
 g.removed_at IS NULL AND (g.author_id IS NULL OR g.author_id <> ALL($2)) ORDER BY g.created_at
 DESC, g.id DESC LIMIT 1) last ON true` in `store::my_rooms`, using `messages_room_created_idx`;
-   the item columns as `item_columns!()` (prefixed). No migration.
+   the item columns through a new prefixed form of the macro, `item_columns!(g)`: today's
+   `item_columns!()` has no prefix and its `marked` subquery names `chat.messages.id`
+   (`store/messages.rs`), which breaks under an alias; the prefixed form qualifies every column and
+   the subquery with the alias. No migration.
 6. **Cross-crate:** none (authors named through `people(Some(actor), ..)`).
 7. **Tests:** `crates/chat/tests/counts.rs` (where `my_rooms` is tested) or a new
    `crates/chat/tests/room_list.rs`: `the_list_shows_each_rooms_newest_message`,
-   `a_spoiler_has_no_preview`, `a_long_message_is_cut_to_140_characters`,
    `a_blocked_users_message_is_not_the_last_message` (hiding test: block → the previous message is
    shown, and the room does not move up), `a_suspended_users_message_is_not_the_last_message_for_members`,
    `a_removed_message_is_never_the_last_message`, `a_deleted_message_shows_as_deleted`,
-   `a_card_is_a_last_message`. Domain: `previews_cut_at_140_characters_and_flatten_lines`.
+   `a_card_is_a_last_message`. Domain unit tests of `preview` (the preview exists only in
+   `LastMessageView`; `MyRoom.last` holds the raw item): `previews_cut_at_140_characters_and_flatten_lines`,
+   `a_spoiler_has_no_preview`, `a_long_message_is_cut_to_140_characters`.
 8. **Placeholder:** `last_message: None`.
 9. **Frontend:** list rows show "{author or You}: {preview | Spoiler · film | Message deleted |
    Movie Night}" and the time.
@@ -463,10 +479,14 @@ to this message.")` — one fixed text for every case (unknown id, other room, c
      removed, hidden author), so the answer reveals nothing about a message the caller cannot see.
      (Not `NotFound`: on this route `404` means "you are not in this room" to the clients.) A reply
      is a message: same 30-a-minute limit, same filter, same length rules, no extra limit.
-   - Reading (history, `item`): one `LEFT JOIN chat.messages q ON q.id = m.reply_to` brings
+   - Reading (history, `item`): one `LEFT JOIN chat.messages q ON q.id = m.reply_to` (the item
+     columns of `m` through `item_columns!(m)`, BG-CHAT-10, so the two `chat.messages` do not clash) brings
      `q.author_id, q.body, q.spoiler OR marked(q), q.deleted_at IS NOT NULL, q.removed_at IS NOT
 NULL`. For the reader: `Unavailable` when removed (also for staff, kept simple) or the quoted
-     author is in the reader's `hidden_authors`; `Deleted` when deleted; else `Text`.
+     author is in the reader's `hidden_authors`; `Deleted` when deleted; else `Text`. The domain
+     `Reply` stays raw; the state is decided when the view is built: `MessageView::new` (crate
+     internal) gains the reader's hidden authors, which the HTTP handlers pass from
+     `hidden_authors(&actor)` and `push_item` from the neutral reader below.
    - Frames: `push_item` builds the view for a neutral reader: blocks unknown, suspension applies
      (as for a non-staff member). It **also skips the members blocked with the quoted author**
      (`blocked_with(quoted_author)` added to the existing skip list), so a member never gets live a
@@ -485,12 +505,14 @@ reply_to IS NOT NULL;` (deleting a text message by account deletion looks up its
 7. **Tests:** `crates/chat/tests/replies.rs` (new): `a_reply_quotes_its_message`,
    `a_reply_to_another_rooms_message_is_refused`, `a_reply_to_a_card_a_deleted_or_a_removed_message_is_refused`,
    `a_reply_to_a_hidden_authors_message_is_refused_like_an_unknown_one` (hiding test: blocked author
-   and unknown id give the same error text), `a_quoted_spoiler_has_no_preview`,
-   `a_deleted_quote_reads_deleted`, `a_removed_quote_reads_unavailable`,
-   `a_blocked_readers_history_shows_the_quote_unavailable` (hiding test),
+   and unknown id give the same error text),
    `a_member_blocked_with_the_quoted_author_does_not_get_the_reply_live` (hub watch, hiding test),
    `a_reply_survives_the_quoted_authors_account_deletion` (`reply_to` gone, message stays).
-   `services/api/tests/chat_http.rs::a_reply_is_sent_and_read_back_with_its_quote`.
+   `services/api/tests/chat_http.rs` (the quote's state exists only in the view, so these read
+   `GET /api/rooms/{room}/messages`): `a_reply_is_sent_and_read_back_with_its_quote`,
+   `a_quoted_spoiler_has_no_preview`, `a_deleted_quote_reads_deleted`,
+   `a_removed_quote_reads_unavailable`, `a_blocked_readers_history_shows_the_quote_unavailable`
+   (hiding test).
 8. **Placeholder:** `NewMessage.reply_to` accepted and ignored; `MessageView.reply_to: None`.
 9. **Frontend:** "Reply" in the long-press sheet / hover bar; the composer shows the quote; bubbles
    show the quote above the text.
@@ -572,9 +594,10 @@ Some(room.0)`, no actor (the previous owner is not named; they may be deleted), 
    `crates/notification/tests/notifications.rs::the_new_owner_hears_that_they_own_the_room`
    (one notice of kind `room_owner` to the new owner, nobody else; the same event twice gives one).
    `crates/notification/src/domain.rs` unit: text and round trip of `room_owner`.
-8. **Placeholder:** the kernel variant, the enum variant, the frame field (`None`) and the
-   migration exist; nothing publishes it yet.
-9. **Frontend:** the bell row "You are now the owner of a room" opens the room; open clients
+8. **Placeholder:** the kernel variant, the enum variant and the frame field (`None`) exist;
+   nothing publishes it yet. The contract stage wrote no migration: migration 8 is the owner's, on
+   the `--notification` branch.
+9. **Frontend:** the bell row "You're now the owner of a room" opens the room; open clients
    switch the owner badge from the frame.
 
 ### BG-CHAT-14 Reading a conversation marks its message notices read
@@ -609,6 +632,10 @@ AND kind = 'direct_message' AND read_at IS NULL RETURNING id` (uses `notificatio
    `reading_marks_only_that_conversations_notice` (another conversation's notice stays),
    `nothing_to_mark_is_fine`. `services/api/tests/chat_http.rs::opening_a_conversation_clears_its_message_notice`
    (deniz sends, ada's `GET /api/notifications/unread` is 1; ada `POST /api/rooms/{room}/read`; it is 0) — proves the wiring.
+   Order: the notification side (`mark_conversation_read` and its three tests) is a small first
+   `feat/backend-gaps--notification-read` PR; the chat side and this HTTP test are on `--chat`, whose
+   PR stays a draft until the first one is merged into `feat/backend-gaps` (then merge it in and mark
+   the chat PR ready).
 8. **Placeholder:** `with_notifications` stores the service; `mark_conversation_read` returns
    `Ok(())`.
 9. **Frontend:** nothing to change; the bell follows `notification.read`.
@@ -686,9 +713,11 @@ AND kind = 'direct_message' AND read_at IS NULL RETURNING id` (uses `notificatio
 3. **Behaviour (chat's `MessageSource::context`):** the message's room (also when closed or
    removed: it is evidence); `around` capped at 10; the items of the same room before and after it
    by `(created_at, id)`, deleted and removed ones included (staff tool, FR-15.6), cards with
-   `text: None`, the target included even if deleted or removed. `around = 0` gives only the room
-   (cheap enough for queue rows). Unknown message → `Ok(None)`. **Private conversations: only the
-   room (kind `direct`, no name) and the target, never the neighbours** — the other messages of a
+   `text: None`, the target included even if deleted or removed. `around = 0` gives only the room:
+   `around: vec![]`, not even the target (cheap enough for queue rows, and the list carries no
+   message text; staff.md BG-STAFF-06). Unknown message → `Ok(None)`. **Private conversations: only
+   the room (kind `direct`, no name) and, when `around > 0`, `around: [target]`; never the
+   neighbours** — the other messages of a
    conversation were not reported, and staff cannot read conversations today (history needs
    membership). Confirmed by decision 2 (public and club rooms: moderation asks for 3 before and 3
    after). Security row: SEC-MOD-08 (shared with moderation).
@@ -696,8 +725,10 @@ AND kind = 'direct_message' AND read_at IS NULL RETURNING id` (uses `notificatio
    `RoomSource::context` returns `Some(ContentContext { room: Some(..), around: vec![], review: None })`.
 4. **Access:** the method takes no viewer: moderation calls it only from staff use cases
    (role ≥ Moderator checked there). Chat never exposes it on a chat route.
-5. **Data:** `store::messages_around(db, room, message, around) -> Vec<ItemRow>` (two queries on
-   `messages_room_created_idx`, `before` and `after`).
+5. **Data:** `store::messages_around(db, room, message, around)` (two queries on
+   `messages_room_created_idx`, `before` and `after`). It selects the raw `created_at timestamptz`
+   into its own row type, because `ContextItem.created_at` is a `time::OffsetDateTime` while
+   `ItemRow.created_at` is RFC 3339 text.
 6. **Cross-crate:** moderation → chat through the existing port `ContentSource` (registered in
    `state.rs` already: `MessageSource`, `RoomSource`). No new wiring.
 7. **Tests:** `crates/chat/tests/sources.rs`: `a_message_context_has_its_room_and_neighbours`,
@@ -753,7 +784,9 @@ real, with its tests, in the contract stage.
 ## Migrations
 
 `db/migrations/20261216130600_chat_add_backend_gaps.sql` (plan order 7; one file, comments per part as
-the existing chat migrations do):
+the existing chat migrations do). BG-CHAT-07 creates the file with its part; BG-CHAT-12 and BG-CHAT-11
+add theirs in their own items (the file is not on `feat/backend-gaps` until the chat PR lands, so it may
+still grow on the part branch). BG-CHAT-01 needs no migration:
 
 ```sql
 -- BG-CHAT-07: the remover's name is now shown (db/CLAUDE.md: the screen adds the snapshot).
@@ -793,8 +826,11 @@ The contract stage writes **no migration** (brief); the placeholders above need 
 
 ## Order of work and estimates (coding agent hours)
 
-1. Migration + `ChatUser.photo_version` / `people(viewer, ..)` / `ChatPhotos` port (BG-CHAT-01) — 3 h.
-   Every view depends on `people`.
+1. `ChatUser.photo_version` / `people(viewer, ..)` / `ChatPhotos` port (BG-CHAT-01) — 3 h. Every view
+   depends on `people`. No migration (the chat migration starts with BG-CHAT-07).
+   Before the chat items: notification's `mark_conversation_read` (BG-CHAT-14's notification side) as a
+   small first `--notification-read` PR, because chat's BG-CHAT-14 HTTP test needs it; the chat PR
+   stays a draft until that PR is merged into `feat/backend-gaps`.
 2. BG-CHAT-02 (status) — done in the contract stage (0.5 h there); BG-CHAT-03 (trim) — 0.5 h.
 3. `RoomDetails` fields: BG-CHAT-04, -05, -06 — 2.5 h.
 4. BG-CHAT-07 removals — 2 h; BG-CHAT-08 earlier codes — 1.5 h; BG-CHAT-09 preview — 1.5 h.
@@ -808,10 +844,13 @@ The contract stage writes **no migration** (brief); the placeholders above need 
 12. BG-CHAT-16 moderation context — 2.5 h (after moderation's contract stage adds the trait method).
 
 Total about 28 h for @tahacali's chat part: the hours listed above sum to 30 h (an earlier draft said
-33.5 h), and the contract stage does 2 h of them (BG-CHAT-02, BG-CHAT-15, BG-CHAT-17). Docs in the same PR: `crates/chat/CLAUDE.md` (new routes, `with_photos`,
-`with_notifications`, `rooms_of`, replies, mute, `RoomOwnerChanged`, the `notification`
-dependency), `crates/notification/CLAUDE.md` (`room_owner`, `mark_conversation_read`; "Used by:
-chat calls `mark_conversation_read`"), `docs/security.md` rows below.
+33.5 h), and the contract stage does 2 h of them (BG-CHAT-02, BG-CHAT-15, BG-CHAT-17). Docs in the same PR,
+each on its own branch: the `--chat` PR updates `crates/chat/CLAUDE.md` (new routes, `with_photos`,
+`with_notifications`, `rooms_of`, replies, mute, `RoomOwnerChanged`, the `notification` dependency),
+the chat rows of `docs/security.md` below, the `db/CLAUDE.md` example (BG-CHAT-07) and the `design/`
+pages (see "Needs the coordinator"); the `--notification-read` and `--notification` PRs update
+`crates/notification/CLAUDE.md` (`room_owner`, `mark_conversation_read`; "Used by: chat calls
+`mark_conversation_read`"), SEC-NOTIF-01 and the `room_owner` text in `design/copy.md`.
 
 ## Security register (`docs/security.md`, same PR)
 
@@ -826,6 +865,8 @@ chat calls `mark_conversation_read`"), `docs/security.md` rows below.
   (BG-CHAT-06; it did not before).
 - Moderation context of a private message (BG-CHAT-16): no chat row; it is SEC-MOD-08 (staff.md),
   whose Where and Test columns name `chat::MessageSource::context` and `crates/chat/tests/sources.rs`.
+  The chat PR adds those to the row; its status is left to its owner (@itu-itis23-ciftcia22).
+  SEC-PROF-13 (BG-CHAT-01's photo rule on profile's side) is @cigdemahmet27's row.
 - SEC-NOTIF-01 (update): reading a conversation marks only the reader's own notices, after chat's
   membership check (BG-CHAT-14); add the three notification tests and the HTTP test.
 - SEC-SCR-08 (screenings.md) names `rooms_of`'s block filter (BG-CHAT-15); its tests are listed there.
@@ -848,8 +889,9 @@ chat calls `mark_conversation_read`"), `docs/security.md` rows below.
   `room_owner` is the only new kind; the union is in the migration above (decision 9). `photo_versions`
   is specified in profile.md BG-PROF-19 with exactly the signature above.
 - `design/open-questions.md` (#155) still says to remove "Earlier codes", "Since {date}", "Removed by
-  {name}" and the mute counters. The scope update brings them back: @tahacali updates those lines and the
-  affected frames in `design/` in the chat PR (ADR 0029).
+  {name}" and the mute counters. The scope update brings them back: @tahacali updates those lines
+  (62-63) and draws them in the W-CHAT-04, W-CHAT-05, M-CHAT-05, M-CHAT-07, M-CHAT-08 and M-CHAT-10
+  frames of `design/` in the chat PR (ADR 0029).
 
 ## Not in this round
 

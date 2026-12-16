@@ -117,7 +117,8 @@ Two rows need no backend change: the W-DIARY-03 "current rating" (already in
 - BG-CHAT-11: every refused reply gets the same `422` text, so it reveals nothing.
 - BG-CHAT-12: muting changes counters and the `direct_message` notice only.
 - BG-SCR-04: how a winner was decided is stored with it, never recomputed.
-- BG-SCR-06: a room moderator's cancel note is not in moderation's snapshot (a `planned` row).
+- BG-SCR-06: only the creator may add a cancel note (a room moderator's note is `422`), so the
+  note is screened as and attributed to its real author (coordinator, 2026-12-16).
 
 ## Owners and items
 
@@ -307,7 +308,7 @@ It puts in place, per crate (the exact shapes are in the specs):
 - **docs/security.md:** all 16 new rows (list below) with status `planned`, so owners only fill the Test
   column and set `done`. `crates/chat/CLAUDE.md`: the new `notification` dependency.
 - **The existing tests the contract changes:** the `201` test of `POST /api/conversations`, the tests
-  that read `/removals`, the 19 `cancel_night` / `cancel_event` calls (`None`) and the three body-less
+  that read `/removals`, the 21 `cancel_night` / `cancel_event` calls (`None`) and the three body-less
   cancel HTTP calls (`{}`), `AboutDto.display_name` as an `Option`, `QueueQuery` literals (derive
   `Default`).
 - **Generated files and clients:** `yarn api:generate` (contract, TypeScript types, Dart client). The
@@ -365,29 +366,34 @@ let chat = ChatService::new(/* unchanged */)
 
 ### Shared files
 
-| File                                                                            | Who changes it                                                   | Items                                                                                                                                                                                                               |
-| ------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/api/src/state.rs`                                                     | contract stage only                                              | BG-STAFF-02, -04, BG-SOC-02, -07, BG-CHAT-01, -14                                                                                                                                                                   |
-| `services/api/src/adapters.rs`                                                  | contract stage writes the shells; owners fill bodies             | `ProfileChatPhotos` (BG-CHAT-01, @tahacali), `NoticeSubjectsAdapter` (BG-SOC-07, @tahacali), `ProfileReviewSource::context` (BG-STAFF-05, @cigdemahmet27), `WatchlistReleaseWatchers` poster (BG-SOC-08, @tahacali) |
-| `services/api/src/main.rs`                                                      | contract stage                                                   | the hourly `purge_deleted_entries` (BG-PROF-14)                                                                                                                                                                     |
-| `services/api/src/bin/catalog_import.rs`, root `package.json`, root `CLAUDE.md` | @akifdundar                                                      | `--relanguage`, `catalog:relanguage` (BG-CAT-09)                                                                                                                                                                    |
-| `services/api/tests/adapters.rs`                                                | @cigdemahmet27, @tahacali                                        | adapter tests (BG-PROF-19, BG-SOC-07); append only                                                                                                                                                                  |
-| `services/api/tests/chat_http.rs` path list                                     | contract stage                                                   | chat routes                                                                                                                                                                                                         |
-| `docs/security.md`                                                              | contract stage adds the rows; each owner fills and closes theirs | see below                                                                                                                                                                                                           |
-| `crates/<area>/CLAUDE.md`                                                       | each owner, their own crate                                      | every item                                                                                                                                                                                                          |
-| `contracts/openapi.json`, `packages/api-types`, `apps/mobile/lib/api/generated` | contract stage                                                   | owners rerun `yarn api:generate` only to prove nothing changed                                                                                                                                                      |
-| `design/copy.md`                                                                | owners                                                           | BG-PROF-07 texts, BG-CHAT-13 and BG-SOC-07 notification texts                                                                                                                                                       |
-| `design/` pages                                                                 | owners                                                           | BG-SOC-06 (mobile counter 500), BG-CHAT-04/-07/-08/-12 (#155 open question)                                                                                                                                         |
-| `docs/deployment.md`                                                            | @akifdundar                                                      | BG-CAT-09 runbook step                                                                                                                                                                                              |
-| `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §3               | @akifdundar                                                      | BG-CAT-08                                                                                                                                                                                                           |
-| `docs/superpowers/specs/2026-11-28-notification-backend-design.md`              | @tahacali                                                        | BG-SOC-07                                                                                                                                                                                                           |
-| `docs/recommender-design-choices.md`                                            | @Ysk18                                                           | BG-SOC-03, -04, -05                                                                                                                                                                                                 |
+| File                                                                                 | Who changes it                                                   | Items                                                                                                                                                                                                               |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/api/src/state.rs`                                                          | contract stage only                                              | BG-STAFF-02, -04, BG-SOC-02, -07, BG-CHAT-01, -14                                                                                                                                                                   |
+| `services/api/src/adapters.rs`                                                       | contract stage writes the shells; owners fill bodies             | `ProfileChatPhotos` (BG-CHAT-01, @tahacali), `NoticeSubjectsAdapter` (BG-SOC-07, @tahacali), `ProfileReviewSource::context` (BG-STAFF-05, @cigdemahmet27), `WatchlistReleaseWatchers` poster (BG-SOC-08, @tahacali) |
+| `services/api/src/main.rs`                                                           | contract stage                                                   | the hourly `purge_deleted_entries` (BG-PROF-14)                                                                                                                                                                     |
+| `services/api/src/bin/catalog_import.rs`, root `package.json`, root `CLAUDE.md`      | @akifdundar                                                      | `--relanguage`, `catalog:relanguage` (BG-CAT-09)                                                                                                                                                                    |
+| `services/api/tests/adapters.rs`                                                     | @cigdemahmet27, @tahacali                                        | adapter tests (BG-PROF-19, BG-SOC-07); append only                                                                                                                                                                  |
+| `services/api/tests/chat_http.rs` path list                                          | contract stage                                                   | chat routes                                                                                                                                                                                                         |
+| `docs/security.md`                                                                   | contract stage adds the rows; each owner fills and closes theirs | see below                                                                                                                                                                                                           |
+| `crates/<area>/CLAUDE.md`                                                            | each owner, their own crate                                      | every item                                                                                                                                                                                                          |
+| `contracts/openapi.json`, `packages/api-types`, `apps/mobile/lib/api/generated`      | contract stage; @akifdundar once                                 | owners rerun `yarn api:generate` only to prove nothing changed; one exception: BG-CAT-09's `PersonPageDto.biography` doc (Turkish → English), regenerated and committed with BG-CAT-09                              |
+| `design/copy.md`                                                                     | owners                                                           | BG-PROF-07 texts, BG-CHAT-13 and BG-SOC-07 notification texts                                                                                                                                                       |
+| `design/` pages                                                                      | owners                                                           | BG-SOC-06 (mobile counter 500), BG-CHAT-04/-07/-08/-12: `design/open-questions.md` lines 62-63 and the W-CHAT-04, W-CHAT-05, M-CHAT-05, M-CHAT-07, M-CHAT-08, M-CHAT-10 frames (#155; @tahacali, chat PR)           |
+| `db/CLAUDE.md` (the `removed_by` example, lines 41-44)                               | @tahacali (review @akifdundar)                                   | BG-CHAT-07: chat's `removed_by` now has its name snapshot                                                                                                                                                           |
+| `db/seed/README.md`, comments of the notification page classes in `tests/acceptance` | @tahacali                                                        | BG-SOC-07's new texts (comments only, no locator or step change)                                                                                                                                                    |
+| `db/seed/095_screenings_demo_nights.sql`                                             | @itu-itis23-ciftcia22 (review @akifdundar)                       | BG-SCR-04 (`winner_yes`, `decision` of the decided night, with migration 10)                                                                                                                                        |
+| `docs/deployment.md`                                                                 | @akifdundar                                                      | BG-CAT-09 runbook step                                                                                                                                                                                              |
+| `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §3                    | @akifdundar                                                      | BG-CAT-08                                                                                                                                                                                                           |
+| `docs/superpowers/specs/2026-11-28-notification-backend-design.md`                   | @tahacali                                                        | BG-SOC-07                                                                                                                                                                                                           |
+| `docs/recommender-design-choices.md`                                                 | @Ysk18                                                           | BG-SOC-03, -04, -05                                                                                                                                                                                                 |
 
 ## Order of work and pull requests
 
 **Waves.** The contract stage lands first. After it, every owner can write all code and the crate tests
-(with fakes) at once. Only tests that need another owner's real code wait. These must land before the
-items that use them for real:
+(with fakes) at once. Only tests that need another owner's real code wait. Where a builder takes a
+concrete service there is no fake: recommender's `with_display_names` takes `profile::ProfileService`,
+so BG-SOC-02's display-name tests (and the `--recommender` PR) wait for BG-PROF-19. These must land
+before the items that use them for real:
 
 ```
 contract ─┬─> catalog: BG-CAT-12 ─────────────> profile: BG-PROF-04, -05
@@ -396,10 +402,10 @@ contract ─┬─> catalog: BG-CAT-12 ─────────────> 
           ├─> profile: BG-PROF-19 photo_versions ─> chat: BG-CHAT-01 (HTTP test)
           ├─> profile: BG-PROF-19 review_film, list_title ─> notification: BG-SOC-07 (adapter test)
           ├─> profile: ProfileCardLookup ─────> verification: BG-STAFF-02; moderation: BG-STAFF-04 (HTTP tests)
-          ├─> identity: staff_user_cards ─────> moderation: BG-STAFF-04, -07
+          ├─> identity: staff_user_cards (--identity-providers) ─> moderation: BG-STAFF-04, -07
           ├─> verification: BG-SOC-01 ────────> recommender: BG-SOC-02; notification: BG-SOC-09
           ├─> chat: BG-CHAT-16 + profile: ReviewSource::context ─> moderation: BG-STAFF-05, -06 (HTTP tests)
-          ├─> notification: mark_conversation_read ─> chat: BG-CHAT-14 (HTTP test)
+          ├─> notification: mark_conversation_read (--notification-read) ─> chat: BG-CHAT-14 (HTTP test)
           └─> recommender: BG-SOC-05 publish  <──> notification: BG-SOC-05 handler
                 (the second of the two PRs adds `answering_a_request_drops_the_bell_count`)
 ```
@@ -413,16 +419,30 @@ test needs a provider that has not landed stays a draft; when the provider lands
 PR into `feat/backend-gaps`: `--contract`, `--identity`, `--catalog`, `--profile`, `--verification`,
 `--recommender`, `--chat`, `--notification`, `--screenings`, `--moderation`. An owner may open a first
 small PR for the provider items others wait for (for example `--catalog-providers` for BG-CAT-12, -08,
--13). The PRs wait for review (CODEOWNERS); they are merged with a merge commit, never squash or rebase.
+-13, `--identity-providers` for BG-STAFF-04's `staff_user_cards`, which moderation cannot fake, and
+`--notification-read` for `mark_conversation_read`, which chat's BG-CHAT-14 HTTP test needs).
+The PRs wait for review (CODEOWNERS); they are merged with a merge commit, never squash or rebase. For
+this round this flow overrides ADR 0012's "parts merge into the task branch without a PR"; `crates/identity/`
+is still @eemreyazc's in CODEOWNERS, so the identity PRs request his review.
+
+**A part that needs another part's real code** (the same owner's or another owner's) starts from
+`origin/feat/backend-gaps` like the others, never from the other part branch. Its PR stays a draft
+(the waiting tests red, named in the PR body) until that part is merged into `feat/backend-gaps`;
+then merge `origin/feat/backend-gaps` into the part branch, make the tests green and mark the PR
+ready. Example: profile's `--profile` waits for `--profile-providers` (BG-PROF-18 needs
+`display_names`), and `--profile-release-dates` (BG-PROF-04, -05) waits for catalog's BG-CAT-12.
 
 **Commits and PRs.**
 
 - Conventional Commits with the crate as scope, citing the item, the finding ids and the frames:
   `feat(chat): last message per room in MyRoomView (BG-CHAT-10, UI-036, W-CHAT-07)`.
 - Honest types: `fix(...)` only for a real defect. The fixes of this round: BG-CAT-10, BG-PROF-07,
-  BG-SOC-05, BG-SOC-06, BG-CHAT-02, BG-CHAT-03, BG-CHAT-14, and the block check of BG-CHAT-06 (its own
-  commit). BG-CAT-11 is `docs(screenings)`. Everything else is `feat(...)`.
-- Failing tests first, as a separate `test(...)` commit; the PR shows the red run.
+  BG-SOC-05, BG-SOC-06, BG-SOC-10, BG-CHAT-02, BG-CHAT-03, BG-CHAT-14, and the block check of BG-CHAT-06 (its own
+  commit). BG-CAT-11's doc is already in place; only a `test(screenings)` commit is left. Everything else is `feat(...)`.
+- Failing tests first, as a separate `test(...)` commit; the PR shows the red run. Only behaviour
+  tests must be red: tests the placeholder already satisfies (hiding tests, `NotFound` answers the
+  placeholder already gives, validation that is already real) go into the same `test(...)` commit
+  and are listed in the PR body as "green by placeholder".
 - Before asking for review, run every check of the root `CLAUDE.md`: `cargo fmt`,
   `cargo clippy --all-targets -- -D warnings`, `cargo test`, `yarn lint`, `yarn typecheck`,
   `yarn workspace @solaris/web test`, `yarn api:generate` (no diff), and `flutter analyze` /
@@ -434,7 +454,7 @@ small PR for the provider items others wait for (for example `--catalog-provider
 ## Migrations
 
 Fixed names, in this order. No two change the same constraint. Use the names as written (no new
-timestamps).
+timestamps). These fixed names override `db/CLAUDE.md`'s rule to make the timestamp with `date -u`.
 
 | #   | File                                                      | Owner                 | Items                                           |
 | --- | --------------------------------------------------------- | --------------------- | ----------------------------------------------- |
@@ -448,6 +468,11 @@ timestamps).
 | 8   | `20261216130700_notification_add_room_owner.sql`          | @tahacali             | BG-CHAT-13 (changes `notifications_kind_check`) |
 | 9   | `20261216130800_notification_add_subjects.sql`            | @tahacali             | BG-SOC-07, -08 (columns only)                   |
 | 10  | `20261216130900_screenings_add_backend_gaps.sql`          | @itu-itis23-ciftcia22 | BG-SCR-04, -05, -06                             |
+
+Migration 10 refuses a winner without a decision, so its commit also updates
+`db/seed/095_screenings_demo_nights.sql` (`winner_yes = 2, decision = 'votes'`, review by
+@akifdundar), `crates/screenings/tests/subjects.rs` and `store::nights::decide` (`screenings.md`,
+"Migration").
 
 **Notification kinds (decision 9).** The only new kind is `room_owner`. Migration 8 re-creates
 `notifications_kind_check` with the 22 current kinds plus `room_owner` (23; the full list is in
@@ -471,29 +496,29 @@ Every existing `match` on `DomainEvent` has a `_` arm, so nothing else must chan
 
 **New rows** (the contract stage adds them as `planned`; the owner closes them):
 
-| Id           | Measure                                                                                                                                                                                 | Items                               | Owner                                             |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- | ------------------------------------------------- |
-| SEC-ID-26    | Username availability: anonymous, 60/minute per IP, no disclosure beyond `register`'s `409`                                                                                             | BG-ID-01                            | @akifdundar                                       |
-| SEC-ID-27    | Password strength preview: 60/minute per IP, nothing stored, body never logged, same scoring as register                                                                                | BG-ID-02                            | @akifdundar                                       |
-| SEC-ID-28    | Reset link check: token in the body, never consumed or extended, shares the reset limit                                                                                                 | BG-ID-03                            | @akifdundar                                       |
-| SEC-ID-29    | Suspension notice: proof without a session, no tokens, login's limits and answers, body never logged                                                                                    | BG-ID-04                            | @akifdundar                                       |
-| SEC-PROF-12  | Deleted diary entries kept 10 minutes for Undo, purged hourly; owner only; removed reviews stay removed                                                                                 | BG-PROF-14                          | @cigdemahmet27                                    |
-| SEC-PROF-13  | Display names, photo versions and profile cards for other areas follow `Scope::Profile` for the viewer; no staff bypass; bounded per call                                               | BG-PROF-19, BG-STAFF-02, BG-CHAT-01 | @cigdemahmet27                                    |
-| SEC-CHAT-10  | Chat photos follow the lobby rule per reader; live frames carry only public-profile photos                                                                                              | BG-CHAT-01                          | @tahacali                                         |
-| SEC-CHAT-11  | Replies quote only a visible text message of the same room; one answer for every refusal; hidden quotes read "unavailable" and are not pushed to members blocked with the quoted author | BG-CHAT-11                          | @tahacali                                         |
-| SEC-CHAT-12  | Room preview shows only Discover's fields of open public rooms; others `404`                                                                                                            | BG-CHAT-09                          | @tahacali                                         |
-| SEC-CHAT-13  | `GET /api/rooms/{room}` applies the block check of a private conversation                                                                                                               | BG-CHAT-06                          | @tahacali                                         |
-| SEC-NOTIF-04 | Notice subjects: a snapshot of a name the recipient could see; the lookups take no actor and back no HTTP answer; removal deletes the notices                                           | BG-SOC-07                           | @tahacali                                         |
-| SEC-MOD-08   | Moderation context: open items, staff only, queue item read only; 3 + 3 in public and club rooms; room and reported message only in private conversations; no paging                    | BG-STAFF-05, BG-CHAT-16             | @itu-itis23-ciftcia22 (chat's tests by @tahacali) |
-| SEC-MOD-09   | Author card and history header: staff only; role, join date and counts; no e-mail or reasons; name and photo follow the profile's privacy                                               | BG-STAFF-04, -07                    | @itu-itis23-ciftcia22                             |
-| SEC-SCR-08   | "Mine" lists only rooms the viewer can open now (blocked conversations left out) and A2-filtered lists                                                                                  | BG-SCR-01, -02, BG-CHAT-15          | @itu-itis23-ciftcia22                             |
-| SEC-SCR-09   | Cancel notes pass the content filter; a hidden canceller's name and note are hidden                                                                                                     | BG-SCR-06                           | @itu-itis23-ciftcia22                             |
-| SEC-SCR-10   | `planned`: a room moderator's cancel note is not in moderation's snapshot, so it cannot be reported alone yet                                                                           | BG-SCR-06                           | @itu-itis23-ciftcia22                             |
+| Id           | Measure                                                                                                                                                                                    | Items                               | Owner                                             |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------- | ------------------------------------------------- |
+| SEC-ID-26    | Username availability: anonymous, 60/minute per IP, no disclosure beyond `register`'s `409`                                                                                                | BG-ID-01                            | @akifdundar                                       |
+| SEC-ID-27    | Password strength preview: 60/minute per IP, nothing stored, body never logged, same scoring as register                                                                                   | BG-ID-02                            | @akifdundar                                       |
+| SEC-ID-28    | Reset link check: token in the body, never consumed or extended, shares the reset limit                                                                                                    | BG-ID-03                            | @akifdundar                                       |
+| SEC-ID-29    | Suspension notice: proof without a session, no tokens, login's limits and answers, body never logged                                                                                       | BG-ID-04                            | @akifdundar                                       |
+| SEC-PROF-12  | Deleted diary entries kept 10 minutes for Undo, purged hourly; owner only; removed reviews stay removed                                                                                    | BG-PROF-14                          | @cigdemahmet27                                    |
+| SEC-PROF-13  | Display names, photo versions and profile cards for other areas follow `Scope::Profile` for the viewer; no staff bypass; bounded per call                                                  | BG-PROF-19, BG-STAFF-02, BG-CHAT-01 | @cigdemahmet27                                    |
+| SEC-CHAT-10  | Chat photos follow the lobby rule per reader; live frames carry only public-profile photos                                                                                                 | BG-CHAT-01                          | @tahacali                                         |
+| SEC-CHAT-11  | Replies quote only a visible text message of the same room; one answer for every refusal; hidden quotes read "unavailable" and are not pushed to members blocked with the quoted author    | BG-CHAT-11                          | @tahacali                                         |
+| SEC-CHAT-12  | Room preview shows only Discover's fields of open public rooms; others `404`                                                                                                               | BG-CHAT-09                          | @tahacali                                         |
+| SEC-CHAT-13  | `GET /api/rooms/{room}` applies the block check of a private conversation                                                                                                                  | BG-CHAT-06                          | @tahacali                                         |
+| SEC-NOTIF-04 | Notice subjects: a snapshot of a name the recipient could see; the lookups take no actor and back no HTTP answer; removal deletes the notices                                              | BG-SOC-07                           | @tahacali                                         |
+| SEC-MOD-08   | Moderation context: open items, staff only, queue item read only; 3 + 3 in public and club rooms; room and reported message only in private conversations; no paging                       | BG-STAFF-05, BG-CHAT-16             | @itu-itis23-ciftcia22 (chat's tests by @tahacali) |
+| SEC-MOD-09   | Author card and history header: staff only; role, join date and counts; no e-mail or reasons; name and photo follow the profile's privacy                                                  | BG-STAFF-04, -07                    | @itu-itis23-ciftcia22                             |
+| SEC-SCR-08   | "Mine" lists only rooms the viewer can open now (blocked conversations left out) and A2-filtered lists                                                                                     | BG-SCR-01, -02, BG-CHAT-15          | @itu-itis23-ciftcia22                             |
+| SEC-SCR-09   | Cancel notes pass the content filter; a hidden room moderator canceller is hidden entirely; a creator canceller stays named (A2), their note is hidden from a viewer they are blocked with | BG-SCR-06                           | @itu-itis23-ciftcia22                             |
+| SEC-SCR-10   | Only the creator may add a cancel note (a room moderator's note is `422`), so the note is screened as and in moderation's snapshot attributed to its real author                           | BG-SCR-06                           | @itu-itis23-ciftcia22                             |
 
 **Existing rows updated:** SEC-03 (BG-ID-06's `preview_agrees_with_access_policy`), SEC-NOTIF-01
-(BG-CHAT-14), SEC-REC-03 (BG-SOC-05), SEC-REC-04 (BG-SOC-04), SEC-REC-06 (BG-SOC-03), SEC-PROF-02
-(BG-PROF-01, -13, -15), SEC-PROF-05 (BG-PROF-11, -12), SEC-PROF-09 (BG-PROF-16), SEC-PROF-11
-(BG-PROF-17).
+(BG-CHAT-14), SEC-REC-03 (BG-SOC-05, @Ysk18's recommender PR), SEC-REC-04 (BG-SOC-04), SEC-REC-06 (BG-SOC-03), SEC-PROF-02
+(BG-PROF-01, -10, -13, -15), SEC-PROF-05 (BG-PROF-11, -12), SEC-PROF-07 (BG-PROF-06), SEC-PROF-09
+(BG-PROF-16), SEC-PROF-11 (BG-PROF-17).
 
 Every rule that hides data has a named hiding test in its item. Every new repeatable action has a limit:
 the identity routes have their own `Rule`s; profile's new writes call `check_write_limit`; a reply is a
@@ -623,7 +648,9 @@ option and wrote it down here.
    parsed and validated (a bad value is `422`), so only their effect is left. The
    `PersonPageDto.biography` doc stays as it is until BG-CAT-09 changes the language.
 3. **Verification.** `ApplicationForm`'s doc already says 20–500 characters; `DESCRIPTION_CHARS`
-   keeps its current value until BG-SOC-06 changes it, test first.
+   keeps its current value (`20..=1000`) until BG-SOC-06 changes it, test first. Neither it nor
+   BG-STAFF-02's `display_name: None, photo_version: None` in `Application::try_from` carries a
+   "contract placeholder" marker; `profile_cards` is stored but not read yet.
 4. **Identity.** `POST /api/auth/suspension` already parses its proofs (the refresh cookie, or exactly
    one login proof; anything else is `422`); the lookup behind it is the placeholder.
 5. **Profile.** `AboutRequest.display_name` is optional in the contract, but `None` is still refused
@@ -657,5 +684,26 @@ option and wrote it down here.
 11. **Security register.** The 16 new rows are in `docs/security.md` under A01 (access), A04 (design)
     and A07 (identification) with the status `planned (backend gaps, …)`; an owner sets `done` (the
     register's word for "in force") once the named tests exist and pass.
-12. **Profile's order of work.** `profile.md` puts BG-PROF-19 sixth, while this page's "Order of
-    work" says profile's provider items come first; the owner prompt follows this page.
+12. **Profile's order of work.** Profile works on three part branches (`profile.md` "Order of
+    work"): `--profile-providers` (BG-PROF-19 and the staff parts) first, then `--profile` and
+    `--profile-release-dates` (BG-PROF-04, -05, waiting for BG-CAT-12). The contract left three
+    service shapes that the logic must change; the owner prompt names them as exceptions:
+    `set_about` takes `Option<&str>` for the name (BG-PROF-06; three call sites in
+    `services/api/tests`), `visible_watchlist` takes the sort and the `unreleased` flag
+    (BG-PROF-05), and `FilmReview` gains `display_name` and `verified` (BG-PROF-18).
+13. **Identity and catalog (builder check).** `crates/identity/src/countries.json` (TMDB's
+    watch-provider regions) is committed by @akifdundar from his own terminal before his agent starts
+    (BG-ID-07); no agent gets a TMDB token. BG-CAT-09 is split: its migration and writers first, its
+    relanguage job after BG-CAT-07. **Frontend follow-up:** when BG-ID-07 removes
+    `SUPPORTED_COUNTRIES`, two comments that cite it go stale
+    (`apps/mobile/lib/features/account/account_parts.dart:10`,
+    `apps/web/src/features/identity/RegionPage.tsx:9`); the backend round does not touch the apps, so
+    the coordinator fixes them when the region pickers load `GET /api/users/countries`.
+14. **Screenings and moderation (builder check).** Migration 10's pair rules have their own names
+    (Postgres already names the column CHECKs `<table>_<column>_check`), and its commit updates
+    `db/seed/095` (review @akifdundar), `tests/subjects.rs` and `decide` (`screenings.md`,
+    "Migration"). BG-SCR-06: only the creator may add a cancel note; a room moderator's note is
+    `422` "Only the creator can add a note." (the route descriptions are unchanged). **Frontend
+    follow-up:** hide the cancel note field when the canceller is not the creator. BG-STAFF-04 and
+    -07 start only after identity's real `staff_user_cards` is merged into `feat/backend-gaps` (a
+    concrete method, no fake possible).

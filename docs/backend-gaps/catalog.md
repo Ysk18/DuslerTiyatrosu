@@ -26,6 +26,14 @@ Owners:
 > fixed names. Test paths: Coming Soon tests are in `upcoming_list.rs`, clean-up tests in
 > `upcoming_cleanup.rs`.
 
+> **Builder check 2026-12-16.** BG-CAT-09 is split: its migration, `LANGUAGE` and the writers'
+> `text_language` come first; its relanguage job comes after BG-CAT-07, whose
+> `people.filmography_fetched_at` it resets (step 5 is now in BG-CAT-07's PR order). The one contract
+> diff allowed in catalog is BG-CAT-09's `PersonPageDto.biography` doc. After BG-CAT-07 the
+> `director` / `actor` film filters also read `person_films` (BG-CAT-05/07). BG-ID-07's catalog test is
+> on the catalog branch. Tests of parsing the contract stage already made real (`sort`, `genre_match`,
+> `role`, the MUBI search URL) are "green by placeholder" (README test-first rule).
+
 Commit types: every item is `feat(<crate>): …` except BG-CAT-10 (`fix(catalog): …`: the review found
 Coming Soon burying Turkish releases, a defect against FR-06) and BG-CAT-11 (`docs(screenings): …`). Cite
 frame and finding ids, e.g. `feat(catalog): release date and upcoming flag on the film page (UI-044,
@@ -72,9 +80,11 @@ upcoming: bool,
 ```
 
 **Behaviour.** `store::film_summaries` adds `coalesce(r.release_date, f.release_date)` and
-`r.release_date IS NOT NULL` with `LEFT JOIN catalog.releases_tr r ON r.film_id = f.id`. The service
-computes `upcoming = release_date.is_some_and(|d| d > jobs::today_in_istanbul())` in `film_page` (a
-release today is not upcoming: Coming Soon lists it, but it is out). `upcoming` is false for `null`.
+`r.release_date IS NOT NULL` with `LEFT JOIN catalog.releases_tr r ON r.film_id = f.id`.
+`upcoming = domain::is_upcoming(film.release_date, jobs::today_in_istanbul())` (a release today is not
+upcoming: Coming Soon lists it, but it is out); `upcoming` is false for `null`. Compute it where the
+placeholder is, in `From<FilmPage> for FilmPageDto` (`http.rs`); do not add a field to the public
+`FilmPage` or `FilmSummary` for it (a shape change).
 Logging an unreleased film stays allowed by the server (profile rule, not changed here); the client may
 show the banner and still offer Log.
 
@@ -194,6 +204,8 @@ unknown → `Validation("role must be director or actor")`.
 **Behaviour.** `director`: `EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id AND c.kind =
 'crew' AND c.job = 'Director')`, plus (after BG-CAT-07) `OR EXISTS (… catalog.person_films … role =
 'director')`. `actor`: the same with `kind = 'cast'` / `role = 'cast'`. Ordering and the limit of 20 unchanged.
+The `director` / `actor` filters of `GET /api/films` follow the same rule after BG-CAT-07 (see there),
+so a person the picker suggests also finds their films.
 `credits_person_idx (person_id, film_id)` serves the EXISTS.
 
 **Tests.** `film_api.rs`: `director_role_leaves_out_actors`, `actor_role_leaves_out_directors`,
@@ -253,10 +265,18 @@ DO NOTHING`), at most 1000 rows per person (TMDB order). Sets `people.filmograph
   possible, the page shows what is stored (NFR-21).
 - `person_directed` / `person_acted`: films where a `credits` row **or** a `person_films` row says so
   (`EXISTS … UNION`-style `WHERE EXISTS (credits …) OR EXISTS (person_films …)`), character from credits
-  first, else from `person_films`; order and limit unchanged.
+  first, else from `person_films`; order and limit unchanged. (`store::save_person_details` takes the
+  pool today; give it a transaction so both writes commit together.)
+- The `director` (`$6`) and `actor` (`$7`) filters of `store::search_films` (`GET /api/films`) read the
+  same two sources: `EXISTS (credits …) OR EXISTS (SELECT 1 FROM catalog.person_films pf WHERE
+pf.film_id = f.id AND pf.person_id = $6 AND pf.role = 'director')` (`'cast'` for `$7`), so a person
+  BG-CAT-05's picker suggests also finds their films. Test in `film_api.rs`:
+  `director_filter_finds_films_known_only_from_person_films`.
 - The upcoming clean-up may delete a sync-added film: `person_films.film_id` is `ON DELETE CASCADE` inside
   catalog (like `film_details`), so the clean-up is not blocked; the next refetch adds it back if it
-  returns to the catalogue.
+  returns to the catalogue. This is not against `db/CLAUDE.md`'s "never `CASCADE` for a film key": that
+  rule protects other areas' data, and catalog's own tables already cascade from `catalog.films`
+  (`film_details`, `releases_tr` in `20261109153903_catalog_create_tables.sql`).
 - The existing people clean-up inside `store`'s upcoming clean-up (`DELETE FROM catalog.people p WHERE
 p.id = ANY($1) AND NOT EXISTS (credits …)`, after a film is deleted) would now cascade away the
   person's other `person_films` rows. Add `AND NOT EXISTS (SELECT 1 FROM catalog.person_films pf WHERE
@@ -288,7 +308,11 @@ filmography on its next opening (within the shared per-minute budget).
 **Tests.** `crates/catalog/tests/person_page.rs` (wiremock TMDB): `filmography_lists_catalogue_films_without_details`;
 `films_outside_the_catalogue_are_left_out`; `refetch_after_30_days`; `tmdb_down_shows_stored_filmography`;
 `upcoming_cleanup_still_deletes_a_film_with_person_films`; `crates/catalog/tests/upcoming_cleanup.rs`:
-`cleanup_keeps_a_person_who_still_has_person_films`. Schema test: `person_films_character_only_for_cast`.
+`cleanup_keeps_a_person_who_still_has_person_films`. Schema test (`crates/catalog/tests/person_page.rs`,
+a plain insert that must fail): `person_films_character_only_for_cast`.
+
+**Then BG-CAT-09's relanguage job** (its "Relanguage job" part below), now that
+`filmography_fetched_at` exists: step 5 resets it. Same PR as BG-CAT-07.
 
 **Contract placeholder.** Nothing (no DTO change).
 
@@ -330,8 +354,9 @@ logo_path: Option<String>,
 
 **Behaviour.** `store::film_provider_names` becomes `film_providers(db, film, country) ->
 Vec<ProviderOffer { name, kind, logo_path, display_priority, provider_id }>` (no `DISTINCT` on name).
-`domain::platform_links(offers, title)` groups by `Platform`: `kinds` = the distinct `ProviderKind`s of the
-providers that map to it, ordered Stream, Rent, Buy; `logo_path` = the logo of the mapped provider with the
+`domain::platform_links(offers, title)` groups by `Platform`: `kinds` = the distinct kinds of the
+providers that map to it, each `ProviderKind` mapped to the public `WatchKind` (same three variants;
+`ProviderKind` stays the importer's internal type), ordered Stream, Rent, Buy; `logo_path` = the logo of the mapped provider with the
 lowest `display_priority` (ties: lowest provider id). Platforms stay in `Platform::ALL` order. "free" and
 "ads" already map to `stream` (`ProviderKind::from_tmdb`). MUBI rows are already stored wherever TMDB returns
 them (the importer stores every provider of every country), so MUBI appears without a re-import; a film whose
@@ -364,9 +389,17 @@ keep their Turkish original title, shown in the facts and still searched). Local
 foreign films are not kept: that would need a second TMDB request per film (translations) for every film
 in the list, and nothing in the design shows them.
 
-**Contract.** No DTO change. Docs: the `films.title` comment ("Turkish title when TMDB has one") and
-`PersonPageDto.biography` ("…when TMDB has none in Turkish") change to English; `crates/catalog/CLAUDE.md`
-gains a line "Catalogue text is English (`en-US`, UI-052)".
+**Contract.** No DTO change. Docs:
+
+- `PersonPageDto.biography` ("…when TMDB has none in Turkish", `http.rs`) changes to English. This is
+  the one regenerated contract diff the round allows in catalog: run `yarn api:generate` and commit
+  the changed doc text in `contracts/`, `packages/api-types/` and the Dart client with BG-CAT-09, and
+  nothing else there.
+- The `films.title` comment ("Turkish title when TMDB has one") lives only in the old migration
+  `20261109153903_catalog_create_tables.sql`, which must never be edited. Instead, migration 130100
+  ends with `COMMENT ON COLUMN catalog.films.title IS 'English title (en-US) when TMDB has one, else the
+original title (UI-052)';`.
+- `crates/catalog/CLAUDE.md` gains a line "Catalogue text is English (`en-US`, UI-052)".
 
 **Behaviour.**
 
@@ -375,26 +408,37 @@ gains a line "Catalogue text is English (`en-US`, UI-052)".
 - Rows record their language, so the switch can be finished and resumed:
   `films.text_language`, `film_details.text_language`, `people.text_language` (see Data). Every writer sets
   it to `tmdb::LANGUAGE` (`upsert_films`, the upcoming insert, `save_details`, `save_person_details`).
-- One-off job `jobs::relanguage(db, tmdb) -> RelanguageReport`, recorded in `import_runs` as kind
-  `language`, run by `cargo run -p api --bin catalog_import -- --relanguage` (new yarn script
-  `catalog:relanguage`; `catalog_import` keeps its default behaviour without the flag). Steps:
-  1. `tmdb.genres()` → `upsert_genres` (genre names).
-  2. The film list: the same year/month discover walk as `initial_import`'s `import_list` (both the
-     `MIN_VOTES` pass and the Turkish pass), which upserts title, original title and the other list
-     columns in English (≈ 20 films per request).
+  This part (migration, `LANGUAGE`, writers) comes first in the catalog work.
+- **Relanguage job** (built after BG-CAT-07, in the same PR, because step 5 resets BG-CAT-07's
+  `filmography_fetched_at`). One-off job `jobs::relanguage(db, tmdb) -> RelanguageReport`, recorded in
+  `import_runs` as kind `language`, run by `cargo run -p api --bin catalog_import -- --relanguage` (new
+  yarn script `catalog:relanguage`; `catalog_import` keeps its default behaviour without the flag).
+  Steps:
+  1. `tmdb.genres()` → `upsert_genres` (genre names; one request).
+  2. The film list, **only while some `catalog.films` row is still not `en-US`** (one `EXISTS` query on
+     `films_not_english_idx`; when none is left, skip the walk): the same year/month discover walk as
+     `initial_import`'s `import_list`, with the years of `ImportOptions::default()` (`first_year ..=
+last_year`), both the `MIN_VOTES` pass and the Turkish pass. It upserts title, original title and the
+     other list columns in English (≈ 20 films per request). No partial resume inside the walk: an
+     interrupted run repeats it.
   3. Films still not `en-US` after step 2 (added by the upcoming sync or by person pages, or below the
-     discover rules today): `refresh_film`-style `tmdb.movie(id)` per film, which writes the film row and
-     its details, in batches of 500 ordered by id, `DETAILS_CONCURRENCY` at a time.
-  4. Film details still not `en-US`: `import_details(db, tmdb, id, permanent_as_stored)` for each (this
-     rewrites overview and keeps `permanent`).
+     discover rules today): `tmdb.movie(id)` per film, writing **only the film-list row** with
+     `upsert_films` (as `refresh_film` does before its details), in batches of 500 ordered by id,
+     `DETAILS_CONCURRENCY` at a time. It does not create details for films that have none, and it does
+     not change `permanent`.
+  4. Film details still not `en-US`: `import_details(db, tmdb, id, false)` for each; `save_details` keeps
+     an already permanent film permanent, so `false` never demotes one (this rewrites the overview).
   5. People: `UPDATE catalog.people SET details_fetched_at = NULL, filmography_fetched_at = NULL WHERE
 text_language <> 'en-US'` — the biography is refetched in English on the next page opening (no bulk
      person requests). The stored Turkish biography stays visible until then.
-     The job is idempotent and resumable: a second run skips rows already `en-US`. It respects the TMDB
-     throttle (20 req/s); expected staging run time ≈ 10–20 minutes.
+     The job is idempotent: a second run after a finished one makes only step 1's genre request (steps
+     2–4 find nothing left, step 5 updates nothing); that is what
+     `second_run_does_no_tmdb_requests_for_done_rows` asserts (only `/genre/movie/list` is requested). It
+     respects the TMDB throttle (20 req/s); expected staging run time ≈ 10–20 minutes.
 - Deployment (decision 5): the staging/production deploy runs `catalog:relanguage` once after the
-  migration; write the step into `docs/deployment.md` (runbook) in the same PR. Step 5 resets
-  `filmography_fetched_at`, the column of BG-CAT-07: land BG-CAT-07 and BG-CAT-09 in the same PR.
+  migrations; write the step into `docs/deployment.md` (runbook) in the same PR. Step 5 resets
+  `filmography_fetched_at`, the column of BG-CAT-07: land BG-CAT-07 and BG-CAT-09 in the same PR, the
+  job after BG-CAT-07.
 - `services/api/src/bin/catalog_import.rs` gets the `--relanguage` flag and the root `package.json` the
   script `"catalog:relanguage": "cargo run -p api --bin catalog_import -- --relanguage"`; update the
   commands table of the root `CLAUDE.md` and `crates/catalog/CLAUDE.md` in the same PR.
@@ -591,13 +635,19 @@ anonymous and cacheable, so per-viewer values come from the owning area's endpoi
 
 Catalog (@akifdundar):
 
-1. BG-CAT-09 first (migration + writers' `text_language`; every later test fixture is English) — 5 h
+1. BG-CAT-09's first part (migration 130100, `LANGUAGE`, writers' `text_language`, the biography doc;
+   every later test fixture is English) — 2 h
 2. BG-CAT-01 and BG-CAT-12 together (one release-date rule; profile waits for BG-CAT-12) — 2 h
 3. BG-CAT-02, BG-CAT-03, BG-CAT-04 together (all in the card/search SQL) — 4 h
 4. BG-CAT-05, BG-CAT-06 — 1.5 h
-5. BG-CAT-07 (after 05: the role filter also reads `person_films`) — 4 h
-6. BG-CAT-08 (kinds, logo, MUBI) then BG-CAT-13 (screenings waits for it) — 3 h
-7. BG-CAT-10 — 0.5 h
+5. BG-CAT-07 (after 05: the role filter and the `director` / `actor` film filters also read
+   `person_films`) — 4 h
+6. BG-CAT-09's relanguage job (needs 07's `filmography_fetched_at`; runbook, yarn script) — 3.25 h
+7. BG-CAT-08 (kinds, logo, MUBI) then BG-CAT-13 (screenings waits for it) — 3 h
+8. BG-CAT-10 — 0.5 h
+
+BG-CAT-12, -08 and -13 may go first on `feat/backend-gaps--catalog-providers` (README); BG-ID-07's
+catalog test `film_page_shows_platforms_of_any_stored_country` goes on the catalog branch.
 
 Catalog total about **20.5 h** (0.5 h added for the people clean-up guard and the runbook). Screenings (@itu-itis23-ciftcia22): BG-CAT-11 — 0.5 h.
 
@@ -609,6 +659,21 @@ Catalog total about **20.5 h** (0.5 h added for the people clean-up guard and th
 - Localised Turkish titles of foreign films (see BG-CAT-09): a second TMDB request per film; the UI is English.
 - User search (M-VERIFIED-05): out this round by the coordinator (design question 27: search is films and
   people only).
+
+## Docs in the same PR
+
+- `crates/catalog/CLAUDE.md`: "Catalogue text is English (`en-US`, UI-052)" and the `text_language`
+  columns (BG-CAT-09); the `catalog:relanguage` command and when to run it (BG-CAT-09); `person_films`,
+  its 30-day refetch and the people clean-up rule "a person with `credits` or `person_films` rows
+  stays" (BG-CAT-07); the role filter and the `director` / `actor` filters reading both sources
+  (BG-CAT-05, -07); MUBI and the stream / rent / buy kinds (BG-CAT-08); `release_dates` and
+  `platform_links` among the service methods for other areas (BG-CAT-12, -13).
+- Root `CLAUDE.md` commands table and root `package.json`: `yarn catalog:relanguage` (BG-CAT-09).
+- `docs/deployment.md`: the one-off `catalog:relanguage` run after the migrations (BG-CAT-09,
+  decision 5).
+- `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §3: the stream / rent / buy grouping
+  is back and MUBI joined (BG-CAT-08, decision 4).
+- `contracts/`, `packages/api-types/`, the Dart client: only BG-CAT-09's regenerated biography doc.
 
 ## Needs the coordinator
 

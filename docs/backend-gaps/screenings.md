@@ -155,7 +155,9 @@ OFFSET $4` (uses `night_participants_user_idx`). Read one more row than a page f
 7. **Tests:** `crates/screenings/tests/jobs.rs`: `a_clear_winner_is_decided_by_votes_with_its_yes_count`,
    `a_tie_is_decided_by_tie_break`; `tests/pick.rs::a_pick_is_decided_by_pick_with_zero_yes`;
    `tests/schema.rs::a_winner_needs_a_decision_and_a_yes_count` (the CHECKs);
-   `a_deleted_voter_does_not_change_the_stored_yes_count`.
+   `tests/jobs.rs::a_deleted_voter_does_not_change_the_stored_yes_count`. The first commit (order of
+   work step 1) already extends `decide` with `yes`/`decision` so the migration's CHECKs hold; this
+   item makes the stored values the real ones.
 8. **Placeholder:** `winner_yes: None, decision: None`.
 9. **Frontend:** "The votes are in · {n} yes" / "{n} of {participant_count} said yes" for
    `votes` and `tie_break`; "Picked by …"-style wording, never "The votes are in", for `pick`.
@@ -205,7 +207,8 @@ OFFSET $4` (uses `night_participants_user_idx`). Read one more row than a page f
      }
      ```
      taken with `kernel::JsonBody`; `422` gains "the note is too long or blocked by the content
-     filter".
+     filter". A note from a canceller who is not the creator is also `422` (behaviour below); the
+     route descriptions in the contract stay as they are, so `yarn api:generate` gives no diff.
    - `MovieNight` and `FilmEvent` gain
      ```rust
      /// Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a
@@ -220,17 +223,27 @@ OFFSET $4` (uses `night_participants_user_idx`). Read one more row than a page f
      and `cancel_event(&self, actor: &Actor, id: FilmEventId, note: Option<&str>)`.
 3. **Behaviour:** `domain::clean_cancel_note(note) -> Result<Option<String>, AppError>` (the
    existing `clean_optional`, max `CANCEL_NOTE_MAX = 200`, message "The note can be at most 200
-   characters."). Before the transaction: the note passes `moderation.screen(actor.id, ContentRef
-{ kind: MovieNight | FilmEvent, id }, note)` and the actor's username is read
+   characters."). **Only the creator may add a note** (coordinator, 2026-12-16): after the access
+   checks (`visible_night`/`visible_event`, `may_manage`), a cleaned note that is `Some` while the
+   actor is not the creator (`acts_as_creator` false, reason `room_moderator`) is
+   `Validation("Only the creator can add a note.")` (`422`), before anything is stored or screened.
+   Before the transaction: the creator's note passes `moderation.screen(actor.id, ContentRef
+{ kind: MovieNight | FilmEvent, id }, note)` — the actor is the creator, the snapshot's author,
+   so a flag on the note is attributed correctly — and the actor's username is read
    (`self.username(actor)`). Stored with the cancel: `cancelled_by = actor`, `cancelled_by_name`,
    `cancel_note`. The other cancel paths (no participants, no film, room closed, moderation) leave
    the three `NULL`. The notices (`night_cancelled`, `event_cancelled`) are unchanged. Moderation's
-   snapshot (`MovieNightSource`, `FilmEventSource`) appends `\n{cancel_note}` to its text **only
-   when `cancelled_by = created_by`**: the snapshot's author is the creator, and a room
-   moderator's note must not be attributed to the creator (recorded as a `planned` security row
-   below).
-4. **Access:** unchanged (N7, E4: creator or room moderator). Viewing: A2 — a canceller blocked
-   with the caller or suspended shows no name and no note.
+   snapshot (`MovieNightSource`, `FilmEventSource`) appends `\n{cancel_note}` to its text when the
+   night or event has a note (only the creator can have written it). Moderation itself is not
+   changed.
+4. **Access:** unchanged (N7, E4: creator or room moderator cancel). Viewing (A2 with its creator
+   exception):
+   - The canceller is the creator: always named in `cancelled_by`/`cancelled_by_name`, also to a
+     viewer they are blocked with (A2 names the creator on every card); the **note** is `None` for a
+     viewer the creator is hidden from under A2 (blocked with the viewer, or suspended).
+   - The canceller is a room moderator (not the creator): hidden entirely from such a viewer —
+     `cancelled_by`, `cancelled_by_name` and `cancel_note` are `None` (the note is always `None` for
+     them anyway).
 5. **Data:** both tables get `cancelled_by uuid REFERENCES identity.users (id) ON DELETE SET NULL`,
    `cancelled_by_name text`, `cancel_note text CHECK (char_length(cancel_note) BETWEEN 1 AND 200)`,
    `CHECK (cancel_note IS NULL OR cancelled_by_name IS NOT NULL)` (follows the name, not the key, so
@@ -240,21 +253,27 @@ created_by_name`; `room_moderator` rows stay unnamed ("Cancelled by a room moder
 6. **Cross-crate:** `ModerationService::screen` (exists), `IdentityService::me` through
    `self.username` (exists).
 7. **Tests:** `tests/nights.rs`: `a_cancelled_night_names_its_canceller_and_note`,
-   `a_room_moderator_cancelling_is_named`, `a_long_note_is_refused`, `a_blocked_note_is_refused`
-   (content filter), `a_blocked_canceller_and_their_note_are_hidden` (hiding test),
-   `a_deleted_cancellers_name_stays`; `tests/events.rs`: the same four for events;
-   `tests/sources.rs::the_snapshot_holds_the_creators_cancel_note_only`;
+   `a_room_moderator_cancelling_is_named`, `a_room_moderators_note_is_refused` (`422`, nothing
+   stored), `a_long_note_is_refused`, `a_blocked_note_is_refused` (content filter),
+   `a_blocked_room_moderator_canceller_is_hidden` and
+   `a_blocked_creators_cancel_note_is_hidden_but_named` (hiding tests, each with a non-blocked
+   viewer as positive control), `a_deleted_cancellers_name_stays`; `tests/events.rs`:
+   `a_cancelled_event_names_its_canceller_and_note`, `a_room_moderators_event_note_is_refused`,
+   `a_blocked_room_moderator_event_canceller_is_hidden`,
+   `a_blocked_creators_event_cancel_note_is_hidden_but_named`;
+   `tests/sources.rs::the_snapshot_holds_the_creators_cancel_note`;
    `tests/schema.rs::a_note_needs_a_cancellers_name`. Update every existing call
-   (`cancel_night(&actor, id)` → `(&actor, id, None)`, 19 calls in `crates/screenings/tests` and
+   (`cancel_night(&actor, id)` → `(&actor, id, None)`, 21 calls in `crates/screenings/tests` and
    `services/api/tests`) and the three HTTP calls that post no body
    (`services/api/tests/screenings_http.rs`, around lines 231, 338, 451) to send `{}`. New HTTP
-   test `cancel_with_a_note`.
+   tests `cancel_with_a_note` and `a_room_moderators_cancel_note_is_422`.
 8. **Placeholder:** the body is required (`JsonBody<CancelInput>`), accepted and ignored; the service
    signatures already take `note: Option<&str>`; the three fields are `None`. The contract stage
-   updates the 19 `cancel_night`/`cancel_event` calls in the tests to pass `None` and the three
+   updates the 21 `cancel_night`/`cancel_event` calls in the tests to pass `None` and the three
    body-less HTTP calls to send `{}`, so every existing test stays green.
-9. **Frontend:** the cancel confirmation gets an optional note field; cards show "Cancelled by
-   {name}" and the quoted note.
+9. **Frontend:** the cancel confirmation gets an optional note field, shown only when the
+   canceller is the creator (README, "Contract-stage notes"); cards show "Cancelled by {name}" and
+   the quoted note.
 
 ### BG-SCR-07 Directors and platforms on `ScreeningFilm`
 
@@ -308,8 +327,11 @@ Result<HashMap<FilmId, Vec<PlatformLink>>, AppError>`** (catalog.md BG-CAT-13, @
    providers are left out; at most 1000 films). Layer 5 → 1, direct call. `IdentityService::me`
    (exists) for the country.
 7. **Tests:** `tests/nights.rs::candidates_carry_directors_and_platforms` (seed a film with a
-   director and a provider row through catalog's test data), `a_film_without_details_has_empty_lists`,
-   `platforms_follow_the_viewers_country` (providers seeded for `TR` and `DE`; a viewer with `DE`
+   director and a provider row; there is no catalog test helper, so insert with raw SQL into
+   `catalog.film_details`, `catalog.credits`, `catalog.providers` and `catalog.film_providers`, as
+   `crates/screenings/tests/jobs.rs` (around line 118) inserts into `catalog.film_details`),
+   `a_film_without_details_has_empty_lists`, `platforms_follow_the_viewers_country` (providers
+   seeded for `TR` and `DE`; the viewer is set to `DE` with `IdentityService::change_country` and
    sees the `DE` ones);
    `tests/pool.rs` stays green (the extra call happens outside every transaction).
 8. **Placeholder:** `directors` mapped from the summary (no new call: it is already in
@@ -401,8 +423,10 @@ UPDATE screenings.movie_nights n
          ELSE 'votes' END
  WHERE winner_film_id IS NOT NULL;
 ALTER TABLE screenings.movie_nights
-    ADD CONSTRAINT movie_nights_decision_check CHECK ((winner_film_id IS NULL) = (decision IS NULL)),
-    ADD CONSTRAINT movie_nights_winner_yes_check CHECK ((decision IS NULL) = (winner_yes IS NULL));
+    ADD CONSTRAINT movie_nights_decision_winner_check
+        CHECK ((winner_film_id IS NULL) = (decision IS NULL)),
+    ADD CONSTRAINT movie_nights_decision_yes_check
+        CHECK ((decision IS NULL) = (winner_yes IS NULL));
 
 -- BG-SCR-05: the start before the latest move.
 ALTER TABLE screenings.movie_nights ADD COLUMN previous_starts_at timestamptz;
@@ -413,13 +437,13 @@ ALTER TABLE screenings.movie_nights
     ADD COLUMN cancelled_by      uuid REFERENCES identity.users (id) ON DELETE SET NULL,
     ADD COLUMN cancelled_by_name text,
     ADD COLUMN cancel_note       text CHECK (char_length(cancel_note) BETWEEN 1 AND 200),
-    ADD CONSTRAINT movie_nights_cancel_note_check
+    ADD CONSTRAINT movie_nights_cancel_note_name_check
         CHECK (cancel_note IS NULL OR cancelled_by_name IS NOT NULL);
 ALTER TABLE screenings.film_events
     ADD COLUMN cancelled_by      uuid REFERENCES identity.users (id) ON DELETE SET NULL,
     ADD COLUMN cancelled_by_name text,
     ADD COLUMN cancel_note       text CHECK (char_length(cancel_note) BETWEEN 1 AND 200),
-    ADD CONSTRAINT film_events_cancel_note_check
+    ADD CONSTRAINT film_events_cancel_note_name_check
         CHECK (cancel_note IS NULL OR cancelled_by_name IS NOT NULL);
 UPDATE screenings.movie_nights SET cancelled_by = created_by, cancelled_by_name = created_by_name
  WHERE cancel_reason = 'creator';
@@ -431,16 +455,34 @@ CREATE INDEX film_events_cancelled_by_idx ON screenings.film_events (cancelled_b
     WHERE cancelled_by IS NOT NULL;
 ```
 
+Constraint names: Postgres names a column `CHECK` `<table>_<column>_check` itself
+(`movie_nights_decision_check`, `movie_nights_winner_yes_check`, `movie_nights_cancel_note_check`,
+`film_events_cancel_note_check`), so the table-level pair rules above use other names; reusing those
+names fails with "constraint … already exists".
+
 `NightRow`, `EventRow` and their `COLUMNS` gain the new columns. The contract stage writes no
 migration; every placeholder above needs none.
 
+**What the migration breaks, fixed in the same commit:** the new
+`movie_nights_decision_winner_check` refuses a winner without a decision, so
+
+- `store::nights::decide` gains `yes: i32, decision: &str` and both call sites
+  (`service/due.rs` close, `service/nights.rs` pick) pass them (the values from BG-SCR-04's rules;
+  BG-SCR-04's tests then prove them);
+- `db/seed/095_screenings_demo_nights.sql`: the decided night (two "yes" votes for Inception)
+  gets `winner_yes = 2, decision = 'votes'` in its `INSERT`; without it `yarn db:reset` and
+  `services/api/tests/demo_seed.rs` fail. `db/` is @akifdundar's: name him for review in the PR;
+- `crates/screenings/tests/subjects.rs` (raw `UPDATE … SET state = 'scheduled', winner_film_id = …`,
+  around line 96) also sets `winner_yes = 0, decision = 'pick'`.
+
 ## Order of work and estimates (coding agent hours)
 
-1. Migration + rows (`NightRow`, `EventRow`) — 1.5 h.
+1. Migration + rows (`NightRow`, `EventRow`) + `decide` with `yes`/`decision` + seed 095 and
+   `tests/subjects.rs`, **one commit** (see above) — 1.5 h.
 2. BG-SCR-03 marks — 0.5 h.
 3. BG-SCR-04 decision — 2.5 h (job, pick, backfill test).
 4. BG-SCR-05 previous start — 1 h.
-5. BG-SCR-06 canceller and note — 3.5 h (body, filter, snapshot, 19 call sites).
+5. BG-SCR-06 canceller and note — 3.5 h (body, filter, creator-only note, snapshot, 21 call sites).
 6. BG-SCR-07 directors and platforms — 2 h (after catalog's `platform_links`; viewer country).
 7. BG-SCR-08 subjects — done in the contract stage (0.5 h there).
 8. BG-SCR-01, BG-SCR-02 my nights and events — 3 h (after chat's `rooms_of`, BG-CHAT-15, which the
@@ -452,11 +494,13 @@ Total about 14 h for @itu-itis23-ciftcia22's screenings part (plus BG-CAT-11, 0.
 
 - SEC-SCR-08 (new): "my nights/events" list only rooms the viewer can open now (chat's `rooms_of`,
   blocked conversations left out) and A2-filtered lists (BG-SCR-01/02).
-- SEC-SCR-09 (new): cancel notes pass the content filter; a hidden canceller's name and note are
-  hidden (BG-SCR-06).
-- SEC-SCR-10 (**planned**): a room moderator's cancel note is not in moderation's snapshot of the
-  night or event (the snapshot's author is the creator), so it cannot be reported on its own yet;
-  it is filtered on write.
+- SEC-SCR-09 (new): cancel notes pass the content filter; a blocked or suspended room moderator
+  canceller is hidden entirely; a creator canceller stays named (A2) but their note is hidden from
+  a viewer they are blocked with (BG-SCR-06).
+- SEC-SCR-10 (new): only the creator may add a cancel note (a room moderator's note is `422`), so
+  the note is screened as, and in moderation's snapshot attributed to, its real author, the
+  creator (BG-SCR-06). Tests: `a_room_moderators_note_is_refused`,
+  `a_room_moderators_event_note_is_refused`, `the_snapshot_holds_the_creators_cancel_note`.
 
 ## Cross-crate calls this spec relies on
 

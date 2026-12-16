@@ -12,7 +12,10 @@ profile-owned rows of "Discovery" (per-film diary state, watched flags, `on_watc
 > items specified in staff.md: `ProfileCardLookup` (BG-STAFF-02, decision 7: no staff bypass, one helper
 > shared with `display_names` and `photo_versions`) and `ReviewSource::context` (BG-STAFF-05). Security
 > rows: new SEC-PROF-12 (BG-PROF-14), SEC-PROF-13 (BG-PROF-19 and the profile cards); existing rows
-> updated: SEC-PROF-02, SEC-PROF-05, SEC-PROF-09, SEC-PROF-11.
+> updated: SEC-PROF-02, SEC-PROF-05, SEC-PROF-07 (BG-PROF-06), SEC-PROF-09, SEC-PROF-11.
+> **Builder check 2026-12-16:** three part branches (`--profile-providers`, `--profile`,
+> `--profile-release-dates`; see "Order of work"); named signature exceptions for BG-PROF-05
+> (`visible_watchlist`), BG-PROF-06 (`set_about`) and BG-PROF-18 (`FilmReview` fields).
 
 Conventions used below (all match the crate today):
 
@@ -25,7 +28,9 @@ Conventions used below (all match the crate today):
 - Every new DTO goes into `ApiDoc` `components(schemas(...))`, every new handler into `paths(...)`.
 - Each item starts with a **Trace** line: the UI review finding ids (UI-nnn, PR #324; no RR-nnn
   is known for these rows) and the frame ids, for the commit messages, e.g.
-  `feat(profile): visible sections and counts in the lobby (UI-070, W-PROFILE-01)`.
+  `feat(profile): visible sections and counts in the lobby (BG-PROF-01, UI-070, W-PROFILE-01)`
+  (item, finding ids, frame ids, as the owner prompt says). HTTP tests without a named file go
+  into `services/api/tests/profile_http.rs`.
 - "Contract placeholder" is what the contract stage (`feat/backend-gaps--contract`) returns before
   the logic exists. It must compile and keep every existing test green.
 
@@ -60,8 +65,8 @@ Profile **provides** to other crates (new public service methods, all in `servic
 Trace: UI-070, UI-019 · frames W-PROFILE-05, W-PROFILE-01, M-PROFILE-02, M-PROFILE-01 · commit type `feat`.
 
 1. **Frames / findings:** W-PROFILE-05, W-PROFILE-01, M-PROFILE-02, M-PROFILE-01 ("412 FILMS · 38
-   REVIEWS · 6 LISTS"); W-PROFILE-01 `.not-matched-diary-and-lists-hidden`, UI-070, open
-   question 32 (a hidden section is simply missing).
+   REVIEWS · 6 LISTS"); W-PROFILE-01 `.not-matched-diary-and-lists-hidden`, UI-070 (a
+   hidden section is simply missing).
 2. **Contract** (`LobbyDto`, new fields; new DTO):
 
    ```rust
@@ -94,7 +99,7 @@ Watchlist, Stats` (five calls; each is one query plus a match lookup for `matche
    owner gets all `true`. Staff get what any visitor gets (no bypass, FR-02.4). Counts come from
    one SQL statement and are `None` for a hidden section (never computed then):
    - `film_count` = `count(DISTINCT film_id)` of `profile.diary_entries` of the owner (the
-     Watched shelf's size; a film only rated is not counted, decision 18).
+     Watched shelf's size; a film only rated is not counted).
    - `review_count` = reviews of the owner's entries with `removed_at IS NULL`.
    - `list_count` = `profile.lists` of the owner with `removed_at IS NULL`.
      A deleted account is `NotFound` already (no user). A suspended or blocked owner is `NotFound`
@@ -164,7 +169,10 @@ Trace: UI-019 · frames W-PROFILE-05, W-PROFILE-01, W-DIARY-04, W-PROFILE-04 · 
 4. **Access:** unchanged per route (`Diary`, `Diary`, `Watchlist`, `Lists`).
 5. **Data:** four `count` queries in `store.rs` next to the page queries, same `WHERE`
    (`store::diary_count`, `shelves_count`, `watchlist_count`, `lists_count`). No migration.
-6. **Cross-crate:** none (the unreleased watchlist total uses BG-PROF-05's catalog call).
+6. **Cross-crate:** none (the unreleased watchlist total uses BG-PROF-05's catalog call and comes
+   with BG-PROF-05 on `--profile-release-dates`; on `--profile` the watchlist total is the plain
+   count). `ListView.films.total` (one list's films) stays `0`: `ListDto` has no total field, so
+   nothing reads it.
 7. **Tests:** in `diary.rs`, `shelves.rs`, `watchlist.rs`, `lists.rs`:
    `<section>_total_counts_every_page` (31 items → page 1 `total 31`, `has_more`),
    `diary_total_follows_the_month_filter`, `shelves_total_counts_a_rewatch_once`.
@@ -238,13 +246,15 @@ Trace: UI-161 · frames W-DIARY-04, M-DIARY-05 · commit type `feat`.
    `domain::WatchlistSort { Added, Release }` with `parse(Option<&str>)` like `ShelfSort`
    (anything else → `Validation("Sort the watchlist by `added`or`release`.")`, 422).
    Responses unchanged (200 `WatchlistPageDto` with `total`, 401, 404, 422).
+   Service (a named exception to the frozen signatures, owner prompt §4):
+   `ProfileService::visible_watchlist(viewer, username, sort: WatchlistSort, unreleased: bool, page)`.
 
 3. **Behaviour:**
    - `sort=added, unreleased=false`: today's SQL page.
    - Otherwise: read the film ids of the owner's watchlist in added order, at most
-     `MAX_PAGE × PAGE_SIZE` = 3000 (the most any page can show; `store::watchlist(db, owner, None, 0)`
-     with that limit), ask `catalog.release_dates` in chunks of 1000 ids (catalog's cap), then in memory: filter `date > catalog::today_in_istanbul()`
-     when `unreleased`; sort by `(date is None, date, Reverse(added order index))` for `release`;
+     `MAX_PAGE × PAGE_SIZE` = 3000 (the most any page can show; `store::watchlist(db, owner, Some(3000), 0)`), ask `catalog.release_dates` in chunks of 1000 ids (catalog's cap), then in memory: filter `date > catalog::today_in_istanbul()`
+     when `unreleased`; sort by `(date is None, date, added order index)` for `release` (index 0 = most recently
+     added, so equal dates keep "most recently added first");
      then `skip(offset).take(31)` and `split_page`. `total` = length after the filter
      (of those 3000 at most; documented on the field).
    - A film released today is not unreleased. A film without a date is never unreleased.
@@ -269,6 +279,10 @@ Trace: UI-173 · frames W-PROFILE-05, M-PROFILE-04 · commit type `feat`.
      trimming; `null` or blank removes it."
    - `AboutDto.display_name: Option<String>`; service `About.display_name: Option<String>`.
    - `PUT /api/profiles/me/about` stays `200 AboutDto` / 401 / 422 / 429.
+   - Service (a named exception to the frozen signatures, owner prompt §4):
+     `ProfileService::set_about(user, display_name: Option<&str>, bio: Option<&str>)`. Its callers
+     outside the crate change with it: `services/api/tests/adapters.rs:232`,
+     `services/api/tests/moderation_http.rs:429` and `:522` (pass `Some("Ada")`).
 3. **Behaviour:** `domain::about_texts(display_name: Option<&str>, bio: Option<&str>) ->
 Result<(Option<&str>, Option<&str>), AppError>`: trim; blank → `None`; limits as today. The
    filter screens only what is set (`name`, `bio` or `name\n\nbio`); nothing set → no screen call.
@@ -279,11 +293,19 @@ Result<(Option<&str>, Option<&str>), AppError>`: trim; blank → `None`; limits 
    `ALTER TABLE profile.about ALTER COLUMN display_name DROP NOT NULL;
 ALTER TABLE profile.about ADD CONSTRAINT about_not_empty CHECK (display_name IS NOT NULL OR bio IS NOT NULL);`
    (existing rows all have a name, so the constraint holds). `store::set_about` binds
-   `Option<&str>`; new `store::delete_about(db, user)`.
+   `Option<&str>`; new `store::delete_about(db, user)`. The readers of the column change too:
+   `store::about_of` returns `(Option<String>, Option<String>)` (a `String` cannot decode `NULL`),
+   `ProfileService::about` maps it without wrapping in `Some`, and `AboutSource::snapshot` passes
+   the `Option` to `about_snapshot`.
 6. **Cross-crate:** `TextScreen` port (existing).
 7. **Tests:** `domain.rs` unit `a_blank_display_name_is_none`; `about.rs`
    `a_bio_without_a_display_name_is_saved`, `clearing_both_removes_the_row`,
    `the_filter_screens_only_the_bio_when_no_name`; HTTP `about_accepts_a_null_display_name`.
+   Existing tests that expect a blank name to be refused change to the new rule (blank → no
+   name): `crates/profile/tests/about.rs` (the `""` and `"   "` cases of the refusal loop),
+   `crates/profile/src/domain.rs` (the `"   "` case of the `about_texts` unit test) and
+   `services/api/tests/profile_http.rs` (`{"display_name": "   "}`). Security: update SEC-PROF-07's
+   measure ("name 1–50 characters on one line, or none").
 8. **Contract placeholder:** accept `Option`, map `None` to the old validation error ("Write a
    display name." 422) until the logic lands.
 9. **Frontend use:** the editors no longer pre-fill or require a name.
@@ -444,7 +466,8 @@ max(added_at) AS last FROM profile.list_films GROUP BY list_id) f WHERE f.list_i
 6. **Cross-crate:** `VerificationService::is_verified` (existing).
 7. **Tests:** `lists.rs` `adding_or_moving_a_film_updates_the_list_time`,
    `list_names_its_owner_with_display_name_and_photo`; hiding test
-   `a_hidden_lists_owner_is_not_revealed` (private lists → `NotFound`, no owner data).
+   `a_hidden_lists_owner_is_not_revealed` (private lists → `NotFound`, no owner data); add it to
+   SEC-PROF-02's Test column (the owner's name and photo on a list follow the list's level).
 8. **Contract placeholder:** `owner` from `view.owner`/`username` with `display_name: None,
 photo_version: None, verified: false`; `updated_at: OffsetDateTime::UNIX_EPOCH`.
 9. **Frontend use:** list header with `UserLink` + tick + photo; "updated {date}"; Report/Block use
@@ -460,8 +483,8 @@ Trace: UI-075 · frames W-LISTS-04, M-LISTS-03 · commit type `feat`.
    Responses: 204; 401; 404 `not_found` (not the caller's list, or a film not in the catalogue);
    409 `conflict` (the list was removed); 422 `validation` (more than 500, or a film twice: "A list
    holds each film once, at most 500."); 429.
-3. **Behaviour:** `ProfileService::replace_list_films(user, list, &[FilmId])`: `check_write_limit`;
-   `domain::check_list_films(films)` (≤ `MAX_LIST_FILMS`, no duplicates); in one transaction:
+3. **Behaviour:** `ProfileService::replace_list_films(user, list, &[FilmId])` (the handler
+   already called `check_write_limit`; do not count again): `domain::check_list_films(films)` (≤ `MAX_LIST_FILMS`, no duplicates); in one transaction:
    `lock_user_lists`, `own_list_in`, `DELETE … WHERE list_id = $1 AND film_id <> ALL($2)`,
    `INSERT … SELECT … FROM UNNEST($2) WITH ORDINALITY ON CONFLICT (list_id, film_id) DO UPDATE SET
 position = EXCLUDED.position` (new rows keep `added_at = now()`), bump `updated_at`. A foreign key
@@ -602,7 +625,10 @@ Trace: none in the source row · frames M-DIARY-03, M-DIARY-02, W-DIARY-03 · co
    `Scope::Reviews` is also visible (as `visible_diary` does); card via `cards`.
 4. **Access:** `Scope::Diary` + `Scope::Reviews` for the review; blocks and suspension through the
    policy; hidden is `NotFound`.
-5. **Data:** `store::entry_by_id(db, id) -> Option<(UserId, EntryRow)>`. No migration.
+5. **Data:** `store::entry_by_id(db, id)` returns the owner and the entry columns as one flat row
+   (`(UserId, Uuid, FilmId, String, Option<i16>, bool, Option<Uuid>, Option<String>, Option<bool>)`
+   or a small `FromRow` struct; sqlx cannot decode a nested tuple such as `(UserId, EntryRow)`).
+   No migration.
 6. **Cross-crate:** `IdentityService::usernames`.
 7. **Tests:** `visiting.rs` `an_entry_of_a_private_diary_is_not_found`,
    `an_entry_hides_its_review_when_reviews_are_private`,
@@ -614,7 +640,7 @@ Trace: none in the source row · frames M-DIARY-03, M-DIARY-02, W-DIARY-03 · co
 
 Trace: UI-076 · frames W-STATS-01 · commit type `feat`.
 
-1. **Frames / findings:** W-STATS-01 (six posters), open question 33.
+1. **Frames / findings:** W-STATS-01 (six posters).
 2. **Contract:** `YearStatsDto` gains
 
    ```rust
@@ -628,10 +654,14 @@ Trace: UI-076 · frames W-STATS-01 · commit type `feat`.
 
 3. **Behaviour:** among films watched in the year that have a current rating: highest rating first,
    then the latest watch date in that year, then film id descending; at most
-   `domain::stats::TOP_RATED = 6`. Pure ranking `domain::stats::top_rated(&[(FilmId, i16, String)])`.
-   `store::year_films` adds `max(e.watched_on)::text` to its row.
-4. **Access:** `Scope::Stats` for the page (as today) **and** `visible_owners(Scope::Diary)` for
-   this field; otherwise `None` (owner always gets it).
+   `domain::stats::TOP_RATED = 6` (a new constant you add). Pure ranking
+   `domain::stats::top_rated(&[(FilmId, i16, String)])`. `store::year_films` adds
+   `max(e.watched_on)::text` to its row. The use case is the contract's own method
+   `ProfileService::visible_top_rated(viewer, username, year) -> Result<Option<Vec<TopRatedFilm>>, AppError>`,
+   which the stats handler calls after `visible_stats` (`http.rs` `stats`).
+4. **Access:** `visible_top_rated` repeats the page's check itself (`visible_owner(…, Scope::Stats)`,
+   `NotFound` when hidden) **and** asks `visible_owners(viewer, &[owner], Scope::Diary)` for this
+   field; otherwise `None` (owner always gets it).
 5. **Data:** no migration.
 6. **Cross-crate:** catalog cards as BG-PROF-04.
 7. **Tests:** `domain/stats.rs` unit `top_rated_orders_by_rating_then_latest_watch`; `stats.rs`
@@ -670,7 +700,12 @@ Trace: none in the source row · frames W-FILM-01, M-FILM-01, W-VERIFIED-04 · c
 2. **Contract:** `FilmReviewDto` gains `author_id: Uuid`, `display_name: Option<String>`,
    `verified: bool`.
 3. **Behaviour:** `FilmReview.author` already exists. Display names via `display_names(viewer,
-page authors)` (one query), ticks via `is_verified(page authors)` (one query).
+page authors)` (one query), ticks via `is_verified(page authors)` (one query), both in
+   `film_reviews`. The service struct `FilmReview` gains `display_name: Option<String>` and
+   `verified: bool` (a named exception, owner prompt §4: the placeholder sits in the synchronous
+   `From<FilmReviews>` of `http.rs`, which cannot call anything async). It needs the real
+   `display_names` (BG-PROF-19), so the `--profile` PR is a draft until `--profile-providers` is
+   merged into `feat/backend-gaps`.
 4. **Access:** only shown reviews are listed (existing `Scope::Reviews` + block filter); a hidden
    author never appears, so no id leaks.
 5. **Data:** none.
@@ -688,9 +723,12 @@ Trace: UI-093, UI-103 (through BG-SOC-02 and BG-SOC-07) · frames W-TWINS-01/02,
 Not routes; used by BG-SOC-02, BG-SOC-07 and chat's BG-CHAT-01. `display_names`, `photo_versions` and
 `ProfileCardLookup::cards` (staff.md BG-STAFF-02) share one internal helper (visible owners for the viewer,
 then one query on `profile.about` and `profile.photos`), so a name or photo is never visible through one
-door and hidden through another (decision 7). Security: new row SEC-PROF-13 "Display names, photo
-versions and profile cards for other areas follow `Scope::Profile` for the viewer; staff get no bypass;
-at most 200 users per call (100 for cards)".
+door and hidden through another (decision 7). The helper takes its bound as an argument:
+`domain::MAX_LOOKUP_USERS = 200` for `display_names` and `photo_versions`, and
+`domain::MAX_CARD_USERS = 100` for `cards` (a new constant you add; identity's `ProfileCards` doc
+says 100). Security: new row SEC-PROF-13 "Display names, photo versions and profile cards for other
+areas follow `Scope::Profile` for the viewer; staff get no bypass; at most 200 users per call (100
+for cards)"; name both constants in its measure.
 
 - `display_names(viewer: Option<&Actor>, users: &[UserId]) -> Result<HashMap<UserId, String>, AppError>`:
   `policy.visible_owners(viewer, users, Scope::Profile)`, then `SELECT user_id, display_name FROM
@@ -720,7 +758,8 @@ users per lookup")` (a caller bug, never a client input; rooms hold at most 100 
     `photo_versions_leave_out_blocked_users_in_both_directions`,
     `photo_versions_leave_out_a_suspended_owner`, `a_matches_only_photo_is_given_to_a_match`;
     `photo_versions_refuse_more_than_200_users`; `services/api/tests/adapters.rs`
-    `profile_chat_photos_forwards_photo_versions`.
+    `profile_chat_photos_forwards_photo_versions` (append the test and add `ProfileChatPhotos` to
+    the file's `use api::adapters::{…}` line).
   - **Contract placeholder:** `Ok(HashMap::new())`.
   - The same 200-user bound and de-duplication apply to `display_names` above.
 - `review_film(review: Uuid) -> Result<Option<FilmId>, AppError>`: the film of a review, removed
@@ -749,17 +788,25 @@ owner); `reviews.rs` `review_film_finds_a_removed_review`; `lists.rs`
 
 ## Order of work and estimate (coding agent)
 
-1. BG-PROF-04 first (needs catalog's `release_dates`; until it lands, stub it behind the service's
-   `cards`), then BG-PROF-05 (uses it). 3 h.
-2. BG-PROF-01, 02, 03 (lobby and totals). 3 h.
-3. BG-PROF-06 (migration), 07. 2 h.
-4. BG-PROF-08, 09 (film state). 2 h.
-5. BG-PROF-10, 11, 12 (lists; 10's migration). 3 h.
-6. BG-PROF-13, 15, 16, 17, 18, 19 (with `photo_versions`). 4 h.
-7. BG-PROF-14 (trash table, restore, purge job). 3 h.
+Three part branches (README "Order of work and pull requests"):
+
+1. `feat/backend-gaps--profile-providers`: BG-PROF-19 (with `photo_versions`), `ProfileCardLookup`
+   and `ReviewSource::context` (staff.md). 1.25 h + 3 h.
+2. `feat/backend-gaps--profile` (a draft until `--profile-providers` is merged into
+   `feat/backend-gaps`; BG-PROF-18 needs `display_names`):
+   1. BG-PROF-01, 02, 03 (lobby and totals). 3 h.
+   2. BG-PROF-06 (migration), 07. 2 h.
+   3. BG-PROF-08, 09 (film state). 2 h.
+   4. BG-PROF-10, 11, 12 (lists; 10's migration). 3 h.
+   5. BG-PROF-13, 15, 16, 17, 18. 2.75 h.
+   6. BG-PROF-14 (trash table, restore, purge job). 3 h.
+3. `feat/backend-gaps--profile-release-dates`: BG-PROF-04, then BG-PROF-05 (uses it). 3 h. Both
+   need catalog's BG-CAT-12 `release_dates`, which has no test double: the PR is a draft with these
+   tests red until BG-CAT-12 is merged into `feat/backend-gaps`; then merge it in, make them green
+   and mark the PR ready.
 
 Total about **20 h**, plus 3 h for the staff.md parts (`ProfileCardLookup`, `ReviewSource::context`):
 **23 h**. BG-PROF-19 must land before recommender's BG-SOC-02, notification's
 BG-SOC-07 subject adapter and chat's BG-CHAT-01 adapter. Update `crates/profile/CLAUDE.md` (routes, trash table, new public
 methods, `ProfileCardLookup`) and `docs/security.md` (SEC-PROF-12, SEC-PROF-13; updates of
-SEC-PROF-02, -05, -09, -11) in the same PR. BG-PROF-07's two texts go into `design/copy.md` in the same PR.
+SEC-PROF-02, -05, -07, -09, -11) in the PR of the items that touch them. BG-PROF-07's two texts go into `design/copy.md` in the same PR.

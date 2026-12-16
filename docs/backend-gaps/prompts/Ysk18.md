@@ -20,7 +20,11 @@ contract that is already in place, not to design anything.
    `CLAUDE.md`, `docs/architecture.md`, `crates/recommender/CLAUDE.md`, `crates/identity/CLAUDE.md` (the verification part), `services/api/CLAUDE.md` and `db/CLAUDE.md`.
 3. Find what the contract stage left for you: `git grep -n -i "contract placeholder" -- crates/recommender crates/identity/src/verification`.
    Every placeholder returns the value its spec item names under "Placeholder" or "Contract
-   placeholder"; you replace it with the behaviour under "Behaviour".
+   placeholder"; you replace it with the behaviour under "Behaviour". Two things the grep does not
+   find: BG-STAFF-02's `display_name: None, photo_version: None` in `Application::try_from`
+   (`crates/identity/src/verification/service.rs`; the stored `profile_cards` is not read yet) and
+   BG-SOC-06's `DESCRIPTION_CHARS = 20..=1000` in `verification/domain.rs` (with the existing unit
+   assertion that 1000 characters are valid).
 
 ## 1. Branches
 
@@ -50,10 +54,21 @@ never rebase a pushed branch and never force-push.
 9. [BG-SOC-10](../social.md#bg-soc-10--a-sent-request-leaves-sent-once-the-pair-has-matched-or-the-other-person-asked-back) (`docs/backend-gaps/social.md#bg-soc-10--a-sent-request-leaves-sent-once-the-pair-has-matched-or-the-other-person-asked-back`): `fix(recommender)`; no contract change, the query in `store::sent_requests` only.
 
 **Who waits for you:** recommender's BG-SOC-02 and notification's BG-SOC-09 wait for BG-SOC-01;
-notification's BG-SOC-05 handler pairs with your publish (whichever PR lands second adds
-`answering_a_request_drops_the_bell_count`). **You wait for:** profile's BG-PROF-19 (`display_names`)
-for BG-SOC-02, and profile's `ProfileCardLookup` for the HTTP test of BG-STAFF-02 (use a fake
-`ProfileCards` in crate tests).
+notification's BG-SOC-05 handler pairs with your publish: if notification's BG-SOC-05 handler is
+already on `feat/backend-gaps` when you open your `--recommender` PR, add
+`answering_a_request_drops_the_bell_count` in `services/api/tests/notification_http.rs`; otherwise
+say in the PR body that @tahacali adds it. **You wait for:** profile's BG-PROF-19 (`display_names`)
+for BG-SOC-02 (no fake is possible: `with_display_names` takes the concrete
+`profile::ProfileService`, so those tests and the `--recommender` PR wait for BG-PROF-19), your own
+`--verification` PR (BG-SOC-01's `account_types`) for BG-SOC-02's account types, and profile's
+`ProfileCardLookup` for the HTTP test of BG-STAFF-02 (use a fake `ProfileCards` in crate tests).
+
+**Where the recommender tests go:** every test that calls `twin_detail`, `match_requests` or
+`match_list` (BG-SOC-02, -03, -04, -10) goes into `services/api/tests/matches_http.rs` with the
+names the spec gives: those methods need `with_people` and a fitted engine, which only its `TestApp`
+has. Add no dev-dependency to the recommender crate. Extend `TestApp::new` there with
+`.with_display_names(state.profile.clone())` after `.with_people(..)`. Only the two decline-publish
+tests of BG-SOC-05 and the pure unit tests stay in the crate.
 
 ## 3. What is already in place (do not redo it)
 
@@ -87,26 +102,43 @@ For you in particular: `UserCard.display_name`/`account_type`, `TwinDetail.both_
 - **Migrations:** only your files from the README's table, with exactly those names; never edit a
   migration already on `develop` or `feat/backend-gaps`.
 - No frontend work (`apps/web`, `apps/mobile`, `tests/acceptance`): the rebuilt frontend wires the
-  new fields later. Exception: text an item says goes into `design/copy.md` in the same PR.
+  new fields later. Exception: text an item says goes into `design/copy.md` in the same PR, and the
+  `design/` page edits an item names (BG-SOC-06: `design/mobile/verified.dc.html` lines 24 and
+  218, 600 → 500).
 
 ## 5. How to work each item
 
 1. **Test first.** Write the item's tests from its "Tests" part (exact file and test names) and run
-   them: they must fail against the placeholder. Commit them alone as
+   them: the behaviour tests must fail against the placeholder. Tests the placeholder already
+   satisfies (hiding, `NotFound`, validation that is already real) go into the same `test(...)`
+   commit and are listed in the PR body as "green by placeholder"; only behaviour tests must be
+   red. Commit them alone as
    `test(<crate>): <what> (<item>, <finding ids>, <frames>)`, and keep the red output for the PR.
    Every rule that hides data (block, privacy, suspension, staff only) gets the named hiding test.
 2. **Then the code**, as small as the spec allows, in `domain.rs` (pure rules) / `store.rs` (SQL on
    your own schema only, bound parameters) / `service.rs` (use cases, access checks through
    `AccessPolicy`, hidden things are `NotFound`) / `http.rs`. Commit as
    `feat(<crate>): <what> (<item>, <finding ids>, <frames>)`. Use `fix(<crate>)` only for a real
-   defect: in this round only BG-CAT-10, BG-PROF-07, BG-SOC-05, BG-SOC-06, BG-CHAT-02, BG-CHAT-03,
-   BG-CHAT-14 and the block check of BG-CHAT-06 (its own commit); BG-CAT-11 is `docs(screenings)`.
+   defect: in this round only BG-CAT-10, BG-PROF-07, BG-SOC-05, BG-SOC-06, BG-SOC-10, BG-CHAT-02,
+   BG-CHAT-03, BG-CHAT-14 and the block check of BG-CHAT-06 (its own commit); BG-CAT-11 is
+   `docs(screenings)`.
    Conventional Commits, lower-case subject, the crate as scope (commitlint checks it).
 3. **Security rows.** For each row your item names in the README's "Security register": fill its
    Test column with the test names and set its status from `planned (backend gaps, …)` to `done`
    (the register's word for "in force") in the same PR; update the existing rows the item names
    too. A finding you do not fix goes in as an ignored test naming the rule or a `planned` row.
-4. **Docs.** Update your crate's `CLAUDE.md` with what the spec's "Docs in the same PR" names, and
+   For you: none of the 16 new rows is yours. Update SEC-REC-03 (BG-SOC-05 and the BG-SOC-10
+   tests), SEC-REC-04 (BG-SOC-04) and SEC-REC-06 (BG-SOC-03); append your BG-SOC-02 and BG-STAFF-02
+   hiding-test names (`a_private_profile_shows_no_display_name_on_cards`,
+   `a_private_applicants_display_name_is_null`) to SEC-PROF-13's Test column (append only; the row
+   is @cigdemahmet27's).
+4. **Docs.** In the same PRs: `crates/recommender/CLAUDE.md` (UserCard fields, `with_display_names`,
+   `pair_score`, the decline event; line 22 "nothing for a declined one"), the doc of
+   `RecommenderService::withdraw_request` ("a declined one publishes nothing"),
+   `docs/recommender-design-choices.md` (agreement within 1 star; percent on requests; opt-out
+   hides it), the `VerificationService` method list in `crates/identity/CLAUDE.md` (add
+   `account_types` and `pending_count`), rule V8 of
+   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md` (20–1000 → 20–500), and
    `design/copy.md` where an item says so. Add a `docs/dev-log/` entry if you hit a pitfall.
 
 ## 6. Checks before every PR (run them all; report failures as they are)
@@ -142,6 +174,9 @@ gh pr create --base feat/backend-gaps --head <part-branch> --title "<type>(<crat
   outside your crates for review.
 - Open it as a draft (`--draft`) while a test still waits for another owner's PR (section 2); mark it
   ready when that PR has landed and you merged `feat/backend-gaps` in.
+- The `--recommender` PR stays a draft until your `--verification` PR is merged into
+  `feat/backend-gaps` (BG-SOC-02 needs BG-SOC-01's `account_types`) and profile's BG-PROF-19 has
+  landed; then merge `feat/backend-gaps` into `--recommender` and mark it ready.
 - The PR **waits for review** (CODEOWNERS). Do not merge it yourself; it is merged with a merge
   commit, never squash or rebase.
 

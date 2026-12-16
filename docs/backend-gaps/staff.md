@@ -82,7 +82,8 @@ an avatar). **Findings:** none given. **Owners:** port @akifdundar; verification
 implementation @cigdemahmet27.
 
 **Port (identity, layer 1, asks profile, layer 2 → upward trait).** New file
-`crates/identity/src/profile_cards.rs`, re-exported from `lib.rs`:
+`crates/identity/src/profile_cards.rs`, re-exported from `lib.rs` (already complete from the contract
+stage: @akifdundar has nothing to build here, only to check it matches):
 
 ```rust
 /// A user's display name and photo version from their profile, for the staff tools (verification
@@ -118,7 +119,9 @@ holding only the pool and the policy, like `ReviewSource` (no service: reference
 LEFT JOIN profile.photos p …` (own schema only), `photo_version` computed with the lobby's
 `photo_version(&key)`; rows with neither value are left out. It shares one internal helper with
 `ProfileService::display_names` and `photo_versions` (profile.md BG-PROF-19), so the three answers can
-never disagree (decision 7).
+never disagree (decision 7). The helper takes its bound as an argument: `cards` passes the new
+`profile::domain::MAX_CARD_USERS = 100` (more distinct ids → `AppError::Internal`), the other two
+`MAX_LOOKUP_USERS = 200`.
 
 **Contract (verification).** `Application` (`crates/identity/src/verification/service.rs`) gets:
 
@@ -147,6 +150,8 @@ either way) gets `null` for both, exactly as on browsing routes; the photo route
 bound in `state.rs`.
 
 **Security register.** SEC-PROF-13 (profile's per-viewer lookups for other areas, see profile.md).
+@Ysk18 appends the verification side's hiding test (`a_private_applicants_display_name_is_null`)
+to its Test column; @cigdemahmet27 owns the row and sets it `done`.
 
 **Tests.** Profile `crates/profile/tests/profile_cards.rs`: `cards_have_display_name_and_photo_version`,
 `users_without_profile_are_left_out`, hiding tests `a_private_profile_gives_staff_no_card` (decision 7:
@@ -157,7 +162,9 @@ an Admin and a Moderator get nothing for a private profile) and `a_blocked_users
 `application_has_display_name` (real wiring); `a_private_applicants_display_name_is_null` (hiding test,
 real wiring); `my_status_has_no_display_name_field`.
 
-**Contract placeholder.** `display_name: None, photo_version: None`.
+**Contract placeholder.** `display_name: None, photo_version: None` (set in
+`Application::try_from`, `crates/identity/src/verification/service.rs`, with no "contract
+placeholder" marker; the stored `profile_cards` field is not read yet).
 
 **Frontend use.** W-ADMIN-08 rows and panel show the display name over `@username` and the photo.
 
@@ -264,7 +271,12 @@ impl IdentityService {
 ```
 
 One query over `identity.users` with a `LEFT JOIN LATERAL (SELECT count(*), bool_or(<active>) FROM
-identity.suspensions s WHERE s.user_id = u.id)`; `email_verified_at IS NOT NULL`.
+identity.suspensions s WHERE s.user_id = u.id)`; `email_verified_at IS NOT NULL`. `<active>` is
+`is_active`'s condition with the service clock's `now`. Order: role check (already in the contract),
+then de-duplicate `users` (a repeated id counts once), then more than 100 distinct ids is
+`AppError::Internal` (a caller bug, as in `ProfileCards`), then the query; an empty list answers an
+empty map without a query. It lands first and alone on `feat/backend-gaps--identity-providers`
+(moderation cannot fake a concrete method in its tests).
 
 **Moderation contract.** New DTO in `crates/moderation/src/domain.rs` and a field on the detail:
 
@@ -299,7 +311,9 @@ pub struct QueueItemDetail {
 **Behaviour.** In `queue_item`: when `author_id` is set, call `identity.staff_user_cards(actor, &[author])`,
 the profile cards (below) and `store::removals_about(conn, author, except_item)`:
 `SELECT count(*) FROM moderation.decisions d JOIN moderation.queue_items i ON i.id = d.item_id WHERE
-i.author_id = $1 AND d.action = 'remove' AND i.id <> $2` (index `queue_items_author`). A missing card
+i.author_id = $1 AND d.action = 'remove' AND ($2::uuid IS NULL OR i.id <> $2)` (index
+`queue_items_author`; `except_item: Option<Uuid>`, `None` from BG-STAFF-07 counts every removal — a
+plain `i.id <> $2` with `NULL` would count nothing). A missing card
 (account deleted between) → `author: None`. Do the identity and profile calls before acquiring the
 connection or after releasing it (no other-area call while holding a connection, the #174 rule).
 
@@ -322,12 +336,19 @@ BG-STAFF-07).
 **Data.** None.
 
 **Tests.** Identity `crates/identity/tests/staff_user_cards.rs` (new): `staff_user_cards_need_moderator` (User →
-Forbidden); `counts_lifted_and_ended_suspensions`; `suspended_now_flag`; `unverified_left_out`.
+Forbidden; green by placeholder); `counts_lifted_and_ended_suspensions`; `suspended_now_flag`;
+`unverified_left_out`; `repeated_ids_count_once`; `more_than_100_ids_is_internal`.
 Moderation `crates/moderation/tests/queue.rs`: `item_detail_has_author_card`;
 `removals_leave_out_the_item_itself`; `author_card_null_after_account_deletion`;
 `moderator_author_shows_role_moderator`; hiding test `a_private_authors_card_has_no_display_name`
 (decision 7, fake `ProfileCards` honouring the viewer, and the same through real wiring in
 `services/api/tests/moderation_context.rs`). HTTP: `item_detail_author_has_no_email`.
+
+**When to start (moderation).** `IdentityService::staff_user_cards` is a concrete method, not a port, so
+moderation's tests cannot fake it, and its contract placeholder returns an empty map. BG-STAFF-04 (and
+BG-STAFF-07) start, tests and code, only after the identity providers PR with the real
+`staff_user_cards` is merged into `feat/backend-gaps`. The profile cards are a port: the crate tests use
+a fake `ProfileCards`; only the real-wiring tests wait for profile's `ProfileCardLookup`.
 
 **Contract placeholder.** `author: None`.
 
@@ -504,7 +525,12 @@ impl ReviewSource {
   `source.context(target_id, PANEL_AROUND)` with `domain::PANEL_AROUND = 3`. `Ok(None)` → `context: None`
   (the panel still has the stored text). Errors fail the request. Authors' names: one
   `identity.usernames(&ids)` call; an id missing from the answer (account deleted between) gives
-  `author_name: None`. No other-area call while holding a connection (#174).
+  `author_name: None`. No other-area call while holding a connection (#174). Mapping of the port
+  types to the DTO: `ContextRoom` → `ContextRoomView` field by field; `ContextItem` →
+  `ContextMessage` (`author` → `author_id`, `created_at` → `sent_at`); `ContextReview` →
+  `ReviewContext` with `diary_entry_id = entry`, `film_id = film.0`, `release_year = film_year`,
+  `rating = half_stars.map(|h| f32::from(h) / 2.0)` (stars in half steps), and `watched_on` as
+  `YYYY-MM-DD` (`time::Date`'s ISO 8601 date).
 - Chat (`MessageSource::context`, `RoomSource::context`): as chat.md BG-CHAT-16 — the message's room;
   neighbours by `(created_at, id)` in the same room, deleted and removed ones included (deleted ones without
   text), cards with `text: None`, the target always included; `around` capped at 10; **a private
@@ -530,7 +556,8 @@ r.spoiler FROM profile.reviews r JOIN profile.diary_entries e ON e.id = r.entry_
   on the queue item read only; 3 before and 3 after in public and club rooms; the room and the reported
   message only in private conversations; no route or paging to read further". It names both sides (Where:
   `moderation::queue_item`, `chat::MessageSource::context`; Tests: moderation's and chat's). There is no
-  separate chat row.
+  separate chat row. The moderation owner fills in moderation's tests and sets it `done` only once chat's
+  BG-CHAT-16 tests have landed; until then it stays `planned`, as the PR says.
 
 **Data.** None (read-only queries on existing indexes; chat uses `messages_room_created_idx`).
 
@@ -539,6 +566,11 @@ r.spoiler FROM profile.reviews r JOIN profile.diary_entries e ON e.id = r.entry_
 - Chat: as listed in chat.md BG-CHAT-16 (including `a_conversation_context_has_no_neighbours`).
 - Profile `crates/profile/tests/sources.rs`: `review_context_has_film_rating_spoiler`,
   `review_context_for_a_removed_review`, `unknown_review_has_no_context`.
+- Moderation crate (`crates/moderation/tests/queue.rs`, with the `FakeSource` of
+  `crates/moderation/tests/common/mod.rs` answering `context`; needs no other owner, so it is written
+  first): `context_maps_the_fake_sources_window` (room, `around` in order, `target`, author names),
+  `context_maps_a_review_with_half_star_rating`, `closed_item_skips_the_context_call`,
+  `queue_rows_take_room_and_diary_entry_from_the_fake_source` (BG-STAFF-06).
 - Moderation (`services/api/tests/moderation_context.rs`, real wiring): `open_message_item_has_three_around`;
   `conversation_message_item_has_only_the_target` (hiding test at the HTTP level); `closed_item_has_no_context`;
   `queue_list_items_carry_no_messages`; `user_role_gets_403_before_anything`;
@@ -572,7 +604,10 @@ each `message`, `room` and `review` item of the page (≤ 50), call `source.cont
 only, "cheap enough for queue rows" per BG-CHAT-16; profile: the review facts), at most 8 at a time
 (`futures::stream::iter(..).buffer_unordered(8)`; add `futures.workspace = true` to
 `crates/moderation/Cargo.toml` in the contract stage), with no connection held; take `room` and
-`review.entry`. One `identity.usernames` call for the page's author ids. The client links a `public` room
+`review.entry`. One `identity.usernames` call for the page's author ids. A `context` call that fails
+fails the request, as in BG-STAFF-05 (no silent `null`; `Ok(None)` is the "gone" answer). In
+`content_history` every item has the same target, so ask its source once and use the answer for all
+rows. The client links a `public` room
 directly; private rooms and conversations open the panel instead (staff cannot browse them). The diary link
 follows browsing rules (a private diary shows "not found" to staff browsing; intended, FR-02.4).
 
@@ -606,14 +641,30 @@ pub user: ModeratedUser,
 **Behaviour.** `user_history` replaces its `identity.usernames` existence check with
 `identity.staff_user_cards(actor, &[user])` (missing → `NotFound`, as now), the profile card and
 `store::removals_about(conn, user, None)`. Same struct as BG-STAFF-04, so the header and the panel agree.
+Intended change: `staff_user_cards` leaves out unverified accounts (`usernames` did not), so an existing
+but unverified account now answers `NotFound` too; it cannot have content to decide on. Starts only after
+identity's real `staff_user_cards` is merged into `feat/backend-gaps` (see BG-STAFF-04, "When to start"):
+against the placeholder's empty map every history would be `NotFound`.
 
 **Tests.** `crates/moderation/tests/history.rs`: `history_page_names_the_user_with_no_decisions`;
-`history_user_counts_all_removals`; `unknown_user_is_not_found` (exists, keep).
+`history_user_counts_all_removals`; `an_unknown_user_has_no_history` (exists, keep).
 
 **Contract placeholder.** A `ModeratedUser` with the requested id, empty `username`, `role: User`,
 `joined_at: OffsetDateTime::UNIX_EPOCH`, zero counts (compiles; replaced by the logic).
 
 **Frontend use.** W-MOD-04 header for Moderators (no more `/api/admin/users/{id}` detour for Admins).
+
+---
+
+## Docs in the same PR (moderation)
+
+- `crates/moderation/CLAUDE.md`: the queue filters (`source`, `report_reason`, `filter_reason`) and
+  `QueuePage.total`; `ModeratedUser` (from `IdentityService::staff_user_cards`, `ProfileCards` bound
+  with `with_profile_cards`, no staff bypass); `ContentSource::context` with its default, the port
+  types and `domain::PANEL_AROUND = 3` (open items only, private conversations: target only); the
+  queue-row links and the `futures` use (remove `use futures as _;` from `crates/moderation/src/lib.rs`).
+- `docs/security.md`: SEC-MOD-08 (Test column; `done` only after chat's BG-CHAT-16 tests) and
+  SEC-MOD-09 (Test column, `done`).
 
 ---
 
@@ -624,8 +675,9 @@ pub user: ModeratedUser,
    adapter mapping (1.5 h).
 3. @tahacali: `MessageSource::context`, `RoomSource::context` — chat.md BG-CHAT-16 (2.5 h, counted there).
 4. @Ysk18: BG-STAFF-01 (1 h), BG-STAFF-02 verification side (1.5 h).
-5. @itu-itis23-ciftcia22: BG-STAFF-03 (3 h) first (independent); BG-STAFF-04 and BG-STAFF-07 (2.5 h);
-   BG-STAFF-05 mapping and tests (2.5 h); BG-STAFF-06 (2 h). The trait method, the port types and the DTOs
+5. @itu-itis23-ciftcia22: BG-STAFF-03 (3 h) first (independent); BG-STAFF-04 and BG-STAFF-07 (2.5 h,
+   only after step 1's real `staff_user_cards` is merged into `feat/backend-gaps`);
+   BG-STAFF-05 mapping and its fake-source crate tests (2.5 h); BG-STAFF-06 (2 h). The trait method, the port types and the DTOs
    come from the contract stage.
 
 The contract stage adds the trait method with its default, so 2–3 and 5 can run in parallel; the moderation

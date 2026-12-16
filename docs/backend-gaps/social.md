@@ -94,9 +94,13 @@ commit type `feat`.
    `RecommenderService::with_display_names(self, profile: profile::ProfileService) -> Self`
    (stored as `Option<ProfileService>` in `People`); without it `display_name` is `None`.
 
-3. **Behaviour:** `user_cards(people, actor, ids)` adds one `profile.display_names(Some(actor), ids)`
-   call and one `verification.account_types(ids)` call (both batch, bounded by the list sizes 20 /
-   100 / 200). `verified` stays and equals `account_type.is_some()`.
+3. **Behaviour:** the private `user_cards(people, ids)` (`match_views.rs`) gains an
+   `actor: &Actor` parameter (`user_cards(people, actor, ids)`; update its three callers:
+   `twin_list`, `twin_detail`, `entries`). It adds one `profile.display_names(Some(actor), ids)`
+   call and replaces the `verification.is_verified(ids)` call with one
+   `verification.account_types(ids)` call (both batch, bounded by the list sizes 20 / 100 / 200).
+   `verified` stays and is derived from that one answer (`verified = account_type.is_some()`), so
+   the tick and the type can never disagree.
 4. **Access:** the display name follows the owner's `Scope::Profile` level for the actor (inside
    `display_names`); blocked/suspended users are already left out of these lists.
 5. **Data:** none.
@@ -104,11 +108,18 @@ commit type `feat`.
    (BG-SOC-01). Wiring in `services/api/src/state.rs`: `.with_display_names(profile.clone())` after
    `.with_people(...)` (profile is built before recommender; profile holds no recommender, so no
    cycle; `services/api/tests/state_drop.rs` must stay green).
-7. **Tests:** `crates/recommender/tests/matches.rs`
-   `cards_carry_the_display_name_and_account_type`,
+7. **Tests:** all in `services/api/tests/matches_http.rs` (the match views need `with_people`, a
+   fitted engine and a real `ProfileService`, which only its `TestApp` over `AppState` has; no new
+   dev-dependency for the recommender crate): `cards_carry_the_display_name_and_account_type`,
    `a_private_profile_shows_no_display_name_on_cards` (hiding test: profile level `private` →
-   `None` for the actor, username still shown), `a_matches_only_profile_shows_its_name_to_a_match`.
-   HTTP `services/api/tests/matches_http.rs` `twin_list_cards_have_display_names`.
+   `None` for the actor, username still shown), `a_matches_only_profile_shows_its_name_to_a_match`
+   (`matches_only` works there because `AppState` binds identity's `RelationshipLookup` to
+   recommender), `twin_list_cards_have_display_names`. Extend `TestApp::new` with
+   `.with_display_names(state.profile.clone())` after `.with_people(..)`: it builds its own
+   `RecommenderService` and without that every `display_name` stays `None`. There is no fake:
+   `with_display_names` takes the concrete `profile::ProfileService`, so the display-name tests
+   stay red, and the PR a draft, until profile's BG-PROF-19 `display_names` lands. Add the hiding
+   tests' names to SEC-PROF-13's Test column (append only).
 8. **Contract placeholder:** `display_name: None, account_type: None`.
 9. **Frontend use:** twin, request and match rows show the display name with "@username" under it,
    and the tick tooltip names the type.
@@ -136,7 +147,8 @@ Trace: UI-093 · frames W-TWINS-01, M-TWINS-01, W-TWINS-02 `.detail-phone-web` �
    exists only for a user on the actor's twin list (existing `NotFound`).
 5. **Data:** none.
 6. **Cross-crate:** `RatingsSource::ratings_of` (existing).
-7. **Tests:** domain unit `agreement_counts_films_within_one_star`; `tests/matches.rs`
+7. **Tests:** domain unit `agreement_counts_films_within_one_star`;
+   `services/api/tests/matches_http.rs` (it has the fitted engine and `with_people`)
    `twin_detail_counts_films_rated_by_both`, hiding test
    `twin_detail_hides_the_counts_when_the_diary_is_hidden` (add it to SEC-REC-06).
 8. **Contract placeholder:** both `None`.
@@ -155,7 +167,10 @@ twins"). pub match_percent: Option<u8>`.
    both listed, `dot(row a, row b).clamp(-1, 1) × confidence(count a, count b)`, `None` below
    `MIN_TWIN_SCORE` (the same formula and rule as `scan`, so a twin's percent is identical on the
    twin list and on the request). Service `pair_scores(actor, others) -> HashMap<UserId, f32>`
-   reads the engine once under the read lock (never across an `.await`); no model → all `None`.
+   first calls `self.ensure_engine().await?` (as `twins()` does; `match_requests` and
+   `match_list` do not load the model today, so after a restart the percent would stay `null`
+   until someone opens a twin list), then reads the engine once under the read lock (never across
+   an `.await`); no model → all `None`.
    Users in `policy.twin_opt_outs()` get `None` (their ratings are not used for others, FR-02.12;
    one-way: the actor's own opt-out does not hide the percent from them). Then `match_percent(score)`.
 4. **Access:** the entries are already filtered by `visible_users(.., Listing::Existing)`; the
@@ -164,7 +179,7 @@ twins"). pub match_percent: Option<u8>`.
 6. **Cross-crate:** `AccessPolicy::twin_opt_outs` (existing).
 7. **Tests:** `twin_index.rs` unit `pair_score_is_symmetric_and_equals_the_list_score`,
    `pair_score_is_none_for_unlisted_users`; security: add the opt-out hiding test to SEC-REC-04;
-   `tests/matches.rs`
+   `services/api/tests/matches_http.rs` (it has the fitted engine and `with_people`)
    `requests_and_matches_carry_the_pair_percent`, hiding test
    `an_opted_out_user_has_no_percent_on_requests` (FR-02.12).
 8. **Contract placeholder:** `match_percent: None`.
@@ -214,13 +229,20 @@ recipient_id = $1 AND kind = 'match_requested' AND actor_id = $2 AND read_at IS 
 id`. No migration.
    Kernel: update the doc of `MatchRequestWithdrawn` ("A declined request publishes nothing" becomes "A
    declined request publishes `MatchRequestDeclined`, which only the target's notification handles").
-   Security: update SEC-REC-03 (the decline event is in-process and touches only the target's own notice).
-7. **Tests:** `crates/recommender/tests/matches.rs` `declining_publishes_match_request_declined`,
+   Security: update SEC-REC-03 (the decline event is in-process and touches only the target's own notice);
+   the row is @Ysk18's (recommender PR).
+   Docs: the doc of `RecommenderService::withdraw_request` (`recommender/src/service/matches.rs`,
+   "a declined one publishes nothing, as the decline itself did not") and `crates/recommender/CLAUDE.md`
+   ("nothing for a declined one") now say that a decline publishes `MatchRequestDeclined`.
+7. **Tests:** `crates/recommender/tests/matches.rs` (they need no `with_people`, so they stay in
+   the crate) `declining_publishes_match_request_declined`,
    `declining_nothing_publishes_nothing`; `crates/notification/tests/notifications.rs`
    `approving_marks_the_request_notice_read`, `declining_marks_the_request_notice_read`,
    `the_requester_gets_nothing_on_a_decline` (no notice, no frame for the requester),
    `handling_the_decline_twice_is_harmless`; `services/api/tests/notification_http.rs`
-   `answering_a_request_drops_the_bell_count`.
+   `answering_a_request_drops_the_bell_count`: if notification's BG-SOC-05 handler is already on
+   `feat/backend-gaps` when the recommender PR is opened, that PR adds it; otherwise the recommender
+   PR body says that @tahacali adds it in the notification PR.
 8. **Contract placeholder:** add the variant only (nobody publishes it yet).
 9. **Frontend use:** the clients stop marking the notice read themselves after answering.
 
@@ -236,15 +258,22 @@ and the app frame disagree: 1000 / 500 / 600).
 3. **Contract:** no shape change; `ApplicationForm.description` doc "20–500 characters".
    `DESCRIPTION_CHARS = 20..=500` in `verification/domain.rs`; the 422 text stays
    "description must be 20–500 characters" (from the constant).
-4. **Behaviour:** applies to new applications and to re-applications. Stored older applications
-   longer than 500 stay as they are (the database `CHECK (… BETWEEN 20 AND 1000)` is not changed,
-   no migration); a re-application with a kept longer text is refused until shortened.
+4. **Behaviour:** applies to every application sent from now on (`apply` always takes a new form).
+   Stored older applications longer than 500 stay as they are (the database
+   `CHECK (… BETWEEN 20 AND 1000)` is not changed, no migration); an applicant who sends an old
+   text over 500 characters again gets `422`.
 5. **Access / data:** unchanged; no migration.
 6. **Cross-crate:** none.
 7. **Tests:** `verification/domain.rs` unit
-   `the_description_length_is_counted_in_characters_after_trimming` now accepts 500 "ç" and refuses
-   501; `crates/identity/tests/verification.rs` `a_501_character_description_is_refused`.
-8. **Contract placeholder:** none (doc text only).
+   `the_description_length_is_counted_in_characters_after_trimming`: change its existing assertion
+   that `"ç".repeat(1000)` is valid to 500 and add a refusal of 501;
+   `crates/identity/tests/verification.rs` `a_501_character_description_is_refused`.
+8. **Contract placeholder:** none (doc text only). `DESCRIPTION_CHARS` is still `20..=1000` on the
+   contract branch and carries no "contract placeholder" marker.
+   Docs: rule V8 in `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md` (line
+   40, "description 20–1000 characters") becomes 20–500. The design note on line 24 of
+   `design/mobile/verified.dc.html` ("limited to 600 characters") and the counter on line 218
+   (`/ 600`) become 500.
 9. **Frontend use:** both counters show `/500`.
 
 ## BG-SOC-07 · Notification texts that name their subject, with the key part marked
@@ -331,42 +360,55 @@ db.clone()), profile.clone(), catalog.clone())))`; then `chat.with_notifications
      phrase; the fallback is used when the phrase is `None`, i.e. old rows and failed lookups;
      texts follow `design/copy.md` NOTIFICATIONS):
 
-     | Kind                                   | Asks                                       | Stored phrase       | Parts                                                                                         | Fallback (today's text, key part strong)               |
-     | -------------------------------------- | ------------------------------------------ | ------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-     | `match_requested`                      | –                                          | –                   | `Match request from ` **`{actor}`**                                                           | same                                                   |
-     | `match_approved`                       | –                                          | –                   | **`{actor}`** ` accepted your match request`                                                  | same                                                   |
-     | `direct_message`                       | –                                          | –                   | **`{n} new messages`** / **`New message`** ` from {actor}`                                    | same                                                   |
-     | `room_moderator`                       | `Room(room)`                               | room name           | **`You're now a room moderator`** ` in {room}`                                                | **`You're now a room moderator`** ` in a room`         |
-     | `room_owner` (new, chat.md BG-CHAT-13) | `Room(room)`                               | room name           | **`You're now the owner`** ` of {room}`                                                       | **`You're now the owner`** ` of a room`                |
-     | `removed_from_room`                    | `Room(room)`                               | room name           | **`You were removed`** ` from {room}`                                                         | **`You were removed`** ` from a room`                  |
-     | `spoiler_marked`                       | `Room(room)`                               | room name           | **`A room moderator marked your message as a spoiler`** ` in {room}`                          | without ` in {room}`                                   |
-     | `night_created`                        | `MovieNight`                               | room name           | **`New Movie Night`** ` in {room}`                                                            | **`New Movie Night`** ` in your room`                  |
-     | `vote_reminder`                        | `MovieNight`                               | night label¹        | **`Voting closes in 1 hour`** `: {night}`                                                     | **`Voting closes in 1 hour`**                          |
-     | `night_decided`                        | `MovieNight`                               | winner title        | **`{film}`** ` won the vote`                                                                  | **`The film for the Movie Night was chosen`**          |
-     | `night_pick_needed`                    | `MovieNight`                               | night label¹        | **`Pick the film`** ` for {night}`                                                            | **`Pick the film`** ` for your Movie Night`            |
-     | `night_live`                           | `MovieNight`                               | winner title        | **`Starting now:`** ` {film}`                                                                 | **`The Movie Night is starting`**                      |
-     | `night_changed`                        | `MovieNight`                               | night label¹        | **`Time changed:`** ` {night}`                                                                | **`A Movie Night you joined was changed`**             |
-     | `night_cancelled`                      | `MovieNight`                               | night label¹        | **`Cancelled:`** ` {night}`                                                                   | **`A Movie Night you joined was cancelled`**           |
-     | `event_reminder`                       | `FilmEvent`                                | `{film} at {venue}` | **`Tomorrow:`** ` {film} at {venue}`                                                          | **`A Film Event you are going to starts in 24 hours`** |
-     | `event_changed`                        | `FilmEvent`                                | `{film} at {venue}` | **`Changed:`** ` {event}`                                                                     | **`A Film Event you are going to was changed`**        |
-     | `event_cancelled`                      | `FilmEvent`                                | `{film} at {venue}` | **`Cancelled:`** ` {event}`                                                                   | **`A Film Event you are going to was cancelled`**      |
-     | `release_reminder`                     | – (title from `ReleaseWatchers`, as today) | film title          | **`Today in cinemas:`** ` {film}`                                                             | **`A film on your watchlist is in cinemas today`**     |
-     | `content_removed`                      | by content kind²                           | see ²               | **`Your {what} was removed`** ` because it broke the community rules.` + ` {reason}`          | same with `{what}` as today                            |
-     | `verification_approved`                | –                                          | –                   | **`Your application was approved`**                                                           | same                                                   |
-     | `verification_rejected` / `_revoked`   | –                                          | –                   | **`Your application was not approved`** / **`Your blue tick was removed`**, then `. {reason}` | same                                                   |
-     | `report_reviewed`                      | –                                          | –                   | **`Your report was reviewed.`** ` Thanks for helping keep Solaris kind.`                      | same                                                   |
+     | Kind                                   | Asks                                       | Stored phrase                                   | Parts                                                                                         | Fallback (key part strong)                             |
+     | -------------------------------------- | ------------------------------------------ | ----------------------------------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
+     | `match_requested`                      | –                                          | –                                               | `Match request from ` **`{actor}`**                                                           | same                                                   |
+     | `match_approved`                       | –                                          | –                                               | **`{actor}`** ` accepted your match request`                                                  | same                                                   |
+     | `direct_message`                       | –                                          | –                                               | **`{n} new messages`** / **`New message`** ` from {actor}`                                    | same                                                   |
+     | `room_moderator`                       | `Room(room)`                               | room name                                       | **`You're now a room moderator`** ` in {room}`                                                | **`You're now a room moderator`** ` in a room`         |
+     | `room_owner` (new, chat.md BG-CHAT-13) | `Room(room)`                               | room name                                       | **`You're now the owner`** ` of {room}`                                                       | **`You're now the owner`** ` of a room`                |
+     | `removed_from_room`                    | `Room(room)`                               | room name                                       | **`You were removed`** ` from {room}`                                                         | **`You were removed`** ` from a room`                  |
+     | `spoiler_marked`                       | `Room(room)`                               | room name                                       | **`A room moderator marked your message as a spoiler`** ` in {room}`                          | without ` in {room}`                                   |
+     | `night_created`                        | `MovieNight`                               | room name                                       | **`New Movie Night`** ` in {room}`                                                            | **`New Movie Night`** ` in your room`                  |
+     | `vote_reminder`                        | `MovieNight`                               | night label¹                                    | **`Voting closes in 1 hour`** `: {night}`                                                     | **`Voting closes in 1 hour`**                          |
+     | `night_decided`                        | `MovieNight`                               | winner title                                    | **`{film}`** ` won the vote`                                                                  | **`The film for the Movie Night was chosen`**          |
+     | `night_pick_needed`                    | `MovieNight`                               | night label¹                                    | **`Pick the film`** ` for {night}`                                                            | **`Pick the film`** ` for your Movie Night`            |
+     | `night_live`                           | `MovieNight`                               | winner title                                    | **`Starting now:`** ` {film}`                                                                 | **`The Movie Night is starting`**                      |
+     | `night_changed`                        | `MovieNight`                               | night label¹                                    | **`Time changed:`** ` {night}`                                                                | **`A Movie Night you joined was changed`**             |
+     | `night_cancelled`                      | `MovieNight`                               | night label¹                                    | **`Cancelled:`** ` {night}`                                                                   | **`A Movie Night you joined was cancelled`**           |
+     | `event_reminder`                       | `FilmEvent`                                | `{film} at {venue}`                             | **`Tomorrow:`** ` {film} at {venue}`                                                          | **`A Film Event you are going to starts in 24 hours`** |
+     | `event_changed`                        | `FilmEvent`                                | `{film} at {venue}`                             | **`Changed:`** ` {event}`                                                                     | **`A Film Event you are going to was changed`**        |
+     | `event_cancelled`                      | `FilmEvent`                                | `{film} at {venue}`                             | **`Cancelled:`** ` {event}`                                                                   | **`A Film Event you are going to was cancelled`**      |
+     | `release_reminder`                     | – (title from `ReleaseWatchers`, as today) | – (title in `detail`, as today; `subject` NULL) | **`Today in cinemas:`** ` {film}`                                                             | **`A film on your watchlist is in cinemas today`**     |
+     | `content_removed`                      | by content kind²                           | see ²                                           | **`Your {what} was removed`** ` because it broke the community rules.` + ` {reason}`          | same with `{what}` as today                            |
+     | `verification_approved`                | –                                          | –                                               | **`Your application was approved`**                                                           | same                                                   |
+     | `verification_rejected` / `_revoked`   | –                                          | –                                               | **`Your application was not approved`** / **`Your blue tick was removed`**, then `. {reason}` | same                                                   |
+     | `report_reviewed`                      | –                                          | –                                               | **`Your report was reviewed.`** ` Thanks for helping keep Solaris kind.`                      | same                                                   |
 
      ¹ Night label: the night's title when it has one, else `Movie Night in {room}`, else
      `your Movie Night` (a private conversation without a room name).
-     ² `review` → `Review(id)`, `{what}` = `review of {film}`; `list` → `List(id)`, `{what}` =
-     `list {title}`; `room` → `Room(id)`, `{what}` = `room {name}`; `movie_night` → night label;
-     `film_event` → `Film Event {film} at {venue}`; `message`, `user` → no lookup (`message`,
-     `profile`, as today).
+     ² `subject` stores the name only, and `{what}` is composed when the text is rendered:
+     `review` → `Review(id)`, stores the film title, `{what}` = `review of {film}`; `list` →
+     `List(id)`, stores the list title, `{what}` = `list {title}`; `room` → `Room(id)`, stores the
+     room name, `{what}` = `room {name}`; `movie_night` → `MovieNight(id)` and `film_event` →
+     `FilmEvent(id)`, store the room name, `{what}` = `Movie Night in {room}` / `Film Event in
+{room}`; `message`, `user` → no lookup (`message`, `profile`, as today: `SubjectOf` has no
+     message variant, and adding one would change the contract). Without a stored name, `{what}` is
+     today's word (`review`, `list`, `room`, `movie night`, `film event`).
+
+     The table's texts win where they differ from today's code (they follow `design/copy.md`
+     NOTIFICATIONS, lines 215-217): `room_moderator` ("You are now a moderator of a room"),
+     `night_created` ("A new Movie Night was planned in your room") and `vote_reminder` ("Voting for
+     the Movie Night closes in an hour") change even in their fallbacks. Update the assertions of the
+     old texts (`crates/notification/tests/notifications.rs`, today lines 112 and 169) in the
+     `test(notification)` commit, and the old wording in `db/seed/README.md` and in the comments of
+     the acceptance page classes (`NotificationDropdown.java`, `NotificationsPage.java`,
+     `notifications.feature`'s description) in the same PR.
 
    - The actor name stays the **username** (copy.md `{name}`; the text is still written when read
      from the current username). Display names are not used in notifications this round.
    - Phrases are cut to 300 characters (`domain::subject` helper, like `detail`).
-   - Pure `domain::parts(kind, actor, count, target_kind, detail, subject) -> Vec<Part>`;
+   - Pure `domain::parts(kind, actor, count, target_kind, detail, subject) -> Vec<NotificationTextPart>`;
      `domain::text` becomes the join of `parts` (keep its signature plus `subject` so existing
      callers change in one place).
 4. **Access:** the recipient of a room, night or event notice is a member or participant when the
@@ -388,7 +430,13 @@ db.clone()), profile.clone(), catalog.clone())))`; then `chat.with_notifications
    ```
 
    No backfill: older rows keep `NULL` and read with the fallback texts (and `film` from the
-   `target_id` of `release_reminder`, as today). `NewRow` and `Row` gain the three fields. Update
+   `target_id` of `release_reminder`, as today). `NewRow` and `Row` gain the three fields.
+   The film key: `notify` today treats every foreign-key violation as "the recipient or the actor is
+   gone" and drops the notice silently. It must tell the film key apart by its constraint name
+   (`notifications_film_id_fkey`) from the user keys: a missing film is an
+   `AppError::Internal` (logged), not a silent drop. Tests that store a notice with a film insert
+   the film first through a new helper in `crates/notification/tests/common` (for example
+   `film(db, id, title)`, like `crates/chat/tests/common::film`). Update
    `crates/notification/CLAUDE.md` ("nothing but ids and the removal reason is stored" becomes
    "ids, the removal reason and a snapshot of the subject's name and poster") and the design doc
    `docs/superpowers/specs/2026-11-28-notification-backend-design.md` (B3).
@@ -417,9 +465,9 @@ Trace: UI-103, UI-099 · frames W-NOTIF-02, M-NOTIF-01 `.every-row-type` · comm
 
 1. **Owner:** @tahacali.
 2. **Contract:** `NotificationView`:
-   - `film: Option<i64>` (kept, still omitted when absent): now the film the notice names, for
-     `release_reminder`, `night_decided`, `night_live`, `event_*` and `content_removed` of a review
-     (from the new `film_id` column; for old `release_reminder` rows, from `target_id` as today).
+   - `film: Option<i64>` (kept, still omitted when absent): now the film the notice names: the
+     new `film_id` column whenever it is set (release reminders, nights with a winner, events, a
+     removed review; see Behaviour), and for old `release_reminder` rows `target_id` as today.
      The link stays `target_kind`/`target_id`; `film` is for the poster (and the film link of a
      release reminder, as today).
    - new `/// TMDB image path of `film`'s poster; `null` without a film or a poster.
@@ -428,7 +476,8 @@ pub poster_path: Option<String>`.
    `night_created`, `vote_reminder`, `night_pick_needed`, `night_changed`, `night_cancelled` carry
    the winner when one is already chosen, else no film. Release reminders: `ReleasedFilm` gains
    `pub poster_path: Option<String>` (filled by `WatchlistReleaseWatchers` from the summary it
-   already reads); `film_id` and `poster_path` are stored with the reminder.
+   already reads); `film_id` and `poster_path` are stored with the reminder. The reminder's title
+   stays in `detail` as today (`subject` stays `NULL` for `release_reminder`).
 4. **Access:** public catalogue data.
 5. **Data:** the columns of BG-SOC-07's migration.
 6. **Cross-crate:** `CatalogService::summaries` through the adapters.
@@ -447,7 +496,9 @@ commit type `feat`.
 2. **Contract:** `NotificationUser` gains `/// `null`unless`verified`. pub account_type:
 Option<identity::AccountType>`.
 3. **Behaviour:** `views` replaces `verification.is_verified(&actors)` with
-   `verification.account_types(&actors)`; `verified = account_type.is_some()`.
+   `verification.account_types(&actors)`; `verified = account_type.is_some()`. Only after
+   BG-SOC-01 is on `feat/backend-gaps`: until then `account_types` answers an empty map, so the
+   swap would turn every tick off. Never commit it before; it is @tahacali's last item.
 4. **Access:** public like the tick.
 5. **Data:** none.
 6. **Cross-crate:** `VerificationService::account_types` (BG-SOC-01).
@@ -475,13 +526,16 @@ under both Received and Sent, and "Request sent" stays after the pair has matche
 5. **SQL:** two `NOT EXISTS` clauses in the existing query, bound parameters only; the pair lookup
    in `matches` uses `LEAST`/`GREATEST` because the table stores the smaller id first.
 6. **Access / data:** unchanged; no migration.
-7. **Tests** (`crates/recommender/tests/matches.rs`):
+7. **Tests** (`services/api/tests/matches_http.rs`: `match_requests` needs `with_people`, which
+   only its `TestApp` has; the requests tab is `GET /api/matches/requests`):
    - `a_sent_request_leaves_sent_once_the_pair_matches`: ada → deniz, deniz declines, deniz → ada,
-     ada accepts; `match_requests(ada).sent` is empty.
+     ada accepts; ada's `sent` is empty.
    - `a_sent_request_leaves_sent_while_the_other_person_asks_back`: ada → deniz, deniz declines,
-     deniz → ada; `match_requests(ada).sent` is empty and `received` holds deniz.
-   - The existing `a_declined_request_gives_no_match_and_cannot_be_sent_again` still passes (a
-     declined request with no reverse request stays under Sent).
+     deniz → ada; ada's `sent` is empty and `received` holds deniz.
+   - The existing `a_declined_request_gives_no_match_and_cannot_be_sent_again`
+     (`crates/recommender/tests/matches.rs`) and `a_declined_request_still_shows_as_sent`
+     (`matches_http.rs`) still pass (a declined request with no reverse request stays under Sent).
+   - Security: add the two new test names to SEC-REC-03's Test column.
 8. **Contract placeholder:** none.
 9. **Frontend use:** none; both clients already filter, this makes the API agree with them.
 
@@ -512,13 +566,20 @@ under both Received and Sent, and "Request sent" stays after the pair has matche
 2. @Ysk18: BG-SOC-01 (1 h) → BG-SOC-02 (2 h; needs profile's BG-PROF-19 `display_names`) →
    BG-SOC-03 (1.5 h) → BG-SOC-04 (2 h) → BG-SOC-05 recommender side (0.5 h) → BG-SOC-06 (0.5 h,
    with the design redraw) → BG-SOC-10 (0.5 h). About **8 h**.
-3. @tahacali: BG-SOC-05 handler (1.5 h) → BG-SOC-09 (0.5 h, needs BG-SOC-01) → BG-SOC-07 parts and
-   fallback texts first (2.5 h, no port needed), then the port, migration and snapshot (2.5 h) and
-   the adapter once profile's `review_film`/`list_title` are real (chat's `RoomNames` and screenings'
-   `ScreeningSubjects` are real from the contract stage) (1.5 h) → BG-SOC-08 (1 h). About **9.5 h**.
+3. @tahacali (on `feat/backend-gaps--notification`, after the small `--notification-read` PR of
+   chat.md BG-CHAT-14): BG-SOC-05 handler (1.5 h) → BG-SOC-07 parts and fallback texts first (2.5 h,
+   no port needed), then the port, migration and snapshot (2.5 h) and the adapter once profile's
+   `review_film`/`list_title` are real (chat's `RoomNames` and screenings' `ScreeningSubjects` are
+   real from the contract stage) (1.5 h) → BG-SOC-08 (1 h) → BG-SOC-09 last (0.5 h, only after
+   BG-SOC-01 is on `feat/backend-gaps`). About **9.5 h**. Notification's docs, its
+   `docs/security.md` rows, its `design/copy.md` texts and the notification design doc go in the
+   `--notification` PR.
 
 Update `crates/recommender/CLAUDE.md` (UserCard fields, `with_display_names`, `pair_score`, the
 decline event), `crates/notification/CLAUDE.md` (events, subjects port, snapshot rule),
 `docs/recommender-design-choices.md` (rows: agreement = within 1 star; percent on requests;
 opt-out hides it) and `docs/security.md` (notification subject snapshot; answered requests) in the
-same PRs.
+same PRs. Also in @Ysk18's PRs: the doc of `RecommenderService::withdraw_request` (BG-SOC-05), rule V8
+of `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md` (BG-SOC-06) and the
+`VerificationService` method list in `crates/identity/CLAUDE.md` (add `account_types` and
+`pending_count`).
