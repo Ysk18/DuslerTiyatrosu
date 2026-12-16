@@ -962,9 +962,26 @@ impl ProfileService {
         film: FilmId,
         position: u32,
     ) -> Result<(), AppError> {
-        // Contract placeholder (BG-PROF-12): the move comes with the logic.
-        let _ = (user, list, film, position);
-        Ok(())
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        store::lock_user_lists(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        let current = store::list_films(&mut *tx, list, None, 0)
+            .await
+            .map_err(AppError::internal)?;
+        let order = domain::move_film(&current, film, position)?;
+        if order == current {
+            // Moving to its own place changes nothing, not even the list's time.
+            return Ok(());
+        }
+        store::set_list_order(&mut tx, list, &order)
+            .await
+            .map_err(AppError::internal)?;
+        store::touch_list(&mut tx, list)
+            .await
+            .map_err(AppError::internal)?;
+        tx.commit().await.map_err(AppError::internal)
     }
 
     /// One page of the lists of `username`, newest first, each with its first four films

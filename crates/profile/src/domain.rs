@@ -389,9 +389,21 @@ pub fn check_list_films(films: &[FilmId]) -> Result<(), AppError> {
 /// - `NotFound`: `film` is not in `current`.
 /// - `Validation`: `position` is 0 or beyond the end.
 pub fn move_film(current: &[FilmId], film: FilmId, position: u32) -> Result<Vec<FilmId>, AppError> {
-    // Contract placeholder (BG-PROF-12): the move comes with the logic.
-    let _ = (film, position);
-    Ok(current.to_vec())
+    let from = current
+        .iter()
+        .position(|listed| *listed == film)
+        .ok_or(AppError::NotFound)?;
+    let to = usize::try_from(position).unwrap_or(usize::MAX);
+    if to == 0 || to > current.len() {
+        return Err(AppError::Validation(format!(
+            "Choose a position from 1 to {}.",
+            current.len()
+        )));
+    }
+    let mut order = current.to_vec();
+    let moved = order.remove(from);
+    order.insert(to - 1, moved);
+    Ok(order)
 }
 
 #[cfg(test)]
