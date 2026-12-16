@@ -121,6 +121,12 @@ fn spawn_hourly_jobs(state: &AppState) {
                 Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
                 Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
             }
+            // Deleted diary entries past the undo window (BG-PROF-14).
+            match profile.purge_deleted_entries().await {
+                Ok(0) => {}
+                Ok(purged) => tracing::info!(purged, "deleted diary entries purged"),
+                Err(error) => tracing::warn!(%error, "deleted diary entry purge failed"),
+            }
         }
     });
 }

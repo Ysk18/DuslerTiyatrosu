@@ -5,11 +5,16 @@ use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use catalog::CatalogService;
+use chat::{ChatPhotos, RoomNames};
 use kernel::{Actor, AppError, FilmId, UserId};
-use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use notification::{ReleaseWatchers, ReleasedFilm};
+use moderation::{
+    ContentContext, ContentKind, ContentRef, ContentSnapshot, ContentSource, ContextReview,
+    ModerationService,
+};
+use notification::{NoticeSubjects, ReleaseWatchers, ReleasedFilm, Subject, SubjectOf};
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
+use screenings::ScreeningSubjects;
 use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
@@ -72,6 +77,24 @@ impl ContentSource for ProfileReviewSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.reviews.remove(id).await
+    }
+
+    /// The review's film, rating and spoiler mark for the queue panel (BG-STAFF-05); `around`
+    /// does not apply to a review.
+    async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
+        Ok(self.reviews.context(id).await?.map(|facts| ContentContext {
+            room: None,
+            around: Vec::new(),
+            review: Some(ContextReview {
+                entry: facts.entry,
+                film: facts.film,
+                film_title: facts.film_title,
+                film_year: facts.film_year,
+                half_stars: facts.half_stars,
+                spoiler: facts.spoiler,
+                watched_on: facts.watched_on,
+            }),
+        }))
     }
 }
 
@@ -190,5 +213,72 @@ impl ReleaseWatchers for WatchlistReleaseWatchers {
             poster_path: summary.poster_path,
             watchers,
         }))
+    }
+}
+
+/// Chat's `ChatPhotos` over profile's photo versions (BG-CHAT-01): the lobby's privacy rule for
+/// the viewer is profile's. It only forwards.
+#[derive(Clone)]
+pub struct ProfileChatPhotos {
+    profile: ProfileService,
+}
+
+impl ProfileChatPhotos {
+    pub fn new(profile: ProfileService) -> Self {
+        Self { profile }
+    }
+}
+
+#[async_trait]
+impl ChatPhotos for ProfileChatPhotos {
+    async fn photo_versions(
+        &self,
+        viewer: Option<&Actor>,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        self.profile.photo_versions(viewer, users).await
+    }
+}
+
+/// Notification's `NoticeSubjects` (BG-SOC-07) over chat's room names, screenings' night and
+/// event subjects, profile's review films and list titles and catalog's titles and posters. It
+/// holds pool-only lookups for chat and screenings and no service that holds notification, so
+/// there is no reference cycle. It only maps and forwards.
+#[derive(Clone)]
+pub struct NoticeSubjectsAdapter {
+    rooms: RoomNames,
+    screenings: ScreeningSubjects,
+    profile: ProfileService,
+    catalog: CatalogService,
+}
+
+impl NoticeSubjectsAdapter {
+    pub fn new(
+        rooms: RoomNames,
+        screenings: ScreeningSubjects,
+        profile: ProfileService,
+        catalog: CatalogService,
+    ) -> Self {
+        Self {
+            rooms,
+            screenings,
+            profile,
+            catalog,
+        }
+    }
+}
+
+#[async_trait]
+impl NoticeSubjects for NoticeSubjectsAdapter {
+    async fn subject(&self, of: SubjectOf) -> Result<Subject, AppError> {
+        // Contract placeholder (BG-SOC-07): the lookups are forwarded with the logic.
+        let _ = (
+            of,
+            &self.rooms,
+            &self.screenings,
+            &self.profile,
+            &self.catalog,
+        );
+        Ok(Subject::default())
     }
 }

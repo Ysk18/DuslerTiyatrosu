@@ -148,14 +148,14 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         state,
-        json!({"rating": 4.5, "on_watchlist": false, "logged": false})
+        json!({"rating": 4.5, "on_watchlist": false, "logged": false, "viewings": 0, "last_watched": null, "last_entry_id": null, "lists": []})
     );
     let (_, state) = app
         .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
         .await;
     assert_eq!(
         state,
-        json!({"rating": null, "on_watchlist": true, "logged": false})
+        json!({"rating": null, "on_watchlist": true, "logged": false, "viewings": 0, "last_watched": null, "last_entry_id": null, "lists": []})
     );
 
     let (status, watchlist) = app.get("/api/profiles/ada/watchlist", None).await;
@@ -182,8 +182,13 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
     let (_, state) = app
         .get(&format!("/api/profiles/me/films/{ARRIVAL}"), token)
         .await;
+    // The viewing fields are BG-PROF-08's; this test reads the three it is about.
     assert_eq!(
-        state,
+        json!({
+            "rating": state["rating"],
+            "on_watchlist": state["on_watchlist"],
+            "logged": state["logged"],
+        }),
         json!({"rating": 4.0, "on_watchlist": false, "logged": true})
     );
 
