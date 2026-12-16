@@ -238,7 +238,8 @@ impl ScreeningsService {
                 .then_some(Done::AwaitingPick),
             Outcome::Winner { film, runtime } => {
                 let ends_at = domain::ends_at(starts_at, runtime);
-                store::nights::decide(tx, id.0, "voting", film.0, ends_at)
+                // The stored yes count and decision become the real ones with BG-SCR-04.
+                store::nights::decide(tx, id.0, "voting", film.0, ends_at, 0, "votes")
                     .await?
                     .then_some(Done::Decided)
             }

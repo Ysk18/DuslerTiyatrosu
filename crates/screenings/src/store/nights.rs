@@ -21,10 +21,44 @@ pub struct NightRow {
     pub ends_at: Option<OffsetDateTime>,
     pub time_changed_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
+    /// The winner's "yes" votes and how it was decided (BG-SCR-04); set with the winner.
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub winner_yes: Option<i32>,
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub decision: Option<String>,
+    /// The start before the latest move (BG-SCR-05).
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub previous_starts_at: Option<OffsetDateTime>,
+    /// Who cancelled it and their note (BG-SCR-06).
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancelled_by: Option<Uuid>,
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancelled_by_name: Option<String>,
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancel_note: Option<String>,
 }
 
 const COLUMNS: &str = "id, room_id, created_by, created_by_name, title, starts_at, \
-     voting_deadline, state, winner_film_id, ends_at, time_changed_at, cancel_reason";
+     voting_deadline, state, winner_film_id, ends_at, time_changed_at, cancel_reason, \
+     winner_yes, decision, previous_starts_at, cancelled_by, cancelled_by_name, cancel_note";
 
 pub struct NewNightRow<'a> {
     pub id: Uuid,
@@ -339,16 +373,21 @@ pub async fn decide(
     from: &str,
     winner: i64,
     ends_at: OffsetDateTime,
+    yes: i32,
+    decision: &str,
 ) -> sqlx::Result<bool> {
     let done = sqlx::query(
         "UPDATE screenings.movie_nights
-            SET state = 'scheduled', winner_film_id = $3, ends_at = $4
+            SET state = 'scheduled', winner_film_id = $3, ends_at = $4, winner_yes = $5,
+                decision = $6
           WHERE id = $1 AND state = $2",
     )
     .bind(id)
     .bind(from)
     .bind(winner)
     .bind(ends_at)
+    .bind(yes)
+    .bind(decision)
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)

@@ -602,7 +602,10 @@ impl ScreeningsService {
             .collect();
         domain::check_pick(state, &candidates, film)?;
         let ends_at = domain::ends_at(row.starts_at, runtime);
-        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at).await? {
+        // A pick has no "yes" (V5); BG-SCR-04 reads the count under the lock.
+        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at, 0, "pick")
+            .await?
+        {
             return Err(AppError::Conflict(
                 "This Movie Night is not waiting for a pick.".into(),
             ));

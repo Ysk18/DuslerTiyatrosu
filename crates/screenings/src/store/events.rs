@@ -23,11 +23,34 @@ pub struct EventRow {
     pub changed_at: Option<OffsetDateTime>,
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
+    /// The start before the latest move (BG-SCR-05).
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub previous_starts_at: Option<OffsetDateTime>,
+    /// Who cancelled it and their note (BG-SCR-06).
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancelled_by: Option<Uuid>,
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancelled_by_name: Option<String>,
+    #[allow(
+        dead_code,
+        reason = "read by its item later in this round (BG-SCR-04 to -06)"
+    )]
+    pub cancel_note: Option<String>,
 }
 
 const COLUMNS: &str = "e.id, e.room_id, e.created_by, e.created_by_name, e.film_id, e.starts_at, \
      e.venue_name, e.venue_address, e.festival_url, e.ticket_url, e.note, e.changed_at, \
-     e.cancelled_at, e.cancel_reason";
+     e.cancelled_at, e.cancel_reason, e.previous_starts_at, e.cancelled_by, \
+     e.cancelled_by_name, e.cancel_note";
 
 /// The editable fields of an event, as checked by the service (E1, E4).
 pub struct EventFields<'a> {
