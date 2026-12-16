@@ -131,7 +131,15 @@ class _ShelvesTabState extends State<ShelvesTab> {
 /// leads to the diary screen (M-DIARY-04) with the year and month filter and, for the owner, the
 /// log, edit, review and delete actions. The tab is read again when the diary closes.
 class DiaryTab extends StatefulWidget {
-  const DiaryTab({super.key, required this.screen, required this.username});
+  const DiaryTab({
+    super.key,
+    required this.screen,
+    required this.username,
+    this.own = false,
+  });
+
+  /// The caller's own cinema: their spoiler reviews are not veiled for them.
+  final bool own;
 
   final String screen;
   final String username;
@@ -186,7 +194,7 @@ class _DiaryTabState extends State<DiaryTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               for (final entry in items)
-                _DiaryRow(screen: screen, entry: entry),
+                _DiaryRow(screen: screen, entry: entry, own: widget.own),
             ],
           ),
         ),
@@ -196,10 +204,15 @@ class _DiaryTabState extends State<DiaryTab> {
 }
 
 class _DiaryRow extends StatelessWidget {
-  const _DiaryRow({required this.screen, required this.entry});
+  const _DiaryRow({
+    required this.screen,
+    required this.entry,
+    required this.own,
+  });
 
   final String screen;
   final DiaryEntryDto entry;
+  final bool own;
 
   @override
   Widget build(BuildContext context) {
@@ -276,7 +289,7 @@ class _DiaryRow extends StatelessWidget {
                   ),
                   if (review != null) ...[
                     const SizedBox(height: SolarisSpacing.s2),
-                    ReviewText(id: id, review: review),
+                    ReviewText(id: id, review: review, own: own),
                   ],
                 ],
               ),

@@ -182,4 +182,20 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('UI-074: the viewer reads their own spoiler review unveiled', (
+    tester,
+  ) async {
+    final api = _api(
+      (request) => request.path.contains('diary')
+          ? null
+          : reviewsPage([
+              filmReview('r1', 'Ada', text: 'Neo is the One.', spoiler: true),
+            ]),
+    );
+    await api.pump(tester, _page());
+
+    expect(find.text('Neo is the One.'), findsOneWidget);
+    expect(find.text('Contains spoilers'), findsNothing);
+  });
 }

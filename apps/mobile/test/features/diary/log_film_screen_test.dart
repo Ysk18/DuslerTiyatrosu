@@ -400,4 +400,79 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  group('UI-184: leaving with unsaved input asks first', () {
+    testWidgets('system Back with a rating asks, and Keep editing keeps it', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(_routes());
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.discard-dialog'), findsOneWidget);
+      expect(find.text('Leave without saving?'), findsOneWidget);
+      await tester.tap(byId('$_id.discard-dialog.keep'));
+      await tester.pumpAndSettle();
+      expect(byId(_id), findsOneWidget);
+      expect(find.text('The Matrix · 1999'), findsOneWidget);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(byId('$_id.discard-dialog.discard'));
+      await tester.pumpAndSettle();
+      expect(find.text('result: null'), findsOneWidget);
+      expect(api.calls, isNot(contains('POST /api/diary')));
+    });
+
+    testWidgets('a typed review asks on Close too', (tester) async {
+      final api = FakeDiaryApi(_routes());
+      await _open(tester, api);
+      await tester.enterText(byId('$_id.review'), 'Half a thought');
+      await tester.pump();
+      await tester.tap(byId('$_id.close'));
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.discard-dialog'), findsOneWidget);
+    });
+
+    testWidgets('an untouched log closes on system Back at once', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(_routes());
+      await _open(tester, api);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(byId('$_id.discard-dialog'), findsNothing);
+      expect(find.text('result: null'), findsOneWidget);
+    });
+
+    testWidgets('a logged viewing with a refused review asks to discard it', (
+      tester,
+    ) async {
+      final api = FakeDiaryApi(
+        _routes(
+          review: (request) => apiError(
+            422,
+            'validation',
+            'It contains a link to a blocked site.',
+          ),
+        ),
+      );
+      await _open(tester, api);
+      await _pick(tester, 'matrix', 603);
+      await tester.enterText(byId('$_id.review'), 'see bad.example');
+      await _save(tester);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Discard this review?'), findsOneWidget);
+      await tester.tap(byId('$_id.discard-dialog.discard'));
+      await tester.pumpAndSettle();
+      // The viewing itself is logged: the caller still hears so.
+      expect(find.text('result: true'), findsOneWidget);
+    });
+  });
 }

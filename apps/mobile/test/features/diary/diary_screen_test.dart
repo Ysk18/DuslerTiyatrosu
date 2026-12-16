@@ -83,9 +83,11 @@ void main() {
     expect(byId('$_id.entry-e1.edit'), findsOneWidget);
   });
 
-  testWidgets('a spoiler review stays veiled until shown', (tester) async {
-    final api = FakeDiaryApi(_routes((request) => _two));
-    await _pumpDiary(tester, api);
+  testWidgets('a spoiler review stays veiled for a visitor until shown', (
+    tester,
+  ) async {
+    final api = FakeDiaryApi(_routes((request) => _two, user: 'cem'));
+    await _pumpDiary(tester, api, username: 'ada');
 
     expect(find.text('The ferry scene!'), findsNothing);
     expect(byId('$_id.entry-e2.text'), findsNothing);
@@ -384,6 +386,10 @@ void main() {
       await _tapEntryAction(tester, 'e1', 'review');
       await tester.tap(byId('$_reviewId.delete'));
       await tester.pumpAndSettle();
+      expect(find.text('Delete this review?'), findsOneWidget);
+      expect(api.calls, isNot(contains('DELETE /api/diary/e1/review')));
+      await tester.tap(byId('$_reviewId.delete-dialog.confirm'));
+      await tester.pumpAndSettle();
 
       expect(api.calls, contains('DELETE /api/diary/e1/review'));
       expect(find.text('Review deleted'), findsOneWidget);
@@ -429,5 +435,81 @@ void main() {
 
     await _tapEntryAction(tester, 'e1', 'edit');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UI-074: the author reads their own spoiler review unveiled', (
+    tester,
+  ) async {
+    final api = FakeDiaryApi(_routes((request) => _two));
+    await _pumpDiary(tester, api);
+
+    expect(find.text('The ferry scene!'), findsOneWidget);
+    expect(find.text('Contains spoilers'), findsNothing);
+  });
+
+  testWidgets('UI-184: system Back on a changed entry asks before leaving', (
+    tester,
+  ) async {
+    final api = FakeDiaryApi(_routes((request) => _two));
+    await _pumpDiary(tester, api);
+
+    await _tapEntryAction(tester, 'e1', 'edit');
+    await tester.tap(byId('$_entryId.rating.stars-2'));
+    await tester.pumpAndSettle();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(byId('$_entryId.discard-dialog'), findsOneWidget);
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    expect(find.text('Your changes will be lost.'), findsOneWidget);
+    await tester.tap(byId('$_entryId.discard-dialog.keep'));
+    await tester.pumpAndSettle();
+    expect(byId(_entryId), findsOneWidget);
+
+    await tester.tap(byId('$_entryId.close'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('$_entryId.discard-dialog.discard'));
+    await tester.pumpAndSettle();
+    expect(byId(_entryId), findsNothing);
+    expect(api.calls, isNot(contains('PUT /api/diary/e1')));
+  });
+
+  testWidgets('an unchanged entry closes on system Back without asking', (
+    tester,
+  ) async {
+    final api = FakeDiaryApi(_routes((request) => _two));
+    await _pumpDiary(tester, api);
+
+    await _tapEntryAction(tester, 'e1', 'edit');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(byId('$_entryId.discard-dialog'), findsNothing);
+    expect(byId(_entryId), findsNothing);
+  });
+
+  testWidgets('UI-074: Cancel on "Delete this review?" keeps the review', (
+    tester,
+  ) async {
+    final api = FakeDiaryApi(
+      _routes((request) => diaryPage([entry('e1', review: 'Old.')])),
+    );
+    await _pumpDiary(tester, api);
+
+    await _tapEntryAction(tester, 'e1', 'review');
+    await tester.tap(byId('$_reviewId.delete'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Your review of The Matrix will be removed. The diary entry and your '
+        'rating stay.',
+      ),
+      findsOneWidget,
+    );
+    await tester.tap(byId('$_reviewId.delete-dialog.cancel'));
+    await tester.pumpAndSettle();
+
+    expect(byId(_reviewId), findsOneWidget);
+    expect(api.calls, isNot(contains('DELETE /api/diary/e1/review')));
   });
 }

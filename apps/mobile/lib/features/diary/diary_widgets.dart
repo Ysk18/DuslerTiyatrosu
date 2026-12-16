@@ -44,33 +44,40 @@ void showToast(BuildContext context, String text) {
 }
 
 /// A review (FR-08.3). A spoiler review stays veiled until the reader chooses to show it, like
-/// the web's `ReviewText`. Its button is `<idPrefix>.show-spoiler`.
+/// the web's `ReviewText`; its author ([own]) reads it at once. Its button is
+/// `<idPrefix>.show-spoiler`.
 class ReviewText extends StatefulWidget {
   const ReviewText({
     super.key,
     required this.text,
     required this.spoiler,
     required this.idPrefix,
+    this.own = false,
   });
 
   final String text;
   final bool spoiler;
   final String idPrefix;
 
+  /// The reader wrote it: no veil.
+  final bool own;
+
   @override
   State<ReviewText> createState() => _ReviewTextState();
 }
 
 class _ReviewTextState extends State<ReviewText> {
-  late bool _shown = !widget.spoiler;
+  late bool _revealed = false;
 
   @override
   void didUpdateWidget(ReviewText old) {
     super.didUpdateWidget(old);
     if (old.text != widget.text || old.spoiler != widget.spoiler) {
-      _shown = !widget.spoiler;
+      _revealed = false;
     }
   }
+
+  bool get _shown => widget.own || !widget.spoiler || _revealed;
 
   @override
   Widget build(BuildContext context) {
@@ -104,7 +111,7 @@ class _ReviewTextState extends State<ReviewText> {
           TestId(
             '${widget.idPrefix}.show-spoiler',
             child: TextButton(
-              onPressed: () => setState(() => _shown = true),
+              onPressed: () => setState(() => _revealed = true),
               child: const Text('Show spoiler'),
             ),
           ),

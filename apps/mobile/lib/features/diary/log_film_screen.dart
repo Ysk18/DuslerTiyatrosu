@@ -6,6 +6,7 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/tokens.g.dart';
 import 'diary_format.dart';
+import 'discard_guard.dart';
 import 'film_picker.dart';
 import 'form_parts.dart';
 
@@ -14,7 +15,9 @@ const _id = ScreenIds.logFilm;
 /// M-DIARY-01 Log sheet: find a film and log a viewing with its date, an optional half-star
 /// rating, the rewatch mark and an optional review with its spoiler mark (FR-08.1, FR-08.2,
 /// FR-08.3, FR-08.6). Same texts and rules as the web's `LogDialog`. A film the user logged
-/// before starts with the rewatch mark on (UC-08.1 A2), unless the user already set it.
+/// before starts with the rewatch mark on (UC-08.1 A2), unless the user already set it. Leaving
+/// with unsaved input, also by system Back, asks first (UI-184): "Leave without saving?", or
+/// "Discard this review?" once only the review is left to save (copy.md).
 ///
 /// Answers `true` through the navigator once the viewing is logged. The review is a second call
 /// after the log: when only the review is refused, the viewing stays logged and Save sends just
@@ -52,6 +55,39 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
 
   /// The film given by the caller was looked up in the user's diary.
   bool _asked = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Typing a review changes whether leaving asks first.
+    _review.addListener(_typed);
+  }
+
+  void _typed() => setState(() {});
+
+  /// Input that leaving would lose. Once the viewing is logged, only the review is left.
+  bool get _changed {
+    final review = _review.text.trim().isNotEmpty || _spoiler;
+    if (_logged) return review;
+    return review ||
+        _film?.id != widget.film?.id ||
+        _date != dateOnly(widget.today()) ||
+        _rating != null ||
+        _rewatchSet;
+  }
+
+  Future<void> _close() async {
+    if (_changed &&
+        !_busy &&
+        !await confirmDiscard(
+          context,
+          id: _id,
+          words: _logged ? discardReview : discardChanges,
+        )) {
+      return;
+    }
+    if (mounted) Navigator.of(context).pop(_logged ? true : null);
+  }
 
   @override
   void didChangeDependencies() {
@@ -149,69 +185,73 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
     final film = _film;
     final open = !_busy && !_logged;
 
-    return FormScreen(
-      id: _id,
-      title: 'Log a film',
-      busy: _busy,
-      error: _error,
-      onSave: _save,
-      onClose: () => Navigator.of(context).pop(_logged ? true : null),
-      children: [
-        if (film == null)
-          FilmPicker(
-            idPrefix: _id,
-            onPick: (picked) {
-              setState(() {
-                _film = picked;
-                _error = null;
-              });
-              _markRewatch(picked);
-            },
-          )
-        else
-          ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.movie_outlined),
-            title: Text(
-              filmLabel(film),
-              style: Theme.of(context).textTheme.titleMedium,
+    return DiscardGuard(
+      dirty: _changed && !_busy,
+      onBack: _close,
+      child: FormScreen(
+        id: _id,
+        title: 'Log a film',
+        busy: _busy,
+        error: _error,
+        onSave: _save,
+        onClose: _close,
+        children: [
+          if (film == null)
+            FilmPicker(
+              idPrefix: _id,
+              onPick: (picked) {
+                setState(() {
+                  _film = picked;
+                  _error = null;
+                });
+                _markRewatch(picked);
+              },
+            )
+          else
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.movie_outlined),
+              title: Text(
+                filmLabel(film),
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              trailing: widget.film == null && open
+                  ? TestId(
+                      '$_id.change-film',
+                      child: TextButton(
+                        onPressed: () => setState(() => _film = null),
+                        child: const Text('Change'),
+                      ),
+                    )
+                  : null,
             ),
-            trailing: widget.film == null && open
-                ? TestId(
-                    '$_id.change-film',
-                    child: TextButton(
-                      onPressed: () => setState(() => _film = null),
-                      child: const Text('Change'),
-                    ),
-                  )
-                : null,
+          const SizedBox(height: SolarisSpacing.s4),
+          ViewingFields(
+            idPrefix: _id,
+            today: widget.today,
+            enabled: open,
+            date: _date,
+            onDate: (date) => setState(() => _date = date),
+            rating: _rating,
+            onRating: (stars) => setState(() => _rating = stars),
+            rewatch: _rewatch,
+            onRewatch: (value) => setState(() {
+              _rewatch = value;
+              _rewatchSet = true;
+            }),
           ),
-        const SizedBox(height: SolarisSpacing.s4),
-        ViewingFields(
-          idPrefix: _id,
-          today: widget.today,
-          enabled: open,
-          date: _date,
-          onDate: (date) => setState(() => _date = date),
-          rating: _rating,
-          onRating: (stars) => setState(() => _rating = stars),
-          rewatch: _rewatch,
-          onRewatch: (value) => setState(() {
-            _rewatch = value;
-            _rewatchSet = true;
-          }),
-        ),
-        const SizedBox(height: SolarisSpacing.s4),
-        ReviewFields(
-          idPrefix: _id,
-          textElement: 'review',
-          label: 'Review (optional)',
-          controller: _review,
-          enabled: !_busy,
-          spoiler: _spoiler,
-          onSpoiler: (value) => setState(() => _spoiler = value),
-        ),
-      ],
+          const SizedBox(height: SolarisSpacing.s4),
+          ReviewFields(
+            idPrefix: _id,
+            textElement: 'review',
+            label: 'Review (optional)',
+            controller: _review,
+            enabled: !_busy,
+            spoiler: _spoiler,
+            onSpoiler: (value) => setState(() => _spoiler = value),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -6,13 +6,15 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/tokens.g.dart';
 import 'diary_format.dart';
+import 'discard_guard.dart';
 import 'form_parts.dart';
 
 const _id = ScreenIds.reviewEditor;
 
 /// M-DIARY-02 Review editor: write, change or delete the review of one of the caller's diary
 /// entries (FR-08.3), with its spoiler mark; the API screens the text (FR-15.1) and a refusal
-/// keeps it here. Leaving with changes asks first (`.discard`). Answers the toast text
+/// keeps it here. Leaving with changes asks first (`.discard`), and "Delete review" asks before
+/// it deletes (`.delete-dialog`, copy.md). Answers the toast text
 /// (`Review saved`, `Review deleted`) through the navigator.
 class ReviewEditorScreen extends StatefulWidget {
   const ReviewEditorScreen({super.key, required this.entry});
@@ -76,6 +78,19 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
 
   Future<void> _delete() async {
     final profile = AppScope.of(context).api.profile;
+    final sure = await confirmSheet(
+      context,
+      id: '$_id.delete-dialog',
+      words: (
+        title: 'Delete this review?',
+        text:
+            'Your review of ${widget.entry.film.title} will be removed. The '
+            'diary entry and your rating stay.',
+        leave: 'Delete',
+        keep: 'Cancel',
+      ),
+    );
+    if (!sure || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -92,44 +107,18 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
     }
   }
 
-  /// "Discard this review?" (copy.md); `true` when the user chose Discard.
-  Future<bool> _confirmDiscard() async {
-    final discard = await showDialog<bool>(
-      context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Discard this review?'),
-        actions: [
-          TestId(
-            '$_id.discard-dialog.keep',
-            child: TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Keep writing'),
-            ),
-          ),
-          TestId(
-            '$_id.discard-dialog.discard',
-            child: TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Discard'),
-            ),
-          ),
-        ],
-      ),
-    );
-    return discard ?? false;
-  }
-
   Future<void> _close() async {
-    if (_changed && !await _confirmDiscard()) return;
+    if (_changed &&
+        !await confirmDiscard(context, id: _id, words: discardReview)) {
+      return;
+    }
     if (mounted) Navigator.of(context).pop();
   }
 
   @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: !_changed || _busy,
-    onPopInvokedWithResult: (didPop, result) {
-      if (!didPop) _close();
-    },
+  Widget build(BuildContext context) => DiscardGuard(
+    dirty: _changed && !_busy,
+    onBack: _close,
     child: FormScreen(
       id: _id,
       title: 'Review of ${widget.entry.film.title}',

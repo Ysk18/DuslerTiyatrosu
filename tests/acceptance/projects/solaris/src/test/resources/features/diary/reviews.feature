@@ -93,7 +93,7 @@ Feature: Reviews
 
   # Needs #163 (app: the reviews on the film page).
   @android @ios @pending @FR-08.3 @FR-08.7
-  Scenario: A spoiler review on the film page stays hidden until it is shown
+  Scenario: In the app the author reads their own spoiler review without "Show spoiler"
     Given I should be on "WelcomePage" page
     When I tap on "LOG_IN"
     Then I should be on "LogInPage" page
@@ -117,16 +117,14 @@ Feature: Reviews
     Then I should be on "FilmDiaryPage" page
     And I verify page for following items
       | AVERAGE       |
-      | SHOW_SPOILER  |
+      | REVIEW_TEXT   |
       | EDIT_IN_DIARY |
-    And "REVIEW_TEXT" should not be visible
-    When I tap on "SHOW_SPOILER"
-    Then I verify page for following items
-      | REVIEW_TEXT |
+    And "SHOW_SPOILER" should not be visible
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
     And I verify page for following items
-      | SHOW_SPOILER |
+      | REVIEW_TEXT |
+    And "SHOW_SPOILER" should not be visible
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

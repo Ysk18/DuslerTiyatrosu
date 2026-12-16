@@ -72,6 +72,28 @@ void main() {
     }
   });
 
+  testWidgets('UI-074: the owner reads their own spoiler review unveiled', (
+    tester,
+  ) async {
+    await _open(tester, {
+      _diaryOfAda: [
+        ok(
+          diaryPage([
+            entry(
+              'e-1',
+              winterSleep,
+              review: {'id': 'r-1', 'text': 'The cave scene.', 'spoiler': true},
+            ),
+          ]),
+        ),
+      ],
+    });
+    await tapIn(tester, 'M-PROFILE-02.tab-diary');
+
+    expect(find.text('The cave scene.'), findsOneWidget);
+    expect(find.text('Contains spoilers'), findsNothing);
+  });
+
   group('the watchlist in the cinema (FR-08.6, M-DIARY-05)', () {
     testWidgets('the owner removes a film and the list is read again', (
       tester,
