@@ -4,7 +4,8 @@
 //! service never looks at the session, so the actor's session id is just a fresh one.
 
 use identity::{
-    AccountType, ApplicationForm, ApplicationId, VerificationService, VerificationStatus,
+    AccountType, ApplicationForm, ApplicationId, ProfileCard, ProfileCards, VerificationService,
+    VerificationStatus,
 };
 use kernel::{
     Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId, VerificationDecision,
@@ -847,4 +848,94 @@ async fn pending_count_is_admin_only(db: PgPool) {
             Err(AppError::Forbidden)
         ));
     }
+}
+
+/// A `ProfileCards` that knows one card and remembers who asked.
+struct FakeCards {
+    user: UserId,
+    viewers: std::sync::Mutex<Vec<UserId>>,
+}
+
+#[async_trait::async_trait]
+impl ProfileCards for FakeCards {
+    async fn cards(
+        &self,
+        viewer: &Actor,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, ProfileCard>, AppError> {
+        self.viewers.lock().unwrap().push(viewer.id);
+        Ok(users
+            .iter()
+            .filter(|&&u| u == self.user)
+            .map(|&u| {
+                (
+                    u,
+                    ProfileCard {
+                        display_name: Some("Moda Film Club".into()),
+                        photo_version: Some("v1".into()),
+                    },
+                )
+            })
+            .collect())
+    }
+}
+
+/// BG-STAFF-02 (W-ADMIN-08): the Admin's answers carry the applicant's card, asked for as that
+/// Admin; the applicant's own answers do not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_applications_carry_profile_cards(db: PgPool) {
+    let (user, other, admin) = (
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::Admin).await,
+    );
+    let cards = std::sync::Arc::new(FakeCards {
+        user: user.id,
+        viewers: Default::default(),
+    });
+    let service = VerificationService::new(db.clone()).with_profile_cards(cards.clone());
+    let card = |app: &identity::Application| (app.display_name.clone(), app.photo_version.clone());
+    let filled = (Some("Moda Film Club".to_owned()), Some("v1".to_owned()));
+    let empty = (None, None);
+
+    let mine = service.apply(&user, form()).await.unwrap();
+    assert_eq!(card(&mine), empty);
+    let theirs = service.apply(&other, form()).await.unwrap();
+
+    let page = service.pending(&admin, 0).await.unwrap();
+    let by_user: HashMap<UserId, _> = page.iter().map(|a| (a.user, card(a))).collect();
+    assert_eq!(by_user[&user.id], filled);
+    assert_eq!(by_user[&other.id], empty, "no card for this applicant");
+    assert_eq!(
+        card(&service.application(&admin, mine.id).await.unwrap()),
+        filled
+    );
+    assert_eq!(
+        card(&service.approve(&admin, mine.id).await.unwrap()),
+        filled
+    );
+    assert_eq!(
+        card(&service.reject(&admin, theirs.id, None).await.unwrap()),
+        empty
+    );
+    let status = service.my_status(&user).await.unwrap().unwrap();
+    assert_eq!(card(&status), empty);
+    let viewers = cards.viewers.lock().unwrap().clone();
+    assert!(!viewers.is_empty());
+    assert!(viewers.iter().all(|&v| v == admin.id), "{viewers:?}");
+}
+
+/// BG-STAFF-02: without a bound lookup (crate tests) the fields stay `null`.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unbound_cards_give_null(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    service.apply(&user, form()).await.unwrap();
+
+    let page = service.pending(&admin, 0).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(
+        (page[0].display_name.clone(), page[0].photo_version.clone()),
+        (None, None)
+    );
 }
