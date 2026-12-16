@@ -72,7 +72,6 @@ export function ListTextsDialog({
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            data-close
             data-testid={`${ID}.cancel`}
             onClick={onClose}
             className={buttonStyles.quiet}
@@ -126,7 +125,6 @@ export function AddFilmsDialog({
         <div className="flex justify-end">
           <button
             type="button"
-            data-close
             data-testid={`${ADD_ID}.done`}
             onClick={onClose}
             className={buttonStyles.quiet}
@@ -160,7 +158,6 @@ export function DeleteListDialog({
       <div className="flex justify-end gap-2 pt-4">
         <button
           type="button"
-          data-close
           data-testid={`${DELETE_ID}.cancel`}
           onClick={onClose}
           className={buttonStyles.quiet}
@@ -283,7 +280,6 @@ export function FavoritesDialog({
         <div className="flex justify-end gap-2">
           <button
             type="button"
-            data-close
             data-testid={`${FAVORITES_ID}.cancel`}
             onClick={onClose}
             className={buttonStyles.quiet}

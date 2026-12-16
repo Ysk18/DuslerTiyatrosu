@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Schemas } from '@solaris/api-types';
 import { useCurrentUser } from '../../api/session.ts';
 import Icon from '../../design/Icon.tsx';
+import SharedDialog from '../identity/Dialog.tsx';
 import { linkClass } from '../../design/styles.ts';
 import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
+import type { Discard } from './discard.ts';
+import { buttonStyles } from './styles.ts';
 
 /** A film poster (`C-POSTER`): the image, or the title on a frame when there is none. */
 export function Poster({ film, className = '' }: { film: FilmCard; className?: string }) {
@@ -76,16 +79,21 @@ export function Stars({ rating }: { rating: number }) {
 
 /**
  * A review (FR-08.3), cut to four lines until "Read more". A spoiler review stays hidden behind a
- * veil until the reader chooses to show it. `testId` marks the text once it is shown.
+ * veil until the reader chooses to show it; its author (`own`) reads it at once. `testId` marks
+ * the text once it is shown.
  */
 export function ReviewText({
   review,
+  own = false,
   testId,
 }: {
   review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'>;
+  own?: boolean;
   testId?: string;
 }) {
-  const [shown, setShown] = useState(!review.spoiler);
+  const [revealed, setRevealed] = useState(false);
+  // The author is known only once the session has loaded: decide on every render.
+  const shown = own || !review.spoiler || revealed;
   const [open, setOpen] = useState(false);
   const [cut, setCut] = useState(false);
   const text = useRef<HTMLParagraphElement>(null);
@@ -98,7 +106,7 @@ export function ReviewText({
       <button
         type="button"
         aria-label="Contains spoilers · show"
-        onClick={() => setShown(true)}
+        onClick={() => setRevealed(true)}
         className="flex h-16 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(135deg,var(--color-spoiler-veil)_0_2px,#241b36_2px_9px)] text-sm font-semibold text-spoiler-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
       >
         <Icon name="visibility_off" className="size-5" />
@@ -212,55 +220,72 @@ export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean
 }
 
 /**
- * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
- * backdrop closes it; focus moves into it when it opens and back when it closes. `testId` is the
- * dialog's design ID.
+ * A modal dialog of the profile area: the shared `C-DIALOG` (`identity/Dialog.tsx`), which keeps
+ * the focus inside, closes on Escape and gives the focus back to the element that opened it, also
+ * when the dialog moves on to another step (a new `title` is a new step, focused afresh).
+ * `testId` is the dialog's design ID.
+ *
+ * With `discard` set (the user typed something), leaving by Escape or by the `leave` the
+ * children get (their Cancel) first asks the `discard` question, with the test ids
+ * `<testId>.discard-dialog` and its `.cancel` and `.confirm`; what was typed stays in the
+ * component that holds it.
  */
 export function Dialog({
   title,
   testId,
   onClose,
+  discard = null,
   children,
 }: {
   title: string;
   testId?: string;
   onClose: () => void;
-  children: ReactNode;
+  discard?: Discard | null;
+  children: ReactNode | ((leave: () => void) => ReactNode);
 }) {
-  const titleId = useId();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>(
-      'input, textarea, select, button:not([data-close])',
-    );
-    first?.focus();
-    return () => previous?.focus();
-  }, []);
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={box}
-        role="dialog"
-        data-testid={testId}
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') onClose();
-        }}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-xl border border-neutral-800 bg-neutral-900 p-5 sm:rounded-xl"
+  // The opener of the first step: every later step gives the focus back to it.
+  const [opener] = useState(() =>
+    typeof document === 'undefined' ? null : (document.activeElement as HTMLElement | null),
+  );
+  const [asking, setAsking] = useState(false);
+  const leave = () => (discard ? setAsking(true) : onClose());
+
+  if (asking && discard) {
+    const id = testId && `${testId}.discard-dialog`;
+    return (
+      <SharedDialog
+        key="discard"
+        title={discard.title}
+        testId={id}
+        returnFocusTo={opener}
+        onClose={() => setAsking(false)}
       >
-        <h2 id={titleId} className="mb-4 text-lg font-semibold">
-          {title}
-        </h2>
-        {children}
-      </div>
-    </div>
+        <p className="text-sm text-neutral-300">{discard.text}</p>
+        <div className="flex flex-wrap justify-end gap-2 pt-2">
+          <button
+            type="button"
+            data-testid={id && `${id}.cancel`}
+            onClick={() => setAsking(false)}
+            className={buttonStyles.secondary}
+          >
+            {discard.keep}
+          </button>
+          <button
+            type="button"
+            data-testid={id && `${id}.confirm`}
+            onClick={onClose}
+            className={buttonStyles.danger}
+          >
+            {discard.leave}
+          </button>
+        </div>
+      </SharedDialog>
+    );
+  }
+  return (
+    <SharedDialog key={title} title={title} testId={testId} returnFocusTo={opener} onClose={leave}>
+      {typeof children === 'function' ? children(leave) : children}
+    </SharedDialog>
   );
 }
 

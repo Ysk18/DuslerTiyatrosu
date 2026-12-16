@@ -75,7 +75,7 @@ export function AboutDialog({
 
   if (asking) {
     return (
-      <Dialog key="ask" title="Discard changes?" onClose={() => setAsking(false)}>
+      <Dialog title="Discard changes?" onClose={() => setAsking(false)}>
         <div data-testid={`${ID}.discard-dialog`} className="space-y-4">
           <p className="text-sm text-neutral-300">
             You changed your name or bio. Leave without saving?
@@ -104,7 +104,7 @@ export function AboutDialog({
   }
 
   return (
-    <Dialog key="edit" title="Name and bio" onClose={leave}>
+    <Dialog title="Name and bio" onClose={leave}>
       <form onSubmit={submit} data-testid={ID} className="space-y-4">
         <Field
           id={`${fieldId}-name`}
@@ -150,7 +150,6 @@ export function AboutDialog({
         <div className="flex flex-wrap justify-end gap-2">
           <button
             type="button"
-            data-close
             data-testid={`${ID}.cancel`}
             onClick={leave}
             disabled={busy}

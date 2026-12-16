@@ -196,7 +196,7 @@ function ReviewItem({
         )}
       </div>
       <div className="pr-2.5">
-        <ReviewText review={review} />
+        <ReviewText review={review} own={own} />
       </div>
       {own && (
         <Link to={`${cinema}?tab=diary`} className={`${linkClass} self-start text-sm`}>

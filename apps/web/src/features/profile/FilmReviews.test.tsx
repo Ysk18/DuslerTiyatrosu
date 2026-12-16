@@ -224,3 +224,16 @@ test('a visitor who is signed out gets no owner links', async () => {
   expect(screen.queryByText('Your review')).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Edit in your diary' })).not.toBeInTheDocument();
 });
+
+test('the author reads their own spoiler review on the film page without the veil', async () => {
+  signIn('token');
+  stubApi({
+    '/api/auth/me': me('deniz'),
+    [first]: page([review('r2', 'deniz', { spoiler: true, text: 'Paul drinks the water.' })]),
+  });
+
+  open();
+
+  expect(await screen.findByText('Paul drinks the water.')).toBeInTheDocument();
+  expect(screen.queryByText('Contains spoilers')).not.toBeInTheDocument();
+});
