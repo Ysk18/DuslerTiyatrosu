@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import type { Schemas } from '@solaris/api-types';
+import { useCurrentUser } from '../../api/session.ts';
 import Icon from '../../design/Icon.tsx';
 import { linkClass } from '../../design/styles.ts';
 import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
@@ -305,12 +306,16 @@ export function VerifiedTick({ testId }: { testId: string }) {
 
 /** Shows the current toast, read out politely by screen readers. */
 export function Toast({ toast }: { toast: ToastMessage | null }) {
+  const member = useCurrentUser() !== null;
   if (!toast) return null;
   return (
     <p
       role="status"
       key={toast.id}
-      className="fixed inset-x-4 bottom-4 z-40 max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))] mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg"
+      className={`fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg ${
+        // Above the bottom bar, which guests do not have.
+        member ? 'max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))]' : ''
+      }`}
     >
       {toast.text}
     </p>

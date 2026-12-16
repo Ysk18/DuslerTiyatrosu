@@ -40,8 +40,11 @@ export default function Layout() {
   const { pathname } = useLocation();
   const searching = pathname === '/search';
 
-  // What the app bar shows below 1024 px in place of the logo.
-  const ownCinema = user !== null && pathname === cinemaPath(user.username);
+  // What the app bar shows below 1024 px in place of the logo. Only the cinema itself is a section
+  // with the gear; its own pages (a list) are opened from it and have Back. The address may have
+  // the username in any letter case, as the server reads it.
+  const ownCinema =
+    user !== null && pathname.toLowerCase() === cinemaPath(user.username).toLowerCase();
   const title = ownCinema ? 'My cinema' : pathname === '/rooms' ? 'Rooms' : null;
   const section = pathname === '/' || searching || title !== null;
   const pushed = user !== null && !section;

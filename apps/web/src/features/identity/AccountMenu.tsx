@@ -17,7 +17,8 @@ const itemStyle =
  * still unknown.
  *
  * Below 1024 px the design has no avatar: the menu is the gear of My cinema (C-APP-BAR), so
- * `onPhones` is false on the other pages.
+ * `onPhones` is false on the other pages. There it also has the staff pages, which the sidebar has
+ * from 1024 px; the admin panel itself answers a narrow screen with its desktop gate (W-SYSTEM-04).
  */
 export default function AccountMenu({ onPhones }: { onPhones: boolean }) {
   const session = useSession();
@@ -45,10 +46,20 @@ export default function AccountMenu({ onPhones }: { onPhones: boolean }) {
       </div>
     );
   }
-  return <UserMenu username={user?.username ?? null} onPhones={onPhones} />;
+  return (
+    <UserMenu username={user?.username ?? null} role={user?.role ?? 'user'} onPhones={onPhones} />
+  );
 }
 
-function UserMenu({ username, onPhones }: { username: string | null; onPhones: boolean }) {
+function UserMenu({
+  username,
+  role,
+  onPhones,
+}: {
+  username: string | null;
+  role: string;
+  onPhones: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const box = useRef<HTMLDivElement>(null);
@@ -126,6 +137,24 @@ function UserMenu({ username, onPhones }: { username: string | null; onPhones: b
             )}
             <Item to="/twins" testId="menu-film-twins" icon="group" label="Film twins" />
             <Item to="/coming-soon" testId="menu-coming-soon" icon="upcoming" label="Coming soon" />
+            {role === 'admin' && (
+              <Item
+                to="/admin"
+                testId="menu-admin"
+                icon="admin_panel_settings"
+                label="Admin"
+                className="lg:hidden"
+              />
+            )}
+            {(role === 'admin' || role === 'moderator') && (
+              <Item
+                to="/moderation"
+                testId="menu-moderation"
+                icon="shield"
+                label="Moderation"
+                className="lg:hidden"
+              />
+            )}
             <Item to="/settings/account" testId="settings" icon="settings" label="Settings" />
             <li>
               <button
@@ -150,14 +179,16 @@ function Item({
   testId,
   icon,
   label,
+  className,
 }: {
   to: string;
   testId: string;
   icon: IconName;
   label: string;
+  className?: string;
 }) {
   return (
-    <li>
+    <li className={className}>
       <Link to={to} data-testid={`W-SYSTEM-05.${testId}`} className={itemStyle}>
         <Icon name={icon} className="size-5" />
         {label}
