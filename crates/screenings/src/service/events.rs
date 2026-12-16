@@ -497,8 +497,9 @@ impl ScreeningsService {
                 ticket_url: row.ticket_url,
                 note: row.note,
                 changed: row.changed_at.is_some(),
-                // Contract placeholders (BG-SCR-05, -06): filled with the logic.
-                previous_starts_at: None,
+                // The start before the latest move (BG-SCR-05).
+                previous_starts_at: row.previous_starts_at,
+                // Contract placeholders (BG-SCR-06): filled with the logic.
                 cancelled_by: None,
                 cancelled_by_name: None,
                 cancel_note: None,

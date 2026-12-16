@@ -297,7 +297,9 @@ pub async fn set_times(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE screenings.movie_nights
-            SET starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5,
+            SET previous_starts_at = CASE WHEN starts_at <> $2 THEN starts_at
+                                          ELSE previous_starts_at END,
+                starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5,
                 vote_reminder_at = CASE WHEN $3 > voting_deadline THEN NULL
                                         ELSE vote_reminder_at END
           WHERE id = $1",

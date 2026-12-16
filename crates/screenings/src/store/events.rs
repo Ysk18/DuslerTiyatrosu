@@ -168,7 +168,9 @@ pub async fn update(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE screenings.film_events
-            SET starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
+            SET previous_starts_at = CASE WHEN starts_at <> $2 THEN starts_at
+                                          ELSE previous_starts_at END,
+                starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
                 ticket_url = $6, note = $7, changed_at = $8,
                 reminder_at = CASE WHEN $2 > starts_at THEN NULL ELSE reminder_at END
           WHERE id = $1",
