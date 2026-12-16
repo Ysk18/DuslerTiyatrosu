@@ -1343,3 +1343,51 @@ async fn film_states_refuse_more_than_100_ids(db: PgPool) {
         ]})
     );
 }
+
+/// BG-PROF-15: `GET /api/diary/{id}` names the owner and gives the entry with its film card;
+/// a hidden diary answers `404` like an unknown id.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn entry_view_answers_owner_and_entry(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": 4})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let id = logged["id"].as_str().unwrap().to_owned();
+
+    let (status, body) = app.get(&format!("/api/diary/{id}"), None).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["owner_id"], ada.0.to_string());
+    assert_eq!(body["username"], "ada");
+    assert_eq!(body["entry"]["id"], id.as_str());
+    assert_eq!(body["entry"]["watched_on"], "2026-11-01");
+    assert_eq!(body["entry"]["film"]["title"], "Dune");
+
+    testing::set_privacy(
+        &app.db,
+        ada,
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    assert_error(
+        &app.get(&format!("/api/diary/{id}"), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    assert_error(
+        &app.get(&format!("/api/diary/{}", uuid::Uuid::now_v7()), None)
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, _) = app.get(&format!("/api/diary/{id}"), Some(&token)).await;
+    assert_eq!(status, StatusCode::OK);
+}

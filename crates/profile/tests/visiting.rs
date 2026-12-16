@@ -472,3 +472,95 @@ async fn lobby_counts_count_distinct_films_and_skip_removed(db: PgPool) {
         (Some(2), Some(1), Some(1))
     );
 }
+
+/// Hiding test (BG-PROF-15, SEC-PROF-02): an entry of a private diary is `NotFound`, like an
+/// unknown id; its owner opens it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_of_a_private_diary_is_not_found(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    let view = service.visible_entry(None, id).await.unwrap();
+    assert_eq!((view.owner, view.username.as_str()), (owner, name.as_str()));
+    assert_eq!(view.item.entry.id, id);
+    assert_eq!(view.item.film, card(DUNE));
+
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    for viewer in [None, Some(&stranger), Some(&moderator)] {
+        assert!(matches!(
+            service.visible_entry(viewer, id).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert!(matches!(
+        service.visible_entry(None, Uuid::now_v7()).await,
+        Err(AppError::NotFound)
+    ));
+    let own = service
+        .visible_entry(Some(&actor(owner, Role::User)), id)
+        .await
+        .unwrap();
+    assert_eq!(own.item.entry.id, id);
+}
+
+/// Hiding test (BG-PROF-15): reviews are their own section, so a visible entry can hide its
+/// review.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_hides_its_review_when_reviews_are_private(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service
+        .write_review(owner, id, "Sand.", true)
+        .await
+        .unwrap();
+    let shown = service.visible_entry(None, id).await.unwrap();
+    assert_eq!(
+        shown.item.entry.review.map(|review| review.text),
+        Some("Sand.".to_owned())
+    );
+
+    set_privacy(&db, owner, Scope::Reviews, PrivacyLevel::Private).await;
+
+    let hidden = service.visible_entry(None, id).await.unwrap();
+    assert_eq!(hidden.item.entry.review, None);
+    let own = service
+        .visible_entry(Some(&actor(owner, Role::User)), id)
+        .await
+        .unwrap();
+    assert!(own.item.entry.review.is_some());
+}
+
+/// Hiding test (BG-PROF-15): a block hides the entry in both directions.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_viewer_cannot_open_an_entry(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let blocked = new_user(&db).await;
+    let blocker = new_user(&db).await;
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    identity::testing::block(&db, owner, blocked).await;
+    identity::testing::block(&db, blocker, owner).await;
+
+    for viewer in [blocked, blocker] {
+        assert!(matches!(
+            service
+                .visible_entry(Some(&actor(viewer, Role::User)), id)
+                .await,
+            Err(AppError::NotFound)
+        ));
+    }
+}
