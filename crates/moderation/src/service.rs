@@ -19,9 +19,9 @@ use crate::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
         DecisionPage, Filter, HISTORY_PAGE, ItemHistory, ModeratedUser, MyReport, MyReportPage,
         NewReport, QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery,
-        QueueReport, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
-        ReportStatus, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order,
-        removal_notice,
+        QueueReport, QueueSource, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason,
+        ReportReason, ReportStatus, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision,
+        distinct_in_order, removal_notice,
     },
     store::{
         self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
@@ -402,19 +402,25 @@ impl ModerationService {
         Ok(())
     }
 
-    /// Open queue items, oldest first, in pages of 50 (FR-15.5). Moderators and Admins only
-    /// (FR-15.10).
+    /// Open queue items, oldest first, in pages of 50 (FR-15.5), with the total of all pages.
+    /// Filtered by kind, signal source and report or filter reason, all together
+    /// (BG-STAFF-03). Moderators and Admins only (FR-15.10).
     pub async fn queue(&self, actor: &Actor, query: QueueQuery) -> Result<QueuePage, AppError> {
         actor.require(Role::Moderator)?;
         let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
+        let filter = store::QueueFilter {
+            kind: query.kind.map(ContentKind::as_str),
+            source: query.source.map(|source| match source {
+                QueueSource::Reports => "reports",
+                QueueSource::Filter => "filter",
+                QueueSource::SpoilerMarks => "spoiler_marks",
+            }),
+            report_reason: query.report_reason.map(ReportReason::as_str),
+            filter_reason: query.filter_reason.map(Reason::as_str),
+        };
         let mut conn = self.db.acquire().await?;
-        let mut rows = store::open_items(
-            &mut conn,
-            query.kind.map(ContentKind::as_str),
-            query.after,
-            page + 1,
-        )
-        .await?;
+        let total = store::count_open_items(&mut conn, filter).await?;
+        let mut rows = store::open_items(&mut conn, filter, query.after, page + 1).await?;
         let more = rows.len() > QUEUE_PAGE;
         rows.truncate(QUEUE_PAGE);
         let items = rows
@@ -426,12 +432,10 @@ impl ModerationService {
         } else {
             None
         };
-        // Contract placeholder (BG-STAFF-03): the filters and the total come with the logic.
-        let _ = (query.source, query.report_reason, query.filter_reason);
         Ok(QueuePage {
             items,
             next,
-            total: 0,
+            total: u64::try_from(total).map_err(AppError::internal)?,
         })
     }
 
