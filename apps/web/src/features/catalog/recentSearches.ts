@@ -1,10 +1,15 @@
+import { getSession, onSessionChange } from '../../api/session.ts';
+
 /**
  * The latest searches of this browser, newest first (W-SEARCH-01). They are kept per account
- * (`owner`, or `guest`), so the next person to log in on a shared computer does not see them.
+ * (`owner`, or `guest`), so the next person to log in on a shared computer does not see them, and an
+ * account's searches are removed when its session ends.
  */
 const KEPT = 5;
 
-const keyOf = (owner: string | undefined) => `solaris:recent-searches:${owner ?? 'guest'}`;
+const PREFIX = 'solaris:recent-searches:';
+const GUEST = 'guest';
+const keyOf = (owner: string | undefined) => `${PREFIX}${owner ?? GUEST}`;
 
 export function recentSearches(owner: string | undefined): string[] {
   try {
@@ -37,3 +42,16 @@ export function forgetSearch(owner: string | undefined, text: string) {
     recentSearches(owner).filter((other) => other !== text),
   );
 }
+
+// Every account's searches, so those of a session that ended while the app was closed go too.
+onSessionChange(() => {
+  const { status } = getSession();
+  if (status !== 'anonymous' && status !== 'suspended') return;
+  try {
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith(PREFIX) && key !== keyOf(undefined)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage is off: there is nothing to remove.
+  }
+});
