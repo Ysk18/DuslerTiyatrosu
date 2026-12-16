@@ -13,8 +13,8 @@ impl ChatService {
     /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
     /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
     /// `MessageSent` is published and the frame goes to the room (design D6). In a private
-    /// conversation `DirectMessageSent` follows, naming the other user for the notification. At
-    /// most 30 messages a minute per user (design D12).
+    /// conversation `DirectMessageSent` follows, naming the other user for the notification, unless
+    /// they muted it (BG-CHAT-12). At most 30 messages a minute per user (design D12).
     pub async fn send(
         &self,
         actor: &Actor,
@@ -50,17 +50,13 @@ impl ChatService {
             author: actor.id,
         });
         if membership.kind == RoomKind::Direct {
-            let other = self
-                .members(room)
-                .await?
-                .into_iter()
-                .find(|m| *m != actor.id);
-            if let Some(recipient) = other {
+            let other = store::other_member(&self.db, room.0, actor.id.0).await?;
+            if let Some((recipient, false)) = other {
                 self.events.publish(DomainEvent::DirectMessageSent {
                     room,
                     message: MessageId(id),
                     author: actor.id,
-                    recipient,
+                    recipient: UserId(recipient),
                 });
             }
         }

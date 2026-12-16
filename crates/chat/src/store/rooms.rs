@@ -94,12 +94,13 @@ pub async fn close_room(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<u64
     Ok(done.rows_affected())
 }
 
-/// `(kind, name, description, viewer's role, members)` of an open room the viewer is in.
-pub type RoomRow = (String, Option<String>, Option<String>, String, i64);
+/// `(kind, name, description, viewer's role, viewer muted it, members)` of an open room the viewer
+/// is in.
+pub type RoomRow = (String, Option<String>, Option<String>, String, bool, i64);
 
 pub async fn room_details(db: &PgPool, room: Uuid, viewer: Uuid) -> sqlx::Result<Option<RoomRow>> {
     sqlx::query_as(
-        "SELECT r.kind, r.name, r.description, m.role,
+        "SELECT r.kind, r.name, r.description, m.role, m.muted,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id)
            FROM chat.rooms r
            JOIN chat.members m ON m.room_id = r.id AND m.user_id = $2
@@ -191,6 +192,7 @@ pub struct MyRoomRow {
     pub role: String,
     pub members: i64,
     pub unread: i64,
+    pub muted: bool,
 }
 
 /// The open rooms of `user`, the most recently active first, with their unread counters
@@ -204,7 +206,7 @@ pub async fn my_rooms(
     blocked: &[Uuid],
 ) -> sqlx::Result<Vec<MyRoomRow>> {
     sqlx::query_as(
-        "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
+        "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role, m.muted,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
                 (SELECT count(*) FROM chat.messages g
                   WHERE g.room_id = r.id

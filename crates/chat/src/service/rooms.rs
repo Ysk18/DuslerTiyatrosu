@@ -84,7 +84,7 @@ impl ChatService {
     /// The room as `actor`, a member, sees it. `NotFound` for anyone else, and for a private
     /// conversation while a block exists between its two members (FR-11.12, SEC-CHAT-13).
     pub async fn room(&self, actor: &Actor, room: RoomId) -> Result<RoomDetails, AppError> {
-        let (kind, name, description, role, members) =
+        let (kind, name, description, role, muted, members) =
             store::room_details(&self.db, room.0, actor.id.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
@@ -109,8 +109,7 @@ impl ChatService {
             role,
             successor: successor.and_then(|user| people.get(user)),
             other: other.and_then(|user| people.get(user)),
-            // Contract placeholder (BG-CHAT-12): filled with the logic.
-            muted: false,
+            muted,
         })
     }
 
@@ -134,7 +133,10 @@ impl ChatService {
     }
 
     /// `actor` mutes (`true`) or unmutes the counters of `room` (BG-CHAT-12): a per-member switch
-    /// with no end time. Twice is fine. `NotFound` for a non-member.
+    /// with no end time, gone when they leave. The room's `unread` is still counted: the clients
+    /// leave a muted room out of their totals. A muted private conversation publishes no
+    /// `DirectMessageSent` for `actor`, so it causes no notice ([`ChatService::send`]). Twice is
+    /// fine. `NotFound` for a non-member.
     pub async fn set_muted(
         &self,
         actor: &Actor,
@@ -142,9 +144,11 @@ impl ChatService {
         muted: bool,
     ) -> Result<(), AppError> {
         self.ensure_member(actor.id, room).await?;
-        // Contract placeholder (BG-CHAT-12): the switch is stored with the logic.
-        let _ = muted;
-        Ok(())
+        match store::set_muted(&self.db, room.0, actor.id.0, muted).await? {
+            // They left or were removed since the check above.
+            0 => Err(AppError::NotFound),
+            _ => Ok(()),
+        }
     }
 
     /// One page of the public rooms, most members first, optionally only those whose name
@@ -263,7 +267,7 @@ impl ChatService {
                     role: parse_role(&row.role)?,
                     members: row.members,
                     unread: row.unread,
-                    muted: false,
+                    muted: row.muted,
                 })
             })
             .collect()

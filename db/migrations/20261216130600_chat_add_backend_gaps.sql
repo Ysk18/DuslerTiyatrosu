@@ -8,3 +8,7 @@ ALTER TABLE chat.removals ADD COLUMN removed_by_name text;
 
 UPDATE chat.removals r SET removed_by_name = u.username
   FROM identity.users u WHERE u.id = r.removed_by;
+
+-- BG-CHAT-12: a member's mute switch for the room's counters (M-CHAT-10, M-CHAT-07). It is part of
+-- the membership row, so it ends with the membership.
+ALTER TABLE chat.members ADD COLUMN muted boolean NOT NULL DEFAULT false;

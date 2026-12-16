@@ -81,6 +81,31 @@ pub async fn set_role(
     Ok(done.rows_affected())
 }
 
+/// Mutes or unmutes the counters of `room` for its member `user` (BG-CHAT-12).
+pub async fn set_muted(db: &PgPool, room: Uuid, user: Uuid, muted: bool) -> sqlx::Result<u64> {
+    let done =
+        sqlx::query("UPDATE chat.members SET muted = $3 WHERE room_id = $1 AND user_id = $2")
+            .bind(room)
+            .bind(user)
+            .bind(muted)
+            .execute(db)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+/// The other member of the private conversation `room` than `user`, and whether they muted it.
+pub async fn other_member(
+    db: &PgPool,
+    room: Uuid,
+    user: Uuid,
+) -> sqlx::Result<Option<(Uuid, bool)>> {
+    sqlx::query_as("SELECT user_id, muted FROM chat.members WHERE room_id = $1 AND user_id <> $2")
+        .bind(room)
+        .bind(user)
+        .fetch_optional(db)
+        .await
+}
+
 pub async fn delete_member(db: impl PgExecutor<'_>, room: Uuid, user: Uuid) -> sqlx::Result<u64> {
     let done = sqlx::query("DELETE FROM chat.members WHERE room_id = $1 AND user_id = $2")
         .bind(room)

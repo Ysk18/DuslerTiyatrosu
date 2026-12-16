@@ -87,9 +87,9 @@ impl MyRoomView {
             role: room.role,
             members: room.members,
             unread: room.unread,
-            // Contract placeholders (BG-CHAT-10, -12): filled with the logic.
+            // Contract placeholder (BG-CHAT-10): filled with the logic.
             last_message: None,
-            muted: false,
+            muted: room.muted,
         }
     }
 }
