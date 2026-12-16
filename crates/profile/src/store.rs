@@ -248,12 +248,84 @@ pub async fn newer_rated_viewing_exists(
 
 /// Deletes the user's diary entry; returns whether there was one.
 pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    // The entry and its review (removed or not) go to the Undo trash first (BG-PROF-14).
+    sqlx::query(
+        "INSERT INTO profile.deleted_diary_entries
+             (id, user_id, film_id, watched_on, half_stars, rewatch, created_at, review_id,
+              review_body, review_spoiler, review_created_at, review_updated_at,
+              review_removed_at)
+         SELECT e.id, e.user_id, e.film_id, e.watched_on, e.half_stars, e.rewatch,
+                e.created_at, r.id, r.body, r.spoiler, r.created_at, r.updated_at, r.removed_at
+         FROM profile.diary_entries e
+         LEFT JOIN profile.reviews r ON r.entry_id = e.id
+         WHERE e.id = $1 AND e.user_id = $2",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     let result = sqlx::query("DELETE FROM profile.diary_entries WHERE id = $1 AND user_id = $2")
         .bind(id)
         .bind(user)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Puts back one of the user's entries deleted after `since`, with its review, the same ids and
+/// timestamps, and forgets the trash row (BG-PROF-14). Returns whether there was one.
+///
+/// One statement: its CTEs take the trash row and insert the entry and the review from it.
+/// Foreign keys are checked at the end of the statement, so the review may reference the entry
+/// inserted beside it; two restores of one entry wait on the trash row's lock, and the second
+/// finds nothing.
+pub async fn restore_entry(
+    db: &PgPool,
+    user: UserId,
+    id: Uuid,
+    since: time::OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let restored: Option<(Uuid,)> = sqlx::query_as(
+        "WITH trash AS (
+             DELETE FROM profile.deleted_diary_entries
+             WHERE id = $1 AND user_id = $2 AND deleted_at > $3
+             RETURNING *
+         ),
+         entry AS (
+             INSERT INTO profile.diary_entries
+                 (id, user_id, film_id, watched_on, half_stars, rewatch, created_at)
+             SELECT id, user_id, film_id, watched_on, half_stars, rewatch, created_at FROM trash
+             RETURNING id
+         ),
+         review AS (
+             INSERT INTO profile.reviews
+                 (id, entry_id, body, spoiler, created_at, updated_at, removed_at)
+             SELECT review_id, id, review_body, review_spoiler, review_created_at,
+                    review_updated_at, review_removed_at
+             FROM trash WHERE review_id IS NOT NULL
+         )
+         SELECT id FROM entry",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(since)
+    .fetch_optional(db)
+    .await?;
+    Ok(restored.is_some())
+}
+
+/// Forgets trash rows deleted before `before` (BG-PROF-14). Returns how many.
+pub async fn purge_deleted_entries(
+    db: &PgPool,
+    before: time::OffsetDateTime,
+) -> Result<u64, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM profile.deleted_diary_entries WHERE deleted_at <= $1")
+        .bind(before)
         .execute(db)
         .await?;
-    Ok(result.rows_affected() > 0)
+    Ok(result.rows_affected())
 }
 
 /// The user's diary entries, newest viewing first (then the most recently logged), limited to

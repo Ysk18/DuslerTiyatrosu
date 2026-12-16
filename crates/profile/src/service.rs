@@ -577,7 +577,9 @@ impl ProfileService {
         Ok(())
     }
 
-    /// Deletes one of `user`'s diary entries (FR-08.4). The current rating of the film stays.
+    /// Deletes one of `user`'s diary entries (FR-08.4). The current rating of the film stays. The
+    /// entry and its review are kept for [`domain::UNDO_WINDOW`] so [`Self::restore_entry`] can
+    /// bring them back (BG-PROF-14).
     ///
     /// - `NotFound`: `user` has no entry with this id (another user's entry included).
     pub async fn delete_entry(&self, user: UserId, id: Uuid) -> Result<(), AppError> {
@@ -596,17 +598,25 @@ impl ProfileService {
     ///
     /// - `NotFound`: no entry of `user` deleted within the window.
     pub async fn restore_entry(&self, user: UserId, id: Uuid) -> Result<(), AppError> {
-        // Contract placeholder (BG-PROF-14): the trash table comes with the logic.
-        let _ = (user, id);
-        Err(AppError::NotFound)
+        let since = OffsetDateTime::now_utc() - domain::UNDO_WINDOW;
+        let restored = store::restore_entry(&self.db, user, id, since)
+            .await
+            .map_err(AppError::internal)?;
+        // Ratings and the watchlist were untouched by the delete, so nothing else changes.
+        if restored {
+            Ok(())
+        } else {
+            Err(AppError::NotFound)
+        }
     }
 
     /// Every hour: forgets deleted entries older than the undo window (BG-PROF-14). Returns how
     /// many were purged.
     pub async fn purge_deleted_entries(&self) -> Result<u64, AppError> {
-        // Contract placeholder (BG-PROF-14): nothing is kept yet, so nothing is purged.
-        let _ = domain::UNDO_WINDOW;
-        Ok(0)
+        let before = OffsetDateTime::now_utc() - domain::UNDO_WINDOW;
+        store::purge_deleted_entries(&self.db, before)
+            .await
+            .map_err(AppError::internal)
     }
 
     /// `user`'s diary, newest viewing first, optionally limited to a year or a month of a year

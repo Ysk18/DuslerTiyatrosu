@@ -1435,3 +1435,48 @@ async fn film_reviews_carry_the_display_name_and_tick(db: PgPool) {
     assert_eq!(review["display_name"], "Ada L.");
     assert_eq!(review["verified"], false);
 }
+
+/// BG-PROF-14: Undo brings a deleted entry back once, with the same id; a second restore and
+/// another user's restore are `404`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_deleted_entry_can_be_restored_once(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let entry = logged["id"].as_str().unwrap().to_owned();
+    let (status, _) = app
+        .call(
+            Method::DELETE,
+            &format!("/api/diary/{entry}"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let restore = format!("/api/diary/{entry}/restore");
+    assert_error(
+        &app.call(Method::POST, &restore, Some(&bob), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, body) = app.call(Method::POST, &restore, Some(&token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_error(
+        &app.call(Method::POST, &restore, Some(&token), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, view) = app.get(&format!("/api/diary/{entry}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["entry"]["id"], entry.as_str());
+}
