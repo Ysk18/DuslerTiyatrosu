@@ -1032,3 +1032,54 @@ pub async fn lists_with_film(
     .fetch_all(db)
     .await
 }
+
+/// The user's current ratings of `films` in half stars (BG-PROF-09).
+pub async fn ratings_of_films(
+    db: &PgPool,
+    user: UserId,
+    films: &[FilmId],
+) -> Result<Vec<(FilmId, i16)>, sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query_as(
+        "SELECT film_id, half_stars FROM profile.ratings
+         WHERE user_id = $1 AND film_id = ANY($2::bigint[])",
+    )
+    .bind(user)
+    .bind(&film_ids)
+    .fetch_all(db)
+    .await
+}
+
+/// Those of `films` on the user's watchlist (BG-PROF-09).
+pub async fn watchlisted_films(
+    db: &PgPool,
+    user: UserId,
+    films: &[FilmId],
+) -> Result<Vec<FilmId>, sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query_scalar(
+        "SELECT film_id FROM profile.watchlist WHERE user_id = $1 AND film_id = ANY($2::bigint[])",
+    )
+    .bind(user)
+    .bind(&film_ids)
+    .fetch_all(db)
+    .await
+}
+
+/// The user's diary entries per film among `films` (BG-PROF-09).
+pub async fn viewings_of_films(
+    db: &PgPool,
+    user: UserId,
+    films: &[FilmId],
+) -> Result<Vec<(FilmId, i64)>, sqlx::Error> {
+    let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    sqlx::query_as(
+        "SELECT film_id, count(*) FROM profile.diary_entries
+         WHERE user_id = $1 AND film_id = ANY($2::bigint[])
+         GROUP BY film_id",
+    )
+    .bind(user)
+    .bind(&film_ids)
+    .fetch_all(db)
+    .await
+}

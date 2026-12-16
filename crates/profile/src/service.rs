@@ -671,18 +671,44 @@ impl ProfileService {
         user: UserId,
         films: &[FilmId],
     ) -> Result<Vec<FilmStateItem>, AppError> {
-        // Contract placeholder (BG-PROF-09): the three queries come with the logic.
-        let _ = user;
         let mut seen = HashSet::new();
-        Ok(films
+        let films: Vec<FilmId> = films
             .iter()
-            .filter(|film| seen.insert(**film))
-            .map(|film| FilmStateItem {
-                film: *film,
-                rating: None,
-                on_watchlist: false,
-                viewings: 0,
-                watched: false,
+            .copied()
+            .filter(|film| seen.insert(*film))
+            .collect();
+        // Three bounded reads by primary key or the diary's user index; ids that are not films
+        // simply match nothing, so they answer empty states (no catalogue lookup).
+        let ratings: HashMap<FilmId, i16> = store::ratings_of_films(&self.db, user, &films)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect();
+        let watchlist: HashSet<FilmId> = store::watchlisted_films(&self.db, user, &films)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect();
+        let viewings: HashMap<FilmId, i64> = store::viewings_of_films(&self.db, user, &films)
+            .await
+            .map_err(AppError::internal)?
+            .into_iter()
+            .collect();
+        Ok(films
+            .into_iter()
+            .map(|film| {
+                let rating = ratings.get(&film).copied().map(domain::stars_from_half);
+                let viewings = viewings
+                    .get(&film)
+                    .map_or(0, |count| u32::try_from(*count).unwrap_or(u32::MAX));
+                FilmStateItem {
+                    film,
+                    rating,
+                    on_watchlist: watchlist.contains(&film),
+                    viewings,
+                    // Rated or logged, as everywhere (recommender D10).
+                    watched: rating.is_some() || viewings > 0,
+                }
             })
             .collect())
     }
