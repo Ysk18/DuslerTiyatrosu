@@ -5,7 +5,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, UserId, VerificationDecision};
+use kernel::{
+    Actor, AppError, DomainEvent, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId,
+    VerificationDecision,
+};
 use realtime::{Envelope, Hub, Topic};
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
@@ -17,7 +20,7 @@ use crate::domain::{
 };
 use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
-use crate::subjects::NoticeSubjects;
+use crate::subjects::{NoticeSubjects, SubjectOf};
 
 /// The answer to a page outside 1 to [`domain::MAX_PAGE`].
 pub(crate) const PAGE_RULE: &str = "`page` is a whole number from 1 to 1000.";
@@ -46,6 +49,8 @@ struct Notice {
     target_id: Uuid,
     room: Option<Uuid>,
     detail: Option<String>,
+    /// The stored name of what it is about (`domain::subject`).
+    subject: Option<String>,
     event_key: String,
     /// The event's own id when it has one; otherwise the key.
     source: Option<String>,
@@ -66,6 +71,7 @@ impl Notice {
             target_id,
             room: None,
             detail: None,
+            subject: None,
             event_key: format!("{}:{target_id}", kind.as_str()),
             source: None,
         }
@@ -161,12 +167,14 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*user, NotificationKind::RoomModerator, "room", room.0);
                 notice.room = Some(room.0);
+                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             // The previous owner left or deleted their account (FR-11.7, BG-CHAT-13).
             DomainEvent::RoomOwnerChanged { room, owner } => {
                 let mut notice = Notice::new(*owner, NotificationKind::RoomOwner, "room", room.0);
                 notice.room = Some(room.0);
+                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             // FR-11.17: the author learns that their message was marked; the marker is not
@@ -179,6 +187,7 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*author, NotificationKind::SpoilerMarked, "room", room.0);
                 notice.room = Some(room.0);
+                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
                 notice.event_key = spoiler_key(*message);
                 self.notify(notice).await
             }
@@ -195,7 +204,9 @@ impl NotificationService {
                 let deleted = store::delete_of_member(&self.db, user.0, room.0).await?;
                 self.announce_deleted(deleted).await;
                 // No `room`: the notice stays after the room's other notices went.
-                let notice = Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
+                let mut notice =
+                    Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
+                notice.subject = self.subject_of(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             DomainEvent::RoomMemberLeft { room, user } => {
@@ -230,6 +241,7 @@ impl NotificationService {
                     Notice::new(*author, NotificationKind::ContentRemoved, target_kind, *id);
                 notice.event_key = format!("content_removed:{target_kind}:{id}");
                 notice.detail = Some(domain::detail(reason));
+                notice.subject = self.subject_of(notice.kind, target_kind, *id).await;
                 self.notify(notice).await
             }
             DomainEvent::ScreeningNotice {
@@ -242,9 +254,14 @@ impl NotificationService {
                     tracing::warn!(kind, "an unknown screening notice; no notification");
                     return Ok(());
                 };
+                if recipients.is_empty() {
+                    return Ok(());
+                }
+                let subject = self.subject_of(kind, target_kind, *target).await;
                 for recipient in recipients {
                     let mut notice = Notice::new(*recipient, kind, target_kind, *target);
                     notice.room = Some(room.0);
+                    notice.subject = subject.clone();
                     self.notify(notice).await?;
                 }
                 Ok(())
@@ -448,6 +465,33 @@ impl NotificationService {
         Ok(store::delete_updated_before(&self.db, now - Duration::days(KEEP_DAYS)).await?)
     }
 
+    /// The name a notice of `kind` about `id` keeps (BG-SOC-07), asked once per event, never per
+    /// recipient or per read. `None`, and so the generic text, without the port, for a target
+    /// without a name and when the lookup fails: a missing name never holds back the notice.
+    async fn subject_of(
+        &self,
+        kind: NotificationKind,
+        target_kind: &str,
+        id: Uuid,
+    ) -> Option<String> {
+        let subjects = self.subjects.as_ref()?;
+        let of = match target_kind {
+            "room" => SubjectOf::Room(RoomId(id)),
+            "movie_night" => SubjectOf::MovieNight(MovieNightId(id)),
+            "film_event" => SubjectOf::FilmEvent(FilmEventId(id)),
+            "review" => SubjectOf::Review(id),
+            "list" => SubjectOf::List(id),
+            _ => return None,
+        };
+        match subjects.subject(of).await {
+            Ok(subject) => domain::subject(kind, target_kind, &subject),
+            Err(error) => {
+                tracing::warn!(%error, ?of, "could not read what a notice is about");
+                None
+            }
+        }
+    }
+
     /// Checks who caused `notice`, stores it, then delivers it live (UC-12.1).
     async fn notify(&self, notice: Notice) -> Result<(), AppError> {
         if let Some(actor) = notice.actor {
@@ -471,6 +515,7 @@ impl NotificationService {
             target_id: notice.target_id,
             room: notice.room,
             detail: notice.detail.as_deref(),
+            subject: notice.subject.as_deref(),
             event_key: &notice.event_key,
             source,
             combine: notice.kind == NotificationKind::DirectMessage,
@@ -612,7 +657,7 @@ impl NotificationService {
                     row.count,
                     &row.target_kind,
                     row.detail.as_deref(),
-                    None,
+                    row.subject.as_deref(),
                 );
                 Ok(NotificationView {
                     id: row.id,

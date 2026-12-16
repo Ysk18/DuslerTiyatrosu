@@ -319,9 +319,49 @@ fn removed(target_kind: &str, name: Option<&str>) -> String {
     }
 }
 
-/// Contract placeholder (BG-SOC-07): the phrase comes with the snapshot.
-pub fn subject(_kind: NotificationKind, _target_kind: &str, _subject: &Subject) -> Option<String> {
-    None
+/// The phrase a new notice keeps of its subject (the `subject` column): what [`parts`] puts into
+/// the text of `kind`. `None` when the kind names nothing or the name is not known.
+pub fn subject(kind: NotificationKind, target_kind: &str, subject: &Subject) -> Option<String> {
+    let film = subject.film.as_ref().map(|film| film.title.as_str());
+    let room = subject.room.as_deref();
+    let phrase = match kind {
+        NotificationKind::RoomModerator
+        | NotificationKind::RoomOwner
+        | NotificationKind::RemovedFromRoom
+        | NotificationKind::SpoilerMarked
+        | NotificationKind::NightCreated => room?.to_owned(),
+        NotificationKind::VoteReminder
+        | NotificationKind::NightPickNeeded
+        | NotificationKind::NightChanged
+        | NotificationKind::NightCancelled => match (&subject.night_title, room) {
+            (Some(title), _) => title.clone(),
+            (None, Some(room)) => format!("Movie Night in {room}"),
+            // A private conversation has no name.
+            (None, None) => "your Movie Night".to_owned(),
+        },
+        NotificationKind::NightDecided | NotificationKind::NightLive => film?.to_owned(),
+        NotificationKind::EventReminder
+        | NotificationKind::EventChanged
+        | NotificationKind::EventCancelled => {
+            format!("{} at {}", film?, subject.venue.as_deref()?)
+        }
+        NotificationKind::ContentRemoved => match target_kind {
+            "review" => film?.to_owned(),
+            "list" => subject.list_title.clone()?,
+            "room" | "movie_night" | "film_event" => room?.to_owned(),
+            _ => return None,
+        },
+        NotificationKind::MatchRequested
+        | NotificationKind::MatchApproved
+        | NotificationKind::DirectMessage
+        | NotificationKind::VerificationApproved
+        | NotificationKind::VerificationRejected
+        | NotificationKind::VerificationRevoked
+        | NotificationKind::ReleaseReminder
+        | NotificationKind::ReportReviewed => return None,
+    };
+    let phrase: String = phrase.trim().chars().take(SUBJECT_MAX).collect();
+    Some(phrase).filter(|phrase| !phrase.is_empty())
 }
 
 /// A removal reason cut to [`DETAIL_MAX`] characters.

@@ -17,6 +17,7 @@ pub struct Row {
     pub target_id: Uuid,
     pub room_id: Option<Uuid>,
     pub detail: Option<String>,
+    pub subject: Option<String>,
     pub count: i32,
     pub read: bool,
     pub updated_at: OffsetDateTime,
@@ -31,14 +32,16 @@ pub struct NewRow<'a> {
     pub target_id: Uuid,
     pub room: Option<Uuid>,
     pub detail: Option<&'a str>,
+    /// What the notice is about, as it was called when the notice was made (BG-SOC-07).
+    pub subject: Option<&'a str>,
     pub event_key: &'a str,
     pub source: &'a str,
     /// Add to the unread notice with the same key instead of ignoring the event (FR-12.7).
     pub combine: bool,
 }
 
-const COLUMNS: &str = "id, kind, actor_id, target_kind, target_id, room_id, detail, count, \
-                       read_at IS NOT NULL AS read, updated_at";
+const COLUMNS: &str = "id, kind, actor_id, target_kind, target_id, room_id, detail, subject, \
+                       count, read_at IS NOT NULL AS read, updated_at";
 
 /// Stores `new` and returns the stored row, or `None` when an unread notice with the same key
 /// already has this event (FR-12.6). When `combine` is set, a new event adds 1 to the unread
@@ -47,8 +50,8 @@ pub async fn insert(db: &PgPool, new: &NewRow<'_>) -> sqlx::Result<Option<Row>> 
     let sql = format!(
         "INSERT INTO notification.notifications
                 (id, recipient_id, kind, actor_id, target_kind, target_id, room_id, detail,
-                 event_key, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 event_key, source, subject)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12)
          ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL
          DO UPDATE SET count = notification.notifications.count + 1,
                        source = EXCLUDED.source,
@@ -68,6 +71,7 @@ pub async fn insert(db: &PgPool, new: &NewRow<'_>) -> sqlx::Result<Option<Row>> 
         .bind(new.event_key)
         .bind(new.source)
         .bind(new.combine)
+        .bind(new.subject)
         .fetch_optional(db)
         .await
 }
