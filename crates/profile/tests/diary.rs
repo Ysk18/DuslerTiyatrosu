@@ -545,3 +545,67 @@ async fn each_user_has_their_own_diary(db: PgPool) {
         vec![ARRIVAL]
     );
 }
+
+async fn username_of(db: &PgPool, user: kernel::UserId) -> String {
+    sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
+        .bind(user)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+/// BG-PROF-03: the diary's total counts every entry, not just the page's.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn diary_total_counts_every_page(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username_of(&db, owner).await;
+    for day in 1..=31 {
+        service
+            .log_film(owner, log(STALKER, &format!("2026-01-{day:02}")))
+            .await
+            .unwrap();
+    }
+
+    let first = service
+        .visible_diary(None, &name, None, None, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        (first.items.len(), first.has_more, first.total),
+        (30, true, 31)
+    );
+    let beyond = service
+        .visible_diary(None, &name, None, None, 3)
+        .await
+        .unwrap();
+    assert!(beyond.items.is_empty());
+    assert_eq!(beyond.total, 31);
+}
+
+/// BG-PROF-03: the total uses the page's year and month filter.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn diary_total_follows_the_month_filter(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username_of(&db, owner).await;
+    for day in ["2026-10-01", "2026-11-01", "2026-11-02", "2025-11-03"] {
+        service.log_film(owner, log(DUNE, day)).await.unwrap();
+    }
+
+    let november = service
+        .visible_diary(None, &name, Some(2026), Some(11), 1)
+        .await
+        .unwrap();
+    assert_eq!(november.total, 2);
+    let year = service
+        .visible_diary(None, &name, Some(2026), None, 1)
+        .await
+        .unwrap();
+    assert_eq!(year.total, 3);
+    let all = service
+        .visible_diary(None, &name, None, None, 1)
+        .await
+        .unwrap();
+    assert_eq!(all.total, 4);
+}

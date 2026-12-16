@@ -378,3 +378,30 @@ async fn a_listed_film_stays_and_a_deleted_account_takes_its_lists(db: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// BG-PROF-03: the lists' total counts every list that is not removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lists_total_counts_every_page(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let mut last = None;
+    for index in 0..32 {
+        last = Some(
+            service
+                .create_list(owner, texts(&format!("List {index}"), None))
+                .await
+                .unwrap(),
+        );
+    }
+    // One of the 32 is removed by a moderator: 31 are left.
+    service.list_source().remove(last.unwrap()).await.unwrap();
+
+    let first = service.visible_lists(None, &name, 1).await.unwrap();
+    assert_eq!(
+        (first.items.len(), first.has_more, first.total),
+        (30, true, 31)
+    );
+    let second = service.visible_lists(None, &name, 2).await.unwrap();
+    assert_eq!((second.items.len(), second.total), (1, 31));
+}
