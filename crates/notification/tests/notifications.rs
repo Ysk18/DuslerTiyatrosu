@@ -109,7 +109,7 @@ async fn room_moderator_and_removal_notices_link_to_the_room(db: PgPool) {
         ]
     );
     assert_eq!(items[0].text, "You were removed from a room");
-    assert_eq!(items[1].text, "You are now a moderator of a room");
+    assert_eq!(items[1].text, "You're now a room moderator in a room");
     assert_eq!(
         (items[1].target_kind.as_str(), items[1].target_id),
         ("room", club.0)
@@ -190,10 +190,7 @@ async fn a_screening_notice_reaches_each_recipient_once(db: PgPool) {
             NotificationKind::VoteReminder
         ]
     );
-    assert_eq!(
-        ada_items[1].text,
-        "Voting for the Movie Night closes in an hour"
-    );
+    assert_eq!(ada_items[1].text, "Voting closes in 1 hour");
     assert_eq!(
         (ada_items[1].target_kind.as_str(), ada_items[1].target_id),
         ("movie_night", night)

@@ -144,11 +144,31 @@ pub const CONTENT_KINDS: [&str; 7] = [
     "film_event",
 ];
 
+/// Contract placeholder (BG-SOC-07): one plain run until the parts land.
+pub fn parts(
+    kind: NotificationKind,
+    actor: Option<&str>,
+    count: i32,
+    target_kind: &str,
+    detail: Option<&str>,
+    _subject: Option<&str>,
+) -> Vec<NotificationTextPart> {
+    vec![NotificationTextPart {
+        text: generic(kind, actor, count, target_kind, detail),
+        strong: false,
+    }]
+}
+
+/// The text of a notice: its parts joined.
+pub fn joined(parts: &[NotificationTextPart]) -> String {
+    parts.iter().map(|part| part.text.as_str()).collect()
+}
+
 /// The short text of a notification (FR-12.2), written when it is read (design B3). `actor` is
 /// the current username of the user who caused it. The wording follows the hand-off's
 /// `design/copy.md` (NOTIFICATIONS, #56), except where it names a room, night or event: the
 /// events carry no names (design §3).
-pub fn text(
+fn generic(
     kind: NotificationKind,
     actor: Option<&str>,
     count: i32,
@@ -332,6 +352,273 @@ pub struct NotificationDeletedFrame {
 mod tests {
     use super::*;
 
+    /// The whole text of a notice, as `views` builds it.
+    fn text(
+        kind: NotificationKind,
+        actor: Option<&str>,
+        count: i32,
+        target_kind: &str,
+        detail: Option<&str>,
+        subject: Option<&str>,
+    ) -> String {
+        joined(&parts(kind, actor, count, target_kind, detail, subject))
+    }
+
+    /// The target kind a notice of `kind` has (a removed review for `content_removed`).
+    fn target_of(kind: NotificationKind) -> &'static str {
+        match kind {
+            NotificationKind::MatchRequested | NotificationKind::MatchApproved => "user",
+            NotificationKind::DirectMessage => "conversation",
+            NotificationKind::ContentRemoved => "review",
+            NotificationKind::ReleaseReminder => "film",
+            NotificationKind::ReportReviewed => "report",
+            NotificationKind::VerificationApproved
+            | NotificationKind::VerificationRejected
+            | NotificationKind::VerificationRevoked => "verification",
+            NotificationKind::RoomModerator
+            | NotificationKind::RoomOwner
+            | NotificationKind::RemovedFromRoom
+            | NotificationKind::SpoilerMarked => "room",
+            other => NotificationKind::of_screening(other.as_str()).unwrap().1,
+        }
+    }
+
+    /// The text with its strong runs between `*`, with and without a stored subject.
+    fn marked(kind: NotificationKind, detail: Option<&str>, subject: Option<&str>) -> String {
+        parts(kind, Some("ada"), 1, target_of(kind), detail, subject)
+            .iter()
+            .map(|part| match part.strong {
+                true => format!("*{}*", part.text),
+                false => part.text.clone(),
+            })
+            .collect()
+    }
+
+    /// BG-SOC-07, "Which kind asks what, and its text": the texts with a stored subject.
+    #[test]
+    fn every_kind_names_its_subject_and_marks_the_key_part() {
+        use NotificationKind::*;
+        for (kind, detail, subject, expected) in [
+            (MatchRequested, None, None, "Match request from *ada*"),
+            (
+                MatchApproved,
+                None,
+                None,
+                "*ada* accepted your match request",
+            ),
+            (DirectMessage, None, None, "*New message* from ada"),
+            (
+                RoomModerator,
+                None,
+                Some("Moda Night Owls"),
+                "*You're now a room moderator* in Moda Night Owls",
+            ),
+            (
+                RoomOwner,
+                None,
+                Some("Moda Night Owls"),
+                "*You're now the owner* of Moda Night Owls",
+            ),
+            (
+                RemovedFromRoom,
+                None,
+                Some("Moda Night Owls"),
+                "*You were removed* from Moda Night Owls",
+            ),
+            (
+                SpoilerMarked,
+                None,
+                Some("Moda Night Owls"),
+                "*A room moderator marked your message as a spoiler* in Moda Night Owls",
+            ),
+            (
+                NightCreated,
+                None,
+                Some("Moda Night Owls"),
+                "*New Movie Night* in Moda Night Owls",
+            ),
+            (
+                VoteReminder,
+                None,
+                Some("Kaurismäki night"),
+                "*Voting closes in 1 hour*: Kaurismäki night",
+            ),
+            (
+                NightDecided,
+                None,
+                Some("Fallen Leaves"),
+                "*Fallen Leaves* won the vote",
+            ),
+            (
+                NightPickNeeded,
+                None,
+                Some("Kaurismäki night"),
+                "*Pick the film* for Kaurismäki night",
+            ),
+            (
+                NightLive,
+                None,
+                Some("Fallen Leaves"),
+                "*Starting now:* Fallen Leaves",
+            ),
+            (
+                NightChanged,
+                None,
+                Some("Kaurismäki night"),
+                "*Time changed:* Kaurismäki night",
+            ),
+            (
+                NightCancelled,
+                None,
+                Some("Kaurismäki night"),
+                "*Cancelled:* Kaurismäki night",
+            ),
+            (
+                EventReminder,
+                None,
+                Some("Aftersun at Kadıköy Sineması"),
+                "*Tomorrow:* Aftersun at Kadıköy Sineması",
+            ),
+            (
+                EventChanged,
+                None,
+                Some("Aftersun at Kadıköy Sineması"),
+                "*Changed:* Aftersun at Kadıköy Sineması",
+            ),
+            (
+                EventCancelled,
+                None,
+                Some("Aftersun at Kadıköy Sineması"),
+                "*Cancelled:* Aftersun at Kadıköy Sineması",
+            ),
+            (
+                ReleaseReminder,
+                Some("Inception"),
+                None,
+                "*Today in cinemas:* Inception",
+            ),
+            (
+                ContentRemoved,
+                Some("Spam."),
+                Some("Aftersun"),
+                "*Your review of Aftersun was removed* because it broke the community rules. Spam.",
+            ),
+            (
+                VerificationApproved,
+                None,
+                None,
+                "*Your application was approved*",
+            ),
+            (
+                VerificationRejected,
+                Some("No link."),
+                None,
+                "*Your application was not approved*. No link.",
+            ),
+            (
+                VerificationRevoked,
+                Some("No link."),
+                None,
+                "*Your blue tick was removed*. No link.",
+            ),
+            (
+                ReportReviewed,
+                None,
+                None,
+                "*Your report was reviewed.* Thanks for helping keep Solaris kind.",
+            ),
+        ] {
+            assert_eq!(marked(kind, detail, subject), expected);
+        }
+    }
+
+    /// Old rows, failed lookups and empty names.
+    #[test]
+    fn a_missing_subject_falls_back_to_the_generic_text() {
+        use NotificationKind::*;
+        for (kind, expected) in [
+            (RoomModerator, "*You're now a room moderator* in a room"),
+            (RoomOwner, "*You're now the owner* of a room"),
+            (RemovedFromRoom, "*You were removed* from a room"),
+            (
+                SpoilerMarked,
+                "*A room moderator marked your message as a spoiler*",
+            ),
+            (NightCreated, "*New Movie Night* in your room"),
+            (VoteReminder, "*Voting closes in 1 hour*"),
+            (NightDecided, "*The film for the Movie Night was chosen*"),
+            (NightPickNeeded, "*Pick the film* for your Movie Night"),
+            (NightLive, "*The Movie Night is starting*"),
+            (NightChanged, "*A Movie Night you joined was changed*"),
+            (NightCancelled, "*A Movie Night you joined was cancelled*"),
+            (
+                EventReminder,
+                "*A Film Event you are going to starts in 24 hours*",
+            ),
+            (EventChanged, "*A Film Event you are going to was changed*"),
+            (
+                EventCancelled,
+                "*A Film Event you are going to was cancelled*",
+            ),
+            (
+                ReleaseReminder,
+                "*A film on your watchlist is in cinemas today*",
+            ),
+            (
+                ContentRemoved,
+                "*Your review was removed* because it broke the community rules.",
+            ),
+        ] {
+            assert_eq!(marked(kind, None, None), expected);
+            assert_eq!(marked(kind, None, Some("")), expected, "an empty name");
+        }
+    }
+
+    #[test]
+    fn every_kind_has_parts_that_join_to_its_text() {
+        for kind in NotificationKind::ALL {
+            for subject in [None, Some("Moda Night Owls")] {
+                let parts = parts(kind, Some("ada"), 3, target_of(kind), None, subject);
+                assert!(parts.iter().any(|part| part.strong), "{kind:?}");
+                assert!(parts.iter().all(|part| !part.text.is_empty()), "{kind:?}");
+                let joined: String = parts.iter().map(|part| part.text.as_str()).collect();
+                assert_eq!(super::joined(&parts), joined);
+            }
+        }
+    }
+
+    #[test]
+    fn removed_content_is_named_by_its_kind() {
+        for (target_kind, subject, expected) in [
+            ("review", "Aftersun", "Your review of Aftersun was removed"),
+            ("list", "Rainy days", "Your list Rainy days was removed"),
+            ("room", "Moda Owls", "Your room Moda Owls was removed"),
+            (
+                "movie_night",
+                "Moda Owls",
+                "Your Movie Night in Moda Owls was removed",
+            ),
+            (
+                "film_event",
+                "Moda Owls",
+                "Your Film Event in Moda Owls was removed",
+            ),
+        ] {
+            let text = text(
+                NotificationKind::ContentRemoved,
+                None,
+                1,
+                target_kind,
+                None,
+                Some(subject),
+            );
+            assert_eq!(
+                text,
+                format!("{expected} because it broke the community rules.")
+            );
+        }
+    }
+
     #[test]
     fn pages_are_1_to_1000() {
         assert!(!valid_page(0));
@@ -359,7 +646,7 @@ mod tests {
             Some(NotificationKind::RoomOwner)
         );
         assert_eq!(
-            text(NotificationKind::RoomOwner, None, 1, "room", None),
+            text(NotificationKind::RoomOwner, None, 1, "room", None, None),
             "You're now the owner of a room"
         );
     }
@@ -386,12 +673,14 @@ mod tests {
             1,
             "conversation",
             None,
+            None,
         );
         let three = text(
             NotificationKind::DirectMessage,
             Some("deniz"),
             3,
             "conversation",
+            None,
             None,
         );
         assert_eq!(one, "New message from deniz");
@@ -406,8 +695,16 @@ mod tests {
             1,
             "movie_night",
             Some("Spam."),
+            None,
         );
-        let profile = text(NotificationKind::ContentRemoved, None, 1, "user", None);
+        let profile = text(
+            NotificationKind::ContentRemoved,
+            None,
+            1,
+            "user",
+            None,
+            None,
+        );
         assert_eq!(
             night,
             "Your movie night was removed because it broke the community rules. Spam."
@@ -426,6 +723,7 @@ mod tests {
             1,
             "verification",
             None,
+            None,
         );
         let rejected = text(
             NotificationKind::VerificationRejected,
@@ -433,12 +731,14 @@ mod tests {
             1,
             "verification",
             Some("No link."),
+            None,
         );
         let revoked = text(
             NotificationKind::VerificationRevoked,
             None,
             1,
             "verification",
+            None,
             None,
         );
         assert_eq!(approved, "Your application was approved");
@@ -458,7 +758,14 @@ mod tests {
     #[test]
     fn a_missing_actor_reads_as_someone() {
         assert_eq!(
-            text(NotificationKind::MatchRequested, None, 1, "user", None),
+            text(
+                NotificationKind::MatchRequested,
+                None,
+                1,
+                "user",
+                None,
+                None
+            ),
             "Match request from Someone"
         );
     }

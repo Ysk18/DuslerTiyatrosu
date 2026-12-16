@@ -606,22 +606,19 @@ impl NotificationService {
                         account_type: None,
                     })
                 });
-                let text = domain::text(
+                let parts = domain::parts(
                     kind,
                     actor.as_ref().map(|a| a.username.as_str()),
                     row.count,
                     &row.target_kind,
                     row.detail.as_deref(),
+                    None,
                 );
                 Ok(NotificationView {
                     id: row.id,
                     kind,
-                    // Contract placeholder (BG-SOC-07): one plain run until the parts land.
-                    parts: vec![domain::NotificationTextPart {
-                        text: text.clone(),
-                        strong: false,
-                    }],
-                    text,
+                    text: domain::joined(&parts),
+                    parts,
                     actor,
                     // Contract placeholder (BG-SOC-08): the poster comes with the logic.
                     poster_path: None,
