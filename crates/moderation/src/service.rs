@@ -4,6 +4,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use futures::{StreamExt, TryStreamExt};
 use identity::{IdentityService, KeyedLimit, Quota};
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId};
 use sqlx::PgPool;
@@ -422,12 +423,14 @@ impl ModerationService {
         let mut conn = self.db.acquire().await?;
         let total = store::count_open_items(&mut conn, filter).await?;
         let mut rows = store::open_items(&mut conn, filter, query.after, page + 1).await?;
+        drop(conn);
         let more = rows.len() > QUEUE_PAGE;
         rows.truncate(QUEUE_PAGE);
-        let items = rows
+        let mut items = rows
             .into_iter()
             .map(queue_item)
             .collect::<Result<Vec<_>, _>>()?;
+        self.link(items.iter_mut().collect()).await?;
         let next = if more {
             items.last().map(|item| item.id)
         } else {
@@ -492,16 +495,67 @@ impl ModerationService {
         } else {
             None
         };
+        let mut row = queue_item(item)?;
+        self.link(vec![&mut row]).await?;
         // Contract placeholder (BG-STAFF-04): the author card comes with the logic.
         let _ = &self.profile_cards;
         Ok(QueueItemDetail {
-            item: queue_item(item)?,
+            item: row,
             reports,
             flags,
             spoiler_marks,
             author: None,
             context,
         })
+    }
+
+    /// BG-STAFF-06: the links of queue rows. Each row gets its author's current username (one
+    /// lookup for all); message and room rows their room, review rows their diary entry, from
+    /// the owner area's context with no messages around (`around = 0`), each target asked once,
+    /// at most 8 at a time, with no connection held. `Ok(None)` from a source means the content
+    /// is gone: no link. A failing source fails the request.
+    async fn link(&self, mut items: Vec<&mut QueueItem>) -> Result<(), AppError> {
+        let mut authors: Vec<UserId> = items
+            .iter()
+            .filter_map(|item| item.author_id.map(UserId))
+            .collect();
+        authors.sort_by_key(|user| user.0);
+        authors.dedup();
+        let names = self.identity.usernames(&authors).await?;
+        let mut targets: Vec<ContentRef> = items
+            .iter()
+            .map(|item| item.target)
+            .filter(|target| {
+                matches!(
+                    target.kind,
+                    ContentKind::Message | ContentKind::Room | ContentKind::Review
+                )
+            })
+            .collect();
+        targets.sort_by_key(|target| (target.kind.as_str(), target.id));
+        targets.dedup();
+        let asked: Vec<_> = {
+            let sources = self.sources.read().unwrap_or_else(PoisonError::into_inner);
+            targets
+                .into_iter()
+                .filter_map(|target| sources.get(&target.kind).cloned().map(|s| (target, s)))
+                .collect()
+        };
+        let contexts: HashMap<ContentRef, Option<ContentContext>> =
+            futures::stream::iter(asked.into_iter().map(row_context).collect::<Vec<_>>())
+                .buffer_unordered(8)
+                .try_collect()
+                .await?;
+        for item in &mut items {
+            item.author_username = item
+                .author_id
+                .and_then(|author| names.get(&UserId(author)).cloned());
+            if let Some(Some(context)) = contexts.get(&item.target) {
+                item.room = context.room.clone().map(room_view);
+                item.diary_entry_id = context.review.as_ref().map(|review| review.entry);
+            }
+        }
+        Ok(())
     }
 
     /// BG-STAFF-05: what the owner area shows around an open item, [`PANEL_AROUND`] messages
@@ -838,7 +892,9 @@ impl ModerationService {
             .into_iter()
             .map(|row| (row.item_id, row))
             .collect();
-        rows.into_iter()
+        drop(conn);
+        let mut history = rows
+            .into_iter()
             .map(|row| {
                 Ok(ItemHistory {
                     decision: decisions.remove(&row.item.id).map(decision).transpose()?,
@@ -846,7 +902,11 @@ impl ModerationService {
                     item: queue_item(row.item)?,
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, AppError>>()?;
+        // Every row has the same target: its source is asked once.
+        self.link(history.iter_mut().map(|entry| &mut entry.item).collect())
+            .await?;
+        Ok(history)
     }
 
     /// The caller's own reports, newest first, 50 a page: open or reviewed, never the decision
@@ -1164,11 +1224,18 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         spoiler_mark_count: row.spoiler_mark_count,
         opened_at: row.opened_at,
         updated_at: row.updated_at,
-        // Contract placeholder (BG-STAFF-06): the links come with the logic.
+        // Filled in by `ModerationService::link` (BG-STAFF-06).
         author_username: None,
         room: None,
         diary_entry_id: None,
     })
+}
+
+/// One queue row's context, with no messages around (BG-STAFF-06).
+async fn row_context(
+    (target, source): (ContentRef, Arc<dyn ContentSource>),
+) -> Result<(ContentRef, Option<ContentContext>), AppError> {
+    Ok((target, source.context(target.id, 0).await?))
 }
 
 fn room_view(room: ContextRoom) -> ContextRoomView {
