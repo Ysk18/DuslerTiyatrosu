@@ -46,6 +46,20 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+  `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
+  `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
+  ignores `after` (BG-STAFF-03, one shared `WHERE` in `store`).
+- Item panel context (BG-STAFF-05, SEC-MOD-08): for an **open** item, `queue_item` asks the
+  owner's `ContentSource::context(id, domain::PANEL_AROUND)` (3 before and 3 after; the trait
+  method defaults to `Ok(None)`) after letting the connection go, and maps the port types
+  (`ContentContext`, `ContextRoom`, `ContextItem`, `ContextReview`) to `ItemContext`, naming the
+  authors with one `usernames` call. A private conversation's source gives the room and the
+  target only; closed items and the histories carry no context; there is no route to read
+  further.
+- Queue-row links (BG-STAFF-06): `queue`, `queue_item` and `content_history` fill each row's
+  `author_username` (one lookup), and the `room` (message, room) or `diary_entry_id` (review)
+  from `context(id, 0)`, each target once, 8 at a time with `futures`' `buffer_unordered`, no
+  connection held. `Ok(None)` (gone) leaves the link `null`; a failing source fails the request.
 - `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
 - `ModerationService::spoiler_marks(author, marks, reached)` and
   `spoiler_marks_closed_at(author)` (FR-15.12, contract K6): chat hands over the author's
@@ -59,8 +73,9 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
   `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
-- `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
-  with `set_source` in `services/api/src/state.rs`.
+- `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content,
+  registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
+  only (chat's message and room sources, profile's review source through its adapter).
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
   decision per item (`Conflict` names the first), `ContentRemoved` after a removal and
   `ReportsReviewed` to the live reporters after every decision. `suspend_days` (1–30) asks
