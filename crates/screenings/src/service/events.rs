@@ -461,8 +461,13 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
-        let cards =
-            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
+        let country = self.identity.me(actor).await?.country;
+        let cards = FilmCards::of(
+            &self.catalog,
+            rows.iter().map(|row| FilmId(row.film_id)),
+            &country,
+        )
+        .await?;
         let named: Vec<UserId> = going
             .values()
             .flatten()

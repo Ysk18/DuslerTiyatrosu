@@ -804,6 +804,7 @@ impl ScreeningsService {
             }
         }
 
+        let country = self.identity.me(actor).await?.country;
         let cards = FilmCards::of(
             &self.catalog,
             candidates
@@ -811,6 +812,7 @@ impl ScreeningsService {
                 .flatten()
                 .map(|c| FilmId(c.film_id))
                 .chain(rows.iter().filter_map(|row| row.winner_film_id.map(FilmId))),
+            &country,
         )
         .await?;
 
