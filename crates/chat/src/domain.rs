@@ -362,18 +362,20 @@ pub(crate) fn room_description(raw: Option<&str>) -> Result<Option<String>, AppE
     Ok(Some(description.to_owned()))
 }
 
-/// The message text as written, if it is 1 to 2,000 characters and not only white space
-/// (FR-11.8).
+/// The message text without the white space at its end (BG-CHAT-03), if that is 1 to 2,000
+/// characters and not only white space (FR-11.8). Leading white space and line breaks inside the
+/// text stay, so indented text keeps its shape.
 pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
-    if raw.trim().is_empty() {
+    let text = raw.trim_end();
+    if text.is_empty() {
         return Err(AppError::Validation("A message cannot be empty.".into()));
     }
-    if raw.chars().count() > MESSAGE_MAX {
+    if text.chars().count() > MESSAGE_MAX {
         return Err(AppError::Validation(format!(
             "Messages can be up to {MESSAGE_MAX} characters."
         )));
     }
-    Ok(raw)
+    Ok(text)
 }
 
 /// An invite code made from `random` bytes: 5 bits of each byte pick one character.
