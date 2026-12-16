@@ -415,10 +415,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(byId(ScreenIds.twinDetail), findsOneWidget);
-    expect(find.text('Shared favorites'), findsOneWidget);
-    expect(find.text('Aftersun (2022)'), findsOneWidget);
-    expect(find.text("They loved, you haven't seen"), findsOneWidget);
-    expect(find.text('Past Lives (2023)'), findsOneWidget);
+    // UI-030: poster strips, as on Home, with the title under each poster.
+    expect(find.text('SHARED FAVORITES'), findsOneWidget);
+    expect(byId('${ScreenIds.twinDetail}.shared-favorites.1'), findsOneWidget);
+    expect(find.text('Aftersun'), findsWidgets);
+    expect(find.text("THEY LOVED, YOU HAVEN'T SEEN"), findsOneWidget);
+    expect(byId('${ScreenIds.twinDetail}.loved-unseen.2'), findsOneWidget);
+    expect(find.text('Past Lives'), findsWidgets);
   });
 
   testWidgets('a private diary keeps the detail films hidden', (tester) async {
@@ -456,5 +459,33 @@ void main() {
       find.text('Something went wrong. Please try again in a moment.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('a film in the twin detail opens its film page (UI-030)', (
+    tester,
+  ) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['GET /api/matches/twins/u-deniz'] = (_) => {
+      'user': user('deniz'),
+      'match_percent': 87,
+      'relation': 'none',
+      'shared_favorites': <Object?>[],
+      'loved_unseen': [film(2, 'Past Lives', 2023)],
+      'films_hidden': false,
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+
+    await tester.tap(find.text('deniz'));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('None yet.'),
+      findsOneWidget,
+      reason: 'no shared favorites',
+    );
+    await tester.tap(byId('${ScreenIds.twinDetail}.loved-unseen.2'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('film 2'), findsOneWidget);
   });
 }

@@ -50,7 +50,7 @@ class FakeMatchesApi {
     await tester.pumpAndSettle();
   }
 
-  /// Shows [screen] at `/` with the pages it opens (a conversation, a cinema) as plain texts,
+  /// Shows [screen] at `/` with the pages it opens (a conversation, a cinema, a film) as plain texts,
   /// so a test can see where a tap went.
   Future<void> pumpRouted(WidgetTester tester, Widget screen) async {
     final router = GoRouter(
@@ -64,6 +64,10 @@ class FakeMatchesApi {
           path: '/u/:username',
           builder: (_, state) =>
               Text('cinema ${state.pathParameters['username']}'),
+        ),
+        GoRoute(
+          path: '/film/:id',
+          builder: (_, state) => Text('film ${state.pathParameters['id']}'),
         ),
       ],
     );
