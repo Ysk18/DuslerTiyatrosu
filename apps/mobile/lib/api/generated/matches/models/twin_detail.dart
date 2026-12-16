@@ -7,6 +7,12 @@ import 'user_card.dart';
 /// A twin's detail (FR-09.3, UC-09.1 step 4).
 class TwinDetail {
   const TwinDetail({
+    /// Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.
+    this.agreed,
+
+    /// Films both users rated; `null` when `films_hidden`.
+    this.bothRated,
+
     /// The twin's privacy level hides their diary from the actor: both lists are empty.
     required this.filmsHidden,
 
@@ -26,6 +32,8 @@ class TwinDetail {
   });
 
   factory TwinDetail.fromJson(Map<String, Object?> json) => TwinDetail(
+    agreed: json.containsKey("agreed") ? json["agreed"] as int? : null,
+    bothRated: json.containsKey("both_rated") ? json["both_rated"] as int? : null,
     filmsHidden: json["films_hidden"] as bool,
     lovedUnseen: (json["loved_unseen"] as List<Object?>)
         .map((item) => FilmCard.fromJson(item as Map<String, Object?>))
@@ -41,6 +49,12 @@ class TwinDetail {
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
+
+  /// Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.
+  final int? agreed;
+
+  /// Films both users rated; `null` when `films_hidden`.
+  final int? bothRated;
 
   /// The twin's privacy level hides their diary from the actor: both lists are empty.
   final bool filmsHidden;
@@ -60,6 +74,8 @@ class TwinDetail {
   final UserCard user;
 
   static const _knownKeys = <String>{
+    "agreed",
+    "both_rated",
     "films_hidden",
     "loved_unseen",
     "match_percent",
@@ -73,6 +89,8 @@ class TwinDetail {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.agreed != null) "agreed": this.agreed,
+    if (this.bothRated != null) "both_rated": this.bothRated,
     "films_hidden": this.filmsHidden,
     "loved_unseen": this.lovedUnseen.map((item) => item.toJson()).toList(),
     "match_percent": this.matchPercent,

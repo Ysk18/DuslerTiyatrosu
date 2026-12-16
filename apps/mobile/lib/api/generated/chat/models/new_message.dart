@@ -4,9 +4,16 @@ import 'spoiler.dart';
 
 /// A message to send (FR-11.8, FR-11.11).
 class NewMessage {
-  const NewMessage({this.spoiler, required this.text, this.additionalProperties = const {}});
+  const NewMessage({
+    /// The message this one answers: a visible text message of the same room (BG-CHAT-11).
+    this.replyTo,
+    this.spoiler,
+    required this.text,
+    this.additionalProperties = const {},
+  });
 
   factory NewMessage.fromJson(Map<String, Object?> json) => NewMessage(
+    replyTo: json.containsKey("reply_to") ? json["reply_to"] as String? : null,
     spoiler: json.containsKey("spoiler")
         ? json["spoiler"] == null
               ? null
@@ -19,17 +26,21 @@ class NewMessage {
     },
   );
 
+  /// The message this one answers: a visible text message of the same room (BG-CHAT-11).
+  final String? replyTo;
+
   final Spoiler? spoiler;
 
   final String text;
 
-  static const _knownKeys = <String>{"spoiler", "text"};
+  static const _knownKeys = <String>{"reply_to", "spoiler", "text"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.replyTo != null) "reply_to": this.replyTo,
     if (this.spoiler != null) "spoiler": this.spoiler?.toJson(),
     "text": this.text,
   };

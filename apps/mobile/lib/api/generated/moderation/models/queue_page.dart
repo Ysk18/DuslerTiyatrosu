@@ -9,6 +9,9 @@ class QueuePage {
 
     /// Pass as `after` for the next page; `null` on the last page.
     this.next,
+
+    /// Open items matching `kind`, `source` and the reasons, all pages together.
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -17,6 +20,7 @@ class QueuePage {
         .map((item) => QueueItem.fromJson(item as Map<String, Object?>))
         .toList(),
     next: json.containsKey("next") ? json["next"] as String? : null,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -28,7 +32,10 @@ class QueuePage {
   /// Pass as `after` for the next page; `null` on the last page.
   final String? next;
 
-  static const _knownKeys = <String>{"items", "next"};
+  /// Open items matching `kind`, `source` and the reasons, all pages together.
+  final int total;
+
+  static const _knownKeys = <String>{"items", "next", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -37,5 +44,6 @@ class QueuePage {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "items": this.items.map((item) => item.toJson()).toList(),
     if (this.next != null) "next": this.next,
+    "total": this.total,
   };
 }

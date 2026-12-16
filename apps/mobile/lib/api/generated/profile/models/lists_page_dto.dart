@@ -9,6 +9,9 @@ class ListsPageDto {
     /// Newest first.
     required this.lists,
     required this.page,
+
+    /// Items matching the request's filters, over all pages.
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -18,6 +21,7 @@ class ListsPageDto {
         .map((item) => ListSummaryDto.fromJson(item as Map<String, Object?>))
         .toList(),
     page: json["page"] as int,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -31,7 +35,10 @@ class ListsPageDto {
 
   final int page;
 
-  static const _knownKeys = <String>{"has_more", "lists", "page"};
+  /// Items matching the request's filters, over all pages.
+  final int total;
+
+  static const _knownKeys = <String>{"has_more", "lists", "page", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -41,5 +48,6 @@ class ListsPageDto {
     "has_more": this.hasMore,
     "lists": this.lists.map((item) => item.toJson()).toList(),
     "page": this.page,
+    "total": this.total,
   };
 }

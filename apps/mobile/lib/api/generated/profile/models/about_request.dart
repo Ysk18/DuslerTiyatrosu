@@ -5,14 +5,14 @@ class AboutRequest {
     /// At most 300 characters, line breaks allowed; `null` or blank removes the bio.
     this.bio,
 
-    /// 1–50 characters on one line, after surrounding spaces are removed.
-    required this.displayName,
+    /// 1–50 characters on one line after trimming; `null` or blank removes it.
+    this.displayName,
     this.additionalProperties = const {},
   });
 
   factory AboutRequest.fromJson(Map<String, Object?> json) => AboutRequest(
     bio: json.containsKey("bio") ? json["bio"] as String? : null,
-    displayName: json["display_name"] as String,
+    displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -22,8 +22,8 @@ class AboutRequest {
   /// At most 300 characters, line breaks allowed; `null` or blank removes the bio.
   final String? bio;
 
-  /// 1–50 characters on one line, after surrounding spaces are removed.
-  final String displayName;
+  /// 1–50 characters on one line after trimming; `null` or blank removes it.
+  final String? displayName;
 
   static const _knownKeys = <String>{"bio", "display_name"};
 
@@ -33,6 +33,6 @@ class AboutRequest {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.bio != null) "bio": this.bio,
-    "display_name": this.displayName,
+    if (this.displayName != null) "display_name": this.displayName,
   };
 }

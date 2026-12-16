@@ -9,6 +9,10 @@ class FilmCardsDto {
     /// Another page follows.
     required this.hasMore,
     required this.page,
+
+    /// Films matching the search and filters, all pages together (only the first 50 pages can be
+    /// read).
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -18,6 +22,7 @@ class FilmCardsDto {
         .toList(),
     hasMore: json["has_more"] as bool,
     page: json["page"] as int,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -31,7 +36,11 @@ class FilmCardsDto {
 
   final int page;
 
-  static const _knownKeys = <String>{"films", "has_more", "page"};
+  /// Films matching the search and filters, all pages together (only the first 50 pages can be
+  /// read).
+  final int total;
+
+  static const _knownKeys = <String>{"films", "has_more", "page", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -41,5 +50,6 @@ class FilmCardsDto {
     "films": this.films.map((item) => item.toJson()).toList(),
     "has_more": this.hasMore,
     "page": this.page,
+    "total": this.total,
   };
 }
