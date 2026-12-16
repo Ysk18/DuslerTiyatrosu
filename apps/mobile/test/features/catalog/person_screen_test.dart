@@ -17,6 +17,9 @@ import 'package:solaris/theme/solaris_theme.dart';
 import '../../core/api/fake_http.dart';
 
 Map<String, Object?> _card(int id, String title, int year) => {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'original_title': title,
@@ -141,7 +144,11 @@ void main() {
       _answers({
         '/api/people/1203': _ceylan,
         '/api/films/2': {
-          'film': {..._card(2, 'Winter Sleep', 2014), 'directors': <Object>[]},
+          'film': {
+            ..._card(2, 'Winter Sleep', 2014),
+            'directors': <Object>[],
+            'upcoming': false,
+          },
           'details': null,
         },
       }),
@@ -232,6 +239,7 @@ void main() {
             'directors': [
               {'id': 1203, 'name': 'Nuri Bilge Ceylan'},
             ],
+            'upcoming': false,
           },
           'details': {
             'overview': '',
@@ -273,6 +281,7 @@ void main() {
           },
         ],
         '/api/films?q=ceylan': {
+          'total': 0,
           'films': <Object>[],
           'page': 1,
           'has_more': false,

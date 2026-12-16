@@ -6,7 +6,7 @@ In-app notifications for matches, messages, invitations, votes and reminders, st
 - **Owner:** @tahacali
 - **Layer:** 3 (see the layer graph in `/CLAUDE.md`)
 - **May depend on:** `kernel`, `identity`, `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
-- **Used by:** nobody calls it directly; it listens to events
+- **Used by:** `chat` (`mark_conversation_read`, BG-CHAT-14); otherwise it listens to events
 
 ## Layout
 
@@ -51,7 +51,12 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 ## Public API
 
 - `NotificationService::new(db, identity, verification, hub)`, then
-  `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped).
+  `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped) and
+  `with_subjects(NoticeSubjects)` (the names a notice shows, BG-SOC-07; `NoticeSubjectsAdapter`
+  in `services/api/src/adapters.rs`).
+- `mark_conversation_read(actor, room)` (BG-CHAT-14): chat calls it when a conversation is read.
+- `NotificationKind::RoomOwner` (`room_owner`) exists in the contract; nothing creates it until
+  BG-SOC-09.
 - `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
 - `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
   `mark_all_read(actor)`, `delete_older_than(now)`.

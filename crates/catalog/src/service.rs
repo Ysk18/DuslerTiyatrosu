@@ -10,9 +10,9 @@ use sqlx::PgPool;
 use crate::{
     TmdbClient,
     domain::{
-        self, ActedFilm, CastMember, CreditRole, Director, FilmCard, FilmCards, FilmDetails,
-        FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, UpcomingFilm,
-        UpcomingFilms, UpcomingRelease,
+        self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
+        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ReleaseDate,
+        UpcomingFilm, UpcomingFilms, UpcomingRelease,
     },
     jobs, store,
 };
@@ -211,11 +211,42 @@ impl CatalogService {
                         genres,
                         runtime_minutes: runtime,
                         directors,
+                        // Contract placeholder (BG-CAT-01): the date comes with the logic.
+                        release_date: None,
+                        turkish_date: false,
                     };
                     (FilmId(id), summary)
                 },
             )
             .collect())
+    }
+
+    /// Release dates of `films` in one query (BG-CAT-12). Films with neither date, and ids not
+    /// in the catalogue, are left out; repeated ids give one entry. Not a page view. At most 1000
+    /// ids per call (`Validation` above; callers pass one page or one watchlist, which is
+    /// bounded).
+    pub async fn release_dates(
+        &self,
+        films: &[FilmId],
+    ) -> Result<HashMap<FilmId, ReleaseDate>, AppError> {
+        // Contract placeholder (BG-CAT-12): the query comes with the logic.
+        let _ = films;
+        Ok(HashMap::new())
+    }
+
+    /// "Where to watch" of many films in one country, as the film page shows it (BG-CAT-13;
+    /// BG-CAT-08: one entry per platform, `Platform::ALL` order, with kinds and logo). `country`:
+    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films without stored providers
+    /// in that country (or without stored details) are left out. Never fetches from TMDB. At most
+    /// 1000 films (`Validation` above; a Movie Night page names at most 220).
+    pub async fn platform_links(
+        &self,
+        films: &[FilmId],
+        country: Option<&str>,
+    ) -> Result<HashMap<FilmId, Vec<PlatformLink>>, AppError> {
+        // Contract placeholder (BG-CAT-13): the query comes with the logic.
+        let _ = (films, country);
+        Ok(HashMap::new())
     }
 
     /// One page of films matching a search and filters (FR-05.5, FR-05.6). `query` is the
@@ -246,16 +277,17 @@ impl CatalogService {
             films: rows.into_iter().map(card).collect(),
             page: search.page,
             has_more,
+            // Contract placeholder (BG-CAT-03): the count comes with the logic.
+            total: 0,
         })
     }
 
-    /// People whose name matches `text` (FR-05.5), best match first.
-    /// With a `role` only people credited as that in the catalogue, so each one has films to
-    /// filter by.
+    /// People whose name matches `text` (FR-05.5), best match first; with `role`, only people
+    /// with such a credit (BG-CAT-05).
     pub async fn search_people(
         &self,
         text: &str,
-        role: Option<CreditRole>,
+        role: Option<domain::PersonRole>,
     ) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
@@ -382,6 +414,8 @@ impl CatalogService {
             profile_path,
             birthday,
             deathday,
+            // Contract placeholder (BG-CAT-06): the column comes with the logic.
+            known_for_department: None,
             directed,
             acted,
         })
@@ -464,5 +498,7 @@ fn card(
         release_year,
         poster_path,
         genres,
+        // Contract placeholder (BG-CAT-02): the directors come with the logic.
+        directors: Vec::new(),
     }
 }

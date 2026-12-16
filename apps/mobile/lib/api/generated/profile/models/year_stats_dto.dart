@@ -4,6 +4,7 @@ import 'director_count_dto.dart';
 import 'genre_count_dto.dart';
 import 'month_count_dto.dart';
 import 'rating_count_dto.dart';
+import 'top_rated_film_dto.dart';
 
 /// The statistics of one year (FR-08.8). Every figure follows the watch date.
 class YearStatsDto {
@@ -26,6 +27,10 @@ class YearStatsDto {
     /// Ten half-star steps from 0.5 to 5, each with the films of the year that have that
     /// current rating.
     required this.ratings,
+
+    /// The year's best-rated films by current rating, at most 6; `null` when the caller may see
+    /// the statistics but not the diary (individual ratings are diary data).
+    this.topRated,
 
     /// Films of the year without a current rating.
     required this.unratedFilms,
@@ -54,6 +59,13 @@ class YearStatsDto {
     ratings: (json["ratings"] as List<Object?>)
         .map((item) => RatingCountDto.fromJson(item as Map<String, Object?>))
         .toList(),
+    topRated: json.containsKey("top_rated")
+        ? json["top_rated"] == null
+              ? null
+              : (json["top_rated"] as List<Object?>)
+                    .map((item) => TopRatedFilmDto.fromJson(item as Map<String, Object?>))
+                    .toList()
+        : null,
     unratedFilms: json["unrated_films"] as int,
     viewings: json["viewings"] as int,
     viewingsWithoutRuntime: json["viewings_without_runtime"] as int,
@@ -83,6 +95,10 @@ class YearStatsDto {
   /// current rating.
   final List<RatingCountDto> ratings;
 
+  /// The year's best-rated films by current rating, at most 6; `null` when the caller may see
+  /// the statistics but not the diary (individual ratings are diary data).
+  final List<TopRatedFilmDto>? topRated;
+
   /// Films of the year without a current rating.
   final int unratedFilms;
 
@@ -101,6 +117,7 @@ class YearStatsDto {
     "minutes_watched",
     "per_month",
     "ratings",
+    "top_rated",
     "unrated_films",
     "viewings",
     "viewings_without_runtime",
@@ -118,6 +135,7 @@ class YearStatsDto {
     "minutes_watched": this.minutesWatched,
     "per_month": this.perMonth.map((item) => item.toJson()).toList(),
     "ratings": this.ratings.map((item) => item.toJson()).toList(),
+    if (this.topRated != null) "top_rated": this.topRated?.map((item) => item.toJson()).toList(),
     "unrated_films": this.unratedFilms,
     "viewings": this.viewings,
     "viewings_without_runtime": this.viewingsWithoutRuntime,

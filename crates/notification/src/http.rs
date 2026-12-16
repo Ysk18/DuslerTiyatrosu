@@ -18,7 +18,7 @@ use uuid::Uuid;
 use crate::NotificationService;
 use crate::domain::{
     NotificationDeletedFrame, NotificationFrame, NotificationKind, NotificationPage,
-    NotificationReadFrame, NotificationUser, NotificationView, UnreadCount,
+    NotificationReadFrame, NotificationTextPart, NotificationUser, NotificationView, UnreadCount,
 };
 
 /// OpenAPI description of the notification routes; `services/api` merges it.
@@ -28,6 +28,7 @@ use crate::domain::{
     components(schemas(
         NotificationKind,
         NotificationUser,
+        NotificationTextPart,
         NotificationView,
         NotificationPage,
         UnreadCount,

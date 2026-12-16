@@ -9,7 +9,11 @@ import 'screening_user.dart';
 /// `starts_at` (E6). Film title and poster come from the catalogue.
 class FilmEvent {
   const FilmEvent({
+    /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+    this.cancelNote,
     this.cancelled,
+    this.cancelledBy,
+    this.cancelledByName,
 
     /// Shown as "changed" on the card and the ticket card (FR-14.6).
     required this.changed,
@@ -33,6 +37,10 @@ class FilmEvent {
     /// The caller's own part in an event, and what they may do with it.
     required this.me,
     this.note,
+
+    /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+    /// never moved.
+    this.previousStartsAt,
     required this.room,
     required this.startsAt,
     this.ticketUrl,
@@ -42,10 +50,19 @@ class FilmEvent {
   });
 
   factory FilmEvent.fromJson(Map<String, Object?> json) => FilmEvent(
+    cancelNote: json.containsKey("cancel_note") ? json["cancel_note"] as String? : null,
     cancelled: json.containsKey("cancelled")
         ? json["cancelled"] == null
               ? null
               : EventCancelReason.fromJson(json["cancelled"])
+        : null,
+    cancelledBy: json.containsKey("cancelled_by")
+        ? json["cancelled_by"] == null
+              ? null
+              : ScreeningUser.fromJson(json["cancelled_by"] as Map<String, Object?>)
+        : null,
+    cancelledByName: json.containsKey("cancelled_by_name")
+        ? json["cancelled_by_name"] as String?
         : null,
     changed: json["changed"] as bool,
     createdBy: json.containsKey("created_by")
@@ -63,6 +80,11 @@ class FilmEvent {
     id: json["id"] as String,
     me: MyAttendance.fromJson(json["me"] as Map<String, Object?>),
     note: json.containsKey("note") ? json["note"] as String? : null,
+    previousStartsAt: json.containsKey("previous_starts_at")
+        ? json["previous_starts_at"] == null
+              ? null
+              : DateTime.parse(json["previous_starts_at"] as String).toUtc()
+        : null,
     room: json["room"] as String,
     startsAt: DateTime.parse(json["starts_at"] as String).toUtc(),
     ticketUrl: json.containsKey("ticket_url") ? json["ticket_url"] as String? : null,
@@ -74,7 +96,14 @@ class FilmEvent {
     },
   );
 
+  /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+  final String? cancelNote;
+
   final EventCancelReason? cancelled;
+
+  final ScreeningUser? cancelledBy;
+
+  final String? cancelledByName;
 
   /// Shown as "changed" on the card and the ticket card (FR-14.6).
   final bool changed;
@@ -104,6 +133,10 @@ class FilmEvent {
 
   final String? note;
 
+  /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+  /// never moved.
+  final DateTime? previousStartsAt;
+
   final String room;
 
   final DateTime startsAt;
@@ -115,7 +148,10 @@ class FilmEvent {
   final String venueName;
 
   static const _knownKeys = <String>{
+    "cancel_note",
     "cancelled",
+    "cancelled_by",
+    "cancelled_by_name",
     "changed",
     "created_by",
     "created_by_name",
@@ -126,6 +162,7 @@ class FilmEvent {
     "id",
     "me",
     "note",
+    "previous_starts_at",
     "room",
     "starts_at",
     "ticket_url",
@@ -138,7 +175,10 @@ class FilmEvent {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.cancelNote != null) "cancel_note": this.cancelNote,
     if (this.cancelled != null) "cancelled": this.cancelled?.toJson(),
+    if (this.cancelledBy != null) "cancelled_by": this.cancelledBy?.toJson(),
+    if (this.cancelledByName != null) "cancelled_by_name": this.cancelledByName,
     "changed": this.changed,
     if (this.createdBy != null) "created_by": this.createdBy?.toJson(),
     "created_by_name": this.createdByName,
@@ -149,6 +189,8 @@ class FilmEvent {
     "id": this.id,
     "me": this.me.toJson(),
     if (this.note != null) "note": this.note,
+    if (this.previousStartsAt != null)
+      "previous_starts_at": this.previousStartsAt?.toUtc().toIso8601String(),
     "room": this.room,
     "starts_at": this.startsAt.toUtc().toIso8601String(),
     if (this.ticketUrl != null) "ticket_url": this.ticketUrl,

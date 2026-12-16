@@ -45,6 +45,7 @@ Map<String, Object?> notice(
   String targetKind = 'user',
   int count = 1,
 }) => {
+  'parts': <Object?>[],
   'actor': actor,
   'count': count,
   'id': id,
@@ -63,7 +64,13 @@ Map<String, Object?> page(
   int unread = 0,
   int number = 1,
   bool hasMore = false,
-}) => {'items': items, 'unread': unread, 'page': number, 'has_more': hasMore};
+}) => {
+  'total': 0,
+  'items': items,
+  'unread': unread,
+  'page': number,
+  'has_more': hasMore,
+};
 
 /// The app around the notification screens: a signed-in session, a live connection over fake
 /// sockets, the shared center and a fake API.

@@ -474,3 +474,16 @@ pub async fn not_fully_voted(db: &PgPool, night: Uuid) -> sqlx::Result<Vec<Uuid>
     .fetch_all(db)
     .await
 }
+
+/// `(room_id, title, winner_film_id)` of a night in any state, removed included (BG-SCR-08).
+pub async fn subject(
+    db: &PgPool,
+    id: Uuid,
+) -> sqlx::Result<Option<(Uuid, Option<String>, Option<i64>)>> {
+    sqlx::query_as(
+        "SELECT room_id, title, winner_film_id FROM screenings.movie_nights WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}

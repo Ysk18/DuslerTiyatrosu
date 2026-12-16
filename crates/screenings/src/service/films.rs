@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use async_trait::async_trait;
 use catalog::{CatalogService, FilmSummary};
-use kernel::{AppError, FilmId, UserId};
+use kernel::{AppError, FilmId, PersonId, UserId};
 use recommender::RecommenderService;
 
 use crate::domain::TieScore;
@@ -90,6 +90,33 @@ pub struct ScreeningFilm {
     /// TMDB image path (`/abc.jpg`); clients build the image URL.
     pub poster_path: Option<String>,
     pub runtime_minutes: Option<i32>,
+    /// Directors in credit order; empty until catalog stored the film's details.
+    pub directors: Vec<ScreeningPerson>,
+    /// "Where to watch" in the viewer's country (`Me.country`, set in Settings), in catalog's
+    /// platform order; empty when unknown.
+    pub platforms: Vec<ScreeningPlatform>,
+}
+
+/// A person of a film (catalog's id, `GET /api/people/{id}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreeningPerson {
+    #[schema(value_type = i64)]
+    pub id: PersonId,
+    pub name: String,
+}
+
+/// A platform that offers the film (the same fields as catalog's `PlatformDto`; BG-SCR-07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreeningPlatform {
+    /// catalog's platform key (`netflix`, `prime_video`, ..., `mubi`): picks the icon.
+    pub key: String,
+    pub name: String,
+    /// The platform's search for the film.
+    pub search_url: String,
+    /// Stream, rent, buy (catalog BG-CAT-08), at least one.
+    pub kinds: Vec<catalog::WatchKind>,
+    /// TMDB logo path; `null`: the client's own icon for `key`.
+    pub logo_path: Option<String>,
 }
 
 impl From<FilmSummary> for ScreeningFilm {
@@ -101,6 +128,17 @@ impl From<FilmSummary> for ScreeningFilm {
             release_year: film.release_year,
             poster_path: film.poster_path,
             runtime_minutes: film.runtime_minutes,
+            directors: film
+                .directors
+                .into_iter()
+                .map(|director| ScreeningPerson {
+                    id: director.id,
+                    name: director.name,
+                })
+                .collect(),
+            // Contract placeholder (BG-SCR-07): the platforms come with catalog's
+            // `platform_links` and the viewer's country.
+            platforms: Vec::new(),
         }
     }
 }

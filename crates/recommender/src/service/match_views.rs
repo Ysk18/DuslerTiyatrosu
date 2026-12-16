@@ -37,8 +37,13 @@ const MATCHES_LEN: i64 = 200;
 pub struct UserCard {
     pub id: Uuid,
     pub username: String,
+    /// The user's display name; `null` when unset or when their profile is hidden from the
+    /// caller (then show the username).
+    pub display_name: Option<String>,
     /// The blue tick (FR-03.4).
     pub verified: bool,
+    /// The blue tick's account type; `null` unless `verified`.
+    pub account_type: Option<identity::AccountType>,
 }
 
 /// A film with what a poster tile needs.
@@ -98,12 +103,20 @@ pub struct TwinDetail {
     pub loved_unseen: Vec<FilmCard>,
     /// The twin's privacy level hides their diary from the actor: both lists are empty.
     pub films_hidden: bool,
+    /// Films both users rated; `null` when `films_hidden`.
+    pub both_rated: Option<u32>,
+    /// Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.
+    pub agreed: Option<u32>,
 }
 
 /// A match request on the Requests tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RequestEntry {
     pub user: UserCard,
+    /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+    /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+    /// twins").
+    pub match_percent: Option<u8>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub sent_at: OffsetDateTime,
@@ -122,6 +135,10 @@ pub struct MatchRequests {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct MatchEntry {
     pub user: UserCard,
+    /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+    /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+    /// twins").
+    pub match_percent: Option<u8>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub matched_at: OffsetDateTime,
@@ -250,6 +267,9 @@ impl RecommenderService {
             shared_favorites: pick(&films, &shared, DETAIL_FILMS),
             loved_unseen: pick(&films, &unseen, DETAIL_FILMS),
             films_hidden,
+            // Contract placeholder (BG-SOC-03): the counts come with the logic.
+            both_rated: None,
+            agreed: None,
         })
     }
 
@@ -262,11 +282,21 @@ impl RecommenderService {
         Ok(MatchRequests {
             received: received
                 .into_iter()
-                .map(|(user, sent_at)| RequestEntry { user, sent_at })
+                .map(|(user, sent_at)| RequestEntry {
+                    user,
+                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
+                    match_percent: None,
+                    sent_at,
+                })
                 .collect(),
             sent: sent
                 .into_iter()
-                .map(|(user, sent_at)| RequestEntry { user, sent_at })
+                .map(|(user, sent_at)| RequestEntry {
+                    user,
+                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
+                    match_percent: None,
+                    sent_at,
+                })
                 .collect(),
         })
     }
@@ -279,7 +309,12 @@ impl RecommenderService {
                 .entries(actor, matches)
                 .await?
                 .into_iter()
-                .map(|(user, matched_at)| MatchEntry { user, matched_at })
+                .map(|(user, matched_at)| MatchEntry {
+                    user,
+                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
+                    match_percent: None,
+                    matched_at,
+                })
                 .collect(),
         })
     }
@@ -359,7 +394,10 @@ async fn user_cards(
                 UserCard {
                     id: id.0,
                     username,
+                    // Contract placeholder (BG-SOC-02): the name and type come with the logic.
+                    display_name: None,
                     verified: verified.contains(&id),
+                    account_type: None,
                 },
             )
         })

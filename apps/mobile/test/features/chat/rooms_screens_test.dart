@@ -240,6 +240,7 @@ void main() {
             _public(roomId, 'Moda Thursday Screenings', 87),
           ],
           'POST /api/rooms/$roomId/join': {
+            'created': false,
             'room': roomId,
             'kind': 'public',
             'role': 'member',
@@ -347,6 +348,7 @@ void main() {
           'POST /api/invites/join': (RequestOptions request) {
             body = bodyOf(request);
             return json(200, {
+              'created': false,
               'room': roomId,
               'kind': 'private',
               'role': 'member',

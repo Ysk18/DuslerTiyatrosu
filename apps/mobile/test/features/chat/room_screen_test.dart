@@ -86,8 +86,16 @@ void main() {
             room: details(kind: 'direct'),
             more: {
               'GET $_room/members': [
-                {'user': me, 'role': 'member'},
-                {'user': selin, 'role': 'member'},
+                {
+                  'joined_at': '2026-11-01T10:00:00Z',
+                  'user': me,
+                  'role': 'member',
+                },
+                {
+                  'joined_at': '2026-11-01T10:00:00Z',
+                  'user': selin,
+                  'role': 'member',
+                },
               ],
             },
           ),
@@ -389,6 +397,8 @@ void main() {
           more: {
             'GET /api/films/965150': {
               'film': {
+                'turkish_date': false,
+                'platforms': <Object?>[],
                 'id': 965150,
                 'title': 'Aftersun',
                 'original_title': 'Aftersun',
@@ -396,6 +406,7 @@ void main() {
                 'poster_path': null,
                 'genres': <String>[],
                 'directors': <Object>[],
+                'upcoming': false,
               },
               'details': null,
             },
@@ -562,8 +573,16 @@ void main() {
           history: [message('m2', deniz, 'Rosebud is the sled.')],
           more: {
             'GET $_room/members': [
-              {'user': me, 'role': 'member'},
-              {'user': deniz, 'role': 'member'},
+              {
+                'joined_at': '2026-11-01T10:00:00Z',
+                'user': me,
+                'role': 'member',
+              },
+              {
+                'joined_at': '2026-11-01T10:00:00Z',
+                'user': deniz,
+                'role': 'member',
+              },
             ],
           },
         ),
@@ -649,8 +668,12 @@ void main() {
         _base(
           more: {
             'GET /api/films?q=anatomy': {
+              'total': 0,
               'films': [
                 {
+                  'directors': <Object?>[],
+                  'turkish_date': false,
+                  'platforms': <Object?>[],
                   'id': 915935,
                   'title': 'Anatomy of a Fall',
                   'original_title': 'Anatomie d’une chute',
@@ -767,8 +790,16 @@ void main() {
           room: details(kind: 'direct'),
           more: {
             'GET $_room/members': [
-              {'user': me, 'role': 'member'},
-              {'user': selin, 'role': 'member'},
+              {
+                'joined_at': '2026-11-01T10:00:00Z',
+                'user': me,
+                'role': 'member',
+              },
+              {
+                'joined_at': '2026-11-01T10:00:00Z',
+                'user': selin,
+                'role': 'member',
+              },
             ],
           },
         ),
@@ -904,8 +935,16 @@ void main() {
             room: details(kind: 'direct'),
             more: {
               'GET $_room/members': [
-                {'user': me, 'role': 'member'},
-                {'user': selin, 'role': 'member'},
+                {
+                  'joined_at': '2026-11-01T10:00:00Z',
+                  'user': me,
+                  'role': 'member',
+                },
+                {
+                  'joined_at': '2026-11-01T10:00:00Z',
+                  'user': selin,
+                  'role': 'member',
+                },
               ],
             },
           ),

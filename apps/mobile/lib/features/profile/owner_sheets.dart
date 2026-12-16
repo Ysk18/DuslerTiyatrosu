@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../api/generated/catalog/models/film_card_dto.dart';
 import '../../api/generated/profile/models/list_request.dart';
 import '../../api/generated/profile/models/profile_film_card.dart';
+import '../../api/generated/profile/models/profile_person_dto.dart';
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
@@ -15,6 +16,11 @@ ProfileFilmCard profileCard(FilmCardDto film) => ProfileFilmCard(
   title: film.title,
   posterPath: film.posterPath,
   releaseYear: film.releaseYear,
+  directors: [
+    for (final director in film.directors)
+      ProfilePersonDto(id: director.id, name: director.name),
+  ],
+  turkishDate: false,
 );
 
 /// Searches the catalogue (`GET /api/films?q=`) in a bottom sheet and returns the chosen

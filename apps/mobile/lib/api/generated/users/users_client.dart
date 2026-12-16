@@ -8,13 +8,41 @@ import '../auth/models/me.dart' as models show Me;
 import 'models/blocked_page.dart' as models show BlockedPage;
 import 'models/change_country_request.dart' as models show ChangeCountryRequest;
 import 'models/change_username_request.dart' as models show ChangeUsernameRequest;
+import 'models/country.dart' as models show Country;
 import 'models/privacy_change.dart' as models show PrivacyChange;
+import 'models/privacy_preview.dart' as models show PrivacyPreview;
+import 'models/privacy_preview_viewer.dart' as models show PrivacyPreviewViewer;
 import 'models/privacy_settings.dart' as models show PrivacySettings;
+import 'models/username_availability.dart' as models show UsernameAvailability;
 
 class UsersClient {
   UsersClient(this._transport);
 
   final Dio _transport;
+
+  /// Every country of "Where to watch" a user can choose, sorted by name (W-SETTINGS-01,
+  /// M-SETTINGS-01; BG-ID-07). Anonymous.
+  Future<List<models.Country>> countries({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/countries",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.Country.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
 
   /// The users the caller blocked, newest first, 50 a page.
   Future<models.BlockedPage> blockedUsers({
@@ -248,6 +276,44 @@ class UsersClient {
     return models.PrivacySettings.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// Which parts of the caller's cinema a kind of viewer would see now (W-PRIVACY-01,
+  /// M-PRIVACY-02; BG-ID-06). The same rule as every visiting read.
+  Future<models.PrivacyPreview> privacyPreview({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// `visitor`, `logged_in` or `match`.
+    required models.PrivacyPreviewViewer viewer,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/me/privacy/preview",
+      options: _options,
+      queryParameters: <String, Object?>{"viewer": viewer.toJson()},
+      cancelToken: cancelToken,
+    );
+    return models.PrivacyPreview.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Changes the public username; the old one is free at once.
   Future<models.Me> changeUsername({
     Map<String, Object?> extra = const {
@@ -286,5 +352,32 @@ class UsersClient {
       cancelToken: cancelToken,
     );
     return models.Me.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01; BG-ID-01). Login is optional: a
+  /// logged-in caller's own current name is available. Same format and reserved-name rules as
+  /// registration; a problem answers `available: false` with the reason.
+  Future<models.UsernameAvailability> usernameAvailable({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// The username to check, as typed (case does not matter).
+    required String username,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/users/username-available",
+      options: _options,
+      queryParameters: <String, Object?>{"username": username},
+      cancelToken: cancelToken,
+    );
+    return models.UsernameAvailability.fromJson(response.data as Map<String, Object?>);
   }
 }

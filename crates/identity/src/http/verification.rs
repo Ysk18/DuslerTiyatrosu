@@ -93,6 +93,8 @@ pub(crate) struct PendingApplications {
     applications: Vec<Application>,
     /// Applications per page; a shorter page is the last one.
     page_size: u32,
+    /// Pending applications in all, all pages together.
+    total: u64,
 }
 
 #[derive(Deserialize, IntoParams)]
@@ -181,9 +183,14 @@ pub(crate) async fn pending(
     actor.require(Role::Admin)?;
     let Query(query) =
         query.map_err(|_| AppError::Validation("`page` must be a whole number from 0.".into()))?;
+    let (applications, total) = tokio::try_join!(
+        service.pending(&actor, query.page),
+        service.pending_count(&actor)
+    )?;
     Ok(Json(PendingApplications {
-        applications: service.pending(&actor, query.page).await?,
+        applications,
         page_size: PENDING_PAGE_SIZE,
+        total,
     }))
 }
 

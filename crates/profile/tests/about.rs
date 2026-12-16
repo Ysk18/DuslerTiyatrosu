@@ -35,7 +35,7 @@ fn actor(user: UserId, role: Role) -> Actor {
 
 fn about(display_name: &str, bio: Option<&str>) -> About {
     About {
-        display_name: display_name.to_owned(),
+        display_name: Some(display_name.to_owned()),
         bio: bio.map(str::to_owned),
     }
 }

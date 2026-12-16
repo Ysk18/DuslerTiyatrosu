@@ -260,7 +260,7 @@ async fn a_cancelled_night_is_left_alone(db: PgPool) {
     night
         .world
         .screenings
-        .cancel_night(&night.bob, night.id)
+        .cancel_night(&night.bob, night.id, None)
         .await
         .unwrap();
 

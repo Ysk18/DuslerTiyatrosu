@@ -11,7 +11,7 @@ class FilmDetailsDto {
     required this.cast,
     required this.overview,
 
-    /// Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+    /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
     /// "Where to watch" (FR-05.11).
     required this.platforms,
     this.additionalProperties = const {},
@@ -39,7 +39,7 @@ class FilmDetailsDto {
 
   final String overview;
 
-  /// Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+  /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
   /// "Where to watch" (FR-05.11).
   final List<PlatformDto> platforms;
 

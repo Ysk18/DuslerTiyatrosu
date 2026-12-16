@@ -516,7 +516,9 @@ function Manage({ night, show }: { night: Night; show: (next: Night) => void }) 
           confirm="Cancel night"
           testId="W-NIGHT-04.cancel-dialog"
           onConfirm={() =>
-            void run(() => api<Night>(`/api/movie-nights/${night.id}/cancel`, { method: 'POST' }))
+            void run(() =>
+              api<Night>(`/api/movie-nights/${night.id}/cancel`, { method: 'POST', body: {} }),
+            )
           }
           onClose={() => setConfirmCancel(false)}
         />

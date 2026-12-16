@@ -83,7 +83,7 @@ impl VerificationStatus {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ApplicationForm {
     pub account_type: AccountType,
-    /// Who the account is and why it should be verified; 20–1000 characters.
+    /// Who the account is and why it should be verified; 20–500 characters after trimming.
     pub description: String,
     /// A page that supports the application (website, festival page, published reviews).
     pub link: String,

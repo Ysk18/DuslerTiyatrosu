@@ -94,7 +94,34 @@ impl ChatService {
             description,
             members,
             role: parse_role(&role)?,
+            // Contract placeholders (BG-CHAT-05, -06, -12): filled with the logic.
+            successor: None,
+            other: None,
+            muted: false,
         })
+    }
+
+    /// An open public room as Discover shows it, for any logged-in user, member or not
+    /// (BG-CHAT-09). `NotFound` for a private room, a private conversation, a closed or removed
+    /// room and an unknown id alike.
+    pub async fn public_room(&self, room: RoomId) -> Result<PublicRoom, AppError> {
+        // Contract placeholder (BG-CHAT-09): the read comes with the logic.
+        let _ = room;
+        Err(AppError::NotFound)
+    }
+
+    /// `actor` mutes (`true`) or unmutes the counters of `room` (BG-CHAT-12): a per-member switch
+    /// with no end time. Twice is fine. `NotFound` for a non-member.
+    pub async fn set_muted(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        muted: bool,
+    ) -> Result<(), AppError> {
+        self.ensure_member(actor.id, room).await?;
+        // Contract placeholder (BG-CHAT-12): the switch is stored with the logic.
+        let _ = muted;
+        Ok(())
     }
 
     /// One page of the public rooms, most members first, optionally only those whose name
@@ -240,13 +267,18 @@ impl ChatService {
         actor: &Actor,
         connection: ConnectionId,
     ) -> Result<(), AppError> {
-        let rooms = store::open_room_ids(&self.db, actor.id.0).await?;
+        let rooms: Vec<Uuid> = store::open_room_ids(&self.db, actor.id.0)
+            .await?
+            .into_iter()
+            .map(|(room, _)| room)
+            .collect();
         for room in &rooms {
             self.hub.subscribe(connection, RoomId(*room));
         }
         let still: HashSet<Uuid> = store::open_room_ids(&self.db, actor.id.0)
             .await?
             .into_iter()
+            .map(|(room, _)| room)
             .collect();
         for room in rooms.into_iter().filter(|room| !still.contains(room)) {
             self.hub.leave_room(actor.id, RoomId(room));
@@ -258,6 +290,9 @@ impl ChatService {
     pub async fn mark_read(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
         self.ensure_member(actor.id, room).await?;
         store::mark_read(&self.db, room.0, actor.id.0).await?;
+        // Contract placeholder (BG-CHAT-14): a conversation's message notice is marked read
+        // through `self.notifications` with the logic.
+        let _ = &self.notifications;
         Ok(())
     }
 
@@ -360,7 +395,12 @@ pub(super) fn announce_left(
         hub,
         room,
         "chat.member_left",
-        &MemberLeftFrame { room, user },
+        &MemberLeftFrame {
+            room,
+            user,
+            // Contract placeholder (BG-CHAT-13): the new owner comes with the logic.
+            owner: None,
+        },
     );
     hub.leave_room(user, room);
     events.publish(DomainEvent::RoomMemberLeft { room, user });

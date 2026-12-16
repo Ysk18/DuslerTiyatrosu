@@ -124,7 +124,18 @@ pub struct FilmEvent {
     pub note: Option<String>,
     /// Shown as "changed" on the card and the ticket card (FR-14.6).
     pub changed: bool,
+    /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+    /// never moved.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub previous_starts_at: Option<OffsetDateTime>,
     pub cancelled: Option<EventCancelReason>,
+    /// Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a
+    /// deleted account (then `cancelled_by_name` stays) or a user hidden from the caller (A2,
+    /// then the name and the note are `None` too).
+    pub cancelled_by: Option<ScreeningUser>,
+    pub cancelled_by_name: Option<String>,
+    /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+    pub cancel_note: Option<String>,
     /// Everyone going, the same number for every viewer (A2).
     pub going_count: i64,
     /// Who is going, in the order they joined, without users blocked with the caller or
@@ -194,6 +205,20 @@ impl ScreeningsService {
 
     /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
     /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
+    /// One page of the Film Events `actor` is going to, across the rooms they can open now:
+    /// not cancelled or removed, starting later or at most 36 hours ago, soonest first
+    /// (BG-SCR-02).
+    pub async fn my_events(&self, actor: &Actor, page: u32) -> Result<FilmEventPage, AppError> {
+        domain::page_offset(page)?;
+        // Contract placeholder (BG-SCR-02): the events come with the logic.
+        let _ = actor;
+        Ok(FilmEventPage {
+            items: Vec::new(),
+            page,
+            has_more: false,
+        })
+    }
+
     pub async fn room_events(
         &self,
         actor: &Actor,
@@ -242,12 +267,16 @@ impl ScreeningsService {
     }
 
     /// E4: the creator or a room moderator cancels the event before it starts.
+    /// `note` is shown with the cancelled event (BG-SCR-06).
     pub async fn cancel_event(
         &self,
         actor: &Actor,
         id: FilmEventId,
+        note: Option<&str>,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
+        // Contract placeholder (BG-SCR-06): the note is checked and stored with the logic.
+        let _ = note;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -468,6 +497,11 @@ impl ScreeningsService {
                 ticket_url: row.ticket_url,
                 note: row.note,
                 changed: row.changed_at.is_some(),
+                // Contract placeholders (BG-SCR-05, -06): filled with the logic.
+                previous_starts_at: None,
+                cancelled_by: None,
+                cancelled_by_name: None,
+                cancel_note: None,
                 cancelled: row
                     .cancel_reason
                     .as_deref()

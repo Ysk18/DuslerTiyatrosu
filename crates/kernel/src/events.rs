@@ -38,9 +38,16 @@ pub enum DomainEvent {
         target: UserId,
     },
     /// `requester` withdrew their pending request to `target` (FR-09.4); notification takes back
-    /// the notice that told `target` (FR-12.5). A declined request publishes nothing, so the
+    /// the notice that told `target` (FR-12.5). A declined request publishes
+    /// [`DomainEvent::MatchRequestDeclined`], which only the target's notification handles, so the
     /// requester never learns of a decline.
     MatchRequestWithdrawn {
+        requester: UserId,
+        target: UserId,
+    },
+    /// `target` declined `requester`'s pending request (FR-09.4). Only for `target`'s own
+    /// notification (its "Match request" notice is marked read); the requester is never told.
+    MatchRequestDeclined {
         requester: UserId,
         target: UserId,
     },
@@ -91,6 +98,12 @@ pub enum DomainEvent {
     RoomMemberLeft {
         room: RoomId,
         user: UserId,
+    },
+    /// `owner` became the owner of `room` because the previous owner left or deleted their account
+    /// (FR-11.7); for the notice that tells `owner` (FR-12.1).
+    RoomOwnerChanged {
+        room: RoomId,
+        owner: UserId,
     },
     /// `room` closed: its last member left (FR-11.7) or moderation removed it (FR-15.6);
     /// `screenings` cancels its open nights and events.

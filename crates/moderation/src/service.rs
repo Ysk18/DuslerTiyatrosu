@@ -17,10 +17,11 @@ use crate::{
     },
     domain::{
         ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
-        DecisionPage, Filter, HISTORY_PAGE, ItemHistory, MyReport, MyReportPage, NewReport,
-        QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
-        QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus,
-        SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order, removal_notice,
+        DecisionPage, Filter, HISTORY_PAGE, ItemHistory, ModeratedUser, MyReport, MyReportPage,
+        NewReport, QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery,
+        QueueReport, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
+        ReportStatus, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order,
+        removal_notice,
     },
     store::{
         self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
@@ -48,6 +49,63 @@ pub trait ContentSource: Send + Sync {
     /// Event is cancelled, which notifies its participants as a normal cancellation does.
     /// Calling it twice, or for an id that no longer exists, is `Ok`.
     async fn remove(&self, id: Uuid) -> Result<(), AppError>;
+
+    /// What a Moderator sees around the item in the queue (W-MOD-01; BG-STAFF-05). Only called by
+    /// moderation's staff use cases (role ≥ Moderator checked there); never behind another area's
+    /// route. `around`: how many items before and after to include, at most 10. `Ok(None)`: this
+    /// kind has no context, or the item is unknown.
+    async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
+        let _ = (id, around);
+        Ok(None)
+    }
+}
+
+/// What surrounds a content item, as its owner area returns it (BG-STAFF-05). Not serialised:
+/// moderation maps it to [`crate::ItemContext`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentContext {
+    /// Set for messages and rooms (chat).
+    pub room: Option<ContextRoom>,
+    /// Oldest first; the item itself is in it with `target: true`. Empty for rooms and reviews.
+    pub around: Vec<ContextItem>,
+    /// Set for reviews (profile). Chat leaves it `None`.
+    pub review: Option<ContextReview>,
+}
+
+/// The room of a message or room item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextRoom {
+    pub id: Uuid,
+    pub kind: crate::domain::ContextRoomKind,
+    /// `None` for a private conversation.
+    pub name: Option<String>,
+}
+
+/// One timeline item around a reported message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextItem {
+    pub id: Uuid,
+    /// `None`: a card whose creator deleted their account.
+    pub author: Option<UserId>,
+    pub created_at: OffsetDateTime,
+    /// `None` for a card or a deleted message.
+    pub text: Option<String>,
+    pub deleted: bool,
+    pub removed: bool,
+    pub target: bool,
+}
+
+/// The facts of a reported review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextReview {
+    pub entry: Uuid,
+    pub film: kernel::FilmId,
+    pub film_title: String,
+    pub film_year: Option<i32>,
+    /// 1–10 half stars of that log; `None`: not rated.
+    pub half_stars: Option<i16>,
+    pub spoiler: bool,
+    pub watched_on: time::Date,
 }
 
 type Sources = HashMap<ContentKind, Arc<dyn ContentSource>>;
@@ -77,6 +135,9 @@ pub struct ModerationService {
     /// Blocked domains one linked content scan looks at, and contents per domain (L2).
     scan_domains: i64,
     scan_matches: i64,
+    /// Display names and photos on author cards (BG-STAFF-04); `None` until
+    /// [`Self::with_profile_cards`], then both are `null`.
+    profile_cards: Option<Arc<dyn identity::ProfileCards>>,
 }
 
 /// Verification links meet the same link rule as Film Event links (identity SEC-VER-02): only
@@ -102,6 +163,7 @@ impl ModerationService {
             lists: Arc::default(),
             scan_domains: SCAN_DOMAINS,
             scan_matches: SCAN_MATCHES,
+            profile_cards: None,
         }
     }
 
@@ -118,6 +180,15 @@ impl ModerationService {
     #[must_use]
     pub fn with_events(mut self, events: EventBus) -> Self {
         self.events = events;
+        self
+    }
+
+    /// Sets where the display names and photos of author cards come from (`profile`'s
+    /// `ProfileCardLookup` in `services/api`, BG-STAFF-04). Apply it before the service is
+    /// cloned into other areas.
+    #[must_use]
+    pub fn with_profile_cards(mut self, cards: Arc<dyn identity::ProfileCards>) -> Self {
+        self.profile_cards = Some(cards);
         self
     }
 
@@ -355,7 +426,13 @@ impl ModerationService {
         } else {
             None
         };
-        Ok(QueuePage { items, next })
+        // Contract placeholder (BG-STAFF-03): the filters and the total come with the logic.
+        let _ = (query.source, query.report_reason, query.filter_reason);
+        Ok(QueuePage {
+            items,
+            next,
+            total: 0,
+        })
     }
 
     /// One item with its reports, reporters and flags. Moderators and Admins only (FR-15.10).
@@ -403,11 +480,16 @@ impl ModerationService {
                 marked_at: row.marked_at,
             })
             .collect();
+        // Contract placeholder (BG-STAFF-04, BG-STAFF-05): the author card and the context come
+        // with the logic.
+        let _ = &self.profile_cards;
         Ok(QueueItemDetail {
             item: queue_item(item)?,
             reports,
             flags,
             spoiler_marks,
+            author: None,
+            context: None,
         })
     }
 
@@ -662,7 +744,22 @@ impl ModerationService {
         let next = more
             .then(|| decisions.last().map(|entry| entry.decision.id))
             .flatten();
-        Ok(DecisionPage { decisions, next })
+        Ok(DecisionPage {
+            decisions,
+            next,
+            // Contract placeholder (BG-STAFF-07): the card comes with the logic.
+            user: ModeratedUser {
+                id: user.0,
+                username: String::new(),
+                display_name: None,
+                photo_version: None,
+                role: identity::UserRole::User,
+                joined_at: OffsetDateTime::UNIX_EPOCH,
+                removals: 0,
+                suspensions: 0,
+                suspended_now: false,
+            },
+        })
     }
 
     /// Every queue item of one content item, newest first, with its decision (W-MOD-05). At
@@ -1009,6 +1106,10 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         spoiler_mark_count: row.spoiler_mark_count,
         opened_at: row.opened_at,
         updated_at: row.updated_at,
+        // Contract placeholder (BG-STAFF-06): the links come with the logic.
+        author_username: None,
+        room: None,
+        diary_entry_id: None,
     })
 }
 

@@ -127,7 +127,13 @@ async fn what_a_room_moderator_did_stays_after_their_account_goes(db: PgPool) {
     delete_account(&db, &h, &moderator).await;
 
     assert_eq!(
-        h.chat.removed_users(&owner, room, 0).await.unwrap(),
+        h.chat
+            .removed_users(&owner, room, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|removal| removal.user)
+            .collect::<Vec<_>>(),
         [troll.id],
         "the removal stays"
     );

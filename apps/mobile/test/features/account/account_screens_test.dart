@@ -78,6 +78,13 @@ void main() {
     testWidgets('the Profile tab opens Settings', (tester) async {
       // The tab shows the user's own cinema, which loads its lobby first.
       final lobby = {
+        'sections': {
+          'diary': true,
+          'reviews': true,
+          'lists': true,
+          'watchlist': true,
+          'stats': true,
+        },
         'username': 'ece',
         'photo_version': null,
         'favorites': <Object?>[],

@@ -9,6 +9,9 @@ class PendingApplications {
 
     /// Applications per page; a shorter page is the last one.
     required this.pageSize,
+
+    /// Pending applications in all, all pages together.
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -17,6 +20,7 @@ class PendingApplications {
         .map((item) => Application.fromJson(item as Map<String, Object?>))
         .toList(),
     pageSize: json["page_size"] as int,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -28,7 +32,10 @@ class PendingApplications {
   /// Applications per page; a shorter page is the last one.
   final int pageSize;
 
-  static const _knownKeys = <String>{"applications", "page_size"};
+  /// Pending applications in all, all pages together.
+  final int total;
+
+  static const _knownKeys = <String>{"applications", "page_size", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -37,5 +44,6 @@ class PendingApplications {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     "applications": this.applications.map((item) => item.toJson()).toList(),
     "page_size": this.pageSize,
+    "total": this.total,
   };
 }

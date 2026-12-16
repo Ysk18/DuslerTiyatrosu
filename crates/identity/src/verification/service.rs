@@ -1,7 +1,10 @@
 //! Use cases of verified accounts (T-03): applying, the admin's decision, revoking, and the
 //! question other areas ask ("is this user verified?").
 
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId, VerificationDecision};
 use serde::{Deserialize, Serialize};
@@ -12,7 +15,10 @@ use uuid::Uuid;
 
 use super::domain::{self, AccountType, ApplicationForm, VerificationStatus};
 use super::store::{self, Row};
-use crate::rate_limit::{KeyedLimit, Quota};
+use crate::{
+    ProfileCards,
+    rate_limit::{KeyedLimit, Quota},
+};
 
 /// Pending applications per page of the admin list.
 pub const PENDING_PAGE_SIZE: u32 = 50;
@@ -64,6 +70,12 @@ pub struct Application {
     /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
     /// unless revoked, and for ticks revoked before reasons were kept.
     pub revocation_reason: Option<String>,
+    /// The applicant's display name; `null` when they have none or their profile is hidden from
+    /// this Admin (show `@username`). Admin answers only (BG-STAFF-02).
+    pub display_name: Option<String>,
+    /// The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no
+    /// photo, or hidden from this Admin.
+    pub photo_version: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -87,6 +99,8 @@ impl TryFrom<Row> for Application {
             registered_at: row.registered_at,
             revoked_at: row.revoked_at,
             revocation_reason: row.revocation_reason,
+            display_name: None,
+            photo_version: None,
         })
     }
 }
@@ -109,6 +123,9 @@ pub struct VerificationService {
     /// Where `VerificationDecided` goes; `services/api` passes the shared bus
     /// ([`Self::with_events`]). Alone, the service publishes to a bus nobody listens to.
     events: EventBus,
+    /// Applicants' display names and photos for the Admin (BG-STAFF-02); `None` in tests that
+    /// build the service alone: the fields stay `null`.
+    profile_cards: Option<Arc<dyn ProfileCards>>,
 }
 
 impl VerificationService {
@@ -121,12 +138,20 @@ impl VerificationService {
             ),
             link_check: None,
             events: EventBus::default(),
+            profile_cards: None,
         }
     }
 
     /// Also refuses links that `check` refuses (moderation's blocked domains).
     pub fn with_link_check(mut self, check: Arc<dyn LinkCheck>) -> Self {
         self.link_check = Some(check);
+        self
+    }
+
+    /// Fills the applicant's display name and photo in the Admin's answers with `cards`
+    /// (profile's lookup, bound in `services/api/src/state.rs`; BG-STAFF-02).
+    pub fn with_profile_cards(mut self, cards: Arc<dyn ProfileCards>) -> Self {
+        self.profile_cards = Some(cards);
         self
     }
 
@@ -265,6 +290,24 @@ impl VerificationService {
             AccountType::from_db(&account_type).ok_or_else(corrupt)?,
             since,
         )))
+    }
+
+    /// Pending applications in all, all pages together (BG-STAFF-01). Admins only.
+    pub async fn pending_count(&self, actor: &Actor) -> Result<u64, AppError> {
+        actor.require(Role::Admin)?;
+        // Contract placeholder (BG-STAFF-01): the count comes with the logic.
+        Ok(0)
+    }
+
+    /// The account type of each verified user among `users` (approved, not revoked); others are
+    /// absent (BG-SOC-01). The same rule as [`Self::is_verified`]. Public like the tick.
+    pub async fn account_types(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, AccountType>, AppError> {
+        // Contract placeholder (BG-SOC-01): the query comes with the logic.
+        let _ = users;
+        Ok(HashMap::new())
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).

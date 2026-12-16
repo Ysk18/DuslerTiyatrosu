@@ -14,10 +14,13 @@ mod spoiler_marks;
 
 pub use deletion::AccountDeletion;
 pub(crate) use frames::{
-    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame, SpoilerMarkFrame,
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, ReplyState, ReplyView,
+    RoomClosedFrame, SpoilerMarkFrame,
 };
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
+
+use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
 use kernel::{Actor, AppError, EventBus, MessageId, Role, RoomId, UserId};
@@ -29,6 +32,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
+use crate::photos::ChatPhotos;
 use crate::store;
 use limits::Limits;
 
@@ -46,6 +50,12 @@ pub struct ChatService {
     /// Matches: a private conversation opens only between matched users (FR-11.12).
     recommender: RecommenderService,
     limits: Limits,
+    /// Profile photos on user names (BG-CHAT-01); `None` until [`Self::with_photos`], then every
+    /// `photo_version` is `null`.
+    photos: Option<Arc<dyn ChatPhotos>>,
+    /// Message notices to mark read when a conversation is read (BG-CHAT-14); `None` until
+    /// [`Self::with_notifications`], then chat does not touch notifications.
+    notifications: Option<notification::NotificationService>,
 }
 
 impl ChatService {
@@ -69,7 +79,37 @@ impl ChatService {
             verification,
             recommender,
             limits: Limits::new(),
+            photos: None,
+            notifications: None,
         }
+    }
+
+    /// Sets where the profile photos of user names come from (`ProfileChatPhotos` in
+    /// `services/api`, BG-CHAT-01). Without it every `photo_version` is `null`.
+    pub fn with_photos(mut self, photos: Arc<dyn ChatPhotos>) -> Self {
+        self.photos = Some(photos);
+        self
+    }
+
+    /// Sets the notification service whose message notices reading a conversation marks read
+    /// (BG-CHAT-14). Notification holds no chat, so no reference cycle.
+    pub fn with_notifications(mut self, notifications: notification::NotificationService) -> Self {
+        self.notifications = Some(notifications);
+        self
+    }
+
+    /// The open rooms and private conversations `user` is a member of and can open now: a
+    /// conversation hidden by a block is left out (the same answer `ensure_member` gives room by
+    /// room). At most [`crate::ROOMS_PER_USER`] (100), in no particular order (BG-CHAT-15).
+    pub async fn rooms_of(&self, user: UserId) -> Result<Vec<RoomId>, AppError> {
+        let rooms = store::open_room_ids(&self.db, user.0).await?;
+        let blocked = self.identity.policy().blocked_with(user).await?;
+        Ok(rooms
+            .into_iter()
+            .filter(|(_, other)| other.is_none_or(|other| !blocked.contains(&UserId(other))))
+            .map(|(room, _)| RoomId(room))
+            .take(crate::ROOMS_PER_USER as usize)
+            .collect())
     }
 
     /// Forgets rate-limit keys with no recent attempt. The API's hourly job calls it.

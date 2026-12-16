@@ -80,8 +80,11 @@ async fn removed_users_come_in_pages_of_50_newest_first(db: PgPool) {
         h.chat.remove_member(&owner, room, user.id).await.unwrap();
     }
 
-    let first = h.chat.removed_users(&owner, room, 0).await.unwrap();
-    let second = h.chat.removed_users(&owner, room, 1).await.unwrap();
+    let users = |removals: Vec<chat::Removal>| -> Vec<_> {
+        removals.into_iter().map(|removal| removal.user).collect()
+    };
+    let first = users(h.chat.removed_users(&owner, room, 0).await.unwrap());
+    let second = users(h.chat.removed_users(&owner, room, 1).await.unwrap());
 
     let newest_first: Vec<_> = ids.iter().rev().copied().collect();
     assert_eq!(first, newest_first[..50]);

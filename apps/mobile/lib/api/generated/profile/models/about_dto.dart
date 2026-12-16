@@ -5,14 +5,14 @@ class AboutDto {
     /// `null`: no bio.
     this.bio,
 
-    /// As stored: without surrounding spaces.
-    required this.displayName,
+    /// As stored: without surrounding spaces; `null`: no display name (show the username).
+    this.displayName,
     this.additionalProperties = const {},
   });
 
   factory AboutDto.fromJson(Map<String, Object?> json) => AboutDto(
     bio: json.containsKey("bio") ? json["bio"] as String? : null,
-    displayName: json["display_name"] as String,
+    displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -22,8 +22,8 @@ class AboutDto {
   /// `null`: no bio.
   final String? bio;
 
-  /// As stored: without surrounding spaces.
-  final String displayName;
+  /// As stored: without surrounding spaces; `null`: no display name (show the username).
+  final String? displayName;
 
   static const _knownKeys = <String>{"bio", "display_name"};
 
@@ -33,6 +33,6 @@ class AboutDto {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.bio != null) "bio": this.bio,
-    "display_name": this.displayName,
+    if (this.displayName != null) "display_name": this.displayName,
   };
 }

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use catalog::{
-    CatalogService, CreditRole, OnDemandFetch, Platform, TmdbClient, TmdbConfig, UpcomingRelease,
+    CatalogService, OnDemandFetch, PersonRole, Platform, TmdbClient, TmdbConfig, UpcomingRelease,
 };
 use kernel::{AppError, FilmId, PersonId};
 use serde_json::json;
@@ -250,14 +250,14 @@ async fn people_search_can_ask_for_directors_or_actors(db: PgPool) {
         people.into_iter().map(|person| person.name).collect()
     };
 
-    assert_eq!(names("dicaprio", CreditRole::Director).await, [""; 0]);
+    assert_eq!(names("dicaprio", PersonRole::Director).await, [""; 0]);
     assert_eq!(
-        names("dicaprio", CreditRole::Actor).await,
+        names("dicaprio", PersonRole::Actor).await,
         ["Leonardo DiCaprio"]
     );
-    assert_eq!(names("nolan", CreditRole::Actor).await, [""; 0]);
+    assert_eq!(names("nolan", PersonRole::Actor).await, [""; 0]);
     // Known for acting, and directed a film here.
-    assert_eq!(names("damon", CreditRole::Director).await, ["Matt Damon"]);
+    assert_eq!(names("damon", PersonRole::Director).await, ["Matt Damon"]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

@@ -331,3 +331,11 @@ pub async fn claim_reminders(
     .fetch_all(db)
     .await
 }
+
+/// `(room_id, film_id, venue_name)` of an event in any state, removed included (BG-SCR-08).
+pub async fn subject(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, i64, String)>> {
+    sqlx::query_as("SELECT room_id, film_id, venue_name FROM screenings.film_events WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
+}

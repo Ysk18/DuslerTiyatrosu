@@ -3,7 +3,7 @@
 
 mod common;
 
-use chat::{Member, RoomRole, testing};
+use chat::{RoomRole, testing};
 use common::*;
 use kernel::DomainEvent;
 use sqlx::PgPool;
@@ -25,7 +25,13 @@ async fn a_room_moderator_removes_a_member_who_cannot_come_back_until_it_is_lift
     assert_not_found(h.chat.room(&troll, room).await);
     assert_forbidden(h.chat.join_public_room(&troll, room).await);
     assert_eq!(
-        h.chat.removed_users(&moderator, room, 0).await.unwrap(),
+        h.chat
+            .removed_users(&moderator, room, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|removal| removal.user)
+            .collect::<Vec<_>>(),
         vec![troll.id]
     );
 
@@ -182,20 +188,17 @@ async fn members_see_the_member_list_with_roles(db: PgPool) {
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
 
     assert_eq!(
-        h.chat.member_list(&member, room).await.unwrap(),
+        h.chat
+            .member_list(&member, room)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|member| (member.user, member.role))
+            .collect::<Vec<_>>(),
         vec![
-            Member {
-                user: owner.id,
-                role: RoomRole::Owner
-            },
-            Member {
-                user: moderator.id,
-                role: RoomRole::Moderator
-            },
-            Member {
-                user: member.id,
-                role: RoomRole::Member
-            },
+            (owner.id, RoomRole::Owner),
+            (moderator.id, RoomRole::Moderator),
+            (member.id, RoomRole::Member),
         ]
     );
     assert_not_found(h.chat.member_list(&user(&db).await, room).await);

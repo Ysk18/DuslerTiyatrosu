@@ -347,6 +347,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/password-strength': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * How strong a password is, judged exactly as register, reset and change judge it (W-AUTH-03,
+     *     W-AUTH-08, W-ACCOUNT-01; BG-ID-02). Nothing is stored; the body is never logged.
+     */
+    post: operations['password_strength'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/password/change': {
     parameters: {
       query?: never;
@@ -404,6 +424,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/auth/password/reset/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Whether a reset link can still be used, before the form is filled (W-AUTH-08; BG-ID-03). The
+     *     token travels in the body, never in the URL; it is not used up or extended.
+     */
+    post: operations['check_reset_link'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/auth/refresh': {
     parameters: {
       query?: never;
@@ -438,6 +478,28 @@ export interface paths {
      *     the e-mail already has an account.
      */
     post: operations['register'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/suspension': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The reason and the end of the caller's suspension, after any `account_suspended` answer
+     *     (W-AUTH-09, M-AUTH-08; BG-ID-04). No bearer: the web's refresh cookie (with `Origin`), the
+     *     app's refresh token, or the e-mail and password or Google ID token just used to sign in is the
+     *     proof. Never issues tokens or touches a session; the body is never logged.
+     */
+    post: operations['suspension_notice'];
     delete?: never;
     options?: never;
     head?: never;
@@ -549,7 +611,7 @@ export interface paths {
     put?: never;
     /**
      * Opens the private conversation with a match ("Message"): the existing one, or a new one with
-     *     both users as members. The same room from either side, and `200` either way.
+     *     both users as members (`created: true`). The same room from either side.
      */
     post: operations['open_conversation'];
     delete?: never;
@@ -582,12 +644,36 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** One diary entry by id, as the caller may see it (BG-PROF-15). Login is optional. */
+    get: operations['entry_view'];
     /** Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change. */
     put: operations['edit_entry'];
     post?: never;
-    /** Deletes one of the caller's diary entries (FR-08.4); the current rating stays. */
+    /**
+     * Deletes one of the caller's diary entries (FR-08.4); the current rating stays. Undo with
+     *     `POST …/restore` within 10 minutes.
+     */
     delete: operations['delete_entry'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/diary/{entry_id}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Brings back one of the caller's diary entries deleted in the last 10 minutes, with the same id
+     *     and its review (W-DIARY-03, M-DIARY-04; BG-PROF-14).
+     */
+    post: operations['restore_entry'];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -625,6 +711,27 @@ export interface paths {
      *     going.
      */
     post: operations['create_event'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/film-events/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One page of the Film Events the caller is going to, across the rooms they can open: not
+     *     cancelled or removed, starting later or at most 36 hours ago, soonest first; 20 a page
+     *     (W-HOME-01, M-HOME-01; BG-SCR-02).
+     */
+    get: operations['my_events'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -678,7 +785,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Cancels a Film Event before it starts (FR-14.6). */
+    /**
+     * Cancels a Film Event before it starts (FR-14.6), with an optional note. The body is required:
+     *     send `{}` for no note.
+     */
     post: operations['cancel_event'];
     delete?: never;
     options?: never;
@@ -875,7 +985,11 @@ export interface paths {
       cookie?: never;
     };
     get?: never;
-    put?: never;
+    /**
+     * Replaces the films of one of the caller's lists in one call: adds, removes and orders at once
+     *     (W-LISTS-04, M-LISTS-03; BG-PROF-11). An empty list clears it.
+     */
+    put: operations['replace_list_films'];
     /** Adds a film at the end of one of the caller's lists; a film already on it is refused. */
     post: operations['add_to_list'];
     delete?: never;
@@ -896,6 +1010,26 @@ export interface paths {
     post?: never;
     /** Takes a film off one of the caller's lists; one that is not on it is fine. */
     delete: operations['remove_from_list'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/lists/{list_id}/films/{film_id}/position': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Moves one film of one of the caller's lists to a new position (M-LISTS-03, W-LISTS-04;
+     *     BG-PROF-12). Moving to the same place changes nothing.
+     */
+    put: operations['move_list_film'];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1260,6 +1394,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/movie-nights/mine': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * One page of the open Movie Nights the caller takes part in, across the rooms they can open:
+     *     live first, then by the voting deadline or the start, soonest first; 20 a page (W-HOME-01,
+     *     M-HOME-01; BG-SCR-01).
+     */
+    get: operations['my_nights'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/movie-nights/{id}': {
     parameters: {
       query?: never;
@@ -1290,7 +1445,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Cancels a Movie Night that is not live or over (FR-13.10). */
+    /**
+     * Cancels a Movie Night that is not live or over (FR-13.10), with an optional note. The body is
+     *     required: send `{}` for no note.
+     */
     post: operations['cancel_night'];
     delete?: never;
     options?: never;
@@ -1518,6 +1676,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/me/films': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The caller's state of many films at once, for search results, a filmography and Coming Soon
+     *     (SEARCH-02, PERSON-01, SOON-01; BG-PROF-09). Ids that are not films answer empty states.
+     */
+    get: operations['film_states'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/me/films/{film_id}': {
     parameters: {
       query?: never;
@@ -1614,6 +1792,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/profiles/{username}/diary/months': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The diary's viewings per month of a year, for the month filter (W-DIARY-03, M-DIARY-04;
+     *     BG-PROF-13). It follows the diary's privacy level, not the statistics'. Login is optional.
+     */
+    get: operations['diary_months'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/profiles/{username}/lists': {
     parameters: {
       query?: never;
@@ -1699,7 +1897,7 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional. */
+    /** The watchlist of a cinema (FR-07.5, FR-08.6). Login is optional. */
     get: operations['watchlist'];
     put?: never;
     post?: never;
@@ -1940,6 +2138,26 @@ export interface paths {
     patch: operations['edit_room'];
     trace?: never;
   };
+  '/api/rooms/{room}/earlier-invites': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The room's invite codes that no longer work, revoked or expired within the last 30 days,
+     *     newest first, at most 20 (BG-CHAT-08). Owner and room moderators. A public room has none.
+     */
+    get: operations['earlier_invites'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/rooms/{room}/film-events': {
     parameters: {
       query?: never;
@@ -2042,7 +2260,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** The members and their roles, longest-standing first (FR-11.16). At most 100. */
+    /**
+     * The members and their roles, longest-standing first (`joined_at`, then user id: the same order
+     *     the ownership hand-over uses; FR-11.16). At most 100.
+     */
     get: operations['members'];
     put?: never;
     post?: never;
@@ -2173,6 +2394,48 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/rooms/{room}/mute': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Mutes the room's counters for the caller (BG-CHAT-12): its unread count stays out of every
+     *     total, and a muted private conversation causes no message notice. Twice is fine.
+     */
+    put: operations['mute_room'];
+    post?: never;
+    /** Unmutes the room's counters for the caller (BG-CHAT-12). Unmuting an unmuted room is fine. */
+    delete: operations['unmute_room'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/rooms/{room}/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * An open public room as Discover shows it, for any logged-in user, member or not: name,
+     *     description, owner and member count, never messages or members (BG-CHAT-09). Every other room
+     *     is `404`.
+     */
+    get: operations['room_preview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/rooms/{room}/read': {
     parameters: {
       query?: never;
@@ -2219,6 +2482,26 @@ export interface paths {
     post?: never;
     /** Lifts a removal: the user may join again (FR-11.5). Owner and room moderators. */
     delete: operations['lift_removal'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/users/countries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Every country of "Where to watch" a user can choose, sorted by name (W-SETTINGS-01,
+     *     M-SETTINGS-01; BG-ID-07). Anonymous.
+     */
+    get: operations['countries'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -2308,6 +2591,26 @@ export interface paths {
     patch: operations['change_privacy'];
     trace?: never;
   };
+  '/api/users/me/privacy/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Which parts of the caller's cinema a kind of viewer would see now (W-PRIVACY-01,
+     *     M-PRIVACY-02; BG-ID-06). The same rule as every visiting read.
+     */
+    get: operations['privacy_preview'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/users/me/username': {
     parameters: {
       query?: never;
@@ -2323,6 +2626,27 @@ export interface paths {
     head?: never;
     /** Changes the public username; the old one is free at once. */
     patch: operations['change_username'];
+    trace?: never;
+  };
+  '/api/users/username-available': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01; BG-ID-01). Login is optional: a
+     *     logged-in caller's own current name is available. Same format and reserved-name rules as
+     *     registration; a problem answers `available: false` with the reason.
+     */
+    get: operations['username_available'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/verification/applications': {
@@ -2384,14 +2708,14 @@ export interface components {
     AboutDto: {
       /** @description `null`: no bio. */
       bio?: string | null;
-      /** @description As stored: without surrounding spaces. */
-      display_name: string;
+      /** @description As stored: without surrounding spaces; `null`: no display name (show the username). */
+      display_name?: string | null;
     };
     AboutRequest: {
       /** @description At most 300 characters, line breaks allowed; `null` or blank removes the bio. */
       bio?: string | null;
-      /** @description 1–50 characters on one line, after surrounding spaces are removed. */
-      display_name: string;
+      /** @description 1–50 characters on one line after trimming; `null` or blank removes it. */
+      display_name?: string | null;
     };
     /**
      * @description What kind of account applies for the blue tick (FR-03.1).
@@ -2465,8 +2789,18 @@ export interface components {
        */
       decided_by_name?: string | null;
       description: string;
+      /**
+       * @description The applicant's display name; `null` when they have none or their profile is hidden from
+       *     this Admin (show `@username`). Admin answers only (BG-STAFF-02).
+       */
+      display_name?: string | null;
       id: components['schemas']['ApplicationId'];
       link: string;
+      /**
+       * @description The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no
+       *     photo, or hidden from this Admin.
+       */
+      photo_version?: string | null;
       /**
        * Format: date-time
        * @description When the applicant's account was created ("Joined" on W-ADMIN-08).
@@ -2493,7 +2827,7 @@ export interface components {
     /** @description A verification application as the user sends it (FR-03.1). */
     ApplicationForm: {
       account_type: components['schemas']['AccountType'];
-      /** @description Who the account is and why it should be verified; 20–1000 characters. */
+      /** @description Who the account is and why it should be verified; 20–500 characters after trimming. */
       description: string;
       /** @description A page that supports the application (website, festival page, published reviews). */
       link: string;
@@ -2550,6 +2884,11 @@ export interface components {
       id: string;
       username: string;
     };
+    /** @description The optional note shown with a cancelled night or event (M-NIGHT-08, M-EVENT-03; BG-SCR-06). */
+    CancelInput: {
+      /** @description At most 200 characters; trimmed; empty means none. Passes the content filter. */
+      note?: string | null;
+    };
     /** @description One candidate film. Votes stay private: only the caller's own vote is shown (V2). */
     Candidate: {
       added_by?: components['schemas']['ScreeningUser'] | null;
@@ -2577,7 +2916,7 @@ export interface components {
     };
     ChangeCountryRequest: {
       /**
-       * @description One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
+       * @description One of `GET /api/users/countries`; case and surrounding spaces do not matter.
        * @example DE
        */
       country: string;
@@ -2600,6 +2939,11 @@ export interface components {
     ChatUser: {
       /** Format: uuid */
       id: string;
+      /**
+       * @description `null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at
+       *     `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule).
+       */
+      photo_version?: string | null;
       username: string;
       verified: boolean;
     };
@@ -2613,6 +2957,52 @@ export interface components {
       /** Format: uuid */
       id: string;
       kind: components['schemas']['ContentKind'];
+    };
+    /** @description A message around the reported one. */
+    ContextMessage: {
+      /**
+       * Format: uuid
+       * @description `null`: a card whose creator deleted their account.
+       */
+      author_id?: string | null;
+      /** @description Current username; `null` with `author_id`. */
+      author_name?: string | null;
+      deleted: boolean;
+      /** Format: uuid */
+      id: string;
+      removed: boolean;
+      /** Format: date-time */
+      sent_at: string;
+      /** @description The reported message. */
+      target: boolean;
+      /** @description Plain text; `null` for a card or a deleted message. */
+      text?: string | null;
+    };
+    /**
+     * @description What kind of room a context room is.
+     * @enum {string}
+     */
+    ContextRoomKind: 'public' | 'private' | 'direct';
+    /** @description The room of a message or room item. */
+    ContextRoomView: {
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['ContextRoomKind'];
+      /** @description `null` for a private conversation. */
+      name?: string | null;
+    };
+    /** @description A country of "Where to watch" a user can choose (BG-ID-07, W-SETTINGS-01, M-SETTINGS-01). */
+    Country: {
+      /**
+       * @description ISO 3166-1 alpha-2.
+       * @example TR
+       */
+      code: string;
+      /**
+       * @description The English name.
+       * @example Turkey
+       */
+      name: string;
     };
     CreatedList: {
       /** Format: uuid */
@@ -2688,6 +3078,11 @@ export interface components {
        * @description Pass as `before` for the next (older) page; `null` on the last page.
        */
       next?: string | null;
+      /**
+       * @description The user whose history this is (W-MOD-04 header). `removals` counts all removal
+       *     decisions.
+       */
+      user: components['schemas']['ModeratedUser'];
     };
     DeleteAccountRequest: {
       /**
@@ -2718,12 +3113,34 @@ export interface components {
       /** Format: date */
       watched_on: string;
     };
+    /** @description One diary entry with its owner (M-DIARY-03, M-DIARY-02, W-DIARY-03; BG-PROF-15). */
+    DiaryEntryViewDto: {
+      entry: components['schemas']['DiaryEntryDto'];
+      /**
+       * Format: uuid
+       * @description The diary's owner; their cinema is `GET /api/profiles/{username}`.
+       */
+      owner_id: string;
+      username: string;
+    };
+    /** @description Viewings per month of one year of a diary. */
+    DiaryMonthsDto: {
+      /** @description Twelve months, January first. */
+      months: components['schemas']['MonthCountDto'][];
+      /** Format: int32 */
+      year: number;
+    };
     DiaryPageDto: {
       /** @description Newest viewing first. */
       entries: components['schemas']['DiaryEntryDto'][];
       has_more: boolean;
       /** Format: int32 */
       page: number;
+      /**
+       * Format: int32
+       * @description Items matching the request's filters, over all pages.
+       */
+      total: number;
     };
     DirectorCountDto: {
       /** Format: int32 */
@@ -2739,6 +3156,15 @@ export interface components {
       /** Format: int64 */
       id: number;
       name: string;
+    };
+    /** @description An invite code that no longer works: revoked or expired (BG-CHAT-08). */
+    EarlierInvite: {
+      code: string;
+      ended: components['schemas']['InviteEnd'];
+      /** @description RFC 3339 UTC: when it was revoked, or when it expired. */
+      ended_at: string;
+      /** Format: uuid */
+      room: string;
     };
     EditEntryRequest: {
       /** Format: float */
@@ -2780,6 +3206,8 @@ export interface components {
     };
     /** @description A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL. */
     FilmCardDto: {
+      /** @description In credit order; empty when the film's details are not stored. */
+      directors: components['schemas']['DirectorDto'][];
       genres: string[];
       /** Format: int64 */
       id: number;
@@ -2795,6 +3223,12 @@ export interface components {
       has_more: boolean;
       /** Format: int32 */
       page: number;
+      /**
+       * Format: int64
+       * @description Films matching the search and filters, all pages together (only the first 50 pages can be
+       *     read).
+       */
+      total: number;
     };
     FilmDetailsDto: {
       backdrop_path?: string | null;
@@ -2802,7 +3236,7 @@ export interface components {
       cast: components['schemas']['CastMemberDto'][];
       overview: string;
       /**
-       * @description Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+       * @description Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
        *     "Where to watch" (FR-05.11).
        */
       platforms: components['schemas']['PlatformDto'][];
@@ -2812,7 +3246,11 @@ export interface components {
      *     `starts_at` (E6). Film title and poster come from the catalogue.
      */
     FilmEvent: {
+      /** @description The canceller's note; `None` without one or when the canceller is hidden from the caller. */
+      cancel_note?: string | null;
       cancelled?: components['schemas']['EventCancelReason'] | null;
+      cancelled_by?: components['schemas']['ScreeningUser'] | null;
+      cancelled_by_name?: string | null;
       /** @description Shown as "changed" on the card and the ticket card (FR-14.6). */
       changed: boolean;
       created_by?: components['schemas']['ScreeningUser'] | null;
@@ -2833,6 +3271,12 @@ export interface components {
       id: string;
       me: components['schemas']['MyAttendance'];
       note?: string | null;
+      /**
+       * Format: date-time
+       * @description The start before the latest change that moved it ("Was 19:30"); `None` if the start
+       *     never moved.
+       */
+      previous_starts_at?: string | null;
       /** Format: uuid */
       room: string;
       /** Format: date-time */
@@ -2866,11 +3310,21 @@ export interface components {
       id: number;
       original_title: string;
       poster_path?: string | null;
+      /**
+       * Format: date
+       * @description `YYYY-MM-DD`: the Turkish release date when known, else TMDB's primary date; `null` when
+       *     TMDB has neither. Same rule as Coming Soon.
+       */
+      release_date?: string | null;
       /** Format: int32 */
       release_year?: number | null;
       /** Format: int32 */
       runtime_minutes?: number | null;
       title: string;
+      /** @description `release_date` is the Turkish release date (else show "worldwide date"). */
+      turkish_date: boolean;
+      /** @description `release_date` is after today in Istanbul: show the "Releases in Turkey on …" banner. */
+      upcoming: boolean;
     };
     /**
      * @description The film page. Show the TMDB attribution with it, and the JustWatch attribution under
@@ -2883,6 +3337,14 @@ export interface components {
     };
     /** @description A review on the film page. With `spoiler`, show the text only after the reader chooses to. */
     FilmReviewDto: {
+      /**
+       * Format: uuid
+       * @description The author's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report address
+       *     them by it.
+       */
+      author_id: string;
+      /** @description The author's display name; `null` when unset or their profile is hidden from the caller. */
+      display_name?: string | null;
       /** Format: uuid */
       id: string;
       /**
@@ -2897,6 +3359,8 @@ export interface components {
       text: string;
       /** @description The author; their cinema is `GET /api/profiles/{username}`. */
       username: string;
+      /** @description The author is verified (blue tick). */
+      verified: boolean;
       /**
        * Format: date
        * @description The viewing the review belongs to; `null` when the caller may not see the author's
@@ -2920,10 +3384,24 @@ export interface components {
        * @description The ratings in the average.
        */
       rating_count: number;
+      /** @description Ten half-star steps from 0.5 to 5, each with the ratings in the average. */
+      rating_distribution: components['schemas']['RatingBucketDto'][];
       /** @description Newest first; only reviews the caller may see. */
       reviews: components['schemas']['FilmReviewDto'][];
     };
     FilmStateDto: {
+      /**
+       * Format: uuid
+       * @description The diary entry of that latest viewing (diary order); `null` without viewings.
+       */
+      last_entry_id?: string | null;
+      /**
+       * Format: date
+       * @description The latest watch date (`YYYY-MM-DD`); `null` without viewings.
+       */
+      last_watched?: string | null;
+      /** @description The caller's lists (not removed by moderation) that hold the film, newest list first. */
+      lists: string[];
       /** @description The caller has logged this film before: a new log is a rewatch (UC-08.1 A2). */
       logged: boolean;
       on_watchlist: boolean;
@@ -2932,6 +3410,33 @@ export interface components {
        * @description The caller's current rating in stars.
        */
       rating?: number | null;
+      /**
+       * Format: int32
+       * @description Diary entries of this film.
+       */
+      viewings: number;
+    };
+    /** @description The caller's state of one of many films. */
+    FilmStateItemDto: {
+      /** Format: int64 */
+      film_id: number;
+      on_watchlist: boolean;
+      /**
+       * Format: float
+       * @description The caller's current rating in stars.
+       */
+      rating?: number | null;
+      /**
+       * Format: int32
+       * @description Diary entries of this film ("Watched 2×").
+       */
+      viewings: number;
+      /** @description Rated or logged: what "watched" means everywhere (recommender D10). */
+      watched: boolean;
+    };
+    FilmStatesDto: {
+      /** @description One item per distinct requested id, in the request's order. */
+      films: components['schemas']['FilmStateItemDto'][];
     };
     ForgotPasswordRequest: {
       email: string;
@@ -3030,6 +3535,18 @@ export interface components {
       /** Format: uuid */
       room: string;
     };
+    /**
+     * @description How an earlier invite code ended.
+     * @enum {string}
+     */
+    InviteEnd: 'revoked' | 'expired';
+    /** @description What surrounds an open item's content (W-MOD-01 panel; BG-STAFF-05). */
+    ItemContext: {
+      /** @description Messages: oldest first, the reported one marked `target`. Empty otherwise. */
+      around: components['schemas']['ContextMessage'][];
+      review?: components['schemas']['ReviewContext'] | null;
+      room?: components['schemas']['ContextRoomView'] | null;
+    };
     /** @description One queue item of a content item, open or closed, with its decision (W-MOD-05). */
     ItemHistory: {
       /** Format: date-time */
@@ -3046,6 +3563,19 @@ export interface components {
       /** @description The 8-character code, in any case. */
       code: string;
     };
+    /** @description The newest item of a room as the room list shows it (BG-CHAT-10). */
+    LastMessageView: {
+      author?: components['schemas']['ChatUser'] | null;
+      card?: components['schemas']['RoomCard'] | null;
+      /** @description RFC 3339 UTC. */
+      created_at: string;
+      /** Format: uuid */
+      id: string;
+      kind: components['schemas']['ItemKind'];
+      /** @description A text message that is not a spoiler: its first 140 characters, line breaks as spaces. */
+      preview?: string | null;
+      spoiler?: components['schemas']['Spoiler'] | null;
+    };
     /** @description Why an Admin lifts a suspension (W-ADMIN-06). */
     LiftSuspensionRequest: {
       /** @description 1–1000 characters after surrounding spaces; shown in the user's history to staff only. */
@@ -3058,15 +3588,42 @@ export interface components {
       has_more: boolean;
       /** Format: uuid */
       id: string;
+      owner: components['schemas']['ListOwnerDto'];
       /** Format: int32 */
       page: number;
       title: string;
-      /** @description The owner. */
+      /**
+       * Format: date-time
+       * @description Last change of the texts or the films (RFC 3339).
+       */
+      updated_at: string;
+      /** @description The owner's username (the same as `owner.username`). */
       username: string;
+    };
+    ListFilmsRequest: {
+      /** @description The whole list in its new order: at most 500 films, none twice. */
+      films: number[];
     };
     ListOrderRequest: {
       /** @description Every film of the list exactly once, in the new order. */
       films: number[];
+    };
+    /** @description The owner of a list, as their lobby shows them to the caller. */
+    ListOwnerDto: {
+      display_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** @description As the lobby's: the photo is at `GET /api/profiles/{username}/photo?v=…`. */
+      photo_version?: string | null;
+      username: string;
+      verified: boolean;
+    };
+    ListPositionRequest: {
+      /**
+       * Format: int32
+       * @description 1 = first; at most the number of films on the list.
+       */
+      position: number;
     };
     ListRequest: {
       /** @description At most 1000 characters; empty or missing means none. */
@@ -3090,8 +3647,14 @@ export interface components {
       lists: components['schemas']['ListSummaryDto'][];
       /** Format: int32 */
       page: number;
+      /**
+       * Format: int32
+       * @description Items matching the request's filters, over all pages.
+       */
+      total: number;
     };
     LobbyDto: {
+      account_type?: components['schemas']['AccountType'] | null;
       /** @description `null`: no bio. May hold line breaks. */
       bio?: string | null;
       /** @description `null` until the owner sets one: show the username alone. */
@@ -3099,20 +3662,48 @@ export interface components {
       /** @description At most four, in the owner's order. */
       favorites: components['schemas']['ProfileFilmCard'][];
       /**
+       * Format: int32
+       * @description Different films in the diary; `null` when `sections.diary` is false.
+       */
+      film_count?: number | null;
+      /**
        * Format: uuid
        * @description The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target
        *     `user`) address them by it (FR-02.6, FR-02.8).
        */
       id: string;
       /**
+       * Format: int32
+       * @description Lists not removed by moderation; `null` when `sections.lists` is false.
+       */
+      list_count?: number | null;
+      /**
        * @description `null`: no photo, show the default image. Otherwise the photo is at
        *     `GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new
        *     photo, so the URL can be cached.
        */
       photo_version?: string | null;
+      /**
+       * Format: int32
+       * @description Reviews not removed by moderation; `null` when `sections.reviews` is false.
+       */
+      review_count?: number | null;
+      sections: components['schemas']['LobbySectionsDto'];
       username: string;
       /** @description A verified account (FR-03.4): show the blue tick after the @username. */
       verified: boolean;
+    };
+    /**
+     * @description Which sections of this cinema the caller may open (FR-02.3, FR-07.8). A `false` section is
+     *     left out of the page with no lock or placeholder (SC-02.1).
+     */
+    LobbySectionsDto: {
+      /** @description The diary, the Watched shelf and individual ratings. */
+      diary: boolean;
+      lists: boolean;
+      reviews: boolean;
+      stats: boolean;
+      watchlist: boolean;
     };
     LogFilmRequest: {
       /** Format: int64 */
@@ -3140,6 +3731,13 @@ export interface components {
     };
     /** @description A match on the Matches tab. */
     MatchEntry: {
+      /**
+       * Format: int32
+       * @description `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+       *     has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+       *     twins").
+       */
+      match_percent?: number | null;
       /** Format: date-time */
       matched_at: string;
       user: components['schemas']['UserCard'];
@@ -3191,6 +3789,12 @@ export interface components {
        * @description Always `0` until auth-passkey.
        */
       passkey_count: number;
+      /**
+       * Format: date-time
+       * @description When the password was last set (register, change, reset). `null`: no password (Google-only)
+       *     or set before this was recorded (2026-12).
+       */
+      password_changed_at?: string | null;
       role: components['schemas']['UserRole'];
       username: string;
     };
@@ -3199,6 +3803,11 @@ export interface components {
      *     room, so their other devices and the removed user learn it too (FR-11.5).
      */
     MemberLeftFrame: {
+      /**
+       * Format: uuid
+       * @description The new owner when the owner left; otherwise `null`.
+       */
+      owner?: string | null;
       /** Format: uuid */
       room: string;
       /** Format: uuid */
@@ -3206,6 +3815,8 @@ export interface components {
     };
     /** @description A member and their role (FR-11.16). */
     MemberView: {
+      /** @description RFC 3339 UTC: when the member joined the room. */
+      joined_at: string;
       role: components['schemas']['RoomRole'];
       user: components['schemas']['ChatUser'];
     };
@@ -3243,6 +3854,7 @@ export interface components {
       kind: components['schemas']['ItemKind'];
       /** @description Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6). */
       removed?: boolean;
+      reply_to?: components['schemas']['ReplyView'] | null;
       /** Format: uuid */
       room: string;
       spoiler?: components['schemas']['Spoiler'] | null;
@@ -3251,6 +3863,35 @@ export interface components {
        *     spoiler". Only they can remove the mark, not the author.
        */
       spoiler_marked?: boolean;
+    };
+    /**
+     * @description A user as the moderation tools show them (W-MOD-01 panel, W-MOD-04 header; BG-STAFF-04,
+     *     BG-STAFF-07).
+     */
+    ModeratedUser: {
+      /** @description `null`: no display name set, or the profile is hidden from this staff viewer. */
+      display_name?: string | null;
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      joined_at: string;
+      /** @description `null`: no photo, or hidden from this staff viewer. */
+      photo_version?: string | null;
+      /**
+       * Format: int64
+       * @description Removal decisions about this user's content; on a queue item, the item itself is not
+       *     counted.
+       */
+      removals: number;
+      role: components['schemas']['UserRole'];
+      suspended_now: boolean;
+      /**
+       * Format: int64
+       * @description Suspensions ever given (from identity).
+       */
+      suspensions: number;
+      /** @description Current username. */
+      username: string;
     };
     /** @description The filter's mode (W-MOD-08). */
     ModerationSettings: {
@@ -3273,13 +3914,28 @@ export interface components {
     };
     /** @description A Movie Night as its card and detail screen show it (D1). */
     MovieNight: {
+      /** @description The canceller's note; `None` without one or when the canceller is hidden from the caller. */
+      cancel_note?: string | null;
       cancelled?: components['schemas']['NightCancelReason'] | null;
+      cancelled_by?: components['schemas']['ScreeningUser'] | null;
+      cancelled_by_name?: string | null;
       /** @description Added first first (FR-13.7). */
       candidates: components['schemas']['Candidate'][];
       created_by?: components['schemas']['ScreeningUser'] | null;
       created_by_name: string;
-      /** Format: date-time */
+      decision?: components['schemas']['NightDecision'] | null;
+      /**
+       * Format: date-time
+       * @description Set exactly when `winner` is set, so always set in the `scheduled`, `live` and `ended`
+       *     states; `null` while voting or without a pick (BG-CAT-11).
+       */
       ends_at?: string | null;
+      /**
+       * @description The shown participants (`participants`) who voted on every current candidate (V2): a mark
+       *     next to each. Never says what anyone voted. Users hidden from the caller are left out,
+       *     like in `participants`; `finished_voters` still counts everyone.
+       */
+      finished_voter_ids: string[];
       /**
        * Format: int64
        * @description Participants who voted on every candidate: "6 of 7 voted" (V2).
@@ -3298,6 +3954,12 @@ export interface components {
        *     suspended (FR-13.11).
        */
       participants: components['schemas']['ScreeningUser'][];
+      /**
+       * Format: date-time
+       * @description The start before the latest change that moved it ("Was 19:30"); `None` if the start
+       *     never moved.
+       */
+      previous_starts_at?: string | null;
       /** Format: uuid */
       room: string;
       /** Format: date-time */
@@ -3309,6 +3971,11 @@ export interface components {
       /** Format: date-time */
       voting_deadline: string;
       winner?: components['schemas']['ScreeningFilm'] | null;
+      /**
+       * Format: int64
+       * @description "Yes" votes of the winner when it was decided; `None` while there is no winner.
+       */
+      winner_yes?: number | null;
     };
     /** @description One page of a room's Movie Nights, newest first (FR-13.11). */
     MovieNightPage: {
@@ -3409,8 +4076,11 @@ export interface components {
       /** Format: uuid */
       id: string;
       kind: components['schemas']['RoomKind'];
+      last_message?: components['schemas']['LastMessageView'] | null;
       /** Format: int64 */
       members: number;
+      /** @description The caller muted this room's counters: leave it out of every total. */
+      muted: boolean;
       /** @description `null` for a private conversation: show `other` instead. */
       name?: string | null;
       other?: components['schemas']['ChatUser'] | null;
@@ -3448,6 +4118,11 @@ export interface components {
     };
     /** @description A message to send (FR-11.8, FR-11.11). */
     NewMessage: {
+      /**
+       * Format: uuid
+       * @description The message this one answers: a visible text message of the same room (BG-CHAT-11).
+       */
+      reply_to?: string | null;
       spoiler?: components['schemas']['Spoiler'] | null;
       text: string;
     };
@@ -3487,6 +4162,11 @@ export interface components {
      */
     NightCancelReason:
       'creator' | 'room_moderator' | 'no_participants' | 'no_film' | 'room_closed' | 'moderation';
+    /**
+     * @description How a Movie Night's film was chosen (V3–V5; BG-SCR-04).
+     * @enum {string}
+     */
+    NightDecision: 'votes' | 'tie_break' | 'pick';
     /**
      * @description The stored state of a Movie Night (section 4 of the design).
      * @enum {string}
@@ -3545,7 +4225,8 @@ export interface components {
       | 'verification_revoked'
       | 'release_reminder'
       | 'report_reviewed'
-      | 'spoiler_marked';
+      | 'spoiler_marked'
+      | 'room_owner';
     /** @description One page of the list with the unread counter (FR-12.4). */
     NotificationPage: {
       /** @description Whether a later page has more notifications. */
@@ -3569,8 +4250,14 @@ export interface components {
       /** Format: int64 */
       unread: number;
     };
+    /** @description A run of the notification text; `strong` runs are the key part (bold in the apps). */
+    NotificationTextPart: {
+      strong: boolean;
+      text: string;
+    };
     /** @description The user who caused a notification, with the blue tick (FR-03.4). */
     NotificationUser: {
+      account_type?: components['schemas']['AccountType'] | null;
       /** Format: uuid */
       id: string;
       username: string;
@@ -3586,12 +4273,18 @@ export interface components {
       count: number;
       /**
        * Format: int64
-       * @description The film of a release reminder (`target_kind` `film`): it opens the film's page.
+       * @description The film the notice names: a release reminder's (`target_kind` `film`, it opens the
+       *     film's page), and, once BG-SOC-08 lands, a night's winner, an event's film or a removed
+       *     review's film, for the poster.
        */
       film?: number;
       /** Format: uuid */
       id: string;
       kind: components['schemas']['NotificationKind'];
+      /** @description `text` in runs: their texts joined are exactly `text`. */
+      parts: components['schemas']['NotificationTextPart'][];
+      /** @description TMDB image path of `film`'s poster; `null` without a film or a poster. */
+      poster_path?: string | null;
       read: boolean;
       /**
        * Format: uuid
@@ -3624,6 +4317,39 @@ export interface components {
        */
       user_id: string;
     };
+    /** @description The caller's membership of the private conversation, and whether this call created it. */
+    OpenedConversationView: {
+      /** @description `true`: this call created the conversation; `false`: it existed. */
+      created: boolean;
+      /** @description Always `direct`. */
+      kind: components['schemas']['RoomKind'];
+      /** @description Always `member`. */
+      role: components['schemas']['RoomRole'];
+      /** Format: uuid */
+      room: string;
+    };
+    /** @description The strength preview of a password (W-AUTH-03, W-AUTH-08, W-ACCOUNT-01). */
+    PasswordStrength: {
+      /**
+       * @description The password would be accepted by register, reset and change: 10–128 characters and a
+       *     score of at least 3 with these hints.
+       */
+      ok: boolean;
+      /** @description The same message the server's `422` would give; `null` when `ok`. */
+      reason?: string | null;
+      /**
+       * Format: int32
+       * @description zxcvbn's score, 0 (weakest) to 4.
+       */
+      score: number;
+    };
+    PasswordStrengthRequest: {
+      /** @description The e-mail being registered (or the account's own); used only as a zxcvbn hint. */
+      email?: string | null;
+      password: string;
+      /** @description The username being registered (or the account's own); a zxcvbn hint only. */
+      username?: string | null;
+    };
     /** @description One page of pending applications, oldest first. */
     PendingApplications: {
       applications: components['schemas']['Application'][];
@@ -3632,6 +4358,11 @@ export interface components {
        * @description Applications per page; a shorter page is the last one.
        */
       page_size: number;
+      /**
+       * Format: int64
+       * @description Pending applications in all, all pages together.
+       */
+      total: number;
     };
     PersonCardDto: {
       /** Format: int64 */
@@ -3641,7 +4372,10 @@ export interface components {
       name: string;
       profile_path?: string | null;
     };
-    /** @description The person page. The filmography lists only films whose details are stored. */
+    /**
+     * @description The person page. The filmography lists every film of the catalogue the person directed or
+     *     acted in, newest first, at most 300 each.
+     */
     PersonPageDto: {
       /** @description Newest release first. */
       acted: components['schemas']['ActedFilmDto'][];
@@ -3654,6 +4388,8 @@ export interface components {
       directed: components['schemas']['FilmCardDto'][];
       /** Format: int64 */
       id: number;
+      /** @description TMDB's department, for example `Directing` or `Acting`; `null` when TMDB gives none. */
+      known_for_department?: string | null;
       name: string;
       profile_path?: string | null;
     };
@@ -3664,8 +4400,18 @@ export interface components {
       photo_version: string;
     };
     PlatformDto: {
-      /** @description `netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon. */
+      /** @description `netflix`, `prime_video`, `disney_plus`, `apple_tv`, `hbo_max` or `mubi`: picks the icon. */
       key: string;
+      /**
+       * @description How the film is offered on this platform in the country, in the order stream, rent, buy; at
+       *     least one. Group the icons by it (a platform can appear in several groups).
+       */
+      kinds: components['schemas']['WatchKind'][];
+      /**
+       * @description TMDB logo path (`/abc.png`) of the platform's main provider in this country; `null`: use the
+       *     client's own icon for `key`.
+       */
+      logo_path?: string | null;
       name: string;
       /**
        * @description The platform's website on a search for the film (FR-05.8); the mobile app opens the
@@ -3712,6 +4458,11 @@ export interface components {
        */
       users: number;
     };
+    /**
+     * @description Who the privacy preview pretends to be (BG-ID-06, W-PRIVACY-01, M-PRIVACY-02).
+     * @enum {string}
+     */
+    PreviewViewer: 'visitor' | 'logged_in' | 'match';
     /** @description A change of privacy settings: only the fields given change. */
     PrivacyChange: {
       diary?: components['schemas']['PrivacyLevel'] | null;
@@ -3728,6 +4479,20 @@ export interface components {
      * @enum {string}
      */
     PrivacyLevel: 'public' | 'matches_only' | 'private';
+    /**
+     * @description What that viewer would see of the caller's cinema now. `profile: false` means the whole cinema
+     *     answers "not found" (every section is then `false` too).
+     */
+    PrivacyPreview: {
+      diary: boolean;
+      lists: boolean;
+      /** @description The lobby: name, photo, bio, favorites. */
+      profile: boolean;
+      reviews: boolean;
+      stats: boolean;
+      viewer: components['schemas']['PreviewViewer'];
+      watchlist: boolean;
+    };
     /**
      * @description Who may see the profile and each of its sections, and whether the user's ratings make them
      *     visible to others as a film twin. The stricter of a section's level and `profile` applies.
@@ -3749,13 +4514,32 @@ export interface components {
     };
     /** @description A film in a profile list: enough for a poster card. */
     ProfileFilmCard: {
+      /** @description Directors in credit order; empty when the film's details are not stored. */
+      directors: components['schemas']['ProfilePersonDto'][];
       /** Format: int64 */
       id: number;
       /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
       poster_path?: string | null;
+      /**
+       * Format: date
+       * @description `YYYY-MM-DD`: the Turkish release date when known, else the primary release date; `null`
+       *     when the catalogue has none.
+       */
+      release_date?: string | null;
       /** Format: int32 */
       release_year?: number | null;
       title: string;
+      /** @description `release_date` is the Turkish date; `false` when it is the worldwide date or absent. */
+      turkish_date: boolean;
+    };
+    /** @description A person of a film. */
+    ProfilePersonDto: {
+      /**
+       * Format: int64
+       * @description Catalog's person id (`GET /api/people/{id}`).
+       */
+      id: number;
+      name: string;
     };
     /** @description A row of the public room list (FR-11.2), most members first. */
     PublicRoomView: {
@@ -3782,6 +4566,14 @@ export interface components {
        */
       author_id?: string | null;
       author_name: string;
+      /** @description The author's current username, for links; `null` after the account was deleted. */
+      author_username?: string | null;
+      /**
+       * Format: uuid
+       * @description `review` items: the diary entry the review belongs to; `null` for other kinds or when
+       *     gone.
+       */
+      diary_entry_id?: string | null;
       /** @description Distinct, in the order they first arrived. */
       filter_reasons: components['schemas']['Reason'][];
       /** Format: int64 */
@@ -3794,6 +4586,7 @@ export interface components {
       report_count: number;
       /** @description Distinct, in the order they first arrived. */
       report_reasons: components['schemas']['ReportReason'][];
+      room?: components['schemas']['ContextRoomView'] | null;
       /**
        * Format: int64
        * @description Counted spoiler marks of a `user` item's author (FR-15.12, contract K6).
@@ -3813,6 +4606,8 @@ export interface components {
      *     moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
      */
     QueueItemDetail: {
+      author?: components['schemas']['ModeratedUser'] | null;
+      context?: components['schemas']['ItemContext'] | null;
       flags: components['schemas']['QueueFlag'][];
       item: components['schemas']['QueueItem'];
       reports: components['schemas']['QueueReport'][];
@@ -3827,6 +4622,11 @@ export interface components {
        * @description Pass as `after` for the next page; `null` on the last page.
        */
       next?: string | null;
+      /**
+       * Format: int64
+       * @description Open items matching `kind`, `source` and the reasons, all pages together.
+       */
+      total: number;
     };
     QueueReport: {
       /** @description Plain text: show it without making links clickable. */
@@ -3843,6 +4643,11 @@ export interface components {
       /** @description The content as the reporter saw it. */
       text: string;
     };
+    /**
+     * @description Where a queue item's signals come from (W-MOD-01 Source menu; BG-STAFF-03).
+     * @enum {string}
+     */
+    QueueSource: 'reports' | 'filter' | 'spoiler_marks';
     /**
      * @description One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,
      *     contract K6). Shown even after the author deleted the message.
@@ -3870,6 +4675,16 @@ export interface components {
        * Format: float
        * @description 0.5 to 5 in half-star steps.
        * @example 4.5
+       */
+      stars: number;
+    };
+    /** @description The ratings of one half-star step. */
+    RatingBucketDto: {
+      /** Format: int64 */
+      ratings: number;
+      /**
+       * Format: float
+       * @description 0.5–5.
        */
       stars: number;
     };
@@ -3957,6 +4772,34 @@ export interface components {
      * @enum {string}
      */
     Relation: 'none' | 'request_sent' | 'request_received' | 'matched';
+    /** @description A user removed from the room (FR-11.5; BG-CHAT-07). */
+    RemovalView: {
+      /** @description RFC 3339 UTC. */
+      removed_at: string;
+      removed_by?: components['schemas']['ChatUser'] | null;
+      /**
+       * @description The remover's username when they removed them (ADR 0020 snapshot); `null` only for
+       *     removals made before this field existed whose remover's account was already gone.
+       */
+      removed_by_name?: string | null;
+      user: components['schemas']['ChatUser'];
+    };
+    /**
+     * @description How a quoted message reads.
+     * @enum {string}
+     */
+    ReplyState: 'text' | 'deleted' | 'unavailable';
+    /** @description The message a reply quotes, as the reader may see it now (BG-CHAT-11). */
+    ReplyView: {
+      author?: components['schemas']['ChatUser'] | null;
+      /** Format: uuid */
+      id: string;
+      /** @description `text` only and not a spoiler: the first 140 characters (as `LastMessageView`). */
+      preview?: string | null;
+      /** @description The quoted text is a spoiler (tag or mark): show "Spoiler", no preview. */
+      spoiler?: boolean;
+      state: components['schemas']['ReplyState'];
+    };
     /**
      * @description Why a user reports something.
      * @enum {string}
@@ -3969,6 +4812,13 @@ export interface components {
     ReportStatus: 'open' | 'reviewed';
     /** @description A match request on the Requests tab. */
     RequestEntry: {
+      /**
+       * Format: int32
+       * @description `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+       *     has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+       *     twins").
+       */
+      match_percent?: number | null;
       /** Format: date-time */
       sent_at: string;
       user: components['schemas']['UserCard'];
@@ -3976,10 +4826,32 @@ export interface components {
     ResendRequest: {
       email: string;
     };
+    ResetCheckRequest: {
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
+    };
     ResetPasswordRequest: {
       new_password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
+    };
+    /** @description The film, rating and spoiler mark of a reported review. */
+    ReviewContext: {
+      /** Format: uuid */
+      diary_entry_id: string;
+      /** Format: int64 */
+      film_id: number;
+      film_title: string;
+      /**
+       * Format: float
+       * @description Stars of that log (half steps); `null`: not rated.
+       */
+      rating?: number | null;
+      /** Format: int32 */
+      release_year?: number | null;
+      spoiler: boolean;
+      /** Format: date */
+      watched_on: string;
     };
     /** @description A review (FR-08.3). With `spoiler`, show the text only after the reader chooses to. */
     ReviewDto: {
@@ -4025,10 +4897,14 @@ export interface components {
       kind: components['schemas']['RoomKind'];
       /** Format: int64 */
       members: number;
+      /** @description The caller muted this room's counters. */
+      muted: boolean;
       /** @description `None` for a direct room. */
       name?: string | null;
+      other?: components['schemas']['ChatUser'] | null;
       /** @description The viewer's role. */
       role: components['schemas']['RoomRole'];
+      successor?: components['schemas']['ChatUser'] | null;
     };
     /**
      * @description What kind of room: anyone can join a public room (FR-11.2); a private room needs an invite
@@ -4048,9 +4924,16 @@ export interface components {
      *     (FR-05.14); the overview is on the film page (`GET /api/films/{id}`).
      */
     ScreeningFilm: {
+      /** @description Directors in credit order; empty until catalog stored the film's details. */
+      directors: components['schemas']['ScreeningPerson'][];
       /** Format: int64 */
       id: number;
       original_title: string;
+      /**
+       * @description "Where to watch" in the viewer's country (`Me.country`, set in Settings), in catalog's
+       *     platform order; empty when unknown.
+       */
+      platforms: components['schemas']['ScreeningPlatform'][];
       /** @description TMDB image path (`/abc.jpg`); clients build the image URL. */
       poster_path?: string | null;
       /** Format: int32 */
@@ -4058,6 +4941,24 @@ export interface components {
       /** Format: int32 */
       runtime_minutes?: number | null;
       title: string;
+    };
+    /** @description A person of a film (catalog's id, `GET /api/people/{id}`). */
+    ScreeningPerson: {
+      /** Format: int64 */
+      id: number;
+      name: string;
+    };
+    /** @description A platform that offers the film (the same fields as catalog's `PlatformDto`; BG-SCR-07). */
+    ScreeningPlatform: {
+      /** @description catalog's platform key (`netflix`, `prime_video`, ..., `mubi`): picks the icon. */
+      key: string;
+      /** @description Stream, rent, buy (catalog BG-CAT-08), at least one. */
+      kinds: components['schemas']['WatchKind'][];
+      /** @description TMDB logo path; `null`: the client's own icon for `key`. */
+      logo_path?: string | null;
+      name: string;
+      /** @description The platform's search for the film. */
+      search_url: string;
     };
     /**
      * @description A user as a night or event shows them: a creator, a participant, someone going or who added
@@ -4096,6 +4997,11 @@ export interface components {
       has_more: boolean;
       /** Format: int32 */
       page: number;
+      /**
+       * Format: int32
+       * @description Items matching the request's filters, over all pages.
+       */
+      total: number;
     };
     /** @description The spoiler tag of a message, optionally with the film it is about (FR-11.11). */
     Spoiler: {
@@ -4124,11 +5030,33 @@ export interface components {
       /** @description 1–1000 characters after surrounding spaces; the user sees it on the suspended screen. */
       reason: string;
     };
+    /** @description The suspension the caller is under (FR-02.10). */
+    SuspensionNotice: {
+      /**
+       * Format: date-time
+       * @description `null`: no end date (only an Admin can give one).
+       */
+      ends_at?: string | null;
+      /** @description The reason staff gave (1–1000 characters). Plain text. */
+      reason: string;
+      /** Format: date-time */
+      starts_at: string;
+    };
     /**
      * @description Where a suspension was given (W-ADMIN-03: "from the moderation queue").
      * @enum {string}
      */
     SuspensionOrigin: 'moderation_queue' | 'admin_panel';
+    /** @description Exactly one proof. The web sends no body: its refresh cookie is the proof (with `Origin`). */
+    SuspensionProofRequest: {
+      /** @description After a login answered `account_suspended`: the same e-mail and password. */
+      email?: string | null;
+      /** @description After a Google sign-in answered `account_suspended`: the same ID token. */
+      google_id_token?: string | null;
+      password?: string | null;
+      /** @description The app's refresh token (`X-Client: mobile` sessions). */
+      refresh_token?: string | null;
+    };
     /** @description A suspension as the list shows it. */
     SuspensionSummary: {
       /**
@@ -4151,6 +5079,15 @@ export interface components {
       token_type: string;
       user: components['schemas']['Me'];
     };
+    /** @description One of the year's best-rated films. */
+    TopRatedFilmDto: {
+      film: components['schemas']['ProfileFilmCard'];
+      /**
+       * Format: float
+       * @description Current rating in stars.
+       */
+      rating: number;
+    };
     /** @description One twin on the list. */
     TwinCard: {
       /**
@@ -4170,6 +5107,16 @@ export interface components {
     };
     /** @description A twin's detail (FR-09.3, UC-09.1 step 4). */
     TwinDetail: {
+      /**
+       * Format: int32
+       * @description Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.
+       */
+      agreed?: number | null;
+      /**
+       * Format: int32
+       * @description Films both users rated; `null` when `films_hidden`.
+       */
+      both_rated?: number | null;
       /** @description The twin's privacy level hides their diary from the actor: both lists are empty. */
       films_hidden: boolean;
       /** @description Films the twin rated highly that the actor has not watched, at most 20. */
@@ -4238,6 +5185,12 @@ export interface components {
     };
     /** @description A user as every match screen shows them (`C-USER-CHIP`). */
     UserCard: {
+      account_type?: components['schemas']['AccountType'] | null;
+      /**
+       * @description The user's display name; `null` when unset or when their profile is hidden from the
+       *     caller (then show the username).
+       */
+      display_name?: string | null;
       /** Format: uuid */
       id: string;
       username: string;
@@ -4277,6 +5230,16 @@ export interface components {
        */
       since: string;
     };
+    /** @description Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01). */
+    UsernameAvailability: {
+      available: boolean;
+      reason?: components['schemas']['UsernameProblem'] | null;
+    };
+    /**
+     * @description Why a username cannot be taken.
+     * @enum {string}
+     */
+    UsernameProblem: 'invalid_format' | 'reserved' | 'taken';
     /**
      * @description The status of an application as the applicant and the admin see it (FR-03.2, V6).
      * @enum {string}
@@ -4290,16 +5253,27 @@ export interface components {
     VoteInput: {
       yes: boolean;
     };
+    /**
+     * @description How a platform offers a film (FR-05.7; BG-CAT-08). TMDB's "free" and "ads" count as stream.
+     * @enum {string}
+     */
+    WatchKind: 'stream' | 'rent' | 'buy';
     WatchedFilmsDto: {
       /** @description The films asked about that the caller rated or logged. */
       films: number[];
     };
     WatchlistPageDto: {
-      /** @description Most recently added first. */
+      /** @description In the requested order (most recently added first by default). */
       films: components['schemas']['ProfileFilmCard'][];
       has_more: boolean;
       /** Format: int32 */
       page: number;
+      /**
+       * Format: int32
+       * @description Items matching the request's filters, over all pages (with `sort=release` or
+       *     `unreleased=true`, of the 3000 most recently added films at most).
+       */
+      total: number;
     };
     /** @description `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds. */
     WebHandoff: {
@@ -4372,6 +5346,11 @@ export interface components {
        *     current rating.
        */
       ratings: components['schemas']['RatingCountDto'][];
+      /**
+       * @description The year's best-rated films by current rating, at most 6; `null` when the caller may see
+       *     the statistics but not the diary (individual ratings are diary data).
+       */
+      top_rated?: components['schemas']['TopRatedFilmDto'][] | null;
       /**
        * Format: int32
        * @description Films of the year without a current rating.
@@ -5420,6 +6399,44 @@ export interface operations {
       };
     };
   };
+  password_strength: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PasswordStrengthRequest'];
+      };
+    };
+    responses: {
+      /** @description The score and whether it would be accepted */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PasswordStrength'];
+        };
+      };
+      /** @description `validation`: e-mail over 254 or username over 30 characters */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   change_password: {
     parameters: {
       query?: never;
@@ -5528,6 +6545,42 @@ export interface operations {
       };
     };
   };
+  check_reset_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ResetCheckRequest'];
+      };
+    };
+    responses: {
+      /** @description The link is valid now */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   refresh: {
     parameters: {
       query?: never;
@@ -5602,6 +6655,59 @@ export interface operations {
         content?: never;
       };
       /** @description `validation`: malformed e-mail or username, weak password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  suspension_notice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** @description None from the web (the cookie is the proof); exactly one proof otherwise */
+    requestBody?: {
+      content: {
+        'application/json': components['schemas']['SuspensionProofRequest'] | null;
+      };
+    };
+    responses: {
+      /** @description The active suspension */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SuspensionNotice'];
+        };
+      };
+      /** @description `unauthorized`: the proof fails (also a cookie with a foreign `Origin`) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: the account is not suspended now */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no proof, or more than one kind */
       422: {
         headers: {
           [name: string]: unknown;
@@ -5822,13 +6928,13 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The conversation, existing or new */
+      /** @description The conversation; `created` says whether this call made it */
       200: {
         headers: {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['Membership'];
+          'application/json': components['schemas']['OpenedConversationView'];
         };
       };
       /** @description `unauthorized` */
@@ -5906,6 +7012,43 @@ export interface operations {
       };
       /** @description `rate_limited` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  entry_view: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The entry and its owner */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DiaryEntryViewDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such entry, or the owner's diary is hidden */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -5993,6 +7136,48 @@ export interface operations {
         content?: never;
       };
       /** @description `not_found`: no such entry of the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  restore_entry: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Diary entry id */
+        entry_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Restored */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no entry of the caller deleted in the last 10 minutes */
       404: {
         headers: {
           [name: string]: unknown;
@@ -6155,6 +7340,43 @@ export interface operations {
       };
     };
   };
+  my_events: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's events */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmEventPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a page outside 1 to 1000 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   tickets: {
     parameters: {
       query?: never;
@@ -6291,7 +7513,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CancelInput'];
+      };
+    };
     responses: {
       /** @description Cancelled */
       200: {
@@ -6325,6 +7551,13 @@ export interface operations {
       };
       /** @description `conflict`: started or already cancelled */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a malformed body, or the note is too long or blocked by the content filter */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -6505,8 +7738,10 @@ export interface operations {
       query?: {
         /** @description Title search, at most 100 characters */
         q?: string;
-        /** @description Genre id; repeat or comma-separate to require several */
+        /** @description Genre id; repeat or comma-separate to combine several (see `genre_match`) */
         genre?: string;
+        /** @description `any` or `all` (default): how several genres combine */
+        genre_match?: string;
         /** @description First release year */
         year_from?: number;
         /** @description Last release year */
@@ -6515,6 +7750,8 @@ export interface operations {
         director?: number;
         /** @description Person id of an actor */
         actor?: number;
+        /** @description `relevance` (default), `newest` or `rating` */
+        sort?: string;
         /** @description 1 to 50, default 1 */
         page?: number;
       };
@@ -6924,6 +8161,66 @@ export interface operations {
       };
     };
   };
+  replace_list_films: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListFilmsRequest'];
+      };
+    };
+    responses: {
+      /** @description Saved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list, or a film not in the catalogue */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: more than 500 films, or a film twice */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   add_to_list: {
     parameters: {
       query?: never;
@@ -7021,6 +8318,68 @@ export interface operations {
       };
       /** @description `conflict`: the list was removed */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  move_list_film: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description List id */
+        list_id: string;
+        /** @description TMDB movie id */
+        film_id: number;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ListPositionRequest'];
+      };
+    };
+    responses: {
+      /** @description Moved */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not the caller's list, or the film is not on it */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: the list was removed */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: position 0 or beyond the end */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -7558,6 +8917,12 @@ export interface operations {
         kind?: components['schemas']['ContentKind'];
         /** @description The id of the last item of the previous page. */
         after?: string;
+        /** @description Only items with at least one signal of this source. */
+        source?: components['schemas']['QueueSource'];
+        /** @description Only items with at least one report of this reason. */
+        report_reason?: components['schemas']['ReportReason'];
+        /** @description Only items with at least one filter flag of this reason. */
+        filter_reason?: components['schemas']['Reason'];
       };
       header?: never;
       path?: never;
@@ -7588,7 +8953,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: unknown `kind` or an `after` that is not an id */
+      /** @description `validation`: unknown `kind`, `source`, `report_reason` or `filter_reason`, or an `after` that is not an id */
       422: {
         headers: {
           [name: string]: unknown;
@@ -8066,6 +9431,43 @@ export interface operations {
       };
     };
   };
+  my_nights: {
+    parameters: {
+      query?: {
+        /** @description 1 to 1000; 1 when left out. 20 a page. */
+        page?: number;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's nights */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MovieNightPage'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a page outside 1 to 1000 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   movie_night: {
     parameters: {
       query?: never;
@@ -8175,7 +9577,11 @@ export interface operations {
       };
       cookie?: never;
     };
-    requestBody?: never;
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CancelInput'];
+      };
+    };
     responses: {
       /** @description Cancelled */
       200: {
@@ -8209,6 +9615,13 @@ export interface operations {
       };
       /** @description `conflict`: live, ended or already cancelled */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: a malformed body, or the note is too long or blocked by the content filter */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -8613,7 +10026,7 @@ export interface operations {
       query: {
         /** @description Name search, 1 to 100 characters */
         q: string;
-        /** @description `director` or `actor`; everyone without it */
+        /** @description `director` or `actor`: only people with such a credit */
         role?: string;
       };
       header?: never;
@@ -8758,6 +10171,43 @@ export interface operations {
       };
       /** @description `rate_limited` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  film_states: {
+    parameters: {
+      query?: {
+        /** @description Comma-separated TMDB ids, 1–100 of them, each a positive whole number. */
+        ids?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The caller's state of each film */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FilmStatesDto'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: missing, empty, more than 100, non-numeric or non-positive ids */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -9004,6 +10454,53 @@ export interface operations {
       };
     };
   };
+  diary_months: {
+    parameters: {
+      query?: {
+        /** @description Required, 1–9999. */
+        year?: number;
+      };
+      header?: never;
+      path: {
+        /** @description Any case */
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Twelve months of the year */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DiaryMonthsDto'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or the diary is hidden */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no year, or a year outside 1–9999 */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   lists: {
     parameters: {
       query?: {
@@ -9204,7 +10701,17 @@ export interface operations {
   watchlist: {
     parameters: {
       query?: {
-        /** @description 1–100, default 1; 30 items per page. */
+        /**
+         * @description `added` (default, most recently added first) or `release` (soonest release first, films
+         *     without a date last).
+         */
+        sort?: string;
+        /**
+         * @description `true`: only films whose release date (Turkish, else worldwide) is after today in
+         *     Istanbul. Default `false`.
+         */
+        unreleased?: boolean;
+        /** @description 1–100, default 1; 30 films per page. */
         page?: number;
       };
       header?: never;
@@ -9239,7 +10746,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: bad page */
+      /** @description `validation`: bad sort or page */
       422: {
         headers: {
           [name: string]: unknown;
@@ -9803,6 +11310,50 @@ export interface operations {
       };
     };
   };
+  earlier_invites: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The earlier codes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['EarlierInvite'][];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not the owner or a room moderator */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   room_events: {
     parameters: {
       query?: {
@@ -10332,7 +11883,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter */
+      /** @description `validation`: 1 to 2,000 characters, unknown film, blocked by the content filter, or the message to reply to cannot be replied to */
       422: {
         headers: {
           [name: string]: unknown;
@@ -10541,6 +12092,113 @@ export interface operations {
       };
     };
   };
+  mute_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Muted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  unmute_room: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unmuted */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  room_preview: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Room id */
+        room: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The room as Discover shows it */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PublicRoomView'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: not an open public room */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   mark_room_read: {
     parameters: {
       query?: never;
@@ -10597,7 +12255,7 @@ export interface operations {
           [name: string]: unknown;
         };
         content: {
-          'application/json': components['schemas']['ChatUser'][];
+          'application/json': components['schemas']['RemovalView'][];
         };
       };
       /** @description `unauthorized` */
@@ -10671,6 +12329,26 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  countries: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The countries */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Country'][];
+        };
       };
     };
   };
@@ -10824,7 +12502,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: not a supported country */
+      /** @description `validation`: not one of `GET /api/users/countries` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -10905,6 +12583,50 @@ export interface operations {
       };
     };
   };
+  privacy_preview: {
+    parameters: {
+      query: {
+        /** @description `visitor`, `logged_in` or `match`. */
+        viewer: 'visitor' | 'logged_in' | 'match';
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description What that viewer would see */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PrivacyPreview'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `account_suspended` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: missing or unknown `viewer` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
   change_username: {
     parameters: {
       query?: never;
@@ -10942,6 +12664,50 @@ export interface operations {
         content?: never;
       };
       /** @description `validation` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  username_available: {
+    parameters: {
+      query: {
+        /** @description The username to check, as typed (case does not matter). */
+        username: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The answer */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UsernameAvailability'];
+        };
+      };
+      /** @description `unauthorized`: an invalid token (no token is fine) */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the `username` parameter is missing */
       422: {
         headers: {
           [name: string]: unknown;

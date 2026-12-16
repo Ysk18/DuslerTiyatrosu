@@ -102,6 +102,10 @@ pub struct Me {
     /// (FR-05.10). Clients pass it to `GET /api/films/{id}?country=`.
     #[schema(example = "TR")]
     pub country: String,
+    /// When the password was last set (register, change, reset). `null`: no password (Google-only)
+    /// or set before this was recorded (2026-12).
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub password_changed_at: Option<OffsetDateTime>,
 }
 
 impl From<&users::UserRow> for Me {
@@ -117,6 +121,8 @@ impl From<&users::UserRow> for Me {
             passkey_count: 0,
             created_at: user.created_at,
             country: user.country.clone(),
+            // Contract placeholder (BG-ID-05): the column comes with the logic.
+            password_changed_at: None,
         }
     }
 }

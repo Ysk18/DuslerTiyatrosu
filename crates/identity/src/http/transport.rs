@@ -175,7 +175,7 @@ pub(crate) fn refresh_token_from(
     Ok(Some((request.refresh_token, Transport::Mobile)))
 }
 
-fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()

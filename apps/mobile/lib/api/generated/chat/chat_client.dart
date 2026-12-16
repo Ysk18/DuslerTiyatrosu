@@ -4,7 +4,7 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
-import 'models/chat_user.dart' as models show ChatUser;
+import 'models/earlier_invite.dart' as models show EarlierInvite;
 import 'models/edit_room_request.dart' as models show EditRoomRequest;
 import 'models/invite.dart' as models show Invite;
 import 'models/join_with_code_request.dart' as models show JoinWithCodeRequest;
@@ -15,7 +15,9 @@ import 'models/my_room_view.dart' as models show MyRoomView;
 import 'models/new_message.dart' as models show NewMessage;
 import 'models/new_room.dart' as models show NewRoom;
 import 'models/open_conversation_request.dart' as models show OpenConversationRequest;
+import 'models/opened_conversation_view.dart' as models show OpenedConversationView;
 import 'models/public_room_view.dart' as models show PublicRoomView;
+import 'models/removal_view.dart' as models show RemovalView;
 import 'models/room_details.dart' as models show RoomDetails;
 import 'models/set_role_request.dart' as models show SetRoleRequest;
 
@@ -25,8 +27,8 @@ class ChatClient {
   final Dio _transport;
 
   /// Opens the private conversation with a match ("Message"): the existing one, or a new one with
-  /// both users as members. The same room from either side, and `200` either way.
-  Future<models.Membership> openConversation({
+  /// both users as members (`created: true`). The same room from either side.
+  Future<models.OpenedConversationView> openConversation({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},
@@ -62,7 +64,7 @@ class ChatClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
-    return models.Membership.fromJson(response.data as Map<String, Object?>);
+    return models.OpenedConversationView.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Joins a private room with an invite code (FR-11.3). A wrong, expired or revoked code, and a
@@ -314,6 +316,48 @@ class ChatClient {
     return models.RoomDetails.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// The room's invite codes that no longer work, revoked or expired within the last 30 days,
+  /// newest first, at most 20 (BG-CHAT-08). Owner and room moderators. A public room has none.
+  Future<List<models.EarlierInvite>> earlierInvites({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/rooms/" + Uri.encodeComponent(room) + "/earlier-invites",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.EarlierInvite.fromJson(item as Map<String, Object?>))
+        .toList();
+  }
+
   /// The room's active codes, newest first. Owner and room moderators.
   Future<List<models.Invite>> invites({
     Map<String, Object?> extra = const {
@@ -518,7 +562,8 @@ class ChatClient {
     );
   }
 
-  /// The members and their roles, longest-standing first (FR-11.16). At most 100.
+  /// The members and their roles, longest-standing first (`joined_at`, then user id: the same order
+  /// the ownership hand-over uses; FR-11.16). At most 100.
   Future<List<models.MemberView>> members({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -892,6 +937,124 @@ class ChatClient {
     );
   }
 
+  /// Mutes the room's counters for the caller (BG-CHAT-12): its unread count stays out of every
+  /// total, and a muted private conversation causes no message notice. Twice is fine.
+  Future<void> muteRoom({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/rooms/" + Uri.encodeComponent(room) + "/mute",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Unmutes the room's counters for the caller (BG-CHAT-12). Unmuting an unmuted room is fine.
+  Future<void> unmuteRoom({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "DELETE",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/rooms/" + Uri.encodeComponent(room) + "/mute",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// An open public room as Discover shows it, for any logged-in user, member or not: name,
+  /// description, owner and member count, never messages or members (BG-CHAT-09). Every other room
+  /// is `404`.
+  Future<models.PublicRoomView> roomPreview({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Room id
+    required String room,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(room))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/rooms/" + Uri.encodeComponent(room) + "/preview",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.PublicRoomView.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Marks the room as read now: its unread counter goes to 0 (FR-11.14).
   Future<void> markRoomRead({
     Map<String, Object?> extra = const {
@@ -931,7 +1094,7 @@ class ChatClient {
   }
 
   /// The users removed from the room, newest first, 50 per page. Owner and room moderators.
-  Future<List<models.ChatUser>> removals({
+  Future<List<models.RemovalView>> removals({
     Map<String, Object?> extra = const {
       "openapi.security": [
         {"bearer": []},
@@ -971,7 +1134,7 @@ class ChatClient {
       cancelToken: cancelToken,
     );
     return (response.data as List<Object?>)
-        .map((item) => models.ChatUser.fromJson(item as Map<String, Object?>))
+        .map((item) => models.RemovalView.fromJson(item as Map<String, Object?>))
         .toList();
   }
 

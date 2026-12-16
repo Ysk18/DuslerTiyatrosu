@@ -60,6 +60,7 @@ Map<String, Object?> myRoom(
   int members = 12,
   Map<String, Object?>? other,
 }) => {
+  'muted': false,
   'id': id,
   'kind': kind,
   'name': kind == 'direct' ? null : name,
@@ -76,6 +77,7 @@ Map<String, Object?> details({
   String role = 'member',
   int members = 12,
 }) => {
+  'muted': false,
   'id': id,
   'kind': kind,
   'name': kind == 'direct' ? null : name,
@@ -109,6 +111,7 @@ Map<String, Object?> message(
 
 /// A member as `GET /api/rooms/{id}/members` lists them.
 Map<String, Object?> member(Map<String, Object?> user, String role) => {
+  'joined_at': '2026-11-01T10:00:00Z',
   'role': role,
   'user': user,
 };

@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
-use crate::domain::CreditRole;
+use crate::domain::PersonRole;
 
 /// A row of the film list (`catalog.films`).
 #[derive(Debug, Clone)]
@@ -870,7 +870,7 @@ pub async fn search_people(
     text: &str,
     pattern: &str,
     limit: i64,
-    role: Option<CreditRole>,
+    role: Option<PersonRole>,
 ) -> sqlx::Result<Vec<PersonCardRow>> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.profile_path, p.known_for_department
@@ -888,8 +888,8 @@ pub async fn search_people(
     .bind(pattern)
     .bind(limit)
     .bind(role.map(|role| match role {
-        CreditRole::Director => "crew",
-        CreditRole::Actor => "cast",
+        PersonRole::Director => "crew",
+        PersonRole::Actor => "cast",
     }))
     .fetch_all(db)
     .await

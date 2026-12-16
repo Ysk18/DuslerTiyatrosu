@@ -230,7 +230,7 @@ async fn a_member_plans_a_night_adds_a_film_votes_and_reads_it(db: PgPool) {
             Method::POST,
             &format!("/api/movie-nights/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -337,7 +337,7 @@ async fn a_member_creates_an_event_marks_a_ticket_and_sees_the_ticket_card(db: P
             Method::POST,
             &format!("/api/film-events/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -450,7 +450,7 @@ async fn errors_keep_the_error_contract(db: PgPool) {
         Method::POST,
         &format!("/api/movie-nights/{id}/cancel"),
         &ada_token,
-        None,
+        Some(json!({})),
     )
     .await;
     let response = app

@@ -352,8 +352,11 @@ function Removals({ roomId, onAllowed }: { roomId: string; onAllowed: () => void
 
   useEffect(() => {
     const controller = new AbortController();
-    api<ChatUser[]>(roomPath(roomId, `/removals?page=${page}`), { signal: controller.signal })
-      .then((found) => {
+    api<Schemas['RemovalView'][]>(roomPath(roomId, `/removals?page=${page}`), {
+      signal: controller.signal,
+    })
+      .then((removals) => {
+        const found = removals.map((removal) => removal.user);
         setLoadFailed(false);
         setUsers((current) => (page === 0 ? found : [...(current ?? []), ...found]));
         setMore(found.length === REMOVALS_PAGE);

@@ -19,6 +19,7 @@ String? targetOf(NotificationView notification) {
     NotificationKind.matchApproved => '/twins',
     NotificationKind.directMessage ||
     NotificationKind.roomModerator ||
+    NotificationKind.roomOwner ||
     NotificationKind.spoilerMarked => '/rooms/$id',
     // A decision on the user's own blue tick application (M-VERIFIED-04 shows the status).
     NotificationKind.verificationApproved ||
@@ -112,8 +113,11 @@ List<NotificationView> withRead(List<NotificationView> items, String? id) => [
 NotificationView readCopy(NotificationView notification) => NotificationView(
   actor: notification.actor,
   count: notification.count,
+  film: notification.film,
   id: notification.id,
   kind: notification.kind,
+  parts: notification.parts,
+  posterPath: notification.posterPath,
   read: true,
   room: notification.room,
   targetId: notification.targetId,
@@ -195,7 +199,8 @@ IconData iconOf(NotificationKind kind) => switch (kind) {
   NotificationKind.matchRequested ||
   NotificationKind.matchApproved => Icons.favorite_outline,
   NotificationKind.directMessage => Icons.chat_bubble_outline,
-  NotificationKind.roomModerator => Icons.shield_outlined,
+  NotificationKind.roomModerator ||
+  NotificationKind.roomOwner => Icons.shield_outlined,
   NotificationKind.removedFromRoom => Icons.person_remove_outlined,
   NotificationKind.contentRemoved => Icons.gavel,
   NotificationKind.voteReminder => Icons.how_to_vote_outlined,

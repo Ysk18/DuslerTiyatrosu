@@ -12,11 +12,16 @@ import 'models/google_sign_in_request.dart' as models show GoogleSignInRequest;
 import 'models/google_token_response.dart' as models show GoogleTokenResponse;
 import 'models/login_request.dart' as models show LoginRequest;
 import 'models/me.dart' as models show Me;
+import 'models/password_strength.dart' as models show PasswordStrength;
+import 'models/password_strength_request.dart' as models show PasswordStrengthRequest;
 import 'models/redeem_handoff_request.dart' as models show RedeemHandoffRequest;
 import 'models/refresh_request.dart' as models show RefreshRequest;
 import 'models/register_request.dart' as models show RegisterRequest;
 import 'models/resend_request.dart' as models show ResendRequest;
+import 'models/reset_check_request.dart' as models show ResetCheckRequest;
 import 'models/reset_password_request.dart' as models show ResetPasswordRequest;
+import 'models/suspension_notice.dart' as models show SuspensionNotice;
+import 'models/suspension_proof_request.dart' as models show SuspensionProofRequest;
 import 'models/token_response.dart' as models show TokenResponse;
 import 'models/verify_email_request.dart' as models show VerifyEmailRequest;
 import 'models/web_handoff.dart' as models show WebHandoff;
@@ -303,6 +308,35 @@ class AuthClient {
     return models.Me.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// How strong a password is, judged exactly as register, reset and change judge it (W-AUTH-03,
+  /// W-AUTH-08, W-ACCOUNT-01; BG-ID-02). Nothing is stored; the body is never logged.
+  Future<models.PasswordStrength> passwordStrength({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required models.PasswordStrengthRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/password-strength",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.PasswordStrength.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Changes the password; every other session ends, this one stays.
   Future<void> changePassword({
     Map<String, Object?> extra = const {
@@ -398,6 +432,34 @@ class AuthClient {
     );
   }
 
+  /// Whether a reset link can still be used, before the form is filled (W-AUTH-08; BG-ID-03). The
+  /// token travels in the body, never in the URL; it is not used up or extended.
+  Future<void> checkResetLink({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required models.ResetCheckRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/auth/password/reset/check",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   /// Rotates the refresh token: the web sends the cookie and no body (with `Origin`), the app
   /// sends `{refresh_token}`. A reused token ends the session.
   Future<models.TokenResponse> refresh({
@@ -456,6 +518,40 @@ class AuthClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
+  }
+
+  /// The reason and the end of the caller's suspension, after any `account_suspended` answer
+  /// (W-AUTH-09, M-AUTH-08; BG-ID-04). No bearer: the web's refresh cookie (with `Origin`), the
+  /// app's refresh token, or the e-mail and password or Google ID token just used to sign in is the
+  /// proof. Never issues tokens or touches a session; the body is never logged.
+  Future<models.SuspensionNotice> suspensionNotice({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// None from the web (the cookie is the proof); exactly one proof otherwise
+    models.SuspensionProofRequest? body,
+    bool sendNullBody = false,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/suspension",
+      options: _options,
+      data: body == null && !sendNullBody ? null : convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.SuspensionNotice.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Verifies the e-mail address with the token from the link.
