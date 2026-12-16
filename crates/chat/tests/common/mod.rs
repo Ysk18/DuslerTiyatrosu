@@ -185,6 +185,7 @@ pub fn text(body: &str) -> NewMessage {
     NewMessage {
         text: body.into(),
         spoiler: None,
+        reply_to: None,
     }
 }
 

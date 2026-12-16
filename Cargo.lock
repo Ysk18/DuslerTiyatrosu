@@ -348,6 +348,7 @@ dependencies = [
  "identity",
  "kernel",
  "moderation",
+ "notification",
  "realtime",
  "recommender",
  "serde",
@@ -1652,6 +1653,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "futures",
  "identity",
  "kernel",
  "serde",

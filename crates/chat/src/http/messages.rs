@@ -75,7 +75,7 @@ pub(crate) async fn history(
         (status = 201, description = "Stored and sent", body = MessageView),
         (status = 401, description = "`unauthorized`"),
         (status = 404, description = "`not_found`"),
-        (status = 422, description = "`validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter"),
+        (status = 422, description = "`validation`: 1 to 2,000 characters, unknown film, blocked by the content filter, or the message to reply to cannot be replied to"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]

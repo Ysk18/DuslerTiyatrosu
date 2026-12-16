@@ -20,6 +20,8 @@ impl People {
             id: user,
             username: username.clone(),
             verified: self.verified.contains(&user),
+            // Contract placeholder (BG-CHAT-01): the photo comes from `ChatPhotos` with the logic.
+            photo_version: None,
         })
     }
 }
@@ -34,6 +36,8 @@ impl ChatService {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
+        // Contract placeholder (BG-CHAT-01): `self.photos` is asked with the logic.
+        let _ = &self.photos;
         Ok(People {
             names: self.identity.usernames(&users).await?,
             verified: self.verification.is_verified(&users).await?,

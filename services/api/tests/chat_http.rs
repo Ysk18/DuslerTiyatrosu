@@ -194,7 +194,7 @@ impl TestApp {
 }
 
 fn user_json(account: &Account, name: &str, verified: bool) -> Value {
-    json!({"id": account.id, "username": name, "verified": verified})
+    json!({"id": account.id, "username": name, "verified": verified, "photo_version": null})
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -232,12 +232,21 @@ async fn a_verified_user_opens_a_public_room_that_others_find_and_join(db: PgPoo
 
     let (status, members) = app.get(&format!("/api/rooms/{id}/members"), &bora).await;
     assert_eq!(status, StatusCode::OK, "{members}");
+    let rows: Vec<Value> = members
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            assert!(row["joined_at"].is_string(), "{row}");
+            json!({"user": row["user"], "role": row["role"]})
+        })
+        .collect();
     assert_eq!(
-        members,
-        json!([
-            {"user": user_json(&club, "kadraj", true), "role": "owner"},
-            {"user": user_json(&bora, "bora", false), "role": "member"},
-        ])
+        rows,
+        [
+            json!({"user": user_json(&club, "kadraj", true), "role": "owner"}),
+            json!({"user": user_json(&bora, "bora", false), "role": "member"}),
+        ]
     );
 }
 
@@ -339,7 +348,9 @@ async fn owners_manage_members_roles_removals_and_codes(db: PgPool) {
         .get(&format!("/api/rooms/{room}/removals?page=0"), &ada)
         .await;
     assert_eq!(status, StatusCode::OK, "{removed}");
-    assert_eq!(removed, json!([user_json(&cem, "cem", false)]));
+    assert_eq!(removed.as_array().unwrap().len(), 1, "{removed}");
+    assert_eq!(removed[0]["user"], user_json(&cem, "cem", false));
+    assert!(removed[0]["removed_at"].is_string(), "{removed}");
     assert_eq!(
         app.get(&format!("/api/rooms/{room}"), &cem).await.0,
         StatusCode::NOT_FOUND
@@ -527,6 +538,9 @@ fn every_chat_route_is_in_the_contract() {
         "/api/rooms/{room}/removals/{user}",
         "/api/rooms/{room}/invites",
         "/api/rooms/{room}/invites/{code}",
+        "/api/rooms/{room}/earlier-invites",
+        "/api/rooms/{room}/preview",
+        "/api/rooms/{room}/mute",
         "/api/invites/join",
         "/api/rooms/{room}/messages",
         "/api/rooms/{room}/messages/{message}",
@@ -548,9 +562,10 @@ async fn matched_users_open_their_conversation_from_either_side(db: PgPool) {
     let (status, opened) = app
         .post("/api/conversations", &ada, json!({"user_id": deniz.id}))
         .await;
-    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    assert_eq!(status, StatusCode::OK, "{opened}");
     assert_eq!(opened["kind"], "direct");
     assert_eq!(opened["role"], "member");
+    assert_eq!(opened["created"], true);
     let room = opened["room"].as_str().unwrap().to_owned();
 
     let (status, again) = app
@@ -558,6 +573,7 @@ async fn matched_users_open_their_conversation_from_either_side(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK, "{again}");
     assert_eq!(again["room"], room.as_str());
+    assert_eq!(again["created"], false);
 
     let (status, mine) = app.get("/api/rooms/mine", &deniz).await;
     assert_eq!(status, StatusCode::OK);

@@ -16,6 +16,7 @@ tracing.workspace = true
 utoipa.workspace = true
 identity.workspace = true
 moderation.workspace = true
+notification.workspace = true
 recommender.workspace = true
 realtime.workspace = true
 uuid.workspace = true

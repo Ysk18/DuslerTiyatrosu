@@ -139,17 +139,30 @@ pub async fn public_rooms(
     .await
 }
 
-/// The ids of the open rooms and conversations of `user`, for a new `/ws` connection.
-pub async fn open_room_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT m.room_id
+/// The ids of the open rooms and conversations of `user`, each with the other member of a
+/// private conversation (`None` for a group room), for a new `/ws` connection and
+/// `ChatService::rooms_of`.
+pub async fn open_room_ids(db: &PgPool, user: Uuid) -> sqlx::Result<Vec<(Uuid, Option<Uuid>)>> {
+    sqlx::query_as(
+        "SELECT m.room_id, other.user_id
            FROM chat.members m
            JOIN chat.rooms r ON r.id = m.room_id
+           LEFT JOIN chat.members other
+                  ON r.kind = 'direct' AND other.room_id = r.id AND other.user_id <> m.user_id
           WHERE m.user_id = $1 AND r.closed_at IS NULL",
     )
     .bind(user)
     .fetch_all(db)
     .await
+}
+
+/// The name of `room` in any state: `None` for an unknown room, `Some(None)` for a private
+/// conversation (BG-CHAT-17).
+pub async fn room_name(db: &PgPool, room: Uuid) -> sqlx::Result<Option<Option<String>>> {
+    sqlx::query_scalar("SELECT name FROM chat.rooms WHERE id = $1")
+        .bind(room)
+        .fetch_optional(db)
+        .await
 }
 
 /// A row of a user's own room list.

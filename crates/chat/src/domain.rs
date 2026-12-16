@@ -184,6 +184,15 @@ pub struct RoomDetails {
     pub members: i64,
     /// The viewer's role.
     pub role: RoomRole,
+    /// Only for the owner of a group room with other members: who becomes the owner if the
+    /// owner leaves now (the longest-standing room moderator, otherwise the longest-standing
+    /// member). `null` for everyone else, in a private conversation and for a lone owner.
+    pub successor: Option<ChatUser>,
+    /// The other member of a private conversation; `null` for a group room, or when the other
+    /// account is being deleted.
+    pub other: Option<ChatUser>,
+    /// The caller muted this room's counters.
+    pub muted: bool,
 }
 
 /// A row of the public room list (FR-11.2).
@@ -218,13 +227,49 @@ pub struct ChatUser {
     pub id: UserId,
     pub username: String,
     pub verified: bool,
+    /// `null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule).
+    pub photo_version: Option<String>,
 }
 
 /// A member and their role, for the member list (FR-11.16).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Member {
     pub user: UserId,
     pub role: RoomRole,
+    /// RFC 3339 UTC: when the member joined the room (BG-CHAT-04).
+    pub joined_at: String,
+}
+
+/// A user removed from a room, for its owner and room moderators (FR-11.5; BG-CHAT-07).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub user: UserId,
+    /// RFC 3339 UTC.
+    pub removed_at: String,
+    /// Who removed them; `None` after that account was deleted.
+    pub removed_by: Option<UserId>,
+    /// The remover's username when they removed them (ADR 0020 snapshot).
+    pub removed_by_name: Option<String>,
+}
+
+/// An invite code that no longer works: revoked or expired (BG-CHAT-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EarlierInvite {
+    pub code: String,
+    #[schema(value_type = uuid::Uuid)]
+    pub room: RoomId,
+    pub ended: InviteEnd,
+    /// RFC 3339 UTC: when it was revoked, or when it expired.
+    pub ended_at: String,
+}
+
+/// How an earlier invite code ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteEnd {
+    Revoked,
+    Expired,
 }
 
 /// An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9).
@@ -248,6 +293,10 @@ pub struct Spoiler {
 pub struct NewMessage {
     pub text: String,
     pub spoiler: Option<Spoiler>,
+    /// The message this one answers: a visible text message of the same room (BG-CHAT-11).
+    #[serde(default)]
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub reply_to: Option<MessageId>,
 }
 
 /// One item of the room timeline (FR-11.9, FR-11.15), as the history returns it and the

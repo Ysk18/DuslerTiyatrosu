@@ -72,7 +72,7 @@ async fn the_live_message_names_its_author_like_the_history(db: PgPool) {
         serde_json::json!({
             "id": sent.id,
             "room": room,
-            "author": {"id": ada.id, "username": "ada", "verified": false},
+            "author": {"id": ada.id, "username": "ada", "verified": false, "photo_version": null},
             "created_at": sent.created_at,
             "kind": "text",
             "body": "Friday at nine?",
@@ -171,6 +171,7 @@ async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
                 spoiler: Some(Spoiler {
                     film: Some(arrival),
                 }),
+                reply_to: None,
             },
         )
         .await
@@ -183,6 +184,7 @@ async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
             NewMessage {
                 text: "The ending!".into(),
                 spoiler: Some(Spoiler { film: None }),
+                reply_to: None,
             },
         )
         .await
@@ -217,6 +219,7 @@ async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
                 spoiler: Some(Spoiler {
                     film: Some(FilmId(999_999_999)),
                 }),
+                reply_to: None,
             },
         )
         .await;
