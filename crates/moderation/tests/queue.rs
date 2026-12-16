@@ -887,3 +887,102 @@ async fn a_source_without_context_gives_none(db: PgPool) {
     assert_eq!(detail.context, None, "the panel keeps the stored text");
     assert_eq!(detail.item.text, "buy now");
 }
+
+// BG-STAFF-06: links on queue rows (W-MOD-01 rows)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn queue_rows_take_room_and_diary_entry_from_the_fake_source(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let bob = world.user("bob", Role::User).await;
+    let staff = world.user("staff", Role::Moderator).await;
+    let message = world.message(&ada, "buy now");
+    let gone = world.message(&ada, "deleted since");
+    let review = world.content(ContentKind::Review, &ada, "loved it");
+    let list = world.content(ContentKind::List, &ada, "best of");
+    for target in [message, gone, review, list] {
+        world
+            .moderation
+            .report(&bob, report(target, ReportReason::Spam))
+            .await
+            .unwrap();
+    }
+    let room = ContextRoom {
+        id: Uuid::now_v7(),
+        kind: ContextRoomKind::Public,
+        name: Some("Cinephiles".into()),
+    };
+    world.source.set_context(
+        message.id,
+        ContentContext {
+            room: Some(room.clone()),
+            around: vec![],
+            review: None,
+        },
+    );
+    let entry = Uuid::now_v7();
+    world.source.set_context(
+        review.id,
+        ContentContext {
+            room: None,
+            around: vec![],
+            review: Some(ContextReview {
+                entry,
+                film: kernel::FilmId(603),
+                film_title: "The Matrix".into(),
+                film_year: Some(1999),
+                half_stars: None,
+                spoiler: false,
+                watched_on: time::Date::from_calendar_date(2026, time::Month::December, 1).unwrap(),
+            }),
+        },
+    );
+
+    let page = world.moderation.queue(&staff, all()).await.unwrap();
+
+    let room_view = ContextRoomView {
+        id: room.id,
+        kind: ContextRoomKind::Public,
+        name: Some("Cinephiles".into()),
+    };
+    let links: Vec<_> = page
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.target,
+                item.author_username.clone(),
+                item.room.clone(),
+                item.diary_entry_id,
+            )
+        })
+        .collect();
+    let ada_name = Some("ada".to_owned());
+    assert_eq!(
+        links,
+        vec![
+            (message, ada_name.clone(), Some(room_view.clone()), None),
+            (gone, ada_name.clone(), None, None),
+            (review, ada_name.clone(), None, Some(entry)),
+            (list, ada_name, None, None),
+        ]
+    );
+    let mut calls = world.source.context_calls();
+    calls.sort();
+    let mut asked = vec![(message.id, 0), (gone.id, 0), (review.id, 0)];
+    asked.sort();
+    assert_eq!(calls, asked, "rows ask once, with no messages around");
+
+    let detail = world
+        .moderation
+        .queue_item(&staff, page.items[0].id)
+        .await
+        .unwrap();
+    assert_eq!(detail.item.room, Some(room_view));
+    let history = world
+        .moderation
+        .content_history(&staff, review)
+        .await
+        .unwrap();
+    assert_eq!(history[0].item.diary_entry_id, Some(entry));
+}
