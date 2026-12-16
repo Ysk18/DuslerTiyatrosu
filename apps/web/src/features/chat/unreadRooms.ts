@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { api } from '../../api/client.ts';
 import { useLive } from '../../api/live.ts';
-import { onSessionChange } from '../../api/session.ts';
+import { getSession, onSessionChange } from '../../api/session.ts';
 import { chatFrame, type MyRoom, useDebounced } from './data.ts';
 
 const RELOAD_MS = 500;
@@ -47,5 +47,13 @@ function subscribe(listener: () => void) {
   };
 }
 
-// Another user signing in on this tab starts from nothing.
-onSessionChange(() => set(0));
+// Another user signing in on this tab starts from nothing; a refreshed token or a changed account
+// (`setUser`) keeps the count.
+let owner: string | undefined;
+onSessionChange(() => {
+  const session = getSession();
+  const id = session.status === 'authenticated' ? session.user?.id : undefined;
+  if (id === owner) return;
+  owner = id;
+  set(0);
+});
