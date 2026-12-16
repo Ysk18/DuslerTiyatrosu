@@ -156,6 +156,12 @@ impl NotificationService {
                 notice.room = Some(room.0);
                 self.notify(notice).await
             }
+            // The previous owner left or deleted their account (FR-11.7, BG-CHAT-13).
+            DomainEvent::RoomOwnerChanged { room, owner } => {
+                let mut notice = Notice::new(*owner, NotificationKind::RoomOwner, "room", room.0);
+                notice.room = Some(room.0);
+                self.notify(notice).await
+            }
             // FR-11.17: the author learns that their message was marked; the marker is not
             // named. A removed mark takes its unread notice with it, like a withdrawn request.
             DomainEvent::SpoilerMarked {

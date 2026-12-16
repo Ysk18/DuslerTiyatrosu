@@ -164,7 +164,6 @@ pub fn text(
         }
         NotificationKind::DirectMessage => format!("New message from {actor}"),
         NotificationKind::RoomModerator => "You are now a moderator of a room".into(),
-        // Contract placeholder (BG-CHAT-13): the fallback text of the plan (BG-SOC-07).
         NotificationKind::RoomOwner => "You're now the owner of a room".into(),
         NotificationKind::RemovedFromRoom => "You were removed from a room".into(),
         NotificationKind::ContentRemoved => {
