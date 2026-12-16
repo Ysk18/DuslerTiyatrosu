@@ -4,7 +4,7 @@ import { api } from '../../api/client.ts';
 import { failureText, paths, watchDate } from './data.ts';
 import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
 import { DISCARD_CHANGES, DISCARD_REVIEW } from './discard.ts';
-import { Dialog, ErrorLine } from './parts.tsx';
+import { ConfirmActions, ConfirmText, Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
 type Entry = Schemas['DiaryEntryDto'];
@@ -345,30 +345,18 @@ export function DeleteEntryDialog({
 
   return (
     <Dialog title="Delete this entry?" testId={DELETE_ID} onClose={onClose}>
-      <p className="text-sm text-neutral-300">
+      <ConfirmText>
         {entry.film.title}, watched {watchDate(entry.watched_on)}, and its review will be removed
         from your diary. Your rating for the film stays.
-      </p>
+      </ConfirmText>
       <ErrorLine text={error} testId={`${DELETE_ID}.error`} />
-      <div className="flex justify-end gap-2 pt-4">
-        <button
-          type="button"
-          data-testid={`${DELETE_ID}.cancel`}
-          onClick={onClose}
-          className={buttonStyles.quiet}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          data-testid={`${DELETE_ID}.confirm`}
-          disabled={busy}
-          onClick={remove}
-          className={buttonStyles.danger}
-        >
-          Delete
-        </button>
-      </div>
+      <ConfirmActions
+        testId={DELETE_ID}
+        onCancel={onClose}
+        action="Delete"
+        onAction={remove}
+        busy={busy}
+      />
     </Dialog>
   );
 }
@@ -430,33 +418,20 @@ export function ReviewDialog({
     const id = `${REVIEW_ID}.delete-dialog`;
     return (
       <Dialog title="Delete this review?" testId={id} onClose={() => !busy && setDeleting(false)}>
-        <p className="text-sm text-neutral-300">
+        <ConfirmText>
           Your review of {entry.film.title} will be removed. The diary entry and your rating stay.
-        </p>
+        </ConfirmText>
         <ErrorLine text={error} testId={`${id}.error`} />
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <button
-            type="button"
-            data-testid={`${id}.cancel`}
-            disabled={busy}
-            onClick={() => {
-              setError(null);
-              setDeleting(false);
-            }}
-            className={buttonStyles.secondary}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            data-testid={`${id}.confirm`}
-            disabled={busy}
-            onClick={remove}
-            className={buttonStyles.danger}
-          >
-            {busy ? 'Deleting…' : 'Delete'}
-          </button>
-        </div>
+        <ConfirmActions
+          testId={id}
+          onCancel={() => {
+            setError(null);
+            setDeleting(false);
+          }}
+          action={busy ? 'Deleting…' : 'Delete'}
+          onAction={remove}
+          busy={busy}
+        />
       </Dialog>
     );
   }

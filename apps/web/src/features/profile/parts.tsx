@@ -222,8 +222,9 @@ export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean
 /**
  * A modal dialog of the profile area: the shared `C-DIALOG` (`identity/Dialog.tsx`), which keeps
  * the focus inside, closes on Escape and gives the focus back to the element that opened it, also
- * when the dialog moves on to another step (a new `title` is a new step, focused afresh).
- * `testId` is the dialog's design ID.
+ * when the dialog moves on to another step (a new `title` is a new step, focused afresh). Like
+ * every dialog frame, it has the round close button in the top right corner, which leaves the
+ * same way as Escape. `testId` is the dialog's design ID.
  *
  * With `discard` set (the user typed something), leaving by Escape or by the `leave` the
  * children get (their Cancel) first asks the `discard` question, with the test ids
@@ -259,33 +260,80 @@ export function Dialog({
         testId={id}
         returnFocusTo={opener}
         onClose={() => setAsking(false)}
+        closable
       >
-        <p className="text-sm text-neutral-300">{discard.text}</p>
-        <div className="flex flex-wrap justify-end gap-2 pt-2">
-          <button
-            type="button"
-            data-testid={id && `${id}.cancel`}
-            onClick={() => setAsking(false)}
-            className={buttonStyles.secondary}
-          >
-            {discard.keep}
-          </button>
-          <button
-            type="button"
-            data-testid={id && `${id}.confirm`}
-            onClick={onClose}
-            className={buttonStyles.danger}
-          >
-            {discard.leave}
-          </button>
-        </div>
+        <ConfirmText>{discard.text}</ConfirmText>
+        <ConfirmActions
+          testId={id}
+          cancel={discard.keep}
+          onCancel={() => setAsking(false)}
+          action={discard.leave}
+          onAction={onClose}
+        />
       </SharedDialog>
     );
   }
   return (
-    <SharedDialog key={title} title={title} testId={testId} returnFocusTo={opener} onClose={leave}>
+    <SharedDialog
+      key={title}
+      title={title}
+      testId={testId}
+      returnFocusTo={opener}
+      onClose={leave}
+      closable
+    >
       {typeof children === 'function' ? children(leave) : children}
     </SharedDialog>
+  );
+}
+
+/** The consequence line of a confirmation (C-CONFIRMATION), as the frames draw it. */
+export function ConfirmText({ children }: { children: ReactNode }) {
+  return <p className="text-[15px] leading-[22px] text-secondary">{children}</p>;
+}
+
+/**
+ * The buttons of a confirmation (C-CONFIRMATION) as the frames draw them
+ * (W-DIARY-03.delete-then-undo, W-LISTS-04.delete-list): Cancel, focused first, and the outlined
+ * destructive verb, side by side from 640 px and stacked with the verb on top on phones. Test ids
+ * `<testId>.cancel` and `<testId>.confirm`.
+ */
+export function ConfirmActions({
+  testId,
+  cancel = 'Cancel',
+  onCancel,
+  action,
+  onAction,
+  busy = false,
+}: {
+  testId?: string;
+  cancel?: string;
+  onCancel: () => void;
+  action: string;
+  onAction: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:justify-end">
+      <button
+        type="button"
+        data-testid={testId && `${testId}.cancel`}
+        disabled={busy}
+        onClick={onCancel}
+        className={buttonStyles.cancel}
+      >
+        {cancel}
+      </button>
+      <button
+        type="button"
+        data-testid={testId && `${testId}.confirm`}
+        disabled={busy}
+        onClick={onAction}
+        className={buttonStyles.destructive}
+      >
+        {action}
+      </button>
+    </div>
   );
 }
 
