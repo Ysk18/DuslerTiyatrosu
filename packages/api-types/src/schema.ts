@@ -548,8 +548,8 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Opens the private conversation with a match ("Message"): the existing one (`200`), or a new
-     *     one with both users as members (`201`). The same room from either side.
+     * Opens the private conversation with a match ("Message"): the existing one, or a new one with
+     *     both users as members. The same room from either side, and `200` either way.
      */
     post: operations['open_conversation'];
     delete?: never;
@@ -5767,17 +5767,8 @@ export interface operations {
       };
     };
     responses: {
-      /** @description The existing conversation */
+      /** @description The conversation, existing or new */
       200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Membership'];
-        };
-      };
-      /** @description Created */
-      201: {
         headers: {
           [name: string]: unknown;
         };
