@@ -410,8 +410,22 @@ impl NotificationService {
         actor: &Actor,
         room: kernel::RoomId,
     ) -> Result<(), AppError> {
-        // Contract placeholder (BG-CHAT-14): the update comes with the logic.
-        let _ = (actor, room, &self.subjects);
+        let read = store::mark_read_of_room(&self.db, actor.id.0, room.0).await?;
+        if read.is_empty() {
+            return Ok(());
+        }
+        let hidden = self.hidden(actor.id).await?;
+        let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
+        for id in read {
+            self.push(
+                actor.id,
+                "notification.read",
+                &NotificationReadFrame {
+                    id: Some(id),
+                    unread,
+                },
+            );
+        }
         Ok(())
     }
 
