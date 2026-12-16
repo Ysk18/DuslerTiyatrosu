@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../../api/client.ts';
 import { failureText, moved, paths, type FilmCard } from './data.ts';
 import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
-import { Dialog, ErrorLine } from './parts.tsx';
+import { ConfirmActions, ConfirmText, Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
 /** Test ids: the design IDs of the dialogs (apps/web/CLAUDE.md). */
@@ -151,35 +151,23 @@ export function DeleteListDialog({
   const [error, setError] = useState<string | null>(null);
   return (
     <Dialog title="Delete this list?" testId={DELETE_ID} onClose={onClose}>
-      <p className="text-sm text-neutral-300">
+      <ConfirmText>
         “{title}” and its order will be gone. The films stay in your diary and watchlist.
-      </p>
+      </ConfirmText>
       <ErrorLine text={error} testId={`${DELETE_ID}.error`} />
-      <div className="flex justify-end gap-2 pt-4">
-        <button
-          type="button"
-          data-testid={`${DELETE_ID}.cancel`}
-          onClick={onClose}
-          className={buttonStyles.quiet}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          data-testid={`${DELETE_ID}.confirm`}
-          disabled={busy}
-          onClick={() => {
-            setBusy(true);
-            remove().catch((failure: unknown) => {
-              setError(failureText(failure, "Couldn't delete the list. Try again."));
-              setBusy(false);
-            });
-          }}
-          className={buttonStyles.danger}
-        >
-          Delete list
-        </button>
-      </div>
+      <ConfirmActions
+        testId={DELETE_ID}
+        onCancel={onClose}
+        action="Delete list"
+        onAction={() => {
+          setBusy(true);
+          remove().catch((failure: unknown) => {
+            setError(failureText(failure, "Couldn't delete the list. Try again."));
+            setBusy(false);
+          });
+        }}
+        busy={busy}
+      />
     </Dialog>
   );
 }

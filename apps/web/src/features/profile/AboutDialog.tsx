@@ -3,7 +3,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { failureText } from './data.ts';
-import { Dialog, ErrorLine } from './parts.tsx';
+import { ConfirmActions, ConfirmText, Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
 /** The longest display name, in characters (FR-07.3; the server's `MAX_DISPLAY_NAME_CHARS`). */
@@ -76,28 +76,15 @@ export function AboutDialog({
   if (asking) {
     return (
       <Dialog title="Discard changes?" onClose={() => setAsking(false)}>
-        <div data-testid={`${ID}.discard-dialog`} className="space-y-4">
-          <p className="text-sm text-neutral-300">
-            You changed your name or bio. Leave without saving?
-          </p>
-          <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              data-testid={`${ID}.discard-dialog.cancel`}
-              onClick={() => setAsking(false)}
-              className={buttonStyles.quiet}
-            >
-              Keep editing
-            </button>
-            <button
-              type="button"
-              data-testid={`${ID}.discard-dialog.confirm`}
-              onClick={onClose}
-              className={buttonStyles.danger}
-            >
-              Discard
-            </button>
-          </div>
+        <div data-testid={`${ID}.discard-dialog`} className="flex flex-col gap-3.5">
+          <ConfirmText>You changed your name or bio. Leave without saving?</ConfirmText>
+          <ConfirmActions
+            testId={`${ID}.discard-dialog`}
+            cancel="Keep editing"
+            onCancel={() => setAsking(false)}
+            action="Discard"
+            onAction={onClose}
+          />
         </div>
       </Dialog>
     );

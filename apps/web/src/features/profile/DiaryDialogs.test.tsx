@@ -221,3 +221,45 @@ test('UI-084: Tab stays inside a profile dialog and Escape works wherever the fo
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Edit entry: Dune' })).toHaveFocus();
 });
+
+test('the close button in the corner leaves like Escape: with typed text it asks first', async () => {
+  ownDiary([entry]);
+  const user = userEvent.setup();
+  open('/u/deniz?tab=diary');
+
+  await user.click(await screen.findByRole('button', { name: 'Write review: Dune' }));
+  const dialog = screen.getByRole('dialog', { name: 'Review of Dune' });
+  await user.type(within(dialog).getByLabelText('Review'), 'Slow and loud.');
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+  const ask = screen.getByRole('dialog', { name: 'Discard this review?' });
+  // The question has the corner button too; it keeps writing.
+  await user.click(within(ask).getByRole('button', { name: 'Close' }));
+  expect(
+    within(screen.getByRole('dialog', { name: 'Review of Dune' })).getByLabelText('Review'),
+  ).toHaveValue('Slow and loud.');
+});
+
+test('W-DIARY-02: "Delete this review?" is drawn like the delete confirmation of the frame', async () => {
+  const fetchMock = ownDiary([{ ...entry, review }]);
+  const user = userEvent.setup();
+  open('/u/deniz?tab=diary');
+
+  await user.click(await screen.findByRole('button', { name: 'Edit review: Dune' }));
+  await user.click(screen.getByTestId('W-DIARY-02.delete'));
+  const confirm = screen.getByRole('dialog', { name: 'Delete this review?' });
+
+  // Cancel first (focused), then the outlined destructive verb; the close button last.
+  const buttons = within(confirm).getAllByRole('button');
+  expect(buttons.map((button) => button.textContent || button.getAttribute('aria-label'))).toEqual([
+    'Cancel',
+    'Delete',
+    'Close',
+  ]);
+  expect(buttons[1].className).toContain('border-danger-text');
+  expect(buttons[1].className).not.toContain('bg-danger-text');
+
+  await user.click(within(confirm).getByRole('button', { name: 'Close' }));
+  expect(screen.getByRole('dialog', { name: 'Review of Dune' })).toBeInTheDocument();
+  expect(requestedPaths(fetchMock)).not.toContain('DELETE /api/diary/e1/review');
+});

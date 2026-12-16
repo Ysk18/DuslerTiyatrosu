@@ -6,6 +6,9 @@ export const buttonStyles = {
   secondary: buttonClass('secondary', 'small'),
   danger: buttonClass('dangerConfirm', 'small'),
   quiet: buttonClass('ghost', 'small'),
+  /** The buttons of a confirmation, as the frames draw them (W-DIARY-03.delete-then-undo). */
+  cancel: buttonClass('secondary', 'large'),
+  destructive: buttonClass('danger', 'large'),
 };
 
 export const fieldStyle = smallFieldClass;
