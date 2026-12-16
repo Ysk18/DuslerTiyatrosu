@@ -1817,6 +1817,10 @@ impl ProfileService {
         author_ids.sort_unstable_by_key(|author| author.0);
         author_ids.dedup();
         let names = self.identity.usernames(&author_ids).await?;
+        // The lobby's name rule (Scope::Profile, BG-PROF-19) and the tick; a page has at most
+        // PAGE_SIZE authors, inside the lookup's bound.
+        let display_names = self.display_names(viewer, &author_ids).await?;
+        let verified = self.verification.is_verified(&author_ids).await?;
         // The date, rating and rewatch mark are diary data: one more policy call over the
         // page's authors.
         let diary_visible = policy
@@ -1850,9 +1854,8 @@ impl ProfileService {
                     watched_on,
                     rating,
                     rewatch,
-                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
-                    display_name: None,
-                    verified: false,
+                    display_name: display_names.get(&author).cloned(),
+                    verified: verified.contains(&author),
                 })
             })
             .collect();

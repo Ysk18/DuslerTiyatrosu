@@ -1611,9 +1611,8 @@ impl From<FilmReviews> for FilmReviewsDto {
                     id: review.id,
                     author_id: review.author.0,
                     username: review.username,
-                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
-                    display_name: None,
-                    verified: false,
+                    display_name: review.display_name,
+                    verified: review.verified,
                     text: review.text,
                     spoiler: review.spoiler,
                     watched_on: review.watched_on,
