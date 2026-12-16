@@ -146,7 +146,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
   for the blue tick and public rooms (no actor: the tick is public); `account_types(&[UserId])`,
-  the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). Built in `state.rs` as
+  the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). `pending_count(actor)`:
+  the pending applications in all, for Admins (`total` of the pending list, BG-STAFF-01). Built in `state.rs` as
   `AppState::verification`.
 - Verification routes (`src/http/verification.rs`, `verification_router`, mounted by
   `services/api`): `POST /api/verification/applications` and `GET /api/verification/me` (without

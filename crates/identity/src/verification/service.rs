@@ -295,8 +295,8 @@ impl VerificationService {
     /// Pending applications in all, all pages together (BG-STAFF-01). Admins only.
     pub async fn pending_count(&self, actor: &Actor) -> Result<u64, AppError> {
         actor.require(Role::Admin)?;
-        // Contract placeholder (BG-STAFF-01): the count comes with the logic.
-        Ok(0)
+        let count = store::pending_count(&self.db).await?;
+        u64::try_from(count).map_err(AppError::internal)
     }
 
     /// The account type of each verified user among `users` (approved, not revoked); others are

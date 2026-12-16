@@ -168,6 +168,16 @@ pub(crate) async fn verified_among(db: &PgPool, users: &[UserId]) -> sqlx::Resul
     .await
 }
 
+/// How many applications are pending (BG-STAFF-01); the partial index
+/// `verification_requests_pending` serves it.
+pub(crate) async fn pending_count(db: &PgPool) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM identity.verification_requests WHERE status = 'pending'",
+    )
+    .fetch_one(db)
+    .await
+}
+
 /// `(user, account type)` of those of `users` who are verified (BG-SOC-01): the rule of
 /// [`verified_among`].
 pub(crate) async fn verified_types(
