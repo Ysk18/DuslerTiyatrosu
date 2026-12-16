@@ -116,7 +116,10 @@ async fn every_change_to_a_night_reaches_the_open_room_with_its_id_only(db: PgPo
         .await
         .unwrap();
     assert_eq!(r.updates(), vec![night_updated(night.id)], "time changed");
-    screenings.cancel_night(&r.bob, night.id).await.unwrap();
+    screenings
+        .cancel_night(&r.bob, night.id, None)
+        .await
+        .unwrap();
     assert_eq!(r.updates(), vec![night_updated(night.id)], "cancelled");
 }
 
@@ -183,7 +186,10 @@ async fn every_change_to_an_event_reaches_the_open_room(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(r.updates(), vec![event_updated(event.id)], "changed");
-    screenings.cancel_event(&r.bob, event.id).await.unwrap();
+    screenings
+        .cancel_event(&r.bob, event.id, None)
+        .await
+        .unwrap();
     assert_eq!(r.updates(), vec![event_updated(event.id)], "cancelled");
 }
 

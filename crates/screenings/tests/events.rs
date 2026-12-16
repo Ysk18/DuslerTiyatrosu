@@ -261,7 +261,7 @@ async fn for_a_non_member_the_room_and_its_events_do_not_exist(db: PgPool) {
     assert_not_found(screenings.film_event(&eve, event.id).await);
     assert_not_found(screenings.room_events(&eve, r.room, 1).await);
     assert_not_found(screenings.join_event(&eve, event.id).await);
-    assert_not_found(screenings.cancel_event(&eve, event.id).await);
+    assert_not_found(screenings.cancel_event(&eve, event.id, None).await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -533,7 +533,7 @@ async fn the_creator_and_room_moderators_change_an_event_and_others_may_not(db: 
             .change_event(&r.cem, event.id, moved.clone())
             .await,
     );
-    assert_forbidden(screenings.cancel_event(&r.cem, event.id).await);
+    assert_forbidden(screenings.cancel_event(&r.cem, event.id, None).await);
 
     // Bob created it, Ada owns the room, and Cem becomes a room moderator.
     rooms::set_role(&r.world.chat, r.room, r.cem.id, RoomRole::Moderator).await;
@@ -595,10 +595,13 @@ async fn a_cancelled_event_refuses_joins_changes_and_tickets_and_leaves_the_card
         .unwrap();
     screenings.set_ticket(&r.ada, event.id, true).await.unwrap();
 
-    let cancelled = screenings.cancel_event(&r.ada, event.id).await.unwrap();
+    let cancelled = screenings
+        .cancel_event(&r.ada, event.id, None)
+        .await
+        .unwrap();
     assert_eq!(cancelled.cancelled, Some(EventCancelReason::Creator));
 
-    assert_conflict(screenings.cancel_event(&r.ada, event.id).await);
+    assert_conflict(screenings.cancel_event(&r.ada, event.id, None).await);
     assert_conflict(screenings.join_event(&r.bob, event.id).await);
     assert_conflict(
         screenings
@@ -617,7 +620,10 @@ async fn a_room_moderator_cancelling_is_recorded_as_such(db: PgPool) {
         .await
         .unwrap();
 
-    let cancelled = screenings.cancel_event(&r.ada, event.id).await.unwrap();
+    let cancelled = screenings
+        .cancel_event(&r.ada, event.id, None)
+        .await
+        .unwrap();
     assert_eq!(cancelled.cancelled, Some(EventCancelReason::RoomModerator));
 }
 
@@ -638,7 +644,7 @@ async fn nothing_changes_after_the_start(db: PgPool) {
             .change_event(&r.ada, event.id, change_of(&input))
             .await,
     );
-    assert_conflict(screenings.cancel_event(&r.ada, event.id).await);
+    assert_conflict(screenings.cancel_event(&r.ada, event.id, None).await);
 }
 
 // A2: blocks and suspension (FR-14.7, FR-02.6, FR-02.10)

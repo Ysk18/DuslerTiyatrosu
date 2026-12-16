@@ -39,6 +39,25 @@ pub struct NightTimeChange {
     pub voting_deadline: Option<OffsetDateTime>,
 }
 
+/// How a Movie Night's film was chosen (V3–V5; BG-SCR-04).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum NightDecision {
+    /// The most "yes" votes (V3).
+    Votes,
+    /// Tied on "yes" votes; the group score or the candidate added first decided (V4).
+    TieBreak,
+    /// Nobody said yes; the creator or a room moderator picked it (V5).
+    Pick,
+}
+
+/// The optional note shown with a cancelled night or event (M-NIGHT-08, M-EVENT-03; BG-SCR-06).
+#[derive(Debug, Deserialize, ToSchema)]
+pub struct CancelInput {
+    /// At most 200 characters; trimmed; empty means none. Passes the content filter.
+    pub note: Option<String>,
+}
+
 /// Why a Movie Night was cancelled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
@@ -133,6 +152,8 @@ pub struct MovieNight {
     pub voting_deadline: OffsetDateTime,
     pub state: NightState,
     pub winner: Option<ScreeningFilm>,
+    /// Set exactly when `winner` is set, so always set in the `scheduled`, `live` and `ended`
+    /// states; `null` while voting or without a pick (BG-CAT-11).
     #[serde(with = "time::serde::rfc3339::option")]
     pub ends_at: Option<OffsetDateTime>,
     /// The card's "time changed" flag (FR-13.10).
@@ -145,6 +166,26 @@ pub struct MovieNight {
     pub participants: Vec<ScreeningUser>,
     /// Participants who voted on every candidate: "6 of 7 voted" (V2).
     pub finished_voters: i64,
+    /// The shown participants (`participants`) who voted on every current candidate (V2): a mark
+    /// next to each. Never says what anyone voted. Users hidden from the caller are left out,
+    /// like in `participants`; `finished_voters` still counts everyone.
+    #[schema(value_type = Vec<Uuid>)]
+    pub finished_voter_ids: Vec<UserId>,
+    /// "Yes" votes of the winner when it was decided; `None` while there is no winner.
+    pub winner_yes: Option<i64>,
+    /// How the winner was decided; `None` while there is no winner.
+    pub decision: Option<NightDecision>,
+    /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+    /// never moved.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub previous_starts_at: Option<OffsetDateTime>,
+    /// Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a
+    /// deleted account (then `cancelled_by_name` stays) or a user hidden from the caller (A2,
+    /// then the name and the note are `None` too).
+    pub cancelled_by: Option<ScreeningUser>,
+    pub cancelled_by_name: Option<String>,
+    /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+    pub cancel_note: Option<String>,
     /// Added first first (FR-13.7).
     pub candidates: Vec<Candidate>,
     pub me: MyNightPart,
@@ -232,6 +273,19 @@ impl ScreeningsService {
 
     /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
     /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
+    /// One page of the open Movie Nights `actor` takes part in, across the rooms they can open
+    /// now: live first, then by the voting deadline or the start, soonest first (BG-SCR-01).
+    pub async fn my_nights(&self, actor: &Actor, page: u32) -> Result<MovieNightPage, AppError> {
+        domain::page_offset(page)?;
+        // Contract placeholder (BG-SCR-01): the nights come with the logic.
+        let _ = actor;
+        Ok(MovieNightPage {
+            items: Vec::new(),
+            page,
+            has_more: false,
+        })
+    }
+
     pub async fn room_nights(
         &self,
         actor: &Actor,
@@ -393,12 +447,16 @@ impl ScreeningsService {
     }
 
     /// N7: the creator or a room moderator cancels a night that is not live or over.
+    /// `note` is shown with the cancelled night (BG-SCR-06).
     pub async fn cancel_night(
         &self,
         actor: &Actor,
         id: MovieNightId,
+        note: Option<&str>,
     ) -> Result<MovieNight, AppError> {
         self.count_write(actor)?;
+        // Contract placeholder (BG-SCR-06): the note is checked and stored with the logic.
+        let _ = note;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
@@ -789,6 +847,14 @@ impl ScreeningsService {
                     .filter_map(|user| people.get(user))
                     .collect(),
                 finished_voters: count(finished),
+                // Contract placeholders (BG-SCR-03 to -06): filled with the logic.
+                finished_voter_ids: Vec::new(),
+                winner_yes: None,
+                decision: None,
+                previous_starts_at: None,
+                cancelled_by: None,
+                cancelled_by_name: None,
+                cancel_note: None,
                 candidates,
             });
         }
