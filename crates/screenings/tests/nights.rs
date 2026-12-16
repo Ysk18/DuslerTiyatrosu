@@ -1019,3 +1019,41 @@ async fn a_deleted_cancellers_name_stays(db: PgPool) {
     assert_eq!(seen.cancelled_by_name.as_deref(), Some("bob"));
     assert_eq!(seen.cancel_note.as_deref(), Some(NOTE));
 }
+
+// BG-CAT-11: `ends_at` is set in every state with a winner (W-HOME-01, M-HOME-01)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn live_night_view_always_has_ends_at(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    assert_eq!(night.ends_at, None, "null while voting");
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    screenings
+        .vote(&r.bob, night.id, MATRIX, true)
+        .await
+        .unwrap();
+    let starts_at = night.starts_at;
+    // Without a stored runtime: the default length (V6).
+    let ends_at = Some(starts_at + Duration::minutes(120));
+
+    screenings.run_due(night.voting_deadline).await.unwrap();
+    let scheduled = r.seen_by(&r.cem, night.id).await;
+    screenings.run_due(starts_at).await.unwrap();
+    let live = r.seen_by(&r.cem, night.id).await;
+    screenings.run_due(ends_at.unwrap()).await.unwrap();
+    let ended = r.seen_by(&r.cem, night.id).await;
+
+    for (seen, state) in [
+        (&scheduled, NightState::Scheduled),
+        (&live, NightState::Live),
+        (&ended, NightState::Ended),
+    ] {
+        assert_eq!(seen.state, state);
+        assert!(seen.winner.is_some());
+        assert_eq!(seen.ends_at, ends_at, "{state:?}");
+    }
+}
