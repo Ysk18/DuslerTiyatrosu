@@ -74,7 +74,13 @@ pub(crate) async fn my_rooms(
 ) -> Result<Json<Vec<MyRoomView>>, AppError> {
     let rooms = service.my_rooms(&actor).await?;
     let people = service
-        .people(Some(&actor), rooms.iter().filter_map(|room| room.other))
+        .people(
+            Some(&actor),
+            rooms.iter().flat_map(|room| {
+                let author = room.last.as_ref().and_then(|item| item.author);
+                room.other.into_iter().chain(author)
+            }),
+        )
         .await?;
     Ok(Json(
         rooms

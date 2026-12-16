@@ -193,12 +193,15 @@ pub struct MyRoomRow {
     pub members: i64,
     pub unread: i64,
     pub muted: bool,
+    /// The newest item the user sees (BG-CHAT-10).
+    pub last_item: Option<Uuid>,
 }
 
 /// The open rooms of `user`, the most recently active first, with their unread counters
 /// (design D7): the other members' visible items after the read mark, or after joining.
-/// `hidden_authors`' messages are not counted as unread, and a private conversation with one of
-/// `blocked` is left out (FR-11.9, FR-11.12).
+/// `hidden_authors`' messages are not counted as unread, never the newest item and so never move
+/// a room up, and a private conversation with one of `blocked` is left out (FR-11.9, FR-11.12). A
+/// removed message is not the newest item, also for staff: the list is no moderation tool.
 pub async fn my_rooms(
     db: &PgPool,
     user: Uuid,
@@ -213,17 +216,22 @@ pub async fn my_rooms(
                     AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
                     AND (g.author_id IS NULL OR g.author_id <> ALL($2))
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
-                    AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
+                    AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread,
+                last.id AS last_item
            FROM chat.members m
            JOIN chat.rooms r ON r.id = m.room_id
            LEFT JOIN chat.read_marks rm ON rm.room_id = r.id AND rm.user_id = m.user_id
            LEFT JOIN chat.members other
                   ON r.kind = 'direct' AND other.room_id = r.id AND other.user_id <> m.user_id
+           LEFT JOIN LATERAL (
+                SELECT g.id, g.created_at FROM chat.messages g
+                 WHERE g.room_id = r.id AND g.removed_at IS NULL
+                   AND (g.author_id IS NULL OR g.author_id <> ALL($2))
+                 ORDER BY g.created_at DESC, g.id DESC
+                 LIMIT 1) last ON true
           WHERE m.user_id = $1 AND r.closed_at IS NULL
             AND (other.user_id IS NULL OR other.user_id <> ALL($3))
-          ORDER BY (SELECT max(g.created_at) FROM chat.messages g WHERE g.room_id = r.id)
-                   DESC NULLS LAST,
-                   m.joined_at DESC, r.id",
+          ORDER BY last.created_at DESC NULLS LAST, m.joined_at DESC, r.id",
     )
     .bind(user)
     .bind(hidden_authors)

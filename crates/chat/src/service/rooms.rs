@@ -1,6 +1,6 @@
 //! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
@@ -8,7 +8,7 @@ use realtime::{ConnectionId, Hub};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push, timeline_item};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -242,7 +242,8 @@ impl ChatService {
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,
-    /// with their unread counters (FR-11.14, FR-11.16). A conversation with a user blocked with
+    /// with their unread counters (FR-11.14, FR-11.16) and the newest item `actor` sees
+    /// (BG-CHAT-10). A conversation with a user blocked with
     /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
     /// ([`ChatService::hidden_authors`]).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
@@ -255,9 +256,16 @@ impl ChatService {
             .map(|user| user.0)
             .collect();
         let hidden = self.hidden_authors(actor).await?;
-        store::my_rooms(&self.db, actor.id.0, &hidden, &blocked)
+        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked).await?;
+        let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
+        let mut last = store::items(&self.db, &newest)
             .await?
             .into_iter()
+            // Removed by moderation since the rooms were read.
+            .filter(|item| !item.removed)
+            .map(|item| Ok((item.id, timeline_item(item)?)))
+            .collect::<Result<HashMap<_, _>, AppError>>()?;
+        rows.into_iter()
             .map(|row| {
                 Ok(MyRoom {
                     id: RoomId(row.id),
@@ -268,7 +276,7 @@ impl ChatService {
                     members: row.members,
                     unread: row.unread,
                     muted: row.muted,
-                    last: None,
+                    last: row.last_item.and_then(|item| last.remove(&item)),
                 })
             })
             .collect()

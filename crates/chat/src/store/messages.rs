@@ -24,13 +24,41 @@ pub struct ItemRow {
     pub marked: bool,
 }
 
-/// The columns of an [`ItemRow`], as a literal so that queries stay `&'static str`.
+/// The columns of an [`ItemRow`] read from `chat.messages` under the alias `$m`, as a literal so
+/// that queries stay `&'static str`.
 macro_rules! item_columns {
-    () => {
-        "id, room_id, COALESCE(author_id, card_author_id) AS author_id, chat.rfc3339(created_at) AS created_at, body, spoiler, \
-         spoiler_film_id, card_kind, card_id, deleted_at IS NOT NULL AS deleted, \
-         removed_at IS NOT NULL AS removed, \
-         EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = chat.messages.id) AS marked"
+    ($m:literal) => {
+        concat!(
+            $m,
+            ".id, ",
+            $m,
+            ".room_id, ",
+            "COALESCE(",
+            $m,
+            ".author_id, ",
+            $m,
+            ".card_author_id) AS author_id, ",
+            "chat.rfc3339(",
+            $m,
+            ".created_at) AS created_at, ",
+            $m,
+            ".body, ",
+            $m,
+            ".spoiler, ",
+            $m,
+            ".spoiler_film_id, ",
+            $m,
+            ".card_kind, ",
+            $m,
+            ".card_id, ",
+            $m,
+            ".deleted_at IS NOT NULL AS deleted, ",
+            $m,
+            ".removed_at IS NOT NULL AS removed, ",
+            "EXISTS (SELECT 1 FROM chat.spoiler_marks s WHERE s.message_id = ",
+            $m,
+            ".id) AS marked"
+        )
     };
 }
 
@@ -94,11 +122,23 @@ pub async fn insert_card(
 pub async fn item(db: &PgPool, id: Uuid) -> sqlx::Result<Option<ItemRow>> {
     sqlx::query_as(concat!(
         "SELECT ",
-        item_columns!(),
-        " FROM chat.messages WHERE id = $1"
+        item_columns!("m"),
+        " FROM chat.messages m WHERE m.id = $1"
     ))
     .bind(id)
     .fetch_optional(db)
+    .await
+}
+
+/// The timeline items `ids`, in no particular order; unknown ids are missing.
+pub async fn items(db: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<ItemRow>> {
+    sqlx::query_as(concat!(
+        "SELECT ",
+        item_columns!("m"),
+        " FROM chat.messages m WHERE m.id = ANY($1)"
+    ))
+    .bind(ids)
+    .fetch_all(db)
     .await
 }
 
@@ -114,15 +154,15 @@ pub async fn history(
 ) -> sqlx::Result<Vec<ItemRow>> {
     sqlx::query_as(concat!(
         "SELECT ",
-        item_columns!(),
-        " FROM chat.messages
-          WHERE room_id = $1
-            AND ($3 OR removed_at IS NULL)
-            AND (author_id IS NULL OR author_id <> ALL($5))
+        item_columns!("m"),
+        " FROM chat.messages m
+          WHERE m.room_id = $1
+            AND ($3 OR m.removed_at IS NULL)
+            AND (m.author_id IS NULL OR m.author_id <> ALL($5))
             AND ($2::uuid IS NULL
-                 OR (created_at, id) < (SELECT c.created_at, c.id FROM chat.messages c
-                                         WHERE c.id = $2 AND c.room_id = $1))
-          ORDER BY created_at DESC, id DESC
+                 OR (m.created_at, m.id) < (SELECT c.created_at, c.id FROM chat.messages c
+                                             WHERE c.id = $2 AND c.room_id = $1))
+          ORDER BY m.created_at DESC, m.id DESC
           LIMIT $4"
     ))
     .bind(room)

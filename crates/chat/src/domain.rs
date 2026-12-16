@@ -22,6 +22,8 @@ pub const ROOM_NAME_MAX: usize = 50;
 pub const ROOM_DESCRIPTION_MAX: usize = 300;
 /// Messages have 1 to 2,000 characters (FR-11.8).
 pub const MESSAGE_MAX: usize = 2_000;
+/// A preview of a message has at most this many characters (BG-CHAT-10).
+pub const PREVIEW_MAX: usize = 140;
 /// One history page (FR-11.9).
 pub const HISTORY_PAGE: i64 = 50;
 /// One page of the public room list (FR-11.2).
@@ -345,12 +347,15 @@ pub enum ItemContent {
 }
 
 impl ItemContent {
-    /// What a list row or a quote shows of the text (BG-CHAT-10).
-    #[allow(dead_code, reason = "used once the room list shows the last message")]
+    /// What a list row shows of the text (BG-CHAT-10): nothing of a spoiler, whoever tagged it.
     pub(crate) fn preview(&self) -> Option<String> {
         match self {
-            Self::Text { body, .. } => Some(preview(body)),
-            Self::Deleted | Self::Card { .. } => None,
+            Self::Text {
+                body,
+                spoiler: None,
+                marked: false,
+            } => Some(preview(body)),
+            Self::Text { .. } | Self::Deleted | Self::Card { .. } => None,
         }
     }
 }
@@ -397,10 +402,11 @@ pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
     Ok(text)
 }
 
-/// The first characters of a message for a list row or a quote (BG-CHAT-10).
-#[allow(dead_code, reason = "used once the room list shows the last message")]
+/// The first [`PREVIEW_MAX`] characters of a message on one line, for a list row or a quote
+/// (BG-CHAT-10): every run of white space, line breaks included, is one space.
 pub(crate) fn preview(body: &str) -> String {
-    body.to_owned()
+    let line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(PREVIEW_MAX).collect()
 }
 
 /// An invite code made from `random` bytes: 5 bits of each byte pick one character.

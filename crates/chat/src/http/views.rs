@@ -5,7 +5,9 @@ use kernel::{MessageId, RoomId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::domain::{ChatUser, MyRoom, PublicRoom, RoomCard, RoomKind, RoomRole, Spoiler};
+use crate::domain::{
+    ChatUser, MyRoom, PublicRoom, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem,
+};
 use crate::service::People;
 pub(crate) use crate::service::{ItemKind, MessageView, ReplyState, ReplyView};
 
@@ -54,10 +56,6 @@ pub(crate) struct MyRoomView {
 
 /// The newest item of a room as the room list shows it (BG-CHAT-10).
 #[derive(Serialize, ToSchema)]
-#[allow(
-    dead_code,
-    reason = "contract placeholder: built once the last message lands (BG-CHAT-10)"
-)]
 pub(crate) struct LastMessageView {
     #[schema(value_type = uuid::Uuid)]
     id: MessageId,
@@ -77,6 +75,22 @@ pub(crate) struct LastMessageView {
     card: Option<RoomCard>,
 }
 
+impl LastMessageView {
+    fn new(item: TimelineItem, people: &People) -> Self {
+        let preview = item.content.preview();
+        let item = MessageView::new(item, people);
+        Self {
+            id: item.id,
+            author: item.author,
+            created_at: item.created_at,
+            kind: item.kind,
+            preview,
+            spoiler: item.spoiler,
+            card: item.card,
+        }
+    }
+}
+
 impl MyRoomView {
     pub(super) fn new(room: MyRoom, people: &People) -> Self {
         Self {
@@ -87,8 +101,7 @@ impl MyRoomView {
             role: room.role,
             members: room.members,
             unread: room.unread,
-            // Contract placeholder (BG-CHAT-10): filled with the logic.
-            last_message: None,
+            last_message: room.last.map(|item| LastMessageView::new(item, people)),
             muted: room.muted,
         }
     }

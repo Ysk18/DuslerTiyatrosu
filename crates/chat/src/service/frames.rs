@@ -25,27 +25,27 @@ use crate::domain::{ChatUser, ItemContent, RoomCard, RoomCardSchema, Spoiler, Ti
 #[derive(Serialize, ToSchema)]
 pub(crate) struct MessageView {
     #[schema(value_type = uuid::Uuid)]
-    id: MessageId,
+    pub(crate) id: MessageId,
     #[schema(value_type = uuid::Uuid)]
     room: RoomId,
     /// `null` only for a card whose creator deleted their account.
-    author: Option<ChatUser>,
+    pub(crate) author: Option<ChatUser>,
     /// RFC 3339 UTC.
-    created_at: String,
-    kind: ItemKind,
+    pub(crate) created_at: String,
+    pub(crate) kind: ItemKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     body: Option<String>,
     /// Hide the text until the reader asks for it: the author's tag (FR-11.11), or a room
     /// moderator's mark (FR-11.17), which names no film.
     #[serde(skip_serializing_if = "Option::is_none")]
-    spoiler: Option<Spoiler>,
+    pub(crate) spoiler: Option<Spoiler>,
     /// The owner or a room moderator marked it as a spoiler (FR-11.17): show "Marked as
     /// spoiler". Only they can remove the mark, not the author.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     spoiler_marked: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<RoomCardSchema>)]
-    card: Option<RoomCard>,
+    pub(crate) card: Option<RoomCard>,
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     removed: bool,
