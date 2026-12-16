@@ -1243,3 +1243,43 @@ async fn the_lobby_names_the_owners_user_id(db: PgPool) {
         assert_eq!(lobby["id"], ada.0.to_string(), "{lobby}");
     }
 }
+
+/// BG-PROF-01: the lobby answers which sections the caller may open and the counts line, with
+/// `null` for a hidden section's count.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn lobby_answers_sections_and_counts(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    testing::set_privacy(
+        &app.db,
+        ada,
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+
+    let (status, body) = app.get("/api/profiles/ada", None).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["sections"],
+        json!({"diary": false, "reviews": true, "lists": true, "watchlist": true, "stats": true})
+    );
+    assert_eq!(body["film_count"], Value::Null);
+    assert_eq!(body["review_count"], json!(0));
+    assert_eq!(body["list_count"], json!(0));
+    assert_eq!(body["account_type"], Value::Null);
+
+    let (_, own) = app.get("/api/profiles/ada", Some(&token)).await;
+    assert_eq!(own["sections"]["diary"], json!(true));
+    assert_eq!(own["film_count"], json!(1));
+}
