@@ -41,7 +41,8 @@ pub(crate) enum Requested {
     /// A new pending request from `requester` to `target`, or one declined at least
     /// `DECLINED_REQUEST_RETRY_DAYS` ago that is pending again.
     Pending,
-    /// `target` had already asked `requester`: the pair is matched now.
+    /// `target` had already asked `requester`, and that request is pending or still shows to
+    /// `target` as sent (declined, SEC-REC-03): the pair is matched now (UI-156, choice 77).
     Matched,
     /// The pair was already matched; nothing changed.
     AlreadyMatched,
@@ -68,7 +69,9 @@ pub(crate) async fn request_or_match(
     if matched(&mut tx, requester, target).await? {
         return Ok(Requested::AlreadyMatched);
     }
-    if delete_pending(&mut tx, target, requester).await? {
+    if delete_pending(&mut tx, target, requester).await?
+        || still_sent(&mut tx, target, requester).await?
+    {
         insert_match(&mut tx, requester, target).await?;
         tx.commit().await?;
         return Ok(Requested::Matched);
@@ -234,6 +237,8 @@ pub(crate) async fn pending_requests_to(db: &PgPool, target: UserId) -> sqlx::Re
     sqlx::query_scalar(
         "SELECT requester_id FROM recommender.match_requests
          WHERE target_id = $1 AND declined_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM recommender.matches m
+                           WHERE (m.user_a, m.user_b) IN ((requester_id, target_id), (target_id, requester_id)))
          ORDER BY created_at DESC, requester_id",
     )
     .bind(target)
@@ -251,6 +256,8 @@ pub(crate) async fn received_requests(
     sqlx::query_as(
         "SELECT requester_id, created_at FROM recommender.match_requests
          WHERE target_id = $1 AND declined_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM recommender.matches m
+                           WHERE (m.user_a, m.user_b) IN ((requester_id, target_id), (target_id, requester_id)))
          ORDER BY created_at DESC, requester_id
          LIMIT $2",
     )
@@ -273,6 +280,8 @@ pub(crate) async fn sent_requests(
         "SELECT target_id, created_at FROM recommender.match_requests
          WHERE requester_id = $1 AND withdrawn_at IS NULL
            AND (declined_at IS NULL OR declined_at >= now() - make_interval(days => $2))
+           AND NOT EXISTS (SELECT 1 FROM recommender.matches m
+                           WHERE (m.user_a, m.user_b) IN ((requester_id, target_id), (target_id, requester_id)))
          ORDER BY created_at DESC, target_id
          LIMIT $3",
     )
@@ -364,10 +373,40 @@ async fn delete_pending(
     Ok(deleted.rows_affected() == 1)
 }
 
+/// Whether `requester`'s declined request to `target` still shows to `requester` as sent: not
+/// withdrawn and declined less than `DECLINED_REQUEST_RETRY_DAYS` ago (SEC-REC-03). If
+/// `target` asks back while it does, `target` accepts it (UI-156, choice 77).
+async fn still_sent(
+    conn: &mut PgConnection,
+    requester: UserId,
+    target: UserId,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM recommender.match_requests
+                        WHERE requester_id = $1 AND target_id = $2 AND withdrawn_at IS NULL
+                          AND declined_at >= now() - make_interval(days => $3))",
+    )
+    .bind(requester)
+    .bind(target)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
+    .fetch_one(conn)
+    .await
+}
+
+/// Matches the pair and deletes every request between them, in both directions: a matched pair
+/// has nothing left to answer or withdraw (UI-156).
 async fn insert_match(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Result<()> {
     let (a, b) = ordered(x, y);
     sqlx::query(
         "INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    )
+    .bind(a)
+    .bind(b)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM recommender.match_requests
+         WHERE (requester_id = $1 AND target_id = $2) OR (requester_id = $2 AND target_id = $1)",
     )
     .bind(a)
     .bind(b)
