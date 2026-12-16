@@ -446,6 +446,23 @@ async fn owners_manage_members_roles_removals_and_codes(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_removed_users_list_names_the_remover(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, cem) = (app.user("ada").await, app.user("cem").await);
+    let room = app.private_room(&ada, "Film night").await;
+    app.invite(&ada, &room, &cem).await;
+    let member = format!("/api/rooms/{room}/members/{}", cem.id);
+    assert_eq!(app.delete(&member, &ada).await, StatusCode::NO_CONTENT);
+
+    let (status, removed) = app.get(&format!("/api/rooms/{room}/removals"), &ada).await;
+
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed[0]["user"], user_json(&cem, "cem", false));
+    assert_eq!(removed[0]["removed_by"], user_json(&ada, "ada", false));
+    assert_eq!(removed[0]["removed_by_name"], "ada");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_private_room_does_not_exist_for_a_non_member(db: PgPool) {
     let app = TestApp::new(db);
     let (ada, eve) = (app.user("ada").await, app.user("eve").await);

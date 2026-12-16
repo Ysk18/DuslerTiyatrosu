@@ -10,30 +10,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chat::{ItemContent, MessageSource, RoomCard, RoomRole, RoomSource, testing};
 use common::*;
-use identity::{AccountDeletionStep, AfterCommit, IdentityService};
-use kernel::{Actor, AppError, DomainEvent, MovieNightId, UserId};
+use identity::{AccountDeletionStep, AfterCommit};
+use kernel::{AppError, DomainEvent, MovieNightId, UserId};
 use moderation::ContentSource;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
-
-/// Identity as `services/api` builds it: with chat's deletion step registered.
-fn identity_with_chat(db: &PgPool, h: &Harness) -> IdentityService {
-    let (identity, _, _) = identity::testing::google_test_service(db.clone());
-    identity.with_deletion_step(Arc::new(chat::AccountDeletion::new(&h.chat)))
-}
-
-/// Deletes `actor`'s account the way `DELETE /api/auth/account` does. Test users have no
-/// password, so the confirmation is a fresh Google ID token (identity auth spec §6.1).
-async fn delete_with(identity: &IdentityService, actor: &Actor) -> Result<(), AppError> {
-    let confirmation = identity::testing::google_only_confirmation(identity, actor).await;
-    identity.delete_account(actor, confirmation).await
-}
-
-async fn delete_account(db: &PgPool, h: &Harness, actor: &Actor) {
-    delete_with(&identity_with_chat(db, h), actor)
-        .await
-        .unwrap();
-}
 
 /// Rows of `table` whose `column` is `user`.
 async fn rows_of(db: &PgPool, table: &str, column: &str, user: UserId) -> i64 {

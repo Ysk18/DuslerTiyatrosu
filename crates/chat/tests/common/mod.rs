@@ -119,6 +119,28 @@ pub async fn user(db: &PgPool) -> Actor {
     }
 }
 
+/// Identity as `services/api` builds it: with chat's deletion step registered.
+pub fn identity_with_chat(db: &PgPool, h: &Harness) -> identity::IdentityService {
+    let (identity, _, _) = identity::testing::google_test_service(db.clone());
+    identity.with_deletion_step(std::sync::Arc::new(chat::AccountDeletion::new(&h.chat)))
+}
+
+/// Deletes `actor`'s account the way `DELETE /api/auth/account` does. Test users have no
+/// password, so the confirmation is a fresh Google ID token (identity auth spec §6.1).
+pub async fn delete_with(
+    identity: &identity::IdentityService,
+    actor: &Actor,
+) -> Result<(), AppError> {
+    let confirmation = identity::testing::google_only_confirmation(identity, actor).await;
+    identity.delete_account(actor, confirmation).await
+}
+
+pub async fn delete_account(db: &PgPool, h: &Harness, actor: &Actor) {
+    delete_with(&identity_with_chat(db, h), actor)
+        .await
+        .unwrap();
+}
+
 /// Gives `who` the blue tick (FR-03.4): an application that an Admin approves (T-03).
 pub async fn verify(db: &PgPool, who: &Actor) {
     let verification = VerificationService::new(db.clone());
