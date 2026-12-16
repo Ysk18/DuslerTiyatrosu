@@ -7,7 +7,7 @@ mod common;
 use common::new_user;
 use identity::testing::suspend;
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
-use profile::{EntryChange, FilmCard, FilmState, LogFilm, ProfileService};
+use profile::{EntryChange, FilmCard, FilmState, LogFilm, ProfileService, WatchlistSort};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -109,7 +109,9 @@ async fn an_unknown_username_is_not_found_in_every_section(db: PgPool) {
         Err(AppError::NotFound)
     ));
     assert!(matches!(
-        service.visible_watchlist(None, "nobody_here", 1).await,
+        service
+            .visible_watchlist(None, "nobody_here", WatchlistSort::Added, false, 1)
+            .await,
         Err(AppError::NotFound)
     ));
 }
@@ -143,7 +145,9 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             Err(AppError::NotFound)
         ));
         assert!(matches!(
-            service.visible_watchlist(viewer, &name, 1).await,
+            service
+                .visible_watchlist(viewer, &name, WatchlistSort::Added, false, 1)
+                .await,
             Err(AppError::NotFound)
         ));
     }
@@ -156,7 +160,7 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             .unwrap();
         assert_eq!(diary.items.len(), 1);
         let watchlist = service
-            .visible_watchlist(Some(&viewer), &name, 1)
+            .visible_watchlist(Some(&viewer), &name, WatchlistSort::Added, false, 1)
             .await
             .unwrap();
         assert_eq!(watchlist.items, vec![card(DUNE)]);
@@ -253,7 +257,9 @@ async fn lists_come_in_pages_of_thirty(db: PgPool) {
             Err(AppError::Validation(_))
         ));
         assert!(matches!(
-            service.visible_watchlist(None, &name, page).await,
+            service
+                .visible_watchlist(None, &name, WatchlistSort::Added, false, page)
+                .await,
             Err(AppError::Validation(_))
         ));
     }
@@ -268,7 +274,10 @@ async fn a_visited_watchlist_is_newest_first(db: PgPool) {
         service.add_to_watchlist(owner, film).await.unwrap();
     }
 
-    let page = service.visible_watchlist(None, &name, 1).await.unwrap();
+    let page = service
+        .visible_watchlist(None, &name, WatchlistSort::Added, false, 1)
+        .await
+        .unwrap();
 
     assert_eq!(page.items, vec![card(ARRIVAL), card(STALKER), card(DUNE)]);
     assert!(!page.has_more);

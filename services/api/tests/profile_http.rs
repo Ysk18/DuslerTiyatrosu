@@ -1243,3 +1243,63 @@ async fn the_lobby_names_the_owners_user_id(db: PgPool) {
         assert_eq!(lobby["id"], ada.0.to_string(), "{lobby}");
     }
 }
+
+/// BG-PROF-05: the watchlist takes `sort` and `unreleased`; a bad value is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn watchlist_takes_sort_and_unreleased(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let soon = catalog::today_in_istanbul() + time::Duration::days(30);
+    sqlx::query("UPDATE catalog.films SET release_date = $2 WHERE id = $1")
+        .bind(DUNE)
+        .bind(soon)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE catalog.films SET release_date = NULL WHERE id = $1")
+        .bind(ARRIVAL)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    for film in [DUNE, ARRIVAL] {
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                &format!("/api/watchlist/{film}"),
+                Some(&token),
+                None,
+            )
+            .await;
+        assert!(status.is_success(), "{body}");
+    }
+
+    let (status, page) = app
+        .get("/api/profiles/ada/watchlist?unreleased=true", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["films"][0]["id"], DUNE);
+    assert_eq!(page["films"][0]["release_date"], soon.to_string());
+    assert_eq!(page["films"][0]["turkish_date"], false);
+
+    let (status, page) = app
+        .get("/api/profiles/ada/watchlist?sort=release&page=1", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let order: Vec<&Value> = page["films"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|film| &film["id"])
+        .collect();
+    assert_eq!(order, vec![&json!(DUNE), &json!(ARRIVAL)]);
+
+    for query in ["sort=rating", "unreleased=maybe"] {
+        assert_error(
+            &app.get(&format!("/api/profiles/ada/watchlist?{query}"), None)
+                .await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+}

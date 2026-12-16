@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::{
     ProfileText, TextScreen, domain,
-    domain::Stars,
+    domain::{Stars, WatchlistSort},
     photos::{MemoryPhotoStore, PhotoStore},
     store,
 };
@@ -1447,8 +1447,12 @@ impl ProfileService {
         &self,
         viewer: Option<&Actor>,
         username: &str,
+        sort: WatchlistSort,
+        unreleased: bool,
         page: u32,
     ) -> Result<Page<FilmCard>, AppError> {
+        // Contract placeholder (BG-PROF-05): the sort and the filter come with the logic.
+        let _ = (sort, unreleased);
         domain::check_page(page)?;
         let owner = self
             .visible_owner(viewer, username, Scope::Watchlist)

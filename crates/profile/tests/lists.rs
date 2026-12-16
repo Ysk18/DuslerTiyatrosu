@@ -378,3 +378,58 @@ async fn a_listed_film_stays_and_a_deleted_account_takes_its_lists(db: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// BG-PROF-04 (W-LISTS-03): list rows name the film's directors in credit order; a film without
+/// stored details has none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn list_cards_name_the_directors_in_credit_order(db: PgPool) {
+    let service = setup(&db).await;
+    sqlx::query("INSERT INTO catalog.film_details (film_id) VALUES ($1)")
+        .bind(A)
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO catalog.people (id, name) VALUES (7, 'Lana'), (8, 'Lilly')")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO catalog.credits (id, film_id, person_id, kind, department, job, position)
+         VALUES ('d-8', $1, 8, 'crew', 'Directing', 'Director', 1),
+                ('d-7', $1, 7, 'crew', 'Directing', 'Director', 0)",
+    )
+    .bind(A)
+    .execute(&db)
+    .await
+    .unwrap();
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Siblings", None))
+        .await
+        .unwrap();
+    service.add_to_list(owner, list, A).await.unwrap();
+    service.add_to_list(owner, list, B).await.unwrap();
+
+    let view = service.visible_list(None, list, 1).await.unwrap();
+
+    let directors: Vec<(FilmId, Vec<(i64, String)>)> = view
+        .films
+        .items
+        .iter()
+        .map(|card| {
+            let names = card
+                .directors
+                .iter()
+                .map(|director| (director.id.0, director.name.clone()))
+                .collect();
+            (card.id, names)
+        })
+        .collect();
+    assert_eq!(
+        directors,
+        vec![
+            (A, vec![(7, "Lana".to_owned()), (8, "Lilly".to_owned())]),
+            (B, vec![]),
+        ]
+    );
+}
