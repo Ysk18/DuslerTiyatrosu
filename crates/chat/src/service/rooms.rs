@@ -127,9 +127,10 @@ impl ChatService {
     /// (BG-CHAT-09). `NotFound` for a private room, a private conversation, a closed or removed
     /// room and an unknown id alike.
     pub async fn public_room(&self, room: RoomId) -> Result<PublicRoom, AppError> {
-        // Contract placeholder (BG-CHAT-09): the read comes with the logic.
-        let _ = room;
-        Err(AppError::NotFound)
+        store::public_room(&self.db, room.0)
+            .await?
+            .map(public_room)
+            .ok_or(AppError::NotFound)
     }
 
     /// `actor` mutes (`true`) or unmutes the counters of `room` (BG-CHAT-12): a per-member switch
@@ -168,16 +169,7 @@ impl ChatService {
             i64::from(page) * PUBLIC_ROOMS_PAGE,
         )
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name, description, owner, members)| PublicRoom {
-                id: RoomId(id),
-                name,
-                description,
-                owner: UserId(owner),
-                members,
-            })
-            .collect())
+        Ok(rows.into_iter().map(public_room).collect())
     }
 
     /// `actor` joins a public room (FR-11.2). Joining a room one is already in returns the
@@ -351,6 +343,16 @@ impl ChatService {
             id: room,
         };
         self.moderation.screen(actor.id, target, &text).await
+    }
+}
+
+fn public_room((id, name, description, owner, members): store::PublicRoomRow) -> PublicRoom {
+    PublicRoom {
+        id: RoomId(id),
+        name,
+        description,
+        owner: UserId(owner),
+        members,
     }
 }
 

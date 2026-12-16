@@ -114,6 +114,26 @@ pub async fn room_details(db: &PgPool, room: Uuid, viewer: Uuid) -> sqlx::Result
 /// `(id, name, description, owner, members)` of a public room.
 pub type PublicRoomRow = (Uuid, String, Option<String>, Uuid, i64);
 
+/// The open public rooms as [`PublicRoomRow`]s, as a literal so that queries stay `&'static str`:
+/// Discover and the preview of one room can never show different rooms or fields.
+macro_rules! open_public_rooms {
+    () => {
+        "SELECT r.id, r.name, r.description, o.user_id,
+                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS member_count
+           FROM chat.rooms r
+           JOIN chat.members o ON o.room_id = r.id AND o.role = 'owner'
+          WHERE r.kind = 'public' AND r.closed_at IS NULL"
+    };
+}
+
+/// The open public room `room` (BG-CHAT-09); `None` for any other room.
+pub async fn public_room(db: &PgPool, room: Uuid) -> sqlx::Result<Option<PublicRoomRow>> {
+    sqlx::query_as(concat!(open_public_rooms!(), " AND r.id = $1"))
+        .bind(room)
+        .fetch_optional(db)
+        .await
+}
+
 /// Open public rooms, most members first, optionally only those whose name matches the `LIKE`
 /// pattern `name_like` (case-insensitive).
 pub async fn public_rooms(
@@ -122,16 +142,12 @@ pub async fn public_rooms(
     limit: i64,
     offset: i64,
 ) -> sqlx::Result<Vec<PublicRoomRow>> {
-    sqlx::query_as(
-        "SELECT r.id, r.name, r.description, o.user_id,
-                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS member_count
-           FROM chat.rooms r
-           JOIN chat.members o ON o.room_id = r.id AND o.role = 'owner'
-          WHERE r.kind = 'public' AND r.closed_at IS NULL
-            AND ($1::text IS NULL OR r.name ILIKE $1)
+    sqlx::query_as(concat!(
+        open_public_rooms!(),
+        " AND ($1::text IS NULL OR r.name ILIKE $1)
           ORDER BY member_count DESC, r.created_at, r.id
-          LIMIT $2 OFFSET $3",
-    )
+          LIMIT $2 OFFSET $3"
+    ))
     .bind(name_like)
     .bind(limit)
     .bind(offset)
