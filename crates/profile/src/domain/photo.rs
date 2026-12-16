@@ -59,6 +59,16 @@ fn unsupported() -> AppError {
     AppError::Validation("Use a JPEG, PNG or WebP image.".to_owned())
 }
 
+fn unreadable() -> AppError {
+    AppError::Validation("Couldn't read this image. Use a JPEG, PNG or WebP image.".to_owned())
+}
+
+fn animated() -> AppError {
+    AppError::Validation(
+        "Animated images aren't supported. Use a still JPEG, PNG or WebP image.".to_owned(),
+    )
+}
+
 fn too_many_pixels() -> AppError {
     AppError::Validation(format!(
         "This photo is larger than {PHOTO_MAX_SIDE} × {PHOTO_MAX_SIDE} pixels. Choose a smaller one."
@@ -67,8 +77,9 @@ fn too_many_pixels() -> AppError {
 
 /// Checks an uploaded photo and returns it without metadata.
 ///
-/// `Validation` when the file is over 5 MB, not a JPEG, PNG or WebP (judged by its bytes), broken,
-/// animated, or larger than [`PHOTO_MAX_SIDE`] on a side.
+/// `Validation` when the file is over 5 MB, not a JPEG, PNG or WebP (judged by its bytes), broken
+/// or without a size, animated, or larger than [`PHOTO_MAX_SIDE`] on a side; the three cases a
+/// user can fix differently have different texts (BG-PROF-07).
 pub fn check_photo(bytes: &[u8]) -> Result<CheckedPhoto, AppError> {
     if bytes.len() > PHOTO_MAX_BYTES {
         return Err(too_large());
@@ -86,9 +97,12 @@ pub fn check_photo(bytes: &[u8]) -> Result<CheckedPhoto, AppError> {
         width,
         height,
         bytes,
-    } = cleaned.ok_or_else(unsupported)?;
+    } = cleaned.map_err(|refusal| match refusal {
+        Refusal::Broken => unreadable(),
+        Refusal::Animated => animated(),
+    })?;
     if width == 0 || height == 0 {
-        return Err(unsupported());
+        return Err(unreadable());
     }
     if width > PHOTO_MAX_SIDE || height > PHOTO_MAX_SIDE {
         return Err(too_many_pixels());
@@ -99,6 +113,26 @@ pub fn check_photo(bytes: &[u8]) -> Result<CheckedPhoto, AppError> {
         height,
         bytes,
     })
+}
+
+/// Why a file of a known type was refused (BG-PROF-07).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Refusal {
+    /// Cut off, broken structure, or no image size.
+    Broken,
+    /// An animated PNG or WebP.
+    Animated,
+}
+
+/// A missing byte or field is a broken file.
+trait OrBroken<T> {
+    fn broken(self) -> Result<T, Refusal>;
+}
+
+impl<T> OrBroken<T> for Option<T> {
+    fn broken(self) -> Result<T, Refusal> {
+        self.ok_or(Refusal::Broken)
+    }
 }
 
 struct Cleaned {
@@ -140,20 +174,20 @@ fn jpeg_is_frame(marker: u8) -> bool {
     matches!(marker, 0xC0..=0xCF) && !matches!(marker, 0xC4 | 0xC8 | 0xCC)
 }
 
-fn jpeg(bytes: &[u8]) -> Option<Cleaned> {
+fn jpeg(bytes: &[u8]) -> Result<Cleaned, Refusal> {
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(&bytes[..2]);
     let mut at = 2;
     let mut size = None;
     loop {
-        if *bytes.get(at)? != 0xFF {
-            return None;
+        if *bytes.get(at).broken()? != 0xFF {
+            return Err(Refusal::Broken);
         }
         // Fill bytes: any number of 0xFF before a marker.
-        while *bytes.get(at + 1)? == 0xFF {
+        while *bytes.get(at + 1).broken()? == 0xFF {
             at += 1;
         }
-        let marker = *bytes.get(at + 1)?;
+        let marker = *bytes.get(at + 1).broken()?;
         if matches!(marker, 0xD0..=0xD7 | 0x01) {
             out.extend_from_slice(&bytes[at..at + 2]);
             at += 2;
@@ -161,24 +195,24 @@ fn jpeg(bytes: &[u8]) -> Option<Cleaned> {
         }
         if marker == 0xD9 {
             // End of image without scan data: a broken file.
-            return None;
+            return Err(Refusal::Broken);
         }
-        let length = be16(bytes, at + 2)? as usize;
+        let length = be16(bytes, at + 2).broken()? as usize;
         if length < 2 {
-            return None;
+            return Err(Refusal::Broken);
         }
         let end = at + 2 + length;
-        let segment = bytes.get(at..end)?;
+        let segment = bytes.get(at..end).broken()?;
         if jpeg_is_frame(marker) {
-            let height = be16(bytes, at + 5)?;
-            let width = be16(bytes, at + 7)?;
+            let height = be16(bytes, at + 5).broken()?;
+            let width = be16(bytes, at + 7).broken()?;
             size = Some((width, height));
         }
         if marker == 0xDA {
             // Start of scan: the compressed image follows to the end; copy it unchanged.
-            let (width, height) = size?;
+            let (width, height) = size.broken()?;
             out.extend_from_slice(&bytes[at..]);
-            return Some(Cleaned {
+            return Ok(Cleaned {
                 width,
                 height,
                 bytes: out,
@@ -198,34 +232,37 @@ const PNG_SIGNATURE: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 /// Chunks dropped from a PNG: text (which can hold anything), EXIF and the modification time.
 const PNG_DROPS: [&[u8; 4]; 5] = [b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"];
 
-fn png(bytes: &[u8]) -> Option<Cleaned> {
+fn png(bytes: &[u8]) -> Result<Cleaned, Refusal> {
     let mut out = Vec::with_capacity(bytes.len());
     out.extend_from_slice(PNG_SIGNATURE);
     let mut at = PNG_SIGNATURE.len();
     let mut size = None;
     loop {
-        let length = be32(bytes, at)? as usize;
-        let kind: &[u8] = bytes.get(at + 4..at + 8)?;
+        let length = be32(bytes, at).broken()? as usize;
+        let kind: &[u8] = bytes.get(at + 4..at + 8).broken()?;
         // Length, type, data, CRC.
-        let end = at.checked_add(12)?.checked_add(length)?;
-        let chunk = bytes.get(at..end)?;
+        let end = at.checked_add(12).broken()?.checked_add(length).broken()?;
+        let chunk = bytes.get(at..end).broken()?;
         if size.is_none() {
             if kind != b"IHDR" {
-                return None;
+                return Err(Refusal::Broken);
             }
-            size = Some((be32(bytes, at + 8)?, be32(bytes, at + 12)?));
+            size = Some((
+                be32(bytes, at + 8).broken()?,
+                be32(bytes, at + 12).broken()?,
+            ));
         }
         if kind == b"acTL" {
             // An animated PNG (not supported yet).
-            return None;
+            return Err(Refusal::Animated);
         }
         if !PNG_DROPS.iter().any(|drop| kind == drop.as_slice()) {
             out.extend_from_slice(chunk);
         }
         at = end;
         if kind == b"IEND" {
-            let (width, height) = size?;
-            return Some(Cleaned {
+            let (width, height) = size.broken()?;
+            return Ok(Cleaned {
                 width,
                 height,
                 bytes: out,
@@ -241,48 +278,58 @@ const WEBP_ANIMATION: u8 = 0x02;
 const WEBP_XMP: u8 = 0x04;
 const WEBP_EXIF: u8 = 0x08;
 
-fn webp(bytes: &[u8]) -> Option<Cleaned> {
-    let riff_end = (le32(bytes, 4)? as usize).checked_add(8)?;
-    let body = bytes.get(12..riff_end)?;
+fn webp(bytes: &[u8]) -> Result<Cleaned, Refusal> {
+    let riff_end = (le32(bytes, 4).broken()? as usize)
+        .checked_add(8)
+        .broken()?;
+    let body = bytes.get(12..riff_end).broken()?;
     let mut chunks = Vec::new();
     let mut size = None;
     let mut at = 0;
     while at < body.len() {
-        let kind: &[u8] = body.get(at..at + 4)?;
-        let length = le32(body, at + 4)? as usize;
+        let kind: &[u8] = body.get(at..at + 4).broken()?;
+        let length = le32(body, at + 4).broken()? as usize;
         // Chunks are padded to an even length.
-        let end = (at + 8).checked_add(length)?.checked_add(length % 2)?;
-        let data = body.get(at + 8..at + 8 + length)?;
-        let mut chunk = body.get(at..end.min(body.len()))?.to_vec();
+        let end = (at + 8)
+            .checked_add(length)
+            .broken()?
+            .checked_add(length % 2)
+            .broken()?;
+        let data = body.get(at + 8..at + 8 + length).broken()?;
+        let mut chunk = body.get(at..end.min(body.len())).broken()?.to_vec();
         match kind {
             b"VP8X" => {
-                let flags = *data.first()?;
+                let flags = *data.first().broken()?;
                 if flags & WEBP_ANIMATION != 0 {
-                    return None;
+                    return Err(Refusal::Animated);
                 }
-                size = Some((le24(data, 4)? + 1, le24(data, 7)? + 1));
+                size = Some((le24(data, 4).broken()? + 1, le24(data, 7).broken()? + 1));
                 chunk[8] = flags & !(WEBP_XMP | WEBP_EXIF);
             }
             b"VP8 " => {
                 // Frame tag (3 bytes), start code 9D 01 2A, then 14-bit width and height.
-                if data.get(3..6)? != [0x9D, 0x01, 0x2A] {
-                    return None;
+                if data.get(3..6).broken()? != [0x9D, 0x01, 0x2A] {
+                    return Err(Refusal::Broken);
                 }
                 let frame = (
-                    u32::from(u16::from_le_bytes(data.get(6..8)?.try_into().ok()?)) & 0x3FFF,
-                    u32::from(u16::from_le_bytes(data.get(8..10)?.try_into().ok()?)) & 0x3FFF,
+                    u32::from(u16::from_le_bytes(
+                        data.get(6..8).broken()?.try_into().ok().broken()?,
+                    )) & 0x3FFF,
+                    u32::from(u16::from_le_bytes(
+                        data.get(8..10).broken()?.try_into().ok().broken()?,
+                    )) & 0x3FFF,
                 );
                 size.get_or_insert(frame);
             }
             b"VP8L" => {
-                if *data.first()? != 0x2F {
-                    return None;
+                if *data.first().broken()? != 0x2F {
+                    return Err(Refusal::Broken);
                 }
-                let bits = le32(data, 1)?;
+                let bits = le32(data, 1).broken()?;
                 let frame = ((bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1);
                 size.get_or_insert(frame);
             }
-            b"ANIM" | b"ANMF" => return None,
+            b"ANIM" | b"ANMF" => return Err(Refusal::Animated),
             _ => {}
         }
         if kind != b"EXIF" && kind != b"XMP " {
@@ -290,16 +337,16 @@ fn webp(bytes: &[u8]) -> Option<Cleaned> {
         }
         at = end;
     }
-    let (width, height) = size?;
+    let (width, height) = size.broken()?;
     let body_len: usize = chunks.iter().map(Vec::len).sum();
     let mut out = Vec::with_capacity(12 + body_len);
     out.extend_from_slice(b"RIFF");
-    out.extend_from_slice(&u32::try_from(4 + body_len).ok()?.to_le_bytes());
+    out.extend_from_slice(&u32::try_from(4 + body_len).ok().broken()?.to_le_bytes());
     out.extend_from_slice(b"WEBP");
     for chunk in chunks {
         out.extend_from_slice(&chunk);
     }
-    Some(Cleaned {
+    Ok(Cleaned {
         width,
         height,
         bytes: out,
