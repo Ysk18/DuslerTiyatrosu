@@ -6,8 +6,10 @@ mod common;
 use common::*;
 use kernel::{AppError, Role, RoomId};
 use moderation::{
-    ContentKind, ContentRef, Filter, QUEUE_PAGE, QueueQuery, QueueSource, REPORTS_PER_HOUR, Reason,
-    ReportReason, SpoilerMark, WordAction,
+    ContentContext, ContentKind, ContentRef, ContextItem, ContextMessage, ContextReview,
+    ContextRoom, ContextRoomKind, ContextRoomView, DecisionAction, DecisionInput, Filter,
+    ItemContext, QUEUE_PAGE, QueueQuery, QueueSource, REPORTS_PER_HOUR, Reason, ReportReason,
+    ReviewContext, SpoilerMark, WordAction,
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -664,4 +666,224 @@ async fn total_counts_all_pages_and_ignores_after(db: PgPool) {
     assert_eq!(second.items.len(), 2);
     assert_eq!(second.total, all_items, "`after` does not change the total");
     assert_eq!(flagged.total, all_items - 1);
+}
+
+// BG-STAFF-05: what surrounds the content in the item panel (W-MOD-01 `.item-open`, `.1600-review`)
+
+/// `domain::PANEL_AROUND`: the messages before and after the reported one.
+const PANEL_AROUND: u8 = 3;
+
+/// A Moderator, Ada and Bob, and Ada's `target` reported by Bob; returns the open item's id.
+async fn reported(world: &World, target: ContentRef) -> Uuid {
+    let bob = world.user("bob", Role::User).await;
+    world
+        .moderation
+        .report(&bob, report(target, ReportReason::Spam))
+        .await
+        .unwrap();
+    let staff = world.user("deniz", Role::Moderator).await;
+    world.moderation.queue(&staff, all()).await.unwrap().items[0].id
+}
+
+fn at(minute: i64) -> OffsetDateTime {
+    // 2026-12-16 20:00 UTC.
+    OffsetDateTime::from_unix_timestamp(1_797_451_200).unwrap() + time::Duration::minutes(minute)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn context_maps_the_fake_sources_window(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let cem = world.user("cem", Role::User).await;
+    let target = world.message(&ada, "buy now");
+    let item = reported(&world, target).await;
+    let staff = world.user("staff", Role::Moderator).await;
+    let room = Uuid::now_v7();
+    let (before, card, deleted) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    let gone = kernel::UserId(Uuid::now_v7());
+    let message = |id, author: Option<kernel::UserId>, minute, text: Option<&str>| ContextItem {
+        id,
+        author,
+        created_at: at(minute),
+        text: text.map(str::to_owned),
+        deleted: false,
+        removed: false,
+        target: false,
+    };
+    world.source.set_context(
+        target.id,
+        ContentContext {
+            room: Some(ContextRoom {
+                id: room,
+                kind: ContextRoomKind::Private,
+                name: Some("Friday Club".into()),
+            }),
+            around: vec![
+                message(before, Some(cem.id), 0, Some("anyone?")),
+                ContextItem {
+                    target: true,
+                    ..message(target.id, Some(ada.id), 1, Some("buy now"))
+                },
+                message(card, None, 2, None),
+                ContextItem {
+                    deleted: true,
+                    ..message(deleted, Some(gone), 3, None)
+                },
+            ],
+            review: None,
+        },
+    );
+
+    let detail = world.moderation.queue_item(&staff, item).await.unwrap();
+
+    let shown =
+        |id, author: Option<&kernel::Actor>, name: Option<&str>, minute, text: Option<&str>| {
+            ContextMessage {
+                id,
+                author_id: author.map(|a| a.id.0),
+                author_name: name.map(str::to_owned),
+                sent_at: at(minute),
+                text: text.map(str::to_owned),
+                deleted: false,
+                removed: false,
+                target: false,
+            }
+        };
+    assert_eq!(
+        detail.context,
+        Some(ItemContext {
+            room: Some(ContextRoomView {
+                id: room,
+                kind: ContextRoomKind::Private,
+                name: Some("Friday Club".into()),
+            }),
+            around: vec![
+                shown(before, Some(&cem), Some("cem"), 0, Some("anyone?")),
+                ContextMessage {
+                    target: true,
+                    ..shown(target.id, Some(&ada), Some("ada"), 1, Some("buy now"))
+                },
+                shown(card, None, None, 2, None),
+                ContextMessage {
+                    author_id: Some(gone.0),
+                    deleted: true,
+                    ..shown(deleted, None, None, 3, None)
+                },
+            ],
+            review: None,
+        })
+    );
+    assert!(
+        world
+            .source
+            .context_calls()
+            .contains(&(target.id, PANEL_AROUND))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn context_maps_a_review_with_half_star_rating(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let target = world.content(ContentKind::Review, &ada, "loved it");
+    let item = reported(&world, target).await;
+    let staff = world.user("staff", Role::Moderator).await;
+    let entry = Uuid::now_v7();
+    world.source.set_context(
+        target.id,
+        ContentContext {
+            room: None,
+            around: vec![],
+            review: Some(ContextReview {
+                entry,
+                film: kernel::FilmId(603),
+                film_title: "The Matrix".into(),
+                film_year: Some(1999),
+                half_stars: Some(7),
+                spoiler: true,
+                watched_on: time::Date::from_calendar_date(2026, time::Month::December, 1).unwrap(),
+            }),
+        },
+    );
+
+    let detail = world.moderation.queue_item(&staff, item).await.unwrap();
+
+    assert_eq!(
+        detail.context,
+        Some(ItemContext {
+            room: None,
+            around: vec![],
+            review: Some(ReviewContext {
+                diary_entry_id: entry,
+                film_id: 603,
+                film_title: "The Matrix".into(),
+                release_year: Some(1999),
+                rating: Some(3.5),
+                spoiler: true,
+                watched_on: "2026-12-01".into(),
+            }),
+        })
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn closed_item_skips_the_context_call(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let target = world.message(&ada, "buy now");
+    let item = reported(&world, target).await;
+    let staff = world.user("staff", Role::Moderator).await;
+    world.source.set_context(
+        target.id,
+        ContentContext {
+            room: Some(ContextRoom {
+                id: Uuid::now_v7(),
+                kind: ContextRoomKind::Public,
+                name: Some("Cinephiles".into()),
+            }),
+            around: vec![],
+            review: None,
+        },
+    );
+    let open = world.moderation.queue_item(&staff, item).await.unwrap();
+    assert!(open.context.is_some(), "positive control: open");
+
+    world
+        .moderation
+        .decide(
+            &staff,
+            item,
+            DecisionInput {
+                action: DecisionAction::Dismiss,
+                reason: None,
+                details: None,
+                suspend_days: None,
+            },
+        )
+        .await
+        .unwrap();
+    let calls = world.source.context_calls().len();
+    let closed = world.moderation.queue_item(&staff, item).await.unwrap();
+
+    assert_eq!(closed.context, None);
+    assert!(
+        !world.source.context_calls()[calls..]
+            .iter()
+            .any(|&(_, around)| around == PANEL_AROUND),
+        "no panel context for a closed item"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_source_without_context_gives_none(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let target = world.message(&ada, "buy now");
+    let item = reported(&world, target).await;
+    let staff = world.user("staff", Role::Moderator).await;
+
+    let detail = world.moderation.queue_item(&staff, item).await.unwrap();
+
+    assert_eq!(detail.context, None, "the panel keeps the stored text");
+    assert_eq!(detail.item.text, "buy now");
 }

@@ -13,8 +13,8 @@ use identity::{
 };
 use kernel::{Actor, AppError, Role, SessionId, UserId};
 use moderation::{
-    ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService, NewReport,
-    ReportReason,
+    ContentContext, ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService,
+    NewReport, ReportReason,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -27,12 +27,24 @@ pub const PASSWORD: &str = "correct horse battery staple";
 pub struct FakeSource {
     items: Mutex<HashMap<Uuid, ContentSnapshot>>,
     removed: Mutex<Vec<Uuid>>,
+    contexts: Mutex<HashMap<Uuid, ContentContext>>,
+    context_calls: Mutex<Vec<(Uuid, u8)>>,
 }
 
 impl FakeSource {
     /// The ids `remove` was called with, in order.
     pub fn removed(&self) -> Vec<Uuid> {
         self.removed.lock().unwrap().clone()
+    }
+
+    /// What `context` answers for `id` (BG-STAFF-05); without it, `Ok(None)`.
+    pub fn set_context(&self, id: Uuid, context: ContentContext) {
+        self.contexts.lock().unwrap().insert(id, context);
+    }
+
+    /// The `(id, around)` pairs `context` was called with, in order.
+    pub fn context_calls(&self) -> Vec<(Uuid, u8)> {
+        self.context_calls.lock().unwrap().clone()
     }
 
     /// Adds or edits an item.
@@ -61,6 +73,11 @@ impl ContentSource for FakeSource {
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.removed.lock().unwrap().push(id);
         Ok(())
+    }
+
+    async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
+        self.context_calls.lock().unwrap().push((id, around));
+        Ok(self.contexts.lock().unwrap().get(&id).cloned())
     }
 }
 
