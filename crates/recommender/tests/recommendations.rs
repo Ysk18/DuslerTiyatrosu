@@ -8,6 +8,7 @@ use async_trait::async_trait;
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
 use recommender::recommend;
 use recommender::taste::{FilmSpace, TasteModel};
+use recommender::thresholds::FOR_YOU_LEN;
 use recommender::{
     FallbackReason, PopularFilms, Ratings, RatingsSource, RecommendationSource, RecommenderService,
 };
@@ -594,4 +595,84 @@ async fn because_you_liked_needs_a_model_and_a_liked_film(db: PgPool) {
         service.because_you_liked(&actor(user(77))).await.unwrap(),
         None
     );
+}
+
+/// A recommender whose catalog knows films 1–60, so the screens' lists have cards.
+async fn service_with_cards(
+    db: PgPool,
+    ratings: impl RatingsSource + 'static,
+) -> RecommenderService {
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title)
+         SELECT n, 'Film ' || n, 'Film ' || n FROM generate_series(1, 60) AS n",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service =
+        service(db.clone(), ratings).with_film_summaries(catalog::CatalogService::new(db));
+    service.recompute_twins().await.unwrap();
+    service
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn home_shows_no_film_on_both_shelves_and_for_you_stays_full(db: PgPool) {
+    // Users 0–7 like films 1–50 and dislike 51–60, users 8–15 the opposite. User 60 has the
+    // first taste and 40 films of it left, enough for both shelves of 20.
+    let mut all: HashMap<UserId, Ratings> = (0..16u128)
+        .map(|u| {
+            let mine = (1..=60i64)
+                .map(|f| (FilmId(f), if (f <= 50) == (u < 8) { 4.5 } else { 1.5 }))
+                .collect();
+            (user(u), mine)
+        })
+        .collect();
+    let me = user(60);
+    let mine = (1..=10)
+        .map(|f| (FilmId(f), 4.5))
+        .chain((51..=55).map(|f| (FilmId(f), 1.5)))
+        .collect();
+    all.insert(me, mine);
+    let service = service_with_cards(db, all).await;
+
+    let (_, other_shelf) = service
+        .because_you_liked(&actor(me))
+        .await
+        .unwrap()
+        .unwrap();
+    let plain = service.for_you(&actor(me)).await.unwrap();
+    let home = service.for_you_films(&actor(me)).await.unwrap();
+
+    assert!(
+        plain.films.iter().any(|f| other_shelf.contains(f)),
+        "the lists share films before the rule, or this test proves nothing"
+    );
+    assert_eq!(home.source, RecommendationSource::Personal);
+    assert_eq!(home.films.len(), FOR_YOU_LEN);
+    assert!(home.films.iter().all(|f| !other_shelf.contains(&f.id)));
+}
+
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn for_you_keeps_the_films_of_the_other_shelf_when_it_has_no_others(db: PgPool) {
+    // User 0 has only films 1 and 9 left; with film 9 in the diary only film 1, which is on the
+    // other shelf too.
+    let source = WithDiary {
+        ratings: ratings(),
+        diary: HashMap::from([(user(0), HashSet::from([FilmId(9)]))]),
+    };
+    let service = service_with_cards(db, source).await;
+    let me = actor(user(0));
+
+    let (_, other_shelf) = service.because_you_liked(&me).await.unwrap().unwrap();
+    let home = service.for_you_films(&me).await.unwrap();
+
+    assert_eq!(other_shelf, vec![FilmId(1)]);
+    let ids: Vec<FilmId> = home.films.iter().map(|f| f.id).collect();
+    assert_eq!(ids, vec![FilmId(1)]);
 }

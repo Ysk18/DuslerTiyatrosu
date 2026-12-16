@@ -2,11 +2,14 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
+import { recentSearches, rememberSearch } from './recentSearches.ts';
 import { card, person, stubApi } from './testing.ts';
 
 beforeEach(() => localStorage.clear());
+afterEach(() => act(() => signOutLocally()));
 
 const page = (films: unknown[]) => ({ films, page: 1, has_more: false });
 
@@ -201,4 +204,20 @@ test('suggestions show the picture and the matching part', async () => {
   const film = await screen.findByRole('option', { name: /Parasite/ });
   expect(within(film).getByText('Par').tagName).toBe('STRONG');
   expect(film.querySelector('img')).toHaveAttribute('src', expect.stringContaining('/p.jpg'));
+});
+
+test("logging out removes the account's recent searches from the browser", () => {
+  signIn('token');
+  rememberSearch('ada-id', 'par');
+  rememberSearch(undefined, 'guest search');
+  localStorage.setItem('other', 'kept');
+
+  signIn('refreshed token');
+  expect(recentSearches('ada-id')).toEqual(['par']);
+
+  signOutLocally();
+
+  expect(recentSearches('ada-id')).toEqual([]);
+  expect(recentSearches(undefined)).toEqual(['guest search']);
+  expect(localStorage.getItem('other')).toBe('kept');
 });

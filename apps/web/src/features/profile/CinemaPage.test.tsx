@@ -122,7 +122,7 @@ test('W-DIARY-03: the diary lists entries and keeps a spoiler review hidden unti
   );
   expect(screen.queryByText('Paul drinks the water.')).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Show spoiler' }));
+  await user.click(screen.getByRole('button', { name: 'Contains spoilers · show' }));
 
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
 });

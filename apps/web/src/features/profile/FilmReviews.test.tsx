@@ -134,7 +134,7 @@ test('a spoiler review stays hidden until the reader shows it', async () => {
   expect(await screen.findByText('Contains spoilers')).toBeInTheDocument();
   expect(screen.queryByText('Paul drinks the water.')).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Show spoiler' }));
+  await user.click(screen.getByRole('button', { name: 'Contains spoilers · show' }));
 
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
 });
