@@ -197,6 +197,25 @@ pub(crate) async fn count_open_items(
         .await
 }
 
+/// Removal decisions about `user`'s content, leaving out `except_item` when given
+/// (BG-STAFF-04, BG-STAFF-07). Uses `queue_items_author`.
+pub(crate) async fn removals_about(
+    conn: &mut PgConnection,
+    user: Uuid,
+    except_item: Option<Uuid>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM moderation.decisions d
+           JOIN moderation.queue_items i ON i.id = d.item_id
+          WHERE i.author_id = $1 AND d.action = 'remove'
+            AND ($2::uuid IS NULL OR i.id <> $2)",
+    )
+    .bind(user)
+    .bind(except_item)
+    .fetch_one(conn)
+    .await
+}
+
 pub(crate) async fn find_item(
     conn: &mut PgConnection,
     id: Uuid,

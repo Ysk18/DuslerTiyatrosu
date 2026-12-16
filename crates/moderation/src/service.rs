@@ -495,18 +495,61 @@ impl ModerationService {
         } else {
             None
         };
+        let author = match item.author_id {
+            Some(author) => {
+                self.moderated_user(actor, UserId(author), Some(item.id))
+                    .await?
+            }
+            None => None,
+        };
         let mut row = queue_item(item)?;
         self.link(vec![&mut row]).await?;
-        // Contract placeholder (BG-STAFF-04): the author card comes with the logic.
-        let _ = &self.profile_cards;
         Ok(QueueItemDetail {
             item: row,
             reports,
             flags,
             spoiler_marks,
-            author: None,
+            author,
             context,
         })
+    }
+
+    /// BG-STAFF-04, BG-STAFF-07: `user` as the tools show them to `actor`. Identity's staff
+    /// card (role, join date, suspensions; `None` for a deleted or unverified account), the
+    /// profile card as `actor` may see it (no staff bypass, decision 7; both `null` when hidden
+    /// or unbound) and the removal decisions about their content, leaving out `except_item`.
+    /// The other areas are asked before the connection is taken (#174).
+    async fn moderated_user(
+        &self,
+        actor: &Actor,
+        user: UserId,
+        except_item: Option<Uuid>,
+    ) -> Result<Option<ModeratedUser>, AppError> {
+        let Some(card) = self
+            .identity
+            .staff_user_cards(actor, &[user])
+            .await?
+            .remove(&user)
+        else {
+            return Ok(None);
+        };
+        let profile = match &self.profile_cards {
+            Some(cards) => cards.cards(actor, &[user]).await?.remove(&user),
+            None => None,
+        };
+        let removals =
+            store::removals_about(&mut *self.db.acquire().await?, user.0, except_item).await?;
+        Ok(Some(ModeratedUser {
+            id: user.0,
+            username: card.username,
+            display_name: profile.as_ref().and_then(|p| p.display_name.clone()),
+            photo_version: profile.and_then(|p| p.photo_version),
+            role: card.role,
+            joined_at: card.joined_at,
+            removals,
+            suspensions: card.suspensions,
+            suspended_now: card.suspended_now,
+        }))
     }
 
     /// BG-STAFF-06: the links of queue rows. Each row gets its author's current username (one
@@ -825,7 +868,8 @@ impl ModerationService {
     /// The decisions about `user`'s content, newest first, 50 a page (FR-15.8, W-MOD-04).
     /// Moderators and Admins only.
     ///
-    /// - `NotFound`: no such account.
+    /// - `NotFound`: no such verified account (BG-STAFF-07: an unverified one has no content).
+    /// - `user`: the header card ([`ModeratedUser`]), `removals` counting every removal.
     pub async fn user_history(
         &self,
         actor: &Actor,
@@ -833,9 +877,11 @@ impl ModerationService {
         before: Option<Uuid>,
     ) -> Result<DecisionPage, AppError> {
         actor.require(Role::Moderator)?;
-        if !self.identity.usernames(&[user]).await?.contains_key(&user) {
-            return Err(AppError::NotFound);
-        }
+        // BG-STAFF-07: the header's card; no verified account is `NotFound`, as before.
+        let card = self
+            .moderated_user(actor, user, None)
+            .await?
+            .ok_or(AppError::NotFound)?;
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut rows =
             store::decisions_about(&mut *self.db.acquire().await?, user.0, before, page + 1)
@@ -859,18 +905,7 @@ impl ModerationService {
         Ok(DecisionPage {
             decisions,
             next,
-            // Contract placeholder (BG-STAFF-07): the card comes with the logic.
-            user: ModeratedUser {
-                id: user.0,
-                username: String::new(),
-                display_name: None,
-                photo_version: None,
-                role: identity::UserRole::User,
-                joined_at: OffsetDateTime::UNIX_EPOCH,
-                removals: 0,
-                suspensions: 0,
-                suspended_now: false,
-            },
+            user: card,
         })
     }
 
