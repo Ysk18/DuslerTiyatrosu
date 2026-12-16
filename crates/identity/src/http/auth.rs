@@ -13,10 +13,13 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::transport::{
-    RefreshRequest, TokenResponse, Transport, clear_refresh_cookie, refresh_token_from,
-    require_site_origin, token_response,
+    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, clear_refresh_cookie, cookie,
+    refresh_token_from, require_site_origin, token_response,
 };
-use crate::{ClientIp, IdentityService, LoginInput, RegisterInput, WebHandoff, WsTicket};
+use crate::{
+    ClientIp, IdentityService, LoginInput, PasswordStrength, PasswordStrengthInput, RegisterInput,
+    SuspensionNotice, SuspensionProof, WebHandoff, WsTicket,
+};
 
 pub(crate) fn router() -> Router<IdentityService> {
     Router::new()
@@ -32,6 +35,9 @@ pub(crate) fn router() -> Router<IdentityService> {
         .route("/auth/web-handoff/redeem", post(redeem_web_handoff))
         .route("/auth/password/forgot", post(forgot_password))
         .route("/auth/password/reset", post(reset_password))
+        .route("/auth/password/reset/check", post(check_reset_link))
+        .route("/auth/password-strength", post(password_strength))
+        .route("/auth/suspension", post(suspension_notice))
 }
 
 fn user_agent(headers: &HeaderMap) -> Option<String> {
@@ -378,4 +384,140 @@ pub(crate) async fn reset_password(
         .reset_password(&body.token, body.new_password, ip)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ResetCheckRequest {
+    /// The token from the link's fragment (`#token=…`).
+    token: String,
+}
+
+/// Whether a reset link can still be used, before the form is filled (W-AUTH-08; BG-ID-03). The
+/// token travels in the body, never in the URL; it is not used up or extended.
+#[utoipa::path(
+    post,
+    path = "/api/auth/password/reset/check",
+    tag = "auth",
+    request_body = ResetCheckRequest,
+    responses(
+        (status = 204, description = "The link is valid now"),
+        (status = 422, description = "`validation`: invalid, used or expired link"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn check_reset_link(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    JsonBody(body): JsonBody<ResetCheckRequest>,
+) -> Result<StatusCode, AppError> {
+    service.check_reset_link(&body.token, ip).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct PasswordStrengthRequest {
+    password: String,
+    /// The e-mail being registered (or the account's own); used only as a zxcvbn hint.
+    email: Option<String>,
+    /// The username being registered (or the account's own); a zxcvbn hint only.
+    username: Option<String>,
+}
+
+/// How strong a password is, judged exactly as register, reset and change judge it (W-AUTH-03,
+/// W-AUTH-08, W-ACCOUNT-01; BG-ID-02). Nothing is stored; the body is never logged.
+#[utoipa::path(
+    post,
+    path = "/api/auth/password-strength",
+    tag = "auth",
+    request_body = PasswordStrengthRequest,
+    responses(
+        (status = 200, description = "The score and whether it would be accepted", body = PasswordStrength),
+        (status = 422, description = "`validation`: e-mail over 254 or username over 30 characters"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn password_strength(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    JsonBody(body): JsonBody<PasswordStrengthRequest>,
+) -> Result<Json<PasswordStrength>, AppError> {
+    Ok(Json(
+        service
+            .password_strength(
+                PasswordStrengthInput {
+                    password: body.password,
+                    email: body.email,
+                    username: body.username,
+                },
+                ip,
+            )
+            .await?,
+    ))
+}
+
+/// Exactly one proof. The web sends no body: its refresh cookie is the proof (with `Origin`).
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct SuspensionProofRequest {
+    /// The app's refresh token (`X-Client: mobile` sessions).
+    refresh_token: Option<String>,
+    /// After a login answered `account_suspended`: the same e-mail and password.
+    email: Option<String>,
+    password: Option<String>,
+    /// After a Google sign-in answered `account_suspended`: the same ID token.
+    google_id_token: Option<String>,
+}
+
+impl SuspensionProofRequest {
+    /// The one proof of the body; `Validation` for none or more than one kind.
+    fn into_proof(self) -> Result<SuspensionProof, AppError> {
+        let one_proof = || AppError::Validation("send exactly one proof of who you are".to_owned());
+        match (
+            self.refresh_token,
+            self.email,
+            self.password,
+            self.google_id_token,
+        ) {
+            (Some(token), None, None, None) => Ok(SuspensionProof::RefreshToken(token)),
+            (None, Some(email), Some(password), None) => {
+                Ok(SuspensionProof::Password { email, password })
+            }
+            (None, None, None, Some(token)) => Ok(SuspensionProof::Google(token)),
+            _ => Err(one_proof()),
+        }
+    }
+}
+
+/// The reason and the end of the caller's suspension, after any `account_suspended` answer
+/// (W-AUTH-09, M-AUTH-08; BG-ID-04). No bearer: the web's refresh cookie (with `Origin`), the
+/// app's refresh token, or the e-mail and password or Google ID token just used to sign in is the
+/// proof. Never issues tokens or touches a session; the body is never logged.
+#[utoipa::path(
+    post,
+    path = "/api/auth/suspension",
+    tag = "auth",
+    request_body(content = Option<SuspensionProofRequest>, description = "None from the web (the cookie is the proof); exactly one proof otherwise"),
+    responses(
+        (status = 200, description = "The active suspension", body = SuspensionNotice),
+        (status = 401, description = "`unauthorized`: the proof fails (also a cookie with a foreign `Origin`)"),
+        (status = 404, description = "`not_found`: the account is not suspended now"),
+        (status = 422, description = "`validation`: no proof, or more than one kind"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn suspension_notice(
+    State(service): State<IdentityService>,
+    ClientIp(ip): ClientIp,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<SuspensionNotice>, AppError> {
+    let proof = if let Some(token) = cookie(&headers, REFRESH_COOKIE) {
+        require_site_origin(&service, &headers)?;
+        SuspensionProof::RefreshToken(token)
+    } else {
+        let request: SuspensionProofRequest = serde_json::from_slice(&body).map_err(|_| {
+            AppError::Validation("send exactly one proof of who you are".to_owned())
+        })?;
+        request.into_proof()?
+    };
+    Ok(Json(service.suspension_notice(proof, ip).await?))
 }
