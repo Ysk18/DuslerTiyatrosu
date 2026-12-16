@@ -184,9 +184,18 @@ pub fn year_stats(year: i32, films: &[WatchedFilm], months: &[(i32, i64)]) -> Ye
 /// YYYY-MM-DD)`: the highest rating first, then the latest watch, then the higher film id; at
 /// most [`TOP_RATED`] (BG-PROF-16).
 pub fn top_rated(rated: &[(FilmId, i16, String)]) -> Vec<(FilmId, i16)> {
-    // Contract placeholder (BG-PROF-16): the ranking comes with the logic.
-    let _ = rated;
-    Vec::new()
+    let mut ranked: Vec<&(FilmId, i16, String)> = rated.iter().collect();
+    // YYYY-MM-DD sorts as text in date order.
+    ranked.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| b.0.cmp(&a.0))
+    });
+    ranked
+        .into_iter()
+        .take(TOP_RATED)
+        .map(|(film, half_stars, _)| (*film, *half_stars))
+        .collect()
 }
 
 #[cfg(test)]

@@ -519,6 +519,27 @@ pub async fn year_films(
     .await
 }
 
+/// The films the user watched in `year` and rates now (BG-PROF-16): `(film, current half
+/// stars, latest watch date in the year as YYYY-MM-DD)`.
+pub async fn year_rated_films(
+    db: &PgPool,
+    user: UserId,
+    year: i32,
+) -> Result<Vec<(FilmId, i16, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.film_id, r.half_stars, max(e.watched_on)::text
+         FROM profile.diary_entries e
+         JOIN profile.ratings r ON r.user_id = e.user_id AND r.film_id = e.film_id
+         WHERE e.user_id = $1
+           AND e.watched_on >= make_date($2, 1, 1) AND e.watched_on < make_date($2 + 1, 1, 1)
+         GROUP BY e.film_id, r.half_stars",
+    )
+    .bind(user)
+    .bind(year)
+    .fetch_all(db)
+    .await
+}
+
 /// The user's viewings in `year` per month: `(month 1–12, viewings)`, months without any left out.
 pub async fn year_months(
     db: &PgPool,

@@ -1641,15 +1641,46 @@ impl ProfileService {
     /// data). The owner always gets them.
     ///
     /// - `NotFound`: no such user, or `viewer` may not see their statistics.
+    /// - `Validation`: a year outside 1–9999.
     pub async fn visible_top_rated(
         &self,
         viewer: Option<&Actor>,
         username: &str,
         year: i32,
     ) -> Result<Option<Vec<TopRatedFilm>>, AppError> {
-        // Contract placeholder (BG-PROF-16): the ranking comes with the logic.
-        let _ = (viewer, username, year);
-        Ok(None)
+        domain::stats::check_year(year)?;
+        let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
+        // Individual ratings are diary data (SEC-PROF-09): the statistics alone do not show them.
+        let diary_visible = self
+            .identity
+            .policy()
+            .visible_owners(viewer, &[owner], Scope::Diary)
+            .await?
+            .contains(&owner);
+        if !diary_visible {
+            return Ok(None);
+        }
+        let rated = store::year_rated_films(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        let top = domain::stats::top_rated(&rated);
+        let films: Vec<FilmId> = top.iter().map(|(film, _)| *film).collect();
+        let mut cards: HashMap<FilmId, FilmCard> = self
+            .cards(&films)
+            .await?
+            .into_iter()
+            .map(|card| (card.id, card))
+            .collect();
+        Ok(Some(
+            top.into_iter()
+                .filter_map(|(film, half_stars)| {
+                    Some(TopRatedFilm {
+                        film: cards.remove(&film)?,
+                        rating: domain::stars_from_half(half_stars),
+                    })
+                })
+                .collect(),
+        ))
     }
 
     /// The statistics of `username` for `year` (FR-08.8): films and viewings, watch time, films
