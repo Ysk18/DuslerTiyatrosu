@@ -722,3 +722,79 @@ async fn ticket_cards_skip_rooms_the_actor_can_no_longer_see(db: PgPool) {
 
     assert!(screenings.tickets(&r.ada).await.unwrap().is_empty());
 }
+
+// BG-SCR-05: the start before the latest move (UI-082; W-EVENT-02, M-EVENT-02)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_an_event_keeps_its_previous_start(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let input = new_event(r.room);
+    let event = screenings
+        .create_event(&r.bob, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(event.previous_starts_at, None, "never moved");
+
+    let changed = screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                ..change_of(&input)
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(changed.previous_starts_at, Some(NOW + Duration::days(3)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn changing_only_the_venue_keeps_no_previous_start(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let input = new_event(r.room);
+    let event = screenings
+        .create_event(&r.bob, input.clone())
+        .await
+        .unwrap();
+    let venue = FilmEventChange {
+        venue_name: "Kadıköy Sineması".into(),
+        ..change_of(&input)
+    };
+
+    let changed = screenings
+        .change_event(&r.bob, event.id, venue.clone())
+        .await
+        .unwrap();
+    assert!(changed.changed);
+    assert_eq!(changed.previous_starts_at, None, "the start never moved");
+
+    // Positive control: after a move, a venue-only change keeps that earlier start.
+    screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                ..venue.clone()
+            },
+        )
+        .await
+        .unwrap();
+    let again = screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                venue_name: "Atlas 1948".into(),
+                ..venue
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.previous_starts_at, Some(NOW + Duration::days(3)));
+}

@@ -795,3 +795,63 @@ async fn a_blocked_participants_mark_is_hidden_but_counted(db: PgPool) {
     assert_eq!(seen.finished_voter_ids, vec![r.cem.id]);
     assert_eq!(seen.finished_voters, 2);
 }
+
+// BG-SCR-05: the start before the latest move (UI-082; W-NIGHT-01, M-NIGHT-08)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_a_night_keeps_its_previous_start(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    assert_eq!(night.previous_starts_at, None, "never moved");
+
+    let changed = screenings
+        .change_night_time(
+            &r.bob,
+            night.id,
+            NightTimeChange {
+                starts_at: NOW + Duration::days(3),
+                voting_deadline: Some(NOW + Duration::days(1)),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(changed.previous_starts_at, Some(NOW + Duration::days(2)));
+    assert_eq!(
+        r.seen_by(&r.cem, night.id).await.previous_starts_at,
+        Some(NOW + Duration::days(2))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_only_the_deadline_keeps_the_previous_start_unchanged(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings
+        .change_night_time(
+            &r.bob,
+            night.id,
+            NightTimeChange {
+                starts_at: NOW + Duration::days(3),
+                voting_deadline: Some(NOW + Duration::days(1)),
+            },
+        )
+        .await
+        .unwrap();
+
+    let changed = screenings
+        .change_night_time(
+            &r.bob,
+            night.id,
+            NightTimeChange {
+                starts_at: NOW + Duration::days(3),
+                voting_deadline: Some(NOW + Duration::days(2)),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(changed.previous_starts_at, Some(NOW + Duration::days(2)));
+}
