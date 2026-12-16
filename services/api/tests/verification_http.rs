@@ -484,6 +484,30 @@ async fn the_pending_list_is_paged(db: PgPool) {
     assert_eq!(second["page_size"], identity::PENDING_PAGE_SIZE);
 }
 
+/// BG-STAFF-01 (W-ADMIN-01 tile, W-ADMIN-08 "4 pending"): every page carries the total.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn pending_page_has_total(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    for name in ["kadraj", "moda", "beyoglu"] {
+        let (_, club) = app.user(name, Role::User).await;
+        app.apply(&club).await;
+    }
+
+    for page in [0, 1] {
+        let (status, body) = app
+            .call(
+                "GET",
+                &format!("/api/admin/verification/applications?page={page}"),
+                &admin,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["total"], 3, "page {page}: {body}");
+    }
+}
+
 /// Blocks `evil.example` and its subdomains in moderation's filter.
 fn block_evil_domain(app: &TestApp) {
     app.state.moderation.set_filter(moderation::Filter::new(

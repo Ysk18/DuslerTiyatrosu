@@ -818,3 +818,33 @@ async fn account_types_agree_with_is_verified(db: PgPool) {
     }
     assert_eq!(types[&ids[2]], AccountType::Festival);
 }
+
+/// BG-STAFF-01: the total counts pending applications only, across all pages.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_count_counts_only_pending(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    assert_eq!(service.pending_count(&admin).await.unwrap(), 0);
+    let mut apps = Vec::new();
+    for _ in 0..4 {
+        let user = actor(&db, Role::User).await;
+        apps.push(service.apply(&user, form()).await.unwrap());
+    }
+    service.approve(&admin, apps[0].id).await.unwrap();
+    service.reject(&admin, apps[1].id, None).await.unwrap();
+
+    assert_eq!(service.pending_count(&admin).await.unwrap(), 2);
+}
+
+/// BG-STAFF-01: like the pending list, the total is for Admins only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_count_is_admin_only(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    for role in [Role::User, Role::Moderator] {
+        let staff = actor(&db, role).await;
+        assert!(matches!(
+            service.pending_count(&staff).await,
+            Err(AppError::Forbidden)
+        ));
+    }
+}
