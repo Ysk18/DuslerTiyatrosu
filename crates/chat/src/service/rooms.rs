@@ -89,14 +89,17 @@ impl ChatService {
                 .await?
                 .ok_or(AppError::NotFound)?;
         let (kind, role) = (parse_kind(&kind)?, parse_role(&role)?);
-        if kind == RoomKind::Direct {
-            self.other_in_conversation(actor.id, room).await?;
-        }
+        let other = match kind {
+            RoomKind::Direct => self.other_in_conversation(actor.id, room).await?,
+            RoomKind::Public | RoomKind::Private => None,
+        };
         let successor = match role {
             RoomRole::Owner => self.next_owner(actor, room).await?,
             RoomRole::Moderator | RoomRole::Member => None,
         };
-        let people = self.people(Some(actor), successor).await?;
+        let people = self
+            .people(Some(actor), successor.into_iter().chain(other))
+            .await?;
         Ok(RoomDetails {
             id: room,
             kind,
@@ -105,8 +108,8 @@ impl ChatService {
             members,
             role,
             successor: successor.and_then(|user| people.get(user)),
-            // Contract placeholders (BG-CHAT-06, -12): filled with the logic.
-            other: None,
+            other: other.and_then(|user| people.get(user)),
+            // Contract placeholder (BG-CHAT-12): filled with the logic.
             muted: false,
         })
     }
