@@ -221,6 +221,8 @@ pub struct MyRoom {
     pub role: RoomRole,
     pub members: i64,
     pub unread: i64,
+    /// The user muted this room's counters (BG-CHAT-12).
+    pub muted: bool,
 }
 
 /// A user as the chat routes show them: the current username and the blue tick, which shows

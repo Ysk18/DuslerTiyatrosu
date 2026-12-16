@@ -263,6 +263,7 @@ impl ChatService {
                     role: parse_role(&row.role)?,
                     members: row.members,
                     unread: row.unread,
+                    muted: false,
                 })
             })
             .collect()

@@ -643,6 +643,25 @@ fn every_chat_route_is_in_the_contract() {
     }
 }
 
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn mute_and_unmute_a_room(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    let room = app.private_room(&ada, "Film night").await;
+    let mute = format!("/api/rooms/{room}/mute");
+
+    for (method, muted) in [(Method::PUT, true), (Method::DELETE, false)] {
+        let (status, _, body) = app.call(method.clone(), &mute, &ada, None).await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        let (_, details) = app.get(&format!("/api/rooms/{room}"), &ada).await;
+        assert_eq!(details["muted"], muted);
+        let (_, mine) = app.get("/api/rooms/mine", &ada).await;
+        assert_eq!(mine[0]["muted"], muted);
+        let (status, _, _) = app.call(method, &mute, &deniz, None).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "not a member");
+    }
+}
+
 // Private conversations (FR-11.12)
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
