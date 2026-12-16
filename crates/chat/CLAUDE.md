@@ -5,7 +5,7 @@ Public rooms (verified users), private rooms with invite codes, room moderators,
 - **Plan:** T-11 Chat Rooms & Private Messages
 - **Owner:** @tahacali
 - **Layer:** 4 (see the layer graph in `/CLAUDE.md`)
-- **May depend on:** `kernel`, `identity`, `moderation`, `recommender`, `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
+- **May depend on:** `kernel`, `identity`, `moderation`, `recommender`, `notification` (read marks of message notices, BG-CHAT-14), `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
 - **Used by:** `screenings`
 
 ## Layout
@@ -67,7 +67,15 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
-- `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`.
+- `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then
+  `with_photos(ChatPhotos)` (profile photos on `ChatUser`, BG-CHAT-01; `ProfileChatPhotos` in
+  `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
+- `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
+  a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+- `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
+  for a private conversation or an unknown room), for notification's subjects. It checks no
+  membership, block or suspension and must **never back an HTTP answer**: the publishing area
+  chooses who sees the notice.
 - `RoomAccess::new(&chat)`: `ensure_member(user, room)` (the same answer as
   `ChatService::ensure_member`) and `broadcast(room, kind, data)` (the same function as
   `ChatService::broadcast`, `chat.*` refused), holding only the pool and the hub, for other
