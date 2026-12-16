@@ -16,12 +16,13 @@ use crate::{
         NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain, word_key,
     },
     domain::{
-        ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
-        DecisionPage, Filter, HISTORY_PAGE, ItemHistory, ModeratedUser, MyReport, MyReportPage,
-        NewReport, QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery,
-        QueueReport, QueueSource, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason,
-        ReportReason, ReportStatus, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision,
-        distinct_in_order, removal_notice,
+        ContentKind, ContentRef, ContextMessage, ContextRoomView, Decision, DecisionAction,
+        DecisionEntry, DecisionInput, DecisionPage, Filter, HISTORY_PAGE, ItemContext, ItemHistory,
+        ModeratedUser, MyReport, MyReportPage, NewReport, PANEL_AROUND, QUEUE_PAGE, QueueFlag,
+        QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource,
+        QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus,
+        ReviewContext, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order,
+        removal_notice,
     },
     store::{
         self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
@@ -484,8 +485,14 @@ impl ModerationService {
                 marked_at: row.marked_at,
             })
             .collect();
-        // Contract placeholder (BG-STAFF-04, BG-STAFF-05): the author card and the context come
-        // with the logic.
+        // No other area is asked while a connection is held (#174).
+        drop(conn);
+        let context = if item.closed_at.is_none() {
+            self.item_context(&item).await?
+        } else {
+            None
+        };
+        // Contract placeholder (BG-STAFF-04): the author card comes with the logic.
         let _ = &self.profile_cards;
         Ok(QueueItemDetail {
             item: queue_item(item)?,
@@ -493,8 +500,55 @@ impl ModerationService {
             flags,
             spoiler_marks,
             author: None,
-            context: None,
+            context,
         })
+    }
+
+    /// BG-STAFF-05: what the owner area shows around an open item, [`PANEL_AROUND`] messages
+    /// before and after, with the authors' current names. `None` for a kind without a source or
+    /// without context, and for an unknown item. A failing source fails the request.
+    async fn item_context(&self, item: &ItemRow) -> Result<Option<ItemContext>, AppError> {
+        let source = ContentKind::parse(&item.kind).and_then(|kind| {
+            self.sources
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&kind)
+                .cloned()
+        });
+        let Some(source) = source else {
+            return Ok(None);
+        };
+        let Some(context) = source.context(item.target_id, PANEL_AROUND).await? else {
+            return Ok(None);
+        };
+        let authors: Vec<UserId> = context.around.iter().filter_map(|m| m.author).collect();
+        let names = self.identity.usernames(&authors).await?;
+        Ok(Some(ItemContext {
+            room: context.room.map(room_view),
+            around: context
+                .around
+                .into_iter()
+                .map(|message| ContextMessage {
+                    id: message.id,
+                    author_id: message.author.map(|user| user.0),
+                    author_name: message.author.and_then(|user| names.get(&user).cloned()),
+                    sent_at: message.created_at,
+                    text: message.text,
+                    deleted: message.deleted,
+                    removed: message.removed,
+                    target: message.target,
+                })
+                .collect(),
+            review: context.review.map(|review| ReviewContext {
+                diary_entry_id: review.entry,
+                film_id: review.film.0,
+                film_title: review.film_title,
+                release_year: review.film_year,
+                rating: review.half_stars.map(|half| f32::from(half) / 2.0),
+                spoiler: review.spoiler,
+                watched_on: review.watched_on.to_string(),
+            }),
+        }))
     }
 
     /// `author`'s counted spoiler marks (FR-15.12, contract K6). `chat` calls it after a mark is
@@ -1115,6 +1169,14 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         room: None,
         diary_entry_id: None,
     })
+}
+
+fn room_view(room: ContextRoom) -> ContextRoomView {
+    ContextRoomView {
+        id: room.id,
+        kind: room.kind,
+        name: room.name,
+    }
 }
 
 fn content_ref(kind: &str, id: Uuid) -> Result<ContentRef, AppError> {

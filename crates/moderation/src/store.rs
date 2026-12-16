@@ -107,10 +107,13 @@ pub(crate) struct ItemRow {
     pub(crate) filter_reasons: Vec<String>,
     pub(crate) flag_count: i64,
     pub(crate) spoiler_mark_count: i64,
+    /// `None` while the item is open.
+    pub(crate) closed_at: Option<OffsetDateTime>,
 }
 
 const ITEM_COLUMNS: &str = "
     i.id, i.kind, i.target_id, i.author_id, i.author_name, i.text, i.opened_at, i.updated_at,
+    i.closed_at,
     COALESCE((SELECT array_agg(r.reason ORDER BY r.created_at, r.id)
                 FROM moderation.reports r WHERE r.item_id = i.id), '{}') AS report_reasons,
     (SELECT count(*) FROM moderation.reports r WHERE r.item_id = i.id) AS report_count,
