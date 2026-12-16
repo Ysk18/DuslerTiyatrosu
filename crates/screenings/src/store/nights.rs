@@ -113,6 +113,33 @@ pub async fn of_room(
     .await
 }
 
+/// The open nights `user` takes part in, in `rooms`, not removed: live first, then by the
+/// voting deadline (voting) or the start (otherwise), soonest first (BG-SCR-01).
+pub async fn mine(
+    db: &PgPool,
+    user: Uuid,
+    rooms: &[Uuid],
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<NightRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.movie_nights n
+           JOIN screenings.night_participants p ON p.night_id = n.id AND p.user_id = $1
+          WHERE n.room_id = ANY($2) AND n.removed_at IS NULL
+            AND n.state IN ('voting', 'awaiting_pick', 'scheduled', 'live')
+          ORDER BY (n.state = 'live') DESC,
+                   CASE WHEN n.state = 'voting' THEN n.voting_deadline ELSE n.starts_at END,
+                   n.id
+          LIMIT $3 OFFSET $4"
+    )))
+    .bind(user)
+    .bind(rooms)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
 /// Joining twice changes nothing.
 pub async fn join(conn: &mut PgConnection, night: Uuid, user: Uuid) -> sqlx::Result<()> {
     sqlx::query(

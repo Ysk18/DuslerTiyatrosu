@@ -121,6 +121,33 @@ pub async fn of_room(
     .await
 }
 
+/// The events `user` is going to in `rooms`, not cancelled or removed, starting after
+/// `since`, soonest first (BG-SCR-02).
+pub async fn mine(
+    db: &PgPool,
+    user: Uuid,
+    rooms: &[Uuid],
+    since: OffsetDateTime,
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e
+           JOIN screenings.event_participants p ON p.event_id = e.id AND p.user_id = $1
+          WHERE e.room_id = ANY($2) AND e.cancelled_at IS NULL AND e.removed_at IS NULL
+            AND e.starts_at > $3
+          ORDER BY e.starts_at, e.id
+          LIMIT $4 OFFSET $5"
+    )))
+    .bind(user)
+    .bind(rooms)
+    .bind(since)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
 /// The events `user` marked a ticket for, not cancelled and starting after `since`, soonest
 /// first, at most `limit` (E3).
 pub async fn with_ticket(

@@ -99,6 +99,18 @@ impl ScreeningsService {
         self.chat.ensure_member(actor.id, room).await
     }
 
+    /// A1 across rooms: the open rooms the actor is a member of and can open now, without the
+    /// private conversations a block hides (chat's `rooms_of`, BG-CHAT-15).
+    pub(crate) async fn my_rooms(&self, actor: &Actor) -> Result<Vec<uuid::Uuid>, AppError> {
+        Ok(self
+            .chat
+            .rooms_of(actor.id)
+            .await?
+            .into_iter()
+            .map(|room| room.0)
+            .collect())
+    }
+
     /// The actor's username, kept next to what they create (ADR 0020).
     pub(crate) async fn username(&self, actor: &Actor) -> Result<String, AppError> {
         Ok(self.identity.me(actor).await?.username)

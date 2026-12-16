@@ -203,22 +203,34 @@ impl ScreeningsService {
         Ok(self.views(actor, vec![row]).await?.remove(0))
     }
 
-    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
-    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     /// One page of the Film Events `actor` is going to, across the rooms they can open now:
-    /// not cancelled or removed, starting later or at most 36 hours ago, soonest first
-    /// (BG-SCR-02).
+    /// not cancelled or removed, starting later or at most 36 hours ago (the ticket card
+    /// window), soonest first (BG-SCR-02). [`ROOM_LIST_PAGE`] a page; `Validation` for a page
+    /// outside 1 to 1000, before anything else. The rooms come from chat (A1).
     pub async fn my_events(&self, actor: &Actor, page: u32) -> Result<FilmEventPage, AppError> {
-        domain::page_offset(page)?;
-        // Contract placeholder (BG-SCR-02): the events come with the logic.
-        let _ = actor;
+        let offset = domain::page_offset(page)?;
+        let rooms = self.my_rooms(actor).await?;
+        let since = self.now() - domain::TICKET_CARD_AFTER_START;
+        let mut rows = store::events::mine(
+            &self.db,
+            actor.id.0,
+            &rooms,
+            since,
+            offset,
+            super::page_rows()?,
+        )
+        .await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
         Ok(FilmEventPage {
-            items: Vec::new(),
+            items: self.views(actor, rows).await?,
             page,
-            has_more: false,
+            has_more,
         })
     }
 
+    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
+    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_events(
         &self,
         actor: &Actor,

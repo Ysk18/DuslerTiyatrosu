@@ -291,21 +291,26 @@ impl ScreeningsService {
         Ok(self.night_views(actor, vec![row]).await?.remove(0))
     }
 
-    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
-    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     /// One page of the open Movie Nights `actor` takes part in, across the rooms they can open
     /// now: live first, then by the voting deadline or the start, soonest first (BG-SCR-01).
+    /// [`ROOM_LIST_PAGE`] a page; `Validation` for a page outside 1 to 1000, before anything
+    /// else. The rooms come from chat (A1), asked before a connection is taken.
     pub async fn my_nights(&self, actor: &Actor, page: u32) -> Result<MovieNightPage, AppError> {
-        domain::page_offset(page)?;
-        // Contract placeholder (BG-SCR-01): the nights come with the logic.
-        let _ = actor;
+        let offset = domain::page_offset(page)?;
+        let rooms = self.my_rooms(actor).await?;
+        let mut rows =
+            store::nights::mine(&self.db, actor.id.0, &rooms, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
         Ok(MovieNightPage {
-            items: Vec::new(),
+            items: self.night_views(actor, rows).await?,
             page,
-            has_more: false,
+            has_more,
         })
     }
 
+    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
+    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_nights(
         &self,
         actor: &Actor,
