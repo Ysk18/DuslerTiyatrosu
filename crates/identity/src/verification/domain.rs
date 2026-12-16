@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 /// Shortest and longest description, in characters after trimming (V8). Provisional.
-pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=1000;
+pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=500;
 
 /// Longest supporting link, in characters (V8). Provisional.
 pub(crate) const LINK_MAX_CHARS: usize = 500;
