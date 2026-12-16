@@ -307,10 +307,12 @@ pub const MAX_BIO_CHARS: usize = 300;
 /// refused (the name also refuses line breaks), so a text cannot break the layout of a lobby,
 /// a chat or a notification.
 pub fn about_texts<'a>(
-    display_name: &'a str,
+    display_name: Option<&'a str>,
     bio: Option<&'a str>,
-) -> Result<(&'a str, Option<&'a str>), AppError> {
-    let display_name = display_name.trim();
+) -> Result<(Option<&'a str>, Option<&'a str>), AppError> {
+    // Contract placeholder (BG-PROF-06): without a display name the old refusal stays until the
+    // column may be empty.
+    let display_name = display_name.map(str::trim).unwrap_or_default();
     let chars = display_name.chars().count();
     if chars == 0 {
         return Err(AppError::Validation("Write a display name.".to_owned()));
@@ -338,7 +340,7 @@ pub fn about_texts<'a>(
             ));
         }
     }
-    Ok((display_name, bio))
+    Ok((Some(display_name), bio))
 }
 
 /// The text moderators see for a reported or flagged profile (moderation contract K5,
@@ -438,24 +440,22 @@ mod tests {
     #[test]
     fn a_display_name_has_1_to_50_characters_and_a_bio_at_most_300() {
         assert_eq!(
-            about_texts("  Ada Lovelace  ", Some("  ")).unwrap(),
-            ("Ada Lovelace", None)
+            about_texts(Some("  Ada Lovelace  "), Some("  ")).unwrap(),
+            (Some("Ada Lovelace"), None)
         );
         assert_eq!(
-            about_texts("Ada", Some(" Films at night.\nTea after. ")).unwrap(),
-            ("Ada", Some("Films at night.\nTea after."))
+            about_texts(Some("Ada"), Some(" Films at night.\nTea after. ")).unwrap(),
+            (Some("Ada"), Some("Films at night.\nTea after."))
         );
-        assert_eq!(about_texts("Ada", None).unwrap(), ("Ada", None));
+        assert_eq!(about_texts(Some("Ada"), None).unwrap(), (Some("Ada"), None));
         // Characters, not bytes: two-byte Turkish letters at the limits are fine.
         let name = "ç".repeat(MAX_DISPLAY_NAME_CHARS);
         let bio = "ş".repeat(MAX_BIO_CHARS);
         assert_eq!(
-            about_texts(&name, Some(&bio)).unwrap(),
-            (name.as_str(), Some(bio.as_str()))
+            about_texts(Some(&name), Some(&bio)).unwrap(),
+            (Some(name.as_str()), Some(bio.as_str()))
         );
         for (name, bio) in [
-            ("".to_owned(), None),
-            ("   ".to_owned(), Some("A bio".to_owned())),
             ("a".repeat(MAX_DISPLAY_NAME_CHARS + 1), None),
             ("Ada".to_owned(), Some("b".repeat(MAX_BIO_CHARS + 1))),
             ("Ada\nLovelace".to_owned(), None),
@@ -464,12 +464,27 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    about_texts(&name, bio.as_deref()),
+                    about_texts(Some(&name), bio.as_deref()),
                     Err(AppError::Validation(_))
                 ),
                 "{name:?} {bio:?}"
             );
         }
+    }
+
+    /// BG-PROF-06: a missing or blank display name is no display name, not a refusal.
+    #[test]
+    fn a_blank_display_name_is_none() {
+        assert_eq!(
+            about_texts(Some("   "), Some("A bio")).unwrap(),
+            (None, Some("A bio"))
+        );
+        assert_eq!(
+            about_texts(None, Some(" A bio ")).unwrap(),
+            (None, Some("A bio"))
+        );
+        assert_eq!(about_texts(Some(""), None).unwrap(), (None, None));
+        assert_eq!(about_texts(None, Some("  ")).unwrap(), (None, None));
     }
 
     #[test]

@@ -1068,7 +1068,6 @@ async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPoo
     for body in [
         json!({"display_name": "ğ".repeat(51), "bio": "Fine."}),
         json!({"display_name": "Ada", "bio": "ş".repeat(301)}),
-        json!({"display_name": "   "}),
         json!({"display_name": "Ada", "bio": "watch it free at http://site.example"}),
         json!({"display_name": "Ada http://site.example"}),
     ] {
@@ -1282,4 +1281,31 @@ async fn lobby_answers_sections_and_counts(db: PgPool) {
     let (_, own) = app.get("/api/profiles/ada", Some(&token)).await;
     assert_eq!(own["sections"]["diary"], json!(true));
     assert_eq!(own["film_count"], json!(1));
+}
+
+/// BG-PROF-06: `null`, a missing field or a blank text means no display name.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn about_accepts_a_null_display_name(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let uri = "/api/profiles/me/about";
+
+    for body in [
+        json!({"display_name": null, "bio": "Night films."}),
+        json!({"bio": "Night films."}),
+        json!({"display_name": "  ", "bio": "Night films."}),
+    ] {
+        let (status, saved) = app.call(Method::PUT, uri, Some(&ada), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved, json!({"display_name": null, "bio": "Night films."}));
+    }
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["display_name"], Value::Null);
+    assert_eq!(lobby["bio"], "Night films.");
+
+    let (status, cleared) = app
+        .call(Method::PUT, uri, Some(&ada), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared, json!({"display_name": null, "bio": null}));
 }

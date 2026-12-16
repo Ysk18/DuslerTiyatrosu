@@ -1176,22 +1176,23 @@ impl ProfileService {
     pub async fn set_about(
         &self,
         user: UserId,
-        display_name: &str,
+        display_name: Option<&str>,
         bio: Option<&str>,
     ) -> Result<About, AppError> {
         let (display_name, bio) = domain::about_texts(display_name, bio)?;
+        let name = display_name.unwrap_or_default();
         let text = match bio {
-            Some(bio) => format!("{display_name}\n\n{bio}"),
-            None => display_name.to_owned(),
+            Some(bio) => format!("{name}\n\n{bio}"),
+            None => name.to_owned(),
         };
         self.screen
             .screen(user, ProfileText::Profile(user), &text)
             .await?;
-        store::set_about(&self.db, user, display_name, bio)
+        store::set_about(&self.db, user, name, bio)
             .await
             .map_err(AppError::internal)?;
         Ok(About {
-            display_name: Some(display_name.to_owned()),
+            display_name: display_name.map(str::to_owned),
             bio: bio.map(str::to_owned),
         })
     }
