@@ -4,9 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kernel::{Actor, AppError, FilmId, UserId};
+use identity::Scope;
+use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use serde::Serialize;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::RecommenderService;
 use super::match_views::{FilmCard, pick};
@@ -124,6 +126,16 @@ enum PersonalScored {
 /// `rating` to one decimal, as clients show it ("4.6★").
 fn one_decimal(rating: f32) -> f32 {
     (rating * 10.0).round() / 10.0
+}
+
+/// `user` as the viewer of an access check: a member browsing, so staff follow the same rules
+/// (identity's policy rule 2); the session plays no part in the check.
+fn as_viewer(user: UserId) -> Actor {
+    Actor {
+        id: user,
+        role: Role::User,
+        session: SessionId(Uuid::nil()),
+    }
 }
 
 impl RecommenderService {
@@ -331,13 +343,15 @@ impl RecommenderService {
     }
 
     /// Up to `limit` (at most 100) films for a Movie Night of `participants`, best first
-    /// (FR-10.3, UC-10.2, FR-13.4): no film any participant watched and none of `exclude` (films
-    /// already on the night), ranked by [`GroupScore`] over the participants with at least
-    /// `MIN_RATINGS` ratings (D3, D4). Without such a participant, or when the engine cannot
-    /// answer, popular films nobody watched (D8).
+    /// (FR-10.3, UC-10.2, FR-13.4): none of `exclude` (films already on the night) and no film
+    /// watched by a participant whose diary every other participant may see, ranked by
+    /// [`GroupScore`] over the participants with at least `MIN_RATINGS` ratings (D3, D4).
+    /// Without such a participant, or when the engine cannot answer, popular films under the
+    /// same rule (D8). A private diary's films are not left out: leaving them out would tell the
+    /// others what was watched (choice 76, SR-15).
     ///
-    /// `screenings` passes participants it has checked (membership, blocks); no access check
-    /// here, and the answer holds films only.
+    /// `screenings` passes participants it has checked (membership, blocks); the answer holds
+    /// films only.
     pub async fn group_suggestions(
         &self,
         participants: &[UserId],
@@ -396,14 +410,26 @@ impl RecommenderService {
             .flatten())
     }
 
-    /// The group list, or why there is none. Adds every participant's watched films to `skip`.
+    /// The group list, or why there is none. Adds to `skip` the watched films of the
+    /// participants whose diary the others may see ([`Self::open_diaries`]).
     async fn personal_group(
         &self,
         participants: &[UserId],
         skip: &mut HashSet<FilmId>,
         limit: usize,
     ) -> Result<Personal, AppError> {
-        let ratings = self.read_watched(participants, skip).await?;
+        let open = self.open_diaries(participants).await?;
+        let ratings = self.ratings.ratings_of(participants).await?;
+        for (user, mine) in &ratings {
+            if open.contains(user) {
+                skip.extend(mine.keys().copied());
+            }
+        }
+        for (user, films) in self.ratings.watched_films(&open).await? {
+            if open.contains(&user) {
+                skip.extend(films);
+            }
+        }
         if !self.ensure_engine().await? {
             return Ok(Personal::Fallback(FallbackReason::Unavailable));
         }
@@ -416,6 +442,35 @@ impl RecommenderService {
             }
         });
         Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
+    }
+
+    /// The participants whose diary every other participant may see (`Scope::Diary`): only their
+    /// watched films may be left out of a group list (choice 76, SR-15). A participant alone
+    /// counts as open. Every participant without identity (engine-only crate tests).
+    async fn open_diaries(&self, participants: &[UserId]) -> Result<Vec<UserId>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(participants.to_vec());
+        };
+        let policy = people.identity.policy();
+        let mut open: HashSet<UserId> = participants.iter().copied().collect();
+        for &viewer in participants {
+            if open.is_empty() {
+                break;
+            }
+            let others: Vec<UserId> = open.iter().copied().filter(|u| *u != viewer).collect();
+            if others.is_empty() {
+                continue;
+            }
+            let seen = policy
+                .visible_owners(Some(&as_viewer(viewer)), &others, Scope::Diary)
+                .await?;
+            open.retain(|u| *u == viewer || seen.contains(u));
+        }
+        Ok(participants
+            .iter()
+            .copied()
+            .filter(|u| open.contains(u))
+            .collect())
     }
 
     /// Current ratings of `users`; adds every film they rated or logged (D10) to `watched`.

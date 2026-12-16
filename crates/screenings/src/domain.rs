@@ -248,6 +248,18 @@ pub fn plan_refresh(candidates: &[CandidateState]) -> Refresh {
     }
 }
 
+/// C3 and SR-15 (#268): whether the suggestions may be asked again for `group` (the participants
+/// who count). Two or more participants, or the night's creator alone. A participant left
+/// alone who did not create the night would otherwise get their own personal list, which the
+/// rest of the room then reads; their list stays as it was.
+pub fn may_refresh(group: &[UserId], creator: Option<UserId>) -> bool {
+    match group {
+        [] => false,
+        [only] => Some(*only) == creator,
+        _ => true,
+    }
+}
+
 /// C3 step 3: the recommender's answers to add, in order, without films already kept, without
 /// repeats and at most `plan.ask`.
 pub fn take_suggestions(plan: &Refresh, answers: &[FilmId]) -> Vec<FilmId> {
