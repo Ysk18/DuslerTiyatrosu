@@ -1,10 +1,11 @@
 import type { Schemas } from '@solaris/api-types';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { signIn, signOutLocally } from '../api/session.ts';
+import { setUser, signIn, signOutLocally } from '../api/session.ts';
+import { Toast } from '../features/profile/parts.tsx';
 import Layout from './Layout.tsx';
 
 const ada: Schemas['Me'] = {
@@ -103,6 +104,43 @@ test('the account menu has what the sections do not', async () => {
   ).toEqual(['My cinema', 'Film twins', 'Coming soon', 'Settings', 'Log out']);
 });
 
+test.each([
+  ['moderator', ['Moderation']],
+  ['admin', ['Admin', 'Moderation']],
+] as const)(
+  'below 1024 px a %s has the staff pages %j in the account menu',
+  async (role, staff) => {
+    signIn('token', { ...ada, role });
+    openAt('/u/ada');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Account menu, @ada' }));
+
+    // The sidebar has them from 1024 px, so there the menu hides them.
+    const items = within(screen.getByTestId('W-SYSTEM-05.menu'))
+      .getAllByRole('listitem')
+      .filter((item) => item.classList.contains('lg:hidden'));
+    expect(items.map((item) => item.textContent)).toEqual(staff);
+  },
+);
+
+test('My cinema is recognised however its address is written', () => {
+  signIn('token', ada);
+  openAt('/u/Ada');
+
+  expect(screen.getByText('My cinema')).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Back' })).not.toBeInTheDocument();
+});
+
+test('a toast makes room for the bottom bar only when there is one', () => {
+  const toast = { id: 1, text: 'Link copied' };
+  const { rerender } = render(<Toast toast={toast} />);
+  expect(screen.getByRole('status').className).not.toContain('88px');
+
+  act(() => signIn('token', ada));
+  rerender(<Toast toast={toast} />);
+  expect(screen.getByRole('status').className).toContain('88px');
+});
+
 test('on phones a page that is not a section has a Back button instead of the logo', async () => {
   signIn('token', ada);
   openAt('/film/603');
@@ -129,4 +167,30 @@ test('Rooms shows how many messages are unread', async () => {
     const bar = screen.getByRole('navigation', { name: navigation });
     expect(await within(bar).findByRole('link', { name: 'Rooms, 5 unread' })).toBeInTheDocument();
   }
+});
+
+test('a refreshed token and a changed account keep the unread count; another user starts anew', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url === '/api/rooms/mine'
+        ? Response.json([{ unread: 5 }])
+        : new Response(null, { status: 404 }),
+    ),
+  );
+  signIn('token', ada);
+  openAt('/');
+  const rooms = () =>
+    within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', { name: /^Rooms/ });
+  await screen.findAllByRole('link', { name: 'Rooms, 5 unread' });
+
+  act(() => signIn('new token', ada));
+  expect(rooms()).toHaveAccessibleName('Rooms, 5 unread');
+  act(() => setUser({ ...ada, country: 'DE' }));
+  expect(rooms()).toHaveAccessibleName('Rooms, 5 unread');
+
+  act(() =>
+    signIn('token', { ...ada, id: '0195f3a0-0000-7000-8000-000000000002', username: 'bo' }),
+  );
+  expect(rooms()).toHaveAccessibleName('Rooms');
 });
