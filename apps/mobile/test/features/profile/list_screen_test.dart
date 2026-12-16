@@ -57,6 +57,36 @@ void main() {
     },
   );
 
+  testWidgets(
+    "someone else's list has a ⋯ with Share list and Report list (M-LISTS-04.list-menu-report)",
+    (tester) async {
+      await openList(tester, {
+        listOne: [ok(winters())],
+      }, viewer: 'deniz');
+
+      await tester.tap(byId('M-LISTS-04.more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share list'), findsOneWidget);
+      expect(find.text('Report list'), findsOneWidget);
+      // The design gives a list no Block entry.
+      expect(byId('M-LISTS-04.more.block'), findsNothing);
+
+      await tester.tap(byId('M-LISTS-04.more.report'));
+      await tester.pumpAndSettle();
+      expect(byId('M-SAFETY-02'), findsOneWidget);
+      expect(find.text('Winters by @ada'), findsOneWidget);
+    },
+  );
+
+  testWidgets('no ⋯ on my own list', (tester) async {
+    await openList(tester, {
+      listOne: [ok(winters())],
+    });
+
+    expect(byId('M-LISTS-04.edit'), findsOneWidget);
+    expect(byId('M-LISTS-04.more'), findsNothing);
+  });
+
   testWidgets('a hidden or removed list is not found', (tester) async {
     await openList(tester, {});
 

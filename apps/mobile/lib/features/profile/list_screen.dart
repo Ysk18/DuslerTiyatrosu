@@ -11,10 +11,13 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 import '../system/not_found_screen.dart';
 import 'cinema_screen.dart';
 import 'owner_sheets.dart';
 import 'profile_parts.dart';
+import 'share_link.dart';
 
 enum _Status { loading, hidden, failed, ready }
 
@@ -43,6 +46,9 @@ class _ListScreenState extends State<ListScreen> {
   var _hasMore = false;
   var _loadingMore = false;
   var _own = false;
+
+  /// Who is looking; `null` when unknown, and then no ⋯ is offered (never on my own list).
+  String? _viewerName;
   var _busy = false;
   String? _error;
 
@@ -67,6 +73,7 @@ class _ListScreenState extends State<ListScreen> {
         _films = [...list.films];
         _page = 1;
         _hasMore = list.hasMore;
+        _viewerName = viewer;
         _own =
             viewer != null &&
             viewer.toLowerCase() == list.username.toLowerCase();
@@ -217,7 +224,13 @@ class _ListScreenState extends State<ListScreen> {
     return TestId(
       _id,
       child: Scaffold(
-        appBar: AppBar(title: const Text('List')),
+        appBar: AppBar(
+          title: const Text('List'),
+          actions: [
+            if (list != null && _viewerName != null && !_own)
+              _menu(context, list),
+          ],
+        ),
         body: switch (_status) {
           _Status.ready when list != null => _content(context, list),
           _Status.failed => FailedLoad(
@@ -230,6 +243,28 @@ class _ListScreenState extends State<ListScreen> {
           _ => const LoadingLine(),
         },
       ),
+    );
+  }
+
+  /// The ⋯ of someone else's list (M-LISTS-04.list-menu-report, FR-02.8): Share list and
+  /// Report list. Lists get no Block entry in the design; their author is blocked from the
+  /// cinema.
+  Widget _menu(BuildContext context, ListDto list) {
+    const menuId = '$_id.more';
+    return SafetyMenuButton(
+      id: menuId,
+      target: ReportTarget.list(
+        id: list.id,
+        subtitle: '${list.title} by @${list.username}',
+      ),
+      items: [
+        shareItem(
+          context,
+          menuId: menuId,
+          label: 'Share list',
+          link: webLink(Routes.list(list.id)),
+        ),
+      ],
     );
   }
 
