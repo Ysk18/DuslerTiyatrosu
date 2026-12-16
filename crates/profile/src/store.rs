@@ -923,3 +923,18 @@ pub async fn platform_counts(db: &PgPool) -> Result<(i64, i64), sqlx::Error> {
     .fetch_one(db)
     .await
 }
+
+/// The lobby's counts line (BG-PROF-01): `(different films in the diary, reviews not removed,
+/// lists not removed)` of `user`, in one statement.
+pub async fn lobby_counts(db: &PgPool, user: UserId) -> Result<(i64, i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT (SELECT count(DISTINCT film_id) FROM profile.diary_entries WHERE user_id = $1),
+                (SELECT count(*) FROM profile.reviews r
+                 JOIN profile.diary_entries e ON e.id = r.entry_id
+                 WHERE e.user_id = $1 AND r.removed_at IS NULL),
+                (SELECT count(*) FROM profile.lists WHERE user_id = $1 AND removed_at IS NULL)",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
+}

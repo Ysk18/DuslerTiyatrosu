@@ -1110,6 +1110,13 @@ impl ProfileService {
             .is_verified(&[owner])
             .await?
             .contains(&owner);
+        let sections = self.lobby_sections(viewer, owner).await?;
+        let (film_count, review_count, list_count) = store::lobby_counts(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?;
+        // A hidden section's count is never shown, not even as 0 (BG-PROF-01).
+        let count =
+            |visible: bool, count: i64| visible.then(|| u32::try_from(count).unwrap_or(u32::MAX));
         Ok(Lobby {
             user: owner,
             username,
@@ -1118,13 +1125,45 @@ impl ProfileService {
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
             verified,
-            // Contract placeholder (BG-PROF-01, BG-PROF-02): the type, sections and counts come
-            // with the logic.
+            // Contract placeholder (BG-PROF-02): the type comes with the logic.
             account_type: None,
-            sections: LobbySections::default(),
-            film_count: None,
-            review_count: None,
-            list_count: None,
+            sections,
+            film_count: count(sections.diary, film_count),
+            review_count: count(sections.reviews, review_count),
+            list_count: count(sections.lists, list_count),
+        })
+    }
+
+    /// Which sections of `owner`'s cinema `viewer` may open (BG-PROF-01): one
+    /// `visible_owners` call per section, the same rule as each section's own route. The owner
+    /// gets every section; staff get what any visitor gets (FR-02.4).
+    async fn lobby_sections(
+        &self,
+        viewer: Option<&Actor>,
+        owner: UserId,
+    ) -> Result<LobbySections, AppError> {
+        let policy = self.identity.policy();
+        let mut visible = [false; 5];
+        let scopes = [
+            Scope::Diary,
+            Scope::Reviews,
+            Scope::Lists,
+            Scope::Watchlist,
+            Scope::Stats,
+        ];
+        for (flag, scope) in visible.iter_mut().zip(scopes) {
+            *flag = policy
+                .visible_owners(viewer, &[owner], scope)
+                .await?
+                .contains(&owner);
+        }
+        let [diary, reviews, lists, watchlist, stats] = visible;
+        Ok(LobbySections {
+            diary,
+            reviews,
+            lists,
+            watchlist,
+            stats,
         })
     }
 
