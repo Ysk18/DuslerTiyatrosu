@@ -203,3 +203,42 @@ async fn members_see_the_member_list_with_roles(db: PgPool) {
     );
     assert_not_found(h.chat.member_list(&user(&db).await, room).await);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_come_with_their_join_dates_longest_standing_first(db: PgPool) {
+    let h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+    for (member, joined) in [
+        (&second, "2026-09-02T18:00:00Z"),
+        (&owner, "2026-09-05T18:00:00Z"),
+        (&first, "2026-10-01T18:00:00Z"),
+    ] {
+        sqlx::query(
+            "UPDATE chat.members SET joined_at = $3::timestamptz
+              WHERE room_id = $1 AND user_id = $2",
+        )
+        .bind(room.0)
+        .bind(member.id.0)
+        .bind(joined)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let members = h.chat.member_list(&first, room).await.unwrap();
+
+    let dates: Vec<_> = members
+        .iter()
+        .map(|member| (member.user, &member.joined_at[..19]))
+        .collect();
+    assert_eq!(
+        dates,
+        [
+            (second.id, "2026-09-02T18:00:00"),
+            (owner.id, "2026-09-05T18:00:00"),
+            (first.id, "2026-10-01T18:00:00"),
+        ]
+    );
+    assert!(members.iter().all(|member| member.joined_at.ends_with('Z')));
+}
