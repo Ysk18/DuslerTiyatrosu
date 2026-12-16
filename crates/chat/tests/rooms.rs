@@ -5,7 +5,7 @@ mod common;
 
 use chat::{NewRoom, RoomKind, RoomRole, RoomSource, testing};
 use common::*;
-use kernel::{Actor, RoomId, UserId};
+use kernel::{Actor, DomainEvent, RoomId, UserId};
 use moderation::ContentSource;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -614,6 +614,62 @@ async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
 }
 
 // The database refuses what the rules refuse (FR-11.1, FR-11.8)
+
+// The new owner (BG-CHAT-13, FR-11.7)
+
+/// The new owners announced so far.
+fn new_owners(h: &mut Harness) -> Vec<(RoomId, UserId)> {
+    let events = h.published().into_iter();
+    events
+        .filter_map(|event| match event {
+            DomainEvent::RoomOwnerChanged { room, owner } => Some((room, owner)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_owner_leaving_announces_the_new_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+    let mut phone = h.connect(&second);
+    h.hub.join_room(second.id, room);
+
+    h.chat.leave_room(&owner, room).await.unwrap();
+
+    let received = frames(&mut phone);
+    assert_eq!(kinds(&received), ["chat.member_left"]);
+    assert_eq!(received[0].data["user"], serde_json::json!(owner.id));
+    assert_eq!(received[0].data["owner"], serde_json::json!(first.id));
+    assert_eq!(new_owners(&mut h), [(room, first.id)]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_leaving_announces_no_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&member]).await;
+    let mut phone = h.connect(&owner);
+    h.hub.join_room(owner.id, room);
+
+    h.chat.leave_room(&member, room).await.unwrap();
+
+    let received = frames(&mut phone);
+    assert_eq!(received[0].data["owner"], serde_json::Value::Null);
+    assert_eq!(new_owners(&mut h), []);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_last_member_leaving_announces_no_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    h.chat.leave_room(&owner, room).await.unwrap();
+
+    assert_eq!(new_owners(&mut h), []);
+}
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_database_refuses_names_and_messages_of_the_wrong_length(db: PgPool) {

@@ -224,6 +224,26 @@ async fn a_room_moderator_takes_over_from_a_deleted_owner(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_owners_room_announces_its_new_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, first) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first]).await;
+    let mut phone = h.connect(&first);
+    h.hub.join_room(first.id, room);
+
+    delete_account(&db, &h, &owner).await;
+
+    let received = frames(&mut phone);
+    assert_eq!(received[0].data["owner"], serde_json::json!(first.id));
+    let handed_over = DomainEvent::RoomOwnerChanged {
+        room,
+        owner: first.id,
+    };
+    let events = h.published();
+    assert!(events.contains(&handed_over), "{events:?}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn deleting_the_last_member_closes_the_room(db: PgPool) {
     let mut h = harness(&db);
     let owner = user(&db).await;
