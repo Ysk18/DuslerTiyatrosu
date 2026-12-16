@@ -87,6 +87,8 @@ export const winterSleep: Schemas['ScreeningFilm'] = {
   release_year: 2014,
   runtime_minutes: 196,
   poster_path: '/winter.jpg',
+  directors: [],
+  platforms: [],
 };
 
 export const fallenLeaves: Schemas['ScreeningFilm'] = {
@@ -96,6 +98,8 @@ export const fallenLeaves: Schemas['ScreeningFilm'] = {
   release_year: 2023,
   runtime_minutes: 81,
   poster_path: '/leaves.jpg',
+  directors: [],
+  platforms: [],
 };
 
 export const perfectDays: Schemas['ScreeningFilm'] = {
@@ -105,6 +109,8 @@ export const perfectDays: Schemas['ScreeningFilm'] = {
   release_year: 2023,
   runtime_minutes: null,
   poster_path: null,
+  directors: [],
+  platforms: [],
 };
 
 /** Ada's Movie Night in Slow Cinema Club while voting is open; Ada and Deniz take part. */
@@ -124,6 +130,7 @@ export const votingNight: Schemas['MovieNight'] = {
   participant_count: 3,
   participants: [ada, deniz],
   finished_voters: 1,
+  finished_voter_ids: [deniz.id],
   me: { participant: true, can_manage: true, can_pick: false, can_report: false },
   candidates: [
     {
@@ -168,13 +175,21 @@ export const fallenLeavesPage: Schemas['FilmPageDto'] = {
     poster_path: '/leaves.jpg',
     genres: ['Drama'],
     directors: [],
+    release_date: '2023-09-15',
+    turkish_date: false,
+    upcoming: false,
   },
   details: {
     overview: 'Two lonely people meet in Helsinki.',
     backdrop_path: null,
     cast: [],
     platforms: [
-      { key: 'netflix', name: 'Netflix', search_url: 'https://www.netflix.com/search?q=Fallen' },
+      {
+        key: 'netflix',
+        name: 'Netflix',
+        kinds: ['stream'],
+        search_url: 'https://www.netflix.com/search?q=Fallen',
+      },
     ],
   },
 };
@@ -202,6 +217,7 @@ export const festivalEvent: Schemas['FilmEvent'] = {
 export const filmSearch: Schemas['FilmCardsDto'] = {
   page: 1,
   has_more: false,
+  total: 1,
   films: [
     {
       id: perfectDays.id,
@@ -210,6 +226,7 @@ export const filmSearch: Schemas['FilmCardsDto'] = {
       release_year: 2023,
       poster_path: null,
       genres: ['Drama'],
+      directors: [],
     },
   ],
 };

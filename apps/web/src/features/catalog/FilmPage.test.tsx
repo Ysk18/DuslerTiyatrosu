@@ -16,6 +16,9 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
     poster_path: '/k3waqVXSnvCZWfJYNtdamTgTtTA.jpg',
     genres: ['Drama', 'Romance'],
     directors: [{ id: 1599133, name: 'Celine Song' }],
+    release_date: '2023-06-02',
+    turkish_date: false,
+    upcoming: false,
   },
   details: {
     overview: 'Two childhood friends are separated when one family emigrates.',
@@ -28,11 +31,13 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
       {
         key: 'prime_video',
         name: 'Prime Video',
+        kinds: ['stream'],
         search_url: 'https://www.primevideo.com/search?phrase=Past%20Lives',
       },
       {
         key: 'netflix',
         name: 'Netflix',
+        kinds: ['stream'],
         search_url: 'https://www.netflix.com/search?q=Past%20Lives',
       },
     ],

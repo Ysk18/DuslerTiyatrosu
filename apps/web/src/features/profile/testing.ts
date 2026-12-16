@@ -72,6 +72,8 @@ export function card(id: number, title: string, year: number | null = 2020) {
     title,
     release_year: year,
     poster_path: `/${id}.jpg`,
+    directors: [],
+    turkish_date: false,
   } satisfies Schemas['ProfileFilmCard'];
 }
 

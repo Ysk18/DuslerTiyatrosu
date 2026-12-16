@@ -273,6 +273,8 @@ export function FavoritesDialog({
                         title: film.title,
                         release_year: film.release_year,
                         poster_path: film.poster_path,
+                        directors: film.directors,
+                        turkish_date: false,
                       },
                     ],
               )

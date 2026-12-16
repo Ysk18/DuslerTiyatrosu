@@ -52,7 +52,12 @@ function renderButton(relation: Schemas['Relation']) {
   return renderWithRouter(relation).changed;
 }
 
-const conversation: Schemas['Membership'] = { room: 'r-1', kind: 'direct', role: 'member' };
+const conversation: Schemas['OpenedConversationView'] = {
+  room: 'r-1',
+  kind: 'direct',
+  role: 'member',
+  created: true,
+};
 
 beforeEach(() => signIn('token'));
 afterEach(() => signOutLocally());
@@ -130,7 +135,7 @@ test('declining asks first and tells the user the sender is not told', async () 
 });
 
 test('a matched user shows Message, not a request button, and it opens the conversation', async () => {
-  const server = fakeApi({ 'POST /api/conversations': json(conversation, 201) });
+  const server = fakeApi({ 'POST /api/conversations': json(conversation) });
   const { router } = renderWithRouter('matched');
 
   expect(screen.queryByRole('button', { name: /match request/ })).not.toBeInTheDocument();

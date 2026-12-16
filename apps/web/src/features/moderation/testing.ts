@@ -82,7 +82,7 @@ export function item(id: string, overrides: Partial<Schemas['QueueItem']> = {}) 
 }
 
 export function page(items: Schemas['QueueItem'][], next: string | null = null) {
-  return { items, next } satisfies Schemas['QueuePage'];
+  return { items, next, total: items.length } satisfies Schemas['QueuePage'];
 }
 
 /** The detail of `queueItem`: one report by bob, and the filter's flags and spoiler marks if any. */

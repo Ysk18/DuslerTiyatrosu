@@ -82,6 +82,7 @@ export const filmClub: Schemas['MyRoomView'] = {
   role: 'owner',
   members: 4,
   unread: 3,
+  muted: false,
 };
 
 export const kadikoy: Schemas['MyRoomView'] = {
@@ -91,6 +92,7 @@ export const kadikoy: Schemas['MyRoomView'] = {
   role: 'member',
   members: 80,
   unread: 0,
+  muted: false,
 };
 
 export const withDeniz: Schemas['MyRoomView'] = {
@@ -101,6 +103,7 @@ export const withDeniz: Schemas['MyRoomView'] = {
   role: 'member',
   members: 2,
   unread: 1,
+  muted: false,
 };
 
 export const clubDetails: Schemas['RoomDetails'] = {
@@ -110,4 +113,5 @@ export const clubDetails: Schemas['RoomDetails'] = {
   description: 'Long takes, Fridays at nine',
   role: 'owner',
   members: 4,
+  muted: false,
 };

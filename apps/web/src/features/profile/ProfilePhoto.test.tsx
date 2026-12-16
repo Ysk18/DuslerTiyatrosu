@@ -27,6 +27,7 @@ const withPhoto: Lobby = {
   favorites: [],
   photo_version: 'v1',
   verified: false,
+  sections: { diary: true, reviews: true, lists: true, watchlist: true, stats: true },
 };
 const withoutPhoto: Lobby = {
   id: '0190e6c0-0000-7000-8000-0000000000d1',
@@ -34,6 +35,7 @@ const withoutPhoto: Lobby = {
   favorites: [],
   photo_version: null,
   verified: false,
+  sections: { diary: true, reviews: true, lists: true, watchlist: true, stats: true },
 };
 
 beforeEach(() => {
