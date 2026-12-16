@@ -81,17 +81,19 @@ fn forward_events(state: &AppState) {
     });
 }
 
-/// Hands one event to the recommender and to screenings. Public for `tests/event_logs.rs`.
+/// Hands one event to the recommender and to screenings. A failure logs the error only, never
+/// the event: it names users and what they did, such as the film a user rated (SR-40, #293).
+/// Public for `tests/event_logs.rs`.
 pub async fn forward(
     recommender: &recommender::RecommenderService,
     screenings: &screenings::ScreeningsService,
     event: &DomainEvent,
 ) {
     if let Err(error) = recommender.handle_event(event).await {
-        tracing::error!(%error, ?event, "recommender could not handle an event");
+        tracing::error!(%error, "recommender could not handle an event");
     }
     if let Err(error) = screenings.handle_event(event).await {
-        tracing::error!(%error, ?event, "screenings could not handle an event");
+        tracing::error!(%error, "screenings could not handle an event");
     }
 }
 
