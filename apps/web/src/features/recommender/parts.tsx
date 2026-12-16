@@ -1,4 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
+import { Link } from 'react-router';
 import { posterUrl } from './posters.ts';
 
 /** A user's name with the blue tick when verified (`C-USER-CHIP`, FR-03.4). */
@@ -44,8 +45,22 @@ export function MatchBadge({ percent }: { percent: number }) {
   );
 }
 
-/** A film poster tile with its title as the image's text. */
+/**
+ * A film poster tile with its title as the image's text, linking to the film page (W-FILM-01,
+ * UI-030). Never put it inside another link.
+ */
 export function Poster({ film, width = 'w-16' }: { film: Schemas['FilmCard']; width?: string }) {
+  return (
+    <Link
+      to={`/film/${film.id}`}
+      className="block rounded hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      <PosterImage film={film} width={width} />
+    </Link>
+  );
+}
+
+function PosterImage({ film, width }: { film: Schemas['FilmCard']; width: string }) {
   const url = posterUrl(film.poster_path);
   const label = film.release_year ? `${film.title} (${film.release_year})` : film.title;
   return url ? (
