@@ -462,3 +462,42 @@ async fn private_reviews_are_missing_for_visitors(db: PgPool) {
         }
     }
 }
+
+/// BG-PROF-17: always ten half-star buckets, 0.5 stars first, summing to the rating count.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn distribution_has_ten_buckets_and_sums_to_the_count(db: PgPool) {
+    let service = setup(&db).await;
+    let empty = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!(empty.rating_distribution, [0; 10]);
+
+    for stars in [0.5, 4.5, 4.5, 5.0] {
+        let user = new_user(&db).await;
+        service.rate(user, DUNE, stars).await.unwrap();
+    }
+    let other = new_user(&db).await;
+    service.rate(other, ARRIVAL, 3.0).await.unwrap();
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    assert_eq!(page.rating_distribution, [1, 0, 0, 0, 0, 0, 0, 0, 2, 1]);
+    assert_eq!(
+        page.rating_distribution.iter().sum::<i64>(),
+        page.rating_count
+    );
+}
+
+/// BG-PROF-17: the same population as the average, so a suspended rater is left out.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_raters_rating_is_not_in_the_distribution(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    service.rate(ada, DUNE, 5.0).await.unwrap();
+    service.rate(bob, DUNE, 2.0).await.unwrap();
+    suspend(&db, ada).await;
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    assert_eq!(page.rating_distribution, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(page.rating_count, 1);
+}
