@@ -126,6 +126,7 @@ export function AddToListDialog({
   }
 
   return (
+    // `closable`: F10's close button in the top-right corner (C-DIALOG's own round button).
     <Dialog title="Add to list" testId={ID} onClose={onClose} closable>
       <div
         data-testid={`${ID}.film`}
@@ -137,7 +138,7 @@ export function AddToListDialog({
           compact
           className="w-9 shrink-0 rounded-[3px]"
         />
-        <p className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">
+        <p className="min-w-0 text-sm leading-[normal] font-semibold [overflow-wrap:anywhere]">
           {film.title}
           {film.release_year != null && (
             <span className="font-normal text-tertiary"> {film.release_year}</span>
@@ -160,7 +161,7 @@ export function AddToListDialog({
               return (
                 <label
                   key={list.id}
-                  className="flex min-h-[52px] cursor-pointer items-center gap-3 border-b border-outline-subtle px-1"
+                  className="flex min-h-[53px] cursor-pointer items-center gap-3 border-b border-outline-subtle px-1"
                 >
                   <input
                     type="checkbox"
@@ -178,8 +179,13 @@ export function AddToListDialog({
                   >
                     {on && <Icon name="check" className="size-[18px] text-accent-on-fill" />}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[15px]">{list.title}</span>
-                  <span id={countId} className="font-mono text-[11px] font-medium text-tertiary">
+                  <span className="min-w-0 flex-1 truncate text-[15px] leading-[normal]">
+                    {list.title}
+                  </span>
+                  <span
+                    id={countId}
+                    className="font-mono text-[11px] leading-[normal] font-medium text-tertiary"
+                  >
                     <span aria-hidden="true">{count(list)}</span>
                     <span className="sr-only">{filmsText(count(list))}</span>
                   </span>
@@ -210,7 +216,7 @@ export function AddToListDialog({
                 data-testid={`${ID}.new-list`}
                 onClick={() => setNaming(true)}
                 disabled={busy}
-                className="flex min-h-[52px] items-center gap-3 rounded-m px-1 text-[15px] font-semibold text-accent-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+                className="flex min-h-[52px] items-center gap-3 rounded-m px-1 text-base font-semibold text-accent-text hover:bg-surface-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
               >
                 <Icon name="add" />
                 New list
