@@ -1057,3 +1057,127 @@ async fn live_night_view_always_has_ends_at(db: PgPool) {
         assert_eq!(seen.ends_at, Some(ends_at), "{state:?}");
     }
 }
+
+// BG-SCR-07: directors and platforms on the film cards (UI-021; M-NIGHT-04, W-NIGHT-04,
+// W-NIGHT-05). The platforms need catalog's real `platform_links` (BG-CAT-13): red until it lands.
+
+/// MATRIX gets its details: the Wachowskis as directors (in credit order), and Netflix to stream
+/// in Turkey and Prime Video to rent in Germany.
+async fn describe_matrix(db: &PgPool) {
+    for sql in [
+        "INSERT INTO catalog.film_details (film_id, runtime_minutes) VALUES (603, 136)",
+        "INSERT INTO catalog.people (id, name) VALUES (9339, 'Lilly Wachowski'),
+                                                      (9340, 'Lana Wachowski')",
+        "INSERT INTO catalog.credits (id, film_id, person_id, kind, department, job, position)
+         VALUES ('c-lana', 603, 9340, 'crew', 'Directing', 'Director', 0),
+                ('c-lilly', 603, 9339, 'crew', 'Directing', 'Director', 1)",
+        "INSERT INTO catalog.providers (id, name, logo_path, display_priority)
+         VALUES (8, 'Netflix', '/netflix.png', 1), (9, 'Amazon Prime Video', '/prime.png', 2)",
+        "INSERT INTO catalog.film_providers (film_id, country, kind, provider_id)
+         VALUES (603, 'TR', 'stream', 8), (603, 'DE', 'rent', 9)",
+    ] {
+        sqlx::query(sql).execute(db).await.unwrap();
+    }
+}
+
+/// The cards of the night's candidates, as `who` sees them.
+async fn cards(r: &Room, who: &Actor, night: MovieNightId) -> Vec<screenings::ScreeningFilm> {
+    r.seen_by(who, night)
+        .await
+        .candidates
+        .into_iter()
+        .map(|candidate| candidate.film)
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn candidates_carry_directors_and_platforms(db: PgPool) {
+    let r = Room::new(db).await;
+    describe_matrix(&r.world.db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    let film = cards(&r, &r.ada, night.id).await.remove(0);
+
+    let directors: Vec<(i64, &str)> = film
+        .directors
+        .iter()
+        .map(|person| (person.id.0, person.name.as_str()))
+        .collect();
+    assert_eq!(
+        directors,
+        vec![(9340, "Lana Wachowski"), (9339, "Lilly Wachowski")]
+    );
+    // Ada's country is the default, TR.
+    assert_eq!(
+        film.platforms,
+        vec![screenings::ScreeningPlatform {
+            key: "netflix".into(),
+            name: "Netflix".into(),
+            search_url: catalog::Platform::Netflix.search_url("The Matrix"),
+            kinds: vec![catalog::WatchKind::Stream],
+            logo_path: Some("/netflix.png".into()),
+        }]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_without_details_has_empty_lists(db: PgPool) {
+    let r = Room::new(db).await;
+    describe_matrix(&r.world.db).await;
+    let night = r.night().await;
+    let screenings = &r.world.screenings;
+    screenings
+        .add_candidate(&r.bob, night.id, INCEPTION)
+        .await
+        .unwrap();
+    screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+
+    let films = cards(&r, &r.ada, night.id).await;
+
+    let inception = films.iter().find(|film| film.id == INCEPTION).unwrap();
+    assert!(inception.directors.is_empty() && inception.platforms.is_empty());
+    let matrix = films.iter().find(|film| film.id == MATRIX).unwrap();
+    assert!(
+        !matrix.directors.is_empty() && !matrix.platforms.is_empty(),
+        "positive control: {matrix:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn platforms_follow_the_viewers_country(db: PgPool) {
+    let r = Room::new(db).await;
+    describe_matrix(&r.world.db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .add_candidate(&r.bob, night.id, MATRIX)
+        .await
+        .unwrap();
+    r.world.identity.change_country(&r.cem, "DE").await.unwrap();
+
+    let keys = |films: Vec<screenings::ScreeningFilm>| -> Vec<(String, Vec<catalog::WatchKind>)> {
+        films[0]
+            .platforms
+            .iter()
+            .map(|platform| (platform.key.clone(), platform.kinds.clone()))
+            .collect()
+    };
+    assert_eq!(
+        keys(cards(&r, &r.ada, night.id).await),
+        vec![("netflix".to_owned(), vec![catalog::WatchKind::Stream])],
+        "TR"
+    );
+    assert_eq!(
+        keys(cards(&r, &r.cem, night.id).await),
+        vec![("prime_video".to_owned(), vec![catalog::WatchKind::Rent])],
+        "DE"
+    );
+}
