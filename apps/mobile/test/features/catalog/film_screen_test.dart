@@ -97,6 +97,8 @@ Future<FakeAdapter> pumpFilm(
         'has_more': false,
       }),
       '/api/profiles/me/films/666277' => json(200, {
+        'viewings': 0,
+        'lists': <Object?>[],
         'on_watchlist': false,
         'rating': null,
         'logged': false,

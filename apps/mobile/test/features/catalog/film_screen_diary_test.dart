@@ -310,7 +310,12 @@ void main() {
     await _pump(
       tester,
       _api(
-        state: (request) => {'on_watchlist': false, 'logged': false},
+        state: (request) => {
+          'viewings': 0,
+          'lists': <Object?>[],
+          'on_watchlist': false,
+          'logged': false,
+        },
         reviews: (request) => reviewsPage([]),
         upcoming: {
           'release_date': '2027-01-30',
