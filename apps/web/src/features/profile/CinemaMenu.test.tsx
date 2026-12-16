@@ -176,4 +176,27 @@ describe('W-PROFILE-01.profile-menu', () => {
 
     expect(within(page).queryByRole('button', { name: 'More options' })).not.toBeInTheDocument();
   });
+
+  // UI-018: with a long name or bio the ⋯ must not wrap to the left edge, where its menu
+  // (anchored to the button's right) opened off-screen. Frames G1, G2, G4 and G5 keep the
+  // actions top right, so the header is two columns: the cinema's identity and the actions.
+  test('the ⋯ stays in the top-right slot of the header, also with a long name and bio', async () => {
+    const { page, more } = await visitAsEce({
+      [LOBBY]: {
+        ...lobby,
+        display_name: 'Deniz Aydın-Karaosmanoğlu Film Society of Ankara',
+        bio: 'We screen one forgotten film every Thursday in a basement in Kızılay, then argue about it until the last bus.',
+      },
+    });
+    const header = within(page).getByTestId('W-PROFILE-01.header');
+    const actions = within(header).getByTestId('W-PROFILE-01.actions');
+
+    expect(actions).toContainElement(more);
+    expect(header.lastElementChild).toBe(actions);
+    expect(header).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_auto]');
+    expect(header).not.toHaveClass('flex-wrap');
+    expect(actions).toHaveClass('justify-self-end');
+    // On a phone the photo sits above the name, so the name keeps the width beside the ⋯.
+    expect(header.firstElementChild).toHaveClass('flex-col', 'sm:flex-row');
+  });
 });
