@@ -457,6 +457,34 @@ Option<identity::AccountType>`.
 
 ---
 
+## BG-SOC-10 · A sent request leaves "Sent" once the pair has matched or the other person asked back
+
+Trace: UI-156 · frames W-TWINS-04, M-TWINS-04 · commit type `fix` (the Requests tab shows one person
+under both Received and Sent, and "Request sent" stays after the pair has matched).
+
+1. **Owner:** @Ysk18.
+2. **Decision:** `store::sent_requests` leaves out a request from `requester` to `target` when
+   (a) the pair is in `recommender.matches`, or (b) `target` has a pending request to `requester`
+   (`declined_at IS NULL AND withdrawn_at IS NULL`). Nothing else changes: a declined request with
+   neither condition still shows as sent for `DECLINED_REQUEST_RETRY_DAYS` (SEC-REC-03, the sender
+   never learns it was declined).
+3. **Why it leaks nothing:** in case (a) the requester already sees the match; in case (b) the
+   requester already sees the other person's request under Received. Neither tells the requester
+   whether their own request was declined.
+4. **Contract:** no shape change.
+5. **SQL:** two `NOT EXISTS` clauses in the existing query, bound parameters only; the pair lookup
+   in `matches` uses `LEAST`/`GREATEST` because the table stores the smaller id first.
+6. **Access / data:** unchanged; no migration.
+7. **Tests** (`crates/recommender/tests/matches.rs`):
+   - `a_sent_request_leaves_sent_once_the_pair_matches`: ada → deniz, deniz declines, deniz → ada,
+     ada accepts; `match_requests(ada).sent` is empty.
+   - `a_sent_request_leaves_sent_while_the_other_person_asks_back`: ada → deniz, deniz declines,
+     deniz → ada; `match_requests(ada).sent` is empty and `received` holds deniz.
+   - The existing `a_declined_request_gives_no_match_and_cannot_be_sent_again` still passes (a
+     declined request with no reverse request stays under Sent).
+8. **Contract placeholder:** none.
+9. **Frontend use:** none; both clients already filter, this makes the API agree with them.
+
 ## Needs the coordinator
 
 - Resolved. User search (M-VERIFIED-05 `.search-results`): **out this round** (decision 1; design
@@ -483,7 +511,7 @@ Option<identity::AccountType>`.
    @eemreyazc review, decision 8).
 2. @Ysk18: BG-SOC-01 (1 h) → BG-SOC-02 (2 h; needs profile's BG-PROF-19 `display_names`) →
    BG-SOC-03 (1.5 h) → BG-SOC-04 (2 h) → BG-SOC-05 recommender side (0.5 h) → BG-SOC-06 (0.5 h,
-   with the design redraw). About **7.5 h**.
+   with the design redraw) → BG-SOC-10 (0.5 h). About **8 h**.
 3. @tahacali: BG-SOC-05 handler (1.5 h) → BG-SOC-09 (0.5 h, needs BG-SOC-01) → BG-SOC-07 parts and
    fallback texts first (2.5 h, no port needed), then the port, migration and snapshot (2.5 h) and
    the adapter once profile's `review_film`/`list_title` are real (chat's `RoomNames` and screenings'

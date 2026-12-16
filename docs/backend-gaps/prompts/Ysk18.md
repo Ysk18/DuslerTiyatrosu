@@ -25,7 +25,7 @@ contract that is already in place, not to design anything.
 ## 1. Branches
 
 - `feat/backend-gaps--verification`: BG-SOC-01, BG-SOC-06, BG-STAFF-01, BG-STAFF-02 (verification side).
-- `feat/backend-gaps--recommender`: BG-SOC-02, BG-SOC-03, BG-SOC-04, BG-SOC-05 (recommender side).
+- `feat/backend-gaps--recommender`: BG-SOC-02, BG-SOC-03, BG-SOC-04, BG-SOC-05 (recommender side), BG-SOC-10.
 
 Create each part branch from the current `feat/backend-gaps`:
 `git switch -c <part-branch> origin/feat/backend-gaps`. If `feat/backend-gaps` moves while you work
@@ -47,6 +47,7 @@ never rebase a pushed branch and never force-push.
 6. [BG-SOC-03](../social.md#bg-soc-03--you-both-rated-23-films-you-agree-on-most-of-them) (`docs/backend-gaps/social.md#bg-soc-03--you-both-rated-23-films-you-agree-on-most-of-them`).
 7. [BG-SOC-04](../social.md#bg-soc-04--match-percent-on-requests-and-matches) (`docs/backend-gaps/social.md#bg-soc-04--match-percent-on-requests-and-matches`).
 8. [BG-SOC-05](../social.md#bg-soc-05--answering-a-match-request-clears-its-notice) (`docs/backend-gaps/social.md#bg-soc-05--answering-a-match-request-clears-its-notice`): the recommender side: publish `MatchRequestDeclined` (`fix(recommender)`); notification handles it.
+9. [BG-SOC-10](../social.md#bg-soc-10--a-sent-request-leaves-sent-once-the-pair-has-matched-or-the-other-person-asked-back) (`docs/backend-gaps/social.md#bg-soc-10--a-sent-request-leaves-sent-once-the-pair-has-matched-or-the-other-person-asked-back`): `fix(recommender)`; no contract change, the query in `store::sent_requests` only.
 
 **Who waits for you:** recommender's BG-SOC-02 and notification's BG-SOC-09 wait for BG-SOC-01;
 notification's BG-SOC-05 handler pairs with your publish (whichever PR lands second adds

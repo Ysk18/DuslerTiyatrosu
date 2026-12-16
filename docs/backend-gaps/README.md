@@ -178,18 +178,19 @@ Identity 15.5 h, catalog 20.5 h.
 | BG-STAFF-02 (profile) | `ProfileCardLookup`                                  | –                              | 1.5  |
 | BG-STAFF-05 (profile) | `ReviewSource::context`                              | –                              | 1.5  |
 
-### @Ysk18 — recommender and verified accounts (10 h)
+### @Ysk18 — recommender and verified accounts (10.5 h)
 
-| Item                       | Title                                                          | Findings               | h   |
-| -------------------------- | -------------------------------------------------------------- | ---------------------- | --- |
-| BG-SOC-01                  | Another user's account type (`account_types`)                  | UI-158, UI-100         | 1   |
-| BG-SOC-02                  | Display name and account type on twin, request and match cards | UI-093, UI-158, UI-100 | 2   |
-| BG-SOC-03                  | "You both rated 23 films; you agree on most"                   | UI-093                 | 1.5 |
-| BG-SOC-04                  | Match percent on requests and matches                          | UI-093                 | 2   |
-| BG-SOC-05 (recommender)    | Publish `MatchRequestDeclined`                                 | UI-157                 | 0.5 |
-| BG-SOC-06                  | One description limit (20–500)                                 | UI-151                 | 0.5 |
-| BG-STAFF-01                | Pending-application total                                      | –                      | 1   |
-| BG-STAFF-02 (verification) | Applicant's display name and photo                             | –                      | 1.5 |
+| Item                       | Title                                                           | Findings               | h   |
+| -------------------------- | --------------------------------------------------------------- | ---------------------- | --- |
+| BG-SOC-01                  | Another user's account type (`account_types`)                   | UI-158, UI-100         | 1   |
+| BG-SOC-02                  | Display name and account type on twin, request and match cards  | UI-093, UI-158, UI-100 | 2   |
+| BG-SOC-03                  | "You both rated 23 films; you agree on most"                    | UI-093                 | 1.5 |
+| BG-SOC-04                  | Match percent on requests and matches                           | UI-093                 | 2   |
+| BG-SOC-05 (recommender)    | Publish `MatchRequestDeclined`                                  | UI-157                 | 0.5 |
+| BG-SOC-06                  | One description limit (20–500)                                  | UI-151                 | 0.5 |
+| BG-SOC-10                  | A sent request leaves "Sent" after a match or a reverse request | UI-156                 | 0.5 |
+| BG-STAFF-01                | Pending-application total                                       | –                      | 1   |
+| BG-STAFF-02 (verification) | Applicant's display name and photo                              | –                      | 1.5 |
 
 ### @tahacali — chat and notification (37.5 h)
 
@@ -247,7 +248,7 @@ Screenings 14.5 h, moderation 10 h.
 | BG-CHAT-17 | `chat::RoomNames` for notification subjects                          | UI-103, UI-099 | 0.5 |
 | BG-SCR-08  | `screenings::ScreeningSubjects` for notification subjects            | UI-103, UI-099 | 0.5 |
 
-**Totals:** @akifdundar 36 h · @cigdemahmet27 23 h · @Ysk18 10 h · @tahacali 37.5 h ·
+**Totals:** @akifdundar 36 h · @cigdemahmet27 23 h · @Ysk18 10.5 h · @tahacali 37.5 h ·
 @itu-itis23-ciftcia22 24.5 h · contract stage 12.5 h · about 143.5 h in all.
 
 ## The contract stage
@@ -583,6 +584,7 @@ Each row of the gap list (`backend-gaps-source.md`, kept with the frontend rebui
 | Social     | Another user's account type                | BG-SOC-01 (shown by BG-PROF-02, BG-SOC-02, BG-SOC-09) |
 | Social     | User search                                | out (decision 1)                                      |
 | Social     | Description limit                          | BG-SOC-06                                             |
+| Social     | Stale "Request sent" after a match         | BG-SOC-10                                             |
 | Social     | Key part of a notification and its subject | BG-SOC-07 (with BG-CHAT-17, BG-SCR-08, BG-PROF-19)    |
 | Social     | Posters on notifications                   | BG-SOC-08                                             |
 | Social     | Community rules page                       | out                                                   |
