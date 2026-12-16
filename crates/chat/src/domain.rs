@@ -523,8 +523,10 @@ mod tests {
     }
 
     #[test]
-    fn messages_have_1_to_2000_characters_and_keep_their_spacing() {
-        assert_eq!(message_text("  hi\n").unwrap(), "  hi\n");
+    fn messages_have_1_to_2000_characters_and_lose_trailing_space() {
+        assert_eq!(message_text("  hi\n").unwrap(), "  hi");
+        assert_eq!(message_text("a \n b \n\n").unwrap(), "a \n b");
+        assert!(message_text(&("ğ".repeat(2_000) + "   ")).is_ok());
         assert!(message_text("").is_err());
         assert!(message_text(" \n\t").is_err());
         assert!(message_text(&"ğ".repeat(2_000)).is_ok());
