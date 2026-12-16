@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push};
@@ -87,18 +87,33 @@ impl ChatService {
             store::room_details(&self.db, room.0, actor.id.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
+        let role = parse_role(&role)?;
+        let successor = match role {
+            RoomRole::Owner => self.next_owner(actor, room).await?,
+            RoomRole::Moderator | RoomRole::Member => None,
+        };
+        let people = self.people(Some(actor), successor).await?;
         Ok(RoomDetails {
             id: room,
             kind: parse_kind(&kind)?,
             name,
             description,
             members,
-            role: parse_role(&role)?,
-            // Contract placeholders (BG-CHAT-05, -06, -12): filled with the logic.
-            successor: None,
+            role,
+            successor: successor.and_then(|user| people.get(user)),
+            // Contract placeholders (BG-CHAT-06, -12): filled with the logic.
             other: None,
             muted: false,
         })
+    }
+
+    /// Who becomes the owner of `room` if `owner` leaves now (BG-CHAT-05): the rule of
+    /// [`leave_locked`], read without the room lock, so someone may join or leave before the
+    /// owner does; the leave itself decides.
+    async fn next_owner(&self, owner: &Actor, room: RoomId) -> Result<Option<UserId>, AppError> {
+        let mut others = members_with_roles(&self.db, room).await?;
+        others.retain(|(user, _)| *user != owner.id.0);
+        Ok(domain::next_owner(&others).map(UserId))
     }
 
     /// An open public room as Discover shows it, for any logged-in user, member or not
@@ -347,6 +362,18 @@ async fn ensure_room_slot(
     Ok(())
 }
 
+/// The members of `room` with their roles, longest-standing first: what `domain::next_owner` takes.
+async fn members_with_roles(
+    db: impl PgExecutor<'_>,
+    room: RoomId,
+) -> Result<Vec<(Uuid, RoomRole)>, AppError> {
+    store::members_with_roles(db, room.0)
+        .await?
+        .into_iter()
+        .map(|(user, role)| Ok((user, parse_role(&role)?)))
+        .collect()
+}
+
 /// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
 /// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
 /// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
@@ -363,11 +390,7 @@ pub(super) async fn leave_locked(
     if role != RoomRole::Owner {
         return Ok(false);
     }
-    let remaining = store::members_with_roles(&mut *conn, room.0)
-        .await?
-        .into_iter()
-        .map(|(user, role)| Ok((user, parse_role(&role)?)))
-        .collect::<Result<Vec<_>, AppError>>()?;
+    let remaining = members_with_roles(&mut *conn, room).await?;
     match domain::next_owner(&remaining) {
         Some(next) => {
             store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
