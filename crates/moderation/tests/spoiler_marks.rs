@@ -31,7 +31,7 @@ async fn user_items(world: &World, staff: &Actor) -> Vec<QueueItemDetail> {
             staff,
             QueueQuery {
                 kind: Some(ContentKind::User),
-                after: None,
+                ..QueueQuery::default()
             },
         )
         .await

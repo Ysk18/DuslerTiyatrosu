@@ -77,7 +77,7 @@ async fn user_items(h: &Harness, db: &PgPool) -> Vec<QueueItemDetail> {
             &moderator,
             QueueQuery {
                 kind: Some(ContentKind::User),
-                after: None,
+                ..QueueQuery::default()
             },
         )
         .await
@@ -286,6 +286,7 @@ async fn only_other_members_text_messages_can_be_marked(db: PgPool) {
             chat::NewMessage {
                 text: "tagged by the author".into(),
                 spoiler: Some(Spoiler { film: None }),
+                reply_to: None,
             },
         )
         .await
