@@ -210,11 +210,12 @@ impl VerificationService {
     pub async fn pending(&self, actor: &Actor, page: u32) -> Result<Vec<Application>, AppError> {
         actor.require(Role::Admin)?;
         let limit = i64::from(PENDING_PAGE_SIZE);
-        store::pending(&self.db, i64::from(page) * limit, limit)
+        let apps = store::pending(&self.db, i64::from(page) * limit, limit)
             .await?
             .into_iter()
             .map(Application::try_from)
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        self.with_cards(actor, apps).await
     }
 
     /// One application, whatever its status. Admins only; `404` for an unknown id.
@@ -224,17 +225,18 @@ impl VerificationService {
         id: ApplicationId,
     ) -> Result<Application, AppError> {
         actor.require(Role::Admin)?;
-        store::get(&self.db, id.0)
+        let app = store::get(&self.db, id.0)
             .await?
             .ok_or(AppError::NotFound)?
-            .try_into()
+            .try_into()?;
+        self.with_card(actor, app).await
     }
 
     /// Approves a pending application: the applicant becomes verified (FR-03.3).
     pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
         let app = self.decide(actor, id, "approved", None).await?;
         self.announce(&app, VerificationDecision::Approved, None);
-        Ok(app)
+        self.with_card(actor, app).await
     }
 
     /// Rejects a pending application: the applicant stays unverified and may apply again
@@ -251,7 +253,7 @@ impl VerificationService {
             .decide(actor, id, "rejected", reason.as_deref())
             .await?;
         self.announce(&app, VerificationDecision::Rejected, reason);
-        Ok(app)
+        self.with_card(actor, app).await
     }
 
     /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
@@ -331,6 +333,40 @@ impl VerificationService {
             .await?
             .into_iter()
             .collect())
+    }
+
+    /// Fills each application's `display_name` and `photo_version` with one `cards` call as
+    /// `actor` (an Admin; BG-STAFF-02). The lookup applies the profile's privacy for that Admin
+    /// (no staff bypass): a hidden or empty profile leaves both `None`, as does an unbound lookup.
+    async fn with_cards(
+        &self,
+        actor: &Actor,
+        mut apps: Vec<Application>,
+    ) -> Result<Vec<Application>, AppError> {
+        let Some(lookup) = &self.profile_cards else {
+            return Ok(apps);
+        };
+        if apps.is_empty() {
+            return Ok(apps);
+        }
+        let mut users: Vec<UserId> = apps.iter().map(|app| app.user).collect();
+        users.sort_unstable_by_key(|user| user.0);
+        users.dedup();
+        let cards = lookup.cards(actor, &users).await?;
+        for app in &mut apps {
+            if let Some(card) = cards.get(&app.user) {
+                app.display_name = card.display_name.clone();
+                app.photo_version = card.photo_version.clone();
+            }
+        }
+        Ok(apps)
+    }
+
+    /// [`Self::with_cards`] for one application.
+    async fn with_card(&self, actor: &Actor, app: Application) -> Result<Application, AppError> {
+        let mut apps = self.with_cards(actor, vec![app]).await?;
+        apps.pop()
+            .ok_or_else(|| AppError::Internal("an application went missing".into()))
     }
 
     /// Tells the other areas about a stored approval or rejection.
