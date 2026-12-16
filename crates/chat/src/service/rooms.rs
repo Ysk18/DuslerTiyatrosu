@@ -81,13 +81,17 @@ impl ChatService {
         Ok(())
     }
 
-    /// The room as `actor`, a member, sees it. `NotFound` for anyone else.
+    /// The room as `actor`, a member, sees it. `NotFound` for anyone else, and for a private
+    /// conversation while a block exists between its two members (FR-11.12, SEC-CHAT-13).
     pub async fn room(&self, actor: &Actor, room: RoomId) -> Result<RoomDetails, AppError> {
         let (kind, name, description, role, members) =
             store::room_details(&self.db, room.0, actor.id.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
-        let role = parse_role(&role)?;
+        let (kind, role) = (parse_kind(&kind)?, parse_role(&role)?);
+        if kind == RoomKind::Direct {
+            self.other_in_conversation(actor.id, room).await?;
+        }
         let successor = match role {
             RoomRole::Owner => self.next_owner(actor, room).await?,
             RoomRole::Moderator | RoomRole::Member => None,
@@ -95,7 +99,7 @@ impl ChatService {
         let people = self.people(Some(actor), successor).await?;
         Ok(RoomDetails {
             id: room,
-            kind: parse_kind(&kind)?,
+            kind,
             name,
             description,
             members,

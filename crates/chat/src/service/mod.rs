@@ -127,14 +127,26 @@ impl ChatService {
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         let membership = ensure_member(&self.db, user, room).await?;
         if membership.kind == RoomKind::Direct {
-            let policy = self.identity.policy();
-            for other in store::members(&self.db, room.0).await? {
-                if other != user.0 && policy.is_blocked(user, UserId(other)).await? {
-                    return Err(AppError::NotFound);
-                }
-            }
+            self.other_in_conversation(user, room).await?;
         }
         Ok(membership)
+    }
+
+    /// The other member of the private conversation `room`; `None` once their account is being
+    /// deleted. `NotFound` while a block exists between the two, in either direction (FR-11.12).
+    async fn other_in_conversation(
+        &self,
+        user: UserId,
+        room: RoomId,
+    ) -> Result<Option<UserId>, AppError> {
+        let members = store::members(&self.db, room.0).await?;
+        let Some(other) = members.into_iter().map(UserId).find(|m| *m != user) else {
+            return Ok(None);
+        };
+        if self.identity.policy().is_blocked(user, other).await? {
+            return Err(AppError::NotFound);
+        }
+        Ok(Some(other))
     }
 
     /// The users whose messages `actor` does not see: blocked with them in either direction
