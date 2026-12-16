@@ -1483,9 +1483,38 @@ impl ProfileService {
         viewer: Option<&Actor>,
         id: Uuid,
     ) -> Result<EntryView, AppError> {
-        // Contract placeholder (BG-PROF-15): the read comes with the logic.
-        let _ = (viewer, id);
-        Err(AppError::NotFound)
+        let (owner, row) = store::diary_entry(&self.db, id)
+            .await
+            .map_err(AppError::internal)?
+            .ok_or(AppError::NotFound)?;
+        // The same checks as the diary page: suspension, block and the diary's level.
+        let policy = self.identity.policy();
+        policy.ensure_can_view(viewer, owner, Scope::Diary).await?;
+        let mut entry = entry(row);
+        let reviews_visible = policy
+            .visible_owners(viewer, &[owner], Scope::Reviews)
+            .await?
+            .contains(&owner);
+        if !reviews_visible {
+            entry.review = None;
+        }
+        let username = self
+            .identity
+            .usernames(&[owner])
+            .await?
+            .remove(&owner)
+            .ok_or(AppError::NotFound)?;
+        let film = self
+            .cards(&[entry.film])
+            .await?
+            .into_iter()
+            .next()
+            .ok_or(AppError::NotFound)?;
+        Ok(EntryView {
+            owner,
+            username,
+            item: DiaryItem { entry, film },
+        })
     }
 
     /// One page of the shelves of `username` (FR-07.6): every film they logged once, sorted

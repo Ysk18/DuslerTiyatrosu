@@ -286,6 +286,43 @@ pub async fn diary(
     .await
 }
 
+/// An [`EntryRow`] led by its owner.
+type OwnedEntryRow = (
+    UserId,
+    Uuid,
+    FilmId,
+    String,
+    Option<i16>,
+    bool,
+    Option<Uuid>,
+    Option<String>,
+    Option<bool>,
+);
+
+/// One diary entry by id with its owner (BG-PROF-15), as [`diary`] reads it.
+pub async fn diary_entry(db: &PgPool, id: Uuid) -> Result<Option<(UserId, EntryRow)>, sqlx::Error> {
+    let row: Option<OwnedEntryRow> = sqlx::query_as(
+        "SELECT e.user_id, e.id, e.film_id, e.watched_on::text, e.half_stars, e.rewatch,
+                    r.id, r.body, r.spoiler
+             FROM profile.diary_entries e
+             LEFT JOIN profile.reviews r ON r.entry_id = e.id AND r.removed_at IS NULL
+             WHERE e.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?;
+    Ok(row.map(
+        |(owner, id, film, watched_on, half_stars, rewatch, review, body, spoiler)| {
+            (
+                owner,
+                (
+                    id, film, watched_on, half_stars, rewatch, review, body, spoiler,
+                ),
+            )
+        },
+    ))
+}
+
 /// Replaces the user's favorite films with `films`, in this order, in one transaction.
 pub async fn replace_favorites(
     db: &PgPool,
