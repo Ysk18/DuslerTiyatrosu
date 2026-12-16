@@ -10,6 +10,7 @@ use kernel::{
     Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId, VerificationDecision,
 };
 use sqlx::PgPool;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// A stored user with `role`, as the actor of a request.
@@ -751,4 +752,69 @@ async fn a_refused_or_lost_decision_publishes_nothing(db: PgPool) {
             .is_err()
     );
     assert_eq!(published(&mut events), vec![]);
+}
+
+/// BG-SOC-01: only users with an approved, unrevoked application have an account type.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn account_types_name_only_verified_users(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    let [approved, pending, rejected, revoked, never] = [
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+    ];
+    let app = service.apply(&approved, form()).await.unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+    service.apply(&pending, form()).await.unwrap();
+    let app = service.apply(&rejected, form()).await.unwrap();
+    service.reject(&admin, app.id, None).await.unwrap();
+    let app = service.apply(&revoked, form()).await.unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+    service
+        .revoke(&admin, revoked.id, "No longer a club")
+        .await
+        .unwrap();
+
+    let ids = [approved.id, pending.id, rejected.id, revoked.id, never.id];
+    let types = service.account_types(&ids).await.unwrap();
+    assert_eq!(
+        types,
+        HashMap::from([(approved.id, AccountType::FilmClub)]),
+        "{types:?}"
+    );
+    assert!(service.account_types(&[]).await.unwrap().is_empty());
+}
+
+/// BG-SOC-01: `account_types` and `is_verified` follow the same rule.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn account_types_agree_with_is_verified(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    let mut ids = Vec::new();
+    for n in 0..4 {
+        let user = actor(&db, Role::User).await;
+        let mut form = form();
+        form.account_type = [
+            AccountType::FilmClub,
+            AccountType::IndependentCinema,
+            AccountType::Festival,
+            AccountType::Critic,
+        ][n];
+        let app = service.apply(&user, form).await.unwrap();
+        if n % 2 == 0 {
+            service.approve(&admin, app.id).await.unwrap();
+        }
+        ids.push(user.id);
+    }
+
+    let types = service.account_types(&ids).await.unwrap();
+    let verified = service.is_verified(&ids).await.unwrap();
+    assert_eq!(types.len(), 2, "{types:?}");
+    for id in &ids {
+        assert_eq!(types.contains_key(id), verified.contains(id), "{id:?}");
+    }
+    assert_eq!(types[&ids[2]], AccountType::Festival);
 }
