@@ -155,6 +155,9 @@ const ada = {'id': 'u-ada', 'username': 'ada', 'verified': false};
 const deniz = {'id': 'u-deniz', 'username': 'deniz', 'verified': true};
 
 const winterSleep = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 265177,
   'title': 'Winter Sleep',
   'original_title': 'Kış Uykusu',
@@ -164,6 +167,9 @@ const winterSleep = {
 };
 
 const fallenLeaves = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 986280,
   'title': 'Fallen Leaves',
   'original_title': 'Kuolleet lehdet',
@@ -186,6 +192,7 @@ Map<String, Object?> votingNight({
   Object? winner,
   String? cancelled,
 }) => {
+  'finished_voter_ids': <Object?>[],
   'id': 'n-friday',
   'room': 'r-club',
   'title': title,
@@ -227,6 +234,9 @@ Map<String, Object?> votingNight({
 
 const fallenLeavesPage = {
   'film': {
+    'turkish_date': false,
+    'platforms': <Object?>[],
+    'upcoming': false,
     'id': 986280,
     'title': 'Fallen Leaves',
     'original_title': 'Kuolleet lehdet',
@@ -242,6 +252,7 @@ const fallenLeavesPage = {
     'cast': <Object>[],
     'platforms': [
       {
+        'kinds': ['stream'],
         'key': 'netflix',
         'name': 'Netflix',
         'search_url': 'https://www.netflix.com/search?q=Fallen',

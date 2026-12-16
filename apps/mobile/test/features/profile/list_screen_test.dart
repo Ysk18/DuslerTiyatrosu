@@ -12,6 +12,9 @@ Map<String, Object?> winters({
   String title = 'Winters',
   String? description = 'Snow on screen.',
 }) => {
+  'total': 0,
+  'owner': {'id': 'u-owner', 'username': 'owner', 'verified': false},
+  'updated_at': '2026-11-01T10:00:00Z',
   'id': 'l-1',
   'username': 'ada',
   'title': title,
@@ -77,8 +80,10 @@ void main() {
       ],
       'GET /api/films': [
         ok({
+          'total': 0,
           'films': [
             {
+              'directors': <Object?>[],
               ...fallenLeaves,
               'original_title': 'Kuolleet lehdet',
               'genres': <String>[],
@@ -109,8 +114,10 @@ void main() {
       listOne: [ok(winters())],
       'GET /api/films': [
         ok({
+          'total': 0,
           'films': [
             {
+              'directors': <Object?>[],
               ...winterSleep,
               'original_title': 'Kış Uykusu',
               'genres': <String>[],

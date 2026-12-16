@@ -5,10 +5,14 @@ import 'package:solaris/features/screenings/create_rules.dart';
 import 'harness.dart';
 
 const filmSearch = {
+  'total': 0,
   'page': 1,
   'has_more': false,
   'films': [
     {
+      'directors': <Object?>[],
+      'turkish_date': false,
+      'platforms': <Object?>[],
       'id': 976893,
       'title': 'Perfect Days',
       'original_title': 'Perfect Days',

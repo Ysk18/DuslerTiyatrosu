@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../api/generated/screenings/models/cancel_input.dart';
 import '../../api/generated/screenings/models/event_cancel_reason.dart';
 import '../../api/generated/screenings/models/film_event.dart';
 import '../../app/app_scope.dart';
@@ -249,7 +250,10 @@ class _FilmEventScreenState extends State<FilmEventScreen> with LiveUpdates {
                       return;
                     }
                     try {
-                      final cancelled = await api.cancelEvent(id: event.id);
+                      final cancelled = await api.cancelEvent(
+                        id: event.id,
+                        body: const CancelInput(),
+                      );
                       if (mounted) setState(() => _event = cancelled);
                     } catch (error) {
                       if (mounted) setState(() => _error = messageOf(error));

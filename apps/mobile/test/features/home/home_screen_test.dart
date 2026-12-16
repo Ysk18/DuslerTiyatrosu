@@ -17,6 +17,9 @@ import '../screenings/harness.dart' show festivalEvent;
 Finder byId(String id) => find.byKey(ValueKey(id));
 
 const _cure = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 36095,
   'title': 'Cure',
   'release_year': 1997,
@@ -24,6 +27,9 @@ const _cure = {
   'predicted_rating': 4.6,
 };
 const _yiYi = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 25538,
   'title': 'Yi Yi',
   'release_year': 2000,
@@ -254,6 +260,9 @@ void main() {
       json(200, _forYou()),
       liked: json(200, {
         'film': {
+          'directors': <Object?>[],
+          'turkish_date': false,
+          'platforms': <Object?>[],
           'id': 666277,
           'title': 'Past Lives',
           'release_year': 2023,
@@ -261,6 +270,9 @@ void main() {
         },
         'films': [
           {
+            'directors': <Object?>[],
+            'turkish_date': false,
+            'platforms': <Object?>[],
             'id': 965150,
             'title': 'Aftersun',
             'release_year': 2022,

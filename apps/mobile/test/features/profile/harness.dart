@@ -118,6 +118,9 @@ Future<void> tapIn(WidgetTester tester, String id) async {
 }
 
 Map<String, Object?> card(int id, String title, [int? year]) => {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'poster_path': null,
@@ -133,6 +136,13 @@ Map<String, Object?> lobby({
   List<Object?>? favorites,
   bool verified = false,
 }) => {
+  'sections': {
+    'diary': true,
+    'reviews': true,
+    'lists': true,
+    'watchlist': true,
+    'stats': true,
+  },
   'id': 'u-$username',
   'username': username,
   'photo_version': photoVersion,
@@ -153,6 +163,7 @@ Map<String, Object?> me(String username) => {
 };
 
 Map<String, Object?> shelves(List<Object?> films, {bool more = false}) => {
+  'total': 0,
   'films': films,
   'has_more': more,
   'page': 1,
@@ -168,7 +179,7 @@ Map<String, Object?> diaryPage(
   List<Object?> entries, {
   bool more = false,
   int page = 1,
-}) => {'entries': entries, 'has_more': more, 'page': page};
+}) => {'total': 0, 'entries': entries, 'has_more': more, 'page': page};
 
 Map<String, Object?> entry(
   String id,
@@ -187,12 +198,14 @@ Map<String, Object?> entry(
 };
 
 Map<String, Object?> filmsPage(List<Object?> films, {bool more = false}) => {
+  'total': 0,
   'films': films,
   'has_more': more,
   'page': 1,
 };
 
 Map<String, Object?> listsPage(List<Object?> lists) => {
+  'total': 0,
   'lists': lists,
   'has_more': false,
   'page': 1,
