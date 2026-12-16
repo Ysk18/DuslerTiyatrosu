@@ -775,7 +775,7 @@ impl ScreeningsService {
                 .iter()
                 .map(|v| (UserId(v.user_id), FilmId(v.film_id)))
                 .collect();
-            let finished = domain::finished_voters(&taking_part, &films, &cast).len();
+            let finished = domain::finished_voters(&taking_part, &films, &cast);
             let mine: HashMap<i64, bool> = votes
                 .iter()
                 .filter(|v| v.user_id == actor.id.0)
@@ -844,14 +844,20 @@ impl ScreeningsService {
                     can_pick,
                     can_report,
                 },
+                // Who finished voting, in the participants' order, without the users hidden
+                // from the caller (A2); the count keeps everyone (BG-SCR-03).
+                finished_voter_ids: taking_part
+                    .iter()
+                    .copied()
+                    .filter(|user| finished.contains(user) && visible.contains(user))
+                    .collect(),
                 participants: taking_part
                     .into_iter()
                     .filter(|user| visible.contains(user))
                     .filter_map(|user| people.get(user))
                     .collect(),
-                finished_voters: count(finished),
-                // Contract placeholders (BG-SCR-03 to -06): filled with the logic.
-                finished_voter_ids: Vec::new(),
+                finished_voters: count(finished.len()),
+                // Contract placeholders (BG-SCR-04 to -06): filled with the logic.
                 winner_yes: None,
                 decision: None,
                 previous_starts_at: None,
