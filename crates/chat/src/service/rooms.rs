@@ -314,13 +314,19 @@ impl ChatService {
         Ok(())
     }
 
-    /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14).
+    /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14), and a private
+    /// conversation's message notice is read too (BG-CHAT-14). Group rooms cause no message
+    /// notices. The read mark is what counts: if the notice cannot be marked, that is only logged
+    /// and the next read repairs the bell.
     pub async fn mark_read(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
-        self.ensure_member(actor.id, room).await?;
+        let membership = self.ensure_member(actor.id, room).await?;
         store::mark_read(&self.db, room.0, actor.id.0).await?;
-        // Contract placeholder (BG-CHAT-14): a conversation's message notice is marked read
-        // through `self.notifications` with the logic.
-        let _ = &self.notifications;
+        if membership.kind == RoomKind::Direct
+            && let Some(notifications) = &self.notifications
+            && let Err(error) = notifications.mark_conversation_read(actor, room).await
+        {
+            tracing::warn!(%error, "could not mark the message notice of a conversation read");
+        }
         Ok(())
     }
 
