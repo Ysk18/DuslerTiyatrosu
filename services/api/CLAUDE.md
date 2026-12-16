@@ -16,8 +16,10 @@ types and forward the call, with no rules of their own.
   `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
   person pages; optional for the server: without it those pages show only stored details;
   `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (the
-  profile photo bucket, `Config::photo_store`: all or none, no defaults; none set keeps photos in
-  memory and `main.rs` logs a warning). Dev values in
+  profile photo bucket, `Config::photo_store`: all five, no defaults; none set keeps photos in
+  memory, allowed only when `PUBLIC_BASE_URL` is on localhost). `database_options` builds the
+  connection: use it (or `database_from_env` in a command), never `.connect(url)`, so a remote
+  database must show a valid certificate (SEC-OPS-01). Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`);

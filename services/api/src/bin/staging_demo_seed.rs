@@ -9,7 +9,7 @@
 //! ```
 //!
 //! Reads `DATABASE_URL`, `DEMO_PASSWORD` (never logged; shared inside the team only) and
-//! `SITE_ADDRESS`, which must name staging: the image is the same in production, where demo
+//! `SITE_ADDRESS`, which must be the staging host: the image is the same in production, where demo
 //! accounts are never loaded. Safe to run again: a rerun only sets the new password and ends the
 //! demo accounts' sessions. Exit code 0: loaded; 1: refused or failed, nothing changed.
 
@@ -19,27 +19,19 @@ use identity::Operator;
 use kernel::AppError;
 use sqlx::postgres::PgPoolOptions;
 
-/// The seed's public password: never the staging one.
-const PUBLIC_SEED_PASSWORD: &str = "solaris-demo-2026";
-
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut args = std::env::args().skip(1);
     let (Some(admin_email), None) = (args.next(), args.next()) else {
         bail!("usage: staging_demo_seed <e-mail of the staging Admin>");
     };
-    let site = std::env::var("SITE_ADDRESS").unwrap_or_default();
-    if !site.contains("staging") {
-        bail!("refused: SITE_ADDRESS does not name staging; demo accounts are for staging only");
-    }
+    staging_demo::check_target(std::env::var("SITE_ADDRESS").ok().as_deref())?;
     let password = std::env::var("DEMO_PASSWORD").context("DEMO_PASSWORD must be set")?;
-    if password == PUBLIC_SEED_PASSWORD {
-        bail!("refused: DEMO_PASSWORD is the seed's public password");
-    }
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    staging_demo::check_password(&password)?;
+    let database = api::config::database_from_env()?;
     let db = PgPoolOptions::new()
         .max_connections(1)
-        .connect(&database_url)
+        .connect_with(database)
         .await
         .context("failed to connect to the database")?;
 
