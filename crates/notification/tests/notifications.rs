@@ -5,7 +5,7 @@
 mod common;
 
 use common::*;
-use kernel::{AppError, DomainEvent, VerificationDecision};
+use kernel::{Actor, AppError, DomainEvent, VerificationDecision};
 use notification::NotificationKind;
 use serde_json::json;
 use sqlx::PgPool;
@@ -919,6 +919,141 @@ async fn removed_content_takes_its_notifications_off_the_open_lists(db: PgPool) 
     assert_eq!(received.len(), 1);
     assert_eq!(received[0].kind, "notification.deleted");
     assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
+}
+
+// Answered match requests (BG-SOC-05): the target's "Match request" notice is read with the answer
+
+/// `requester` asks, then `answer` arrives: `target`'s notice is read on all their devices.
+async fn answered(h: &Harness, requester: &Actor, target: &Actor, answer: DomainEvent) {
+    h.handle(DomainEvent::MatchRequested {
+        requester: requester.id,
+        target: target.id,
+    })
+    .await;
+    let notice = h.list(target).await[0].id;
+    assert_eq!(h.unread(target).await, 1);
+    let mut phone = h.connect(target);
+
+    h.handle(answer).await;
+
+    let items = h.list(target).await;
+    assert_eq!(
+        kinds(&items),
+        vec![NotificationKind::MatchRequested],
+        "it stays in the history"
+    );
+    assert!(items[0].read);
+    assert_eq!(h.unread(target).await, 0);
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.read");
+    assert_eq!(received[0].data, json!({ "id": notice, "unread": 0 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn approving_marks_the_request_notice_read(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+
+    answered(
+        &h,
+        &ada,
+        &bob,
+        DomainEvent::MatchApproved {
+            a: ada.id,
+            b: bob.id,
+        },
+    )
+    .await;
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::MatchApproved],
+        "the one who asked still hears of the match"
+    );
+
+    // Another pending request keeps its place in the counter.
+    h.handle(DomainEvent::MatchRequested {
+        requester: cem.id,
+        target: bob.id,
+    })
+    .await;
+    h.handle(DomainEvent::MatchApproved {
+        a: ada.id,
+        b: bob.id,
+    })
+    .await;
+    assert_eq!(h.unread(&bob).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn declining_marks_the_request_notice_read(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+
+    answered(
+        &h,
+        &ada,
+        &bob,
+        DomainEvent::MatchRequestDeclined {
+            requester: ada.id,
+            target: bob.id,
+        },
+    )
+    .await;
+}
+
+/// SEC-REC-03: a decline stays hidden from the one who asked.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_requester_gets_nothing_on_a_decline(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    // bob's own request to ada: her notice of it is not touched by his decline.
+    h.handle(DomainEvent::MatchRequested {
+        requester: bob.id,
+        target: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+    let mut phone = h.connect(&ada);
+
+    h.handle(DomainEvent::MatchRequestDeclined {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    assert_eq!(h.unread(&bob).await, 0);
+    assert!(frames(&mut phone).is_empty());
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::MatchRequested]
+    );
+    assert_eq!(h.unread(&ada).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn handling_the_decline_twice_is_harmless(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let decline = DomainEvent::MatchRequestDeclined {
+        requester: ada.id,
+        target: bob.id,
+    };
+    answered(&h, &ada, &bob, decline.clone()).await;
+    let mut phone = h.connect(&bob);
+
+    h.handle(decline).await;
+
+    assert!(frames(&mut phone).is_empty());
+    assert_eq!(h.list(&bob).await.len(), 1);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
