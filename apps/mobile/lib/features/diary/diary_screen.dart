@@ -582,6 +582,7 @@ class _EntryTile extends StatelessWidget {
                   text: review.text,
                   spoiler: review.spoiler,
                   idPrefix: prefix,
+                  own: own,
                 ),
               ),
             if (own)

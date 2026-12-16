@@ -320,7 +320,7 @@ class _CinemaViewState extends State<CinemaView> {
   Widget _panel(String id, String username) {
     final key = ValueKey('$username-${_tabs[_tab].$1}');
     return switch (_tab) {
-      1 => DiaryTab(key: key, screen: id, username: username),
+      1 => DiaryTab(key: key, screen: id, username: username, own: _own),
       2 => WatchlistTab(key: key, screen: id, username: username, own: _own),
       3 => ListsTab(key: key, screen: id, username: username, own: _own),
       _ => ShelvesTab(key: key, screen: id, username: username),

@@ -461,25 +461,36 @@ class PosterGrid extends StatelessWidget {
   );
 }
 
-/// A review (FR-08.3). A spoiler stays veiled until the reader chooses to show it.
+/// A review (FR-08.3). A spoiler stays veiled until the reader chooses to show it; its author
+/// ([own]) reads it at once.
 class ReviewText extends StatefulWidget {
-  const ReviewText({super.key, required this.id, required this.review});
+  const ReviewText({
+    super.key,
+    required this.id,
+    required this.review,
+    this.own = false,
+  });
 
   /// Test id prefix of the entry the review belongs to.
   final String id;
   final ReviewDto review;
+
+  /// The reader wrote it: no veil.
+  final bool own;
 
   @override
   State<ReviewText> createState() => _ReviewTextState();
 }
 
 class _ReviewTextState extends State<ReviewText> {
-  late bool _shown = !widget.review.spoiler;
+  bool _revealed = false;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    if (_shown) return Text(widget.review.text);
+    if (widget.own || !widget.review.spoiler || _revealed) {
+      return Text(widget.review.text);
+    }
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: SolarisSpacing.s3,
@@ -500,7 +511,7 @@ class _ReviewTextState extends State<ReviewText> {
           TestId(
             '${widget.id}.show-spoiler',
             child: TextButton(
-              onPressed: () => setState(() => _shown = true),
+              onPressed: () => setState(() => _revealed = true),
               child: const Text('Show spoiler'),
             ),
           ),

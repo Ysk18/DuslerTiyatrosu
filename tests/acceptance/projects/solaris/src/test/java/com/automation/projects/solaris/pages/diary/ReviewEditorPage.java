@@ -24,6 +24,10 @@ public class ReviewEditorPage {
     /** "Delete review": only when the entry already has a review. */
     public static final Locator DELETE = Locator.testId("M-DIARY-02.delete").web(Locator.testId("W-DIARY-02.delete"));
 
+    /** "Delete" in "Delete this review?", asked after "Delete review" (UI-074). */
+    public static final Locator CONFIRM_DELETE = Locator.testId("M-DIARY-02.delete-dialog.confirm")
+            .web(Locator.testId("W-DIARY-02.delete-dialog.confirm"));
+
     /** Web: "Cancel". */
     public static final Locator CLOSE = Locator.testId("M-DIARY-02.close").web(Locator.testId("W-DIARY-02.close"));
 }
