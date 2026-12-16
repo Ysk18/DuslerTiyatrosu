@@ -39,7 +39,7 @@ Future<bool> confirmDiscard(
 );
 
 /// A diary confirmation (C-CONFIRMATION) as the app's frames draw it (M-DIARY-02.discard,
-/// M-DIARY-04.delete-confirmation): a sheet with the title, the consequence, then the
+/// M-DIARY-04.delete-confirmation): a sheet with the title in capitals, the consequence, then the
 /// destructive button above the one that stays. `true` when the user chose [DiscardWords.leave].
 /// Ids: `<id>`, `<id>.<leaveId>`, `<id>.<keepId>`.
 Future<bool> confirmSheet(
@@ -60,38 +60,41 @@ Future<bool> confirmSheet(
         id,
         child: SafeArea(
           child: Padding(
+            // The frame's sheet: 20 px sides and bottom, 12 px between every line.
             padding: const EdgeInsets.fromLTRB(
-              SolarisSpacing.s4,
+              SolarisSpacing.s5,
               0,
-              SolarisSpacing.s4,
-              SolarisSpacing.s4,
+              SolarisSpacing.s5,
+              SolarisSpacing.s5,
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                // Sheet titles are set in the display face in capitals, as the frames
+                // draw them and the app's other sheets (Add to list, Filters) do.
                 Semantics(
                   header: true,
                   child: Text(
-                    words.title,
+                    words.title.toUpperCase(),
                     style: theme.textTheme.headlineSmall,
                   ),
                 ),
-                const SizedBox(height: SolarisSpacing.s2),
+                const SizedBox(height: SolarisSpacing.s3),
                 Text(
                   words.text,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: palette.textSecondary,
                   ),
                 ),
-                const SizedBox(height: SolarisSpacing.s4),
+                const SizedBox(height: SolarisSpacing.s3),
                 TestId(
                   '$id.$leaveId',
                   child: OutlinedButton(
                     style: OutlinedButton.styleFrom(
                       foregroundColor: palette.dangerText,
                       backgroundColor: Colors.transparent,
-                      side: BorderSide(color: palette.dangerText),
+                      side: BorderSide(color: palette.dangerText, width: 1.5),
                     ),
                     onPressed: () => Navigator.of(context).pop(true),
                     child: Text(words.leave),
@@ -101,6 +104,9 @@ Future<bool> confirmSheet(
                 TestId(
                   '$id.$keepId',
                   child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      side: BorderSide(color: palette.outlineSubtle),
+                    ),
                     onPressed: () => Navigator.of(context).pop(false),
                     child: Text(words.keep),
                   ),
