@@ -1765,6 +1765,17 @@ impl ProfileService {
         let (average, rating_count) = store::film_rating(&self.db, film, &suspended)
             .await
             .map_err(AppError::internal)?;
+        // The same raters as the average, one bucket per half star, 0.5 stars first.
+        let mut rating_distribution = [0i64; 10];
+        for (half_stars, count) in store::film_rating_counts(&self.db, film, &suspended)
+            .await
+            .map_err(AppError::internal)?
+        {
+            let bucket = usize::try_from(half_stars - 1).ok();
+            if let Some(slot) = bucket.and_then(|bucket| rating_distribution.get_mut(bucket)) {
+                *slot = count;
+            }
+        }
 
         // The newest review ids, then the visible authors among them, then the page by id.
         let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
@@ -1839,8 +1850,7 @@ impl ProfileService {
             })
             .collect();
         Ok(FilmReviews {
-            // Contract placeholder (BG-PROF-17): the distribution comes with the logic.
-            rating_distribution: [0; 10],
+            rating_distribution,
             average_rating: average.map(domain::average_stars),
             rating_count,
             reviews: Page {

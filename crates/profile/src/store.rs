@@ -584,6 +584,25 @@ pub async fn film_rating(
     .await
 }
 
+/// The current ratings of the film per half-star value (1–10), raters in `excluded` left out:
+/// the population of [`film_rating`] (BG-PROF-17). Values nobody gave are missing.
+pub async fn film_rating_counts(
+    db: &PgPool,
+    film: FilmId,
+    excluded: &[UserId],
+) -> Result<Vec<(i16, i64)>, sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT half_stars, count(*) FROM profile.ratings
+         WHERE film_id = $1 AND user_id <> ALL($2)
+         GROUP BY half_stars",
+    )
+    .bind(film)
+    .bind(&excluded)
+    .fetch_all(db)
+    .await
+}
+
 /// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
 /// first. Only ids: the texts of one page are read with [`reviews_by_id`].
 pub async fn film_review_window(
