@@ -855,3 +855,167 @@ async fn moving_only_the_deadline_keeps_the_previous_start_unchanged(db: PgPool)
 
     assert_eq!(changed.previous_starts_at, Some(NOW + Duration::days(2)));
 }
+
+// BG-SCR-06: who cancelled, and the creator's note (W-NIGHT-01, M-NIGHT-08)
+
+const NOTE: &str = "Half of us are sick, next week!";
+
+async fn still_voting(r: &Room, night: MovieNightId) {
+    assert_eq!(r.seen_by(&r.ada, night).await.state, NightState::Voting);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_cancelled_night_names_its_canceller_and_note(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    let cancelled = r
+        .world
+        .screenings
+        .cancel_night(&r.bob, night.id, Some(&format!("  {NOTE}  ")))
+        .await
+        .unwrap();
+
+    for seen in [cancelled, r.seen_by(&r.cem, night.id).await] {
+        assert_eq!(seen.cancelled_by.map(|u| u.id), Some(r.bob.id));
+        assert_eq!(seen.cancelled_by_name.as_deref(), Some("bob"));
+        assert_eq!(seen.cancel_note.as_deref(), Some(NOTE));
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderator_cancelling_is_named(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    // Ada owns the room: a room moderator who did not create the night.
+    let cancelled = r
+        .world
+        .screenings
+        .cancel_night(&r.ada, night.id, None)
+        .await
+        .unwrap();
+
+    assert_eq!(cancelled.cancelled, Some(NightCancelReason::RoomModerator));
+    assert_eq!(cancelled.cancelled_by.map(|u| u.id), Some(r.ada.id));
+    assert_eq!(cancelled.cancelled_by_name.as_deref(), Some("ada"));
+    assert_eq!(cancelled.cancel_note, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderators_note_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    let message = validation(
+        r.world
+            .screenings
+            .cancel_night(&r.ada, night.id, Some(NOTE))
+            .await,
+    );
+
+    assert_eq!(message, "Only the creator can add a note.");
+    still_voting(&r, night.id).await;
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_long_note_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    let message = validation(
+        r.world
+            .screenings
+            .cancel_night(&r.bob, night.id, Some(&"ş".repeat(201)))
+            .await,
+    );
+
+    assert_eq!(message, "The note can be at most 200 characters.");
+    still_voting(&r, night.id).await;
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_note_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+
+    validation(
+        r.world
+            .screenings
+            .cancel_night(
+                &r.bob,
+                night.id,
+                Some("cheap tickets at http://spam.example.com"),
+            )
+            .await,
+    );
+
+    still_voting(&r, night.id).await;
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_room_moderator_canceller_is_hidden(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .cancel_night(&r.ada, night.id, None)
+        .await
+        .unwrap();
+
+    // Cem blocks Ada (A2): Cem does not see who cancelled; Bob still does.
+    identity::testing::block(&r.world.db, r.cem.id, r.ada.id).await;
+    let hidden = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(
+        (
+            hidden.cancelled_by.map(|u| u.id),
+            hidden.cancelled_by_name,
+            hidden.cancel_note
+        ),
+        (None, None, None)
+    );
+    let shown = r.seen_by(&r.bob, night.id).await;
+    assert_eq!(shown.cancelled_by.map(|u| u.id), Some(r.ada.id));
+    assert_eq!(shown.cancelled_by_name.as_deref(), Some("ada"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_creators_cancel_note_is_hidden_but_named(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .cancel_night(&r.bob, night.id, Some(NOTE))
+        .await
+        .unwrap();
+
+    // Cem blocks Bob: the creator stays named on the card (A2), the note is hidden.
+    identity::testing::block(&r.world.db, r.cem.id, r.bob.id).await;
+    let blocked = r.seen_by(&r.cem, night.id).await;
+    assert_eq!(blocked.cancelled_by_name.as_deref(), Some("bob"));
+    assert_eq!(blocked.cancel_note, None);
+    let shown = r.seen_by(&r.ada, night.id).await;
+    assert_eq!(shown.cancel_note.as_deref(), Some(NOTE));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_cancellers_name_stays(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night().await;
+    r.world
+        .screenings
+        .cancel_night(&r.bob, night.id, Some(NOTE))
+        .await
+        .unwrap();
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(r.bob.id.0)
+        .execute(&r.world.db)
+        .await
+        .unwrap();
+
+    let seen = r.seen_by(&r.ada, night.id).await;
+    assert_eq!(seen.cancelled_by.map(|u| u.id), None);
+    assert_eq!(seen.cancelled_by_name.as_deref(), Some("bob"));
+    assert_eq!(seen.cancel_note.as_deref(), Some(NOTE));
+}

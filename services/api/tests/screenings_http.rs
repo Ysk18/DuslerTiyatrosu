@@ -539,3 +539,79 @@ async fn the_creator_picks_the_film_of_a_night_without_a_yes_vote(db: PgPool) {
     assert_eq!(seen["state"], "scheduled");
     assert_eq!(seen["winner"]["id"], MATRIX);
 }
+
+// BG-SCR-06: the cancel body carries the creator's note (W-NIGHT-01, M-NIGHT-08)
+
+impl TestApp {
+    /// A night `creator` plans in `room`; returns its id.
+    async fn night(&self, creator_token: &str, room: RoomId) -> String {
+        let (status, night) = self
+            .call(
+                Method::POST,
+                "/api/movie-nights",
+                creator_token,
+                Some(json!({
+                    "room": room,
+                    "starts_at": in_days(2),
+                    "voting_deadline": in_days(1),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{night}");
+        night["id"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cancel_with_a_note(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, cancelled) = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &bob_token,
+            Some(json!({ "note": "Half of us are sick, next week!" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["cancelled"], "creator");
+    assert_eq!(cancelled["cancelled_by_name"], "bob");
+    assert_eq!(cancelled["cancelled_by"]["username"], "bob");
+    assert_eq!(cancelled["cancel_note"], "Half of us are sick, next week!");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_room_moderators_cancel_note_is_422(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    // Ada owns the room but did not plan the night.
+    let refused = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &ada_token,
+            Some(json!({ "note": "Not tonight" })),
+        )
+        .await;
+
+    assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let (_, night) = app
+        .call(
+            Method::GET,
+            &format!("/api/movie-nights/{id}"),
+            &ada_token,
+            None,
+        )
+        .await;
+    assert_eq!(night["state"], "voting");
+}

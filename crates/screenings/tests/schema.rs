@@ -382,3 +382,48 @@ async fn a_winner_needs_a_decision_and_a_yes_count(db: PgPool) {
     .await
     .unwrap();
 }
+
+// BG-SCR-06: a cancel note follows the canceller's name (ADR 0020) and is 1–200 characters.
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_note_needs_a_cancellers_name(db: PgPool) {
+    films(&db).await;
+    let ada = user(&db, "ada").await;
+    let night = night(&db, ada).await;
+    let event = event(&db, ada).await;
+    let night_update = |sql: &'static str| sqlx::query(sql).bind(night).execute(&db);
+    let event_update = |sql: &'static str| sqlx::query(sql).bind(event).execute(&db);
+
+    assert_check_violation(
+        night_update("UPDATE screenings.movie_nights SET cancel_note = 'Sick' WHERE id = $1").await,
+    );
+    assert_check_violation(
+        event_update("UPDATE screenings.film_events SET cancel_note = 'Sick' WHERE id = $1").await,
+    );
+    assert_check_violation(
+        night_update(
+            "UPDATE screenings.movie_nights SET cancelled_by_name = 'ada', cancel_note = '' \
+             WHERE id = $1",
+        )
+        .await,
+    );
+    assert_check_violation(
+        night_update(
+            "UPDATE screenings.movie_nights SET cancelled_by_name = 'ada', \
+             cancel_note = repeat('ş', 201) WHERE id = $1",
+        )
+        .await,
+    );
+    night_update(
+        "UPDATE screenings.movie_nights SET cancelled_by_name = 'ada', \
+         cancel_note = repeat('ş', 200) WHERE id = $1",
+    )
+    .await
+    .unwrap();
+    event_update(
+        "UPDATE screenings.film_events SET cancelled_by_name = 'ada', cancel_note = 'Sick' \
+         WHERE id = $1",
+    )
+    .await
+    .unwrap();
+}
