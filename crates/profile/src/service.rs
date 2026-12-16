@@ -645,20 +645,22 @@ impl ProfileService {
             .map_err(AppError::internal)
     }
 
-    /// `user`'s own rating of `film`, whether it is on their watchlist and whether they logged
-    /// it before.
+    /// `user`'s own rating of `film`, whether it is on their watchlist, how often and when they
+    /// last watched it, and which of their lists hold it (BG-PROF-08).
     pub async fn film_state(&self, user: UserId, film: FilmId) -> Result<FilmState, AppError> {
+        let (viewings, last_watched, last_entry_id) = store::film_viewings(&self.db, user, film)
+            .await
+            .map_err(AppError::internal)?;
         Ok(FilmState {
             rating: self.rating_of(user, film).await?,
             on_watchlist: self.is_on_watchlist(user, film).await?,
-            logged: store::has_logged(&self.db, user, film)
+            logged: viewings > 0,
+            viewings: u32::try_from(viewings).unwrap_or(u32::MAX),
+            last_watched,
+            last_entry_id,
+            lists: store::lists_with_film(&self.db, user, film)
                 .await
                 .map_err(AppError::internal)?,
-            // Contract placeholder (BG-PROF-08): the viewings and lists come with the logic.
-            viewings: 0,
-            last_watched: None,
-            last_entry_id: None,
-            lists: Vec::new(),
         })
     }
 

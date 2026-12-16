@@ -124,17 +124,6 @@ pub async fn is_on_watchlist(db: &PgPool, user: UserId, film: FilmId) -> Result<
     .await
 }
 
-/// Whether `user` has at least one diary entry for `film`.
-pub async fn has_logged(db: &PgPool, user: UserId, film: FilmId) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM profile.diary_entries WHERE user_id = $1 AND film_id = $2)",
-    )
-    .bind(user)
-    .bind(film)
-    .fetch_one(db)
-    .await
-}
-
 /// Every `(user, film)` pair where one of `films` is on the user's watchlist.
 pub async fn watchers(db: &PgPool, films: &[FilmId]) -> Result<Vec<(UserId, FilmId)>, sqlx::Error> {
     let film_ids: Vec<i64> = films.iter().map(|film| film.0).collect();
@@ -1004,5 +993,42 @@ pub async fn lists_count(db: &PgPool, user: UserId) -> Result<i64, sqlx::Error> 
     )
     .bind(user)
     .fetch_one(db)
+    .await
+}
+
+/// The user's viewings of one film (BG-PROF-08): `(count, latest watch date as YYYY-MM-DD,
+/// the entry of that latest viewing in diary order)`.
+pub async fn film_viewings(
+    db: &PgPool,
+    user: UserId,
+    film: FilmId,
+) -> Result<(i64, Option<String>, Option<Uuid>), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT count(*), max(watched_on)::text,
+                (array_agg(id ORDER BY watched_on DESC, created_at DESC, id DESC))[1]
+         FROM profile.diary_entries WHERE user_id = $1 AND film_id = $2",
+    )
+    .bind(user)
+    .bind(film)
+    .fetch_one(db)
+    .await
+}
+
+/// The user's lists that are not removed and hold `film`, newest list first (at most
+/// `domain::MAX_LISTS` exist).
+pub async fn lists_with_film(
+    db: &PgPool,
+    user: UserId,
+    film: FilmId,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT l.id FROM profile.lists l
+         JOIN profile.list_films f ON f.list_id = l.id
+         WHERE l.user_id = $1 AND f.film_id = $2 AND l.removed_at IS NULL
+         ORDER BY l.created_at DESC, l.id DESC",
+    )
+    .bind(user)
+    .bind(film)
+    .fetch_all(db)
     .await
 }
