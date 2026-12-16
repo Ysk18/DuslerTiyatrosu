@@ -656,7 +656,7 @@ async fn diary_months_count_entries_per_month(db: PgPool) {
         (DUNE, "2026-01-05"),
         (DUNE, "2026-01-20"),
         (ARRIVAL, "2026-03-01"),
-        (STALKER, "2026-12-31"),
+        (STALKER, "2026-12-01"),
         (STALKER, "2025-12-31"),
     ] {
         service.log_film(owner, log(film, day)).await.unwrap();

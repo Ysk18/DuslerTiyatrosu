@@ -1459,9 +1459,19 @@ impl ProfileService {
         year: i32,
     ) -> Result<[u32; 12], AppError> {
         domain::stats::check_year(year)?;
-        let _owner = self.visible_owner(viewer, username, Scope::Diary).await?;
-        // Contract placeholder (BG-PROF-13): the counts come with the logic.
-        Ok([0; 12])
+        let owner = self.visible_owner(viewer, username, Scope::Diary).await?;
+        let rows = store::year_months(&self.db, owner, year)
+            .await
+            .map_err(AppError::internal)?;
+        // Months without viewings are missing from the rows: they count 0.
+        let mut months = [0u32; 12];
+        for (month, viewings) in rows {
+            let index = usize::try_from(month - 1).ok();
+            if let Some(slot) = index.and_then(|index| months.get_mut(index)) {
+                *slot = u32::try_from(viewings).unwrap_or(u32::MAX);
+            }
+        }
+        Ok(months)
     }
 
     /// One diary entry by id with its owner (BG-PROF-15), as `viewer` may see it: the diary
