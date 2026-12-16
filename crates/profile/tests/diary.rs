@@ -704,3 +704,172 @@ async fn diary_months_follow_the_diary_level_not_the_stats_level(db: PgPool) {
         .unwrap();
     assert_eq!(months[1], 1);
 }
+
+/// Moves the trash row of `entry` `minutes` back in time.
+async fn age_trash(db: &PgPool, entry: Uuid, minutes: i32) {
+    sqlx::query(
+        "UPDATE profile.deleted_diary_entries
+         SET deleted_at = now() - make_interval(mins => $2) WHERE id = $1",
+    )
+    .bind(entry)
+    .bind(minutes)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+async fn trash_rows(db: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM profile.deleted_diary_entries")
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+/// BG-PROF-14: Undo brings the entry back with the same id, date, rating and review, in its old
+/// place in the diary; the current rating was never touched.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_entry_comes_back_with_its_id_and_review(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let id = service
+        .log_film(user, rated(DUNE, "2026-11-01", 4.0))
+        .await
+        .unwrap();
+    service
+        .write_review(user, id, "Sand, everywhere.", true)
+        .await
+        .unwrap();
+    service
+        .log_film(user, log(ARRIVAL, "2026-10-01"))
+        .await
+        .unwrap();
+    let before = service.diary(user, None, None).await.unwrap();
+
+    service.delete_entry(user, id).await.unwrap();
+    assert_eq!(
+        films(&service.diary(user, None, None).await.unwrap()),
+        [ARRIVAL]
+    );
+    // Deleting again is `NotFound`: the entry is in the trash, not in the diary.
+    assert!(matches!(
+        service.delete_entry(user, id).await,
+        Err(AppError::NotFound)
+    ));
+
+    service.restore_entry(user, id).await.unwrap();
+
+    assert_eq!(service.diary(user, None, None).await.unwrap(), before);
+    assert_eq!(service.rating_of(user, DUNE).await.unwrap(), Some(4.0));
+    assert_eq!(trash_rows(&db).await, 0);
+    // Restoring twice: nothing is left to restore.
+    assert!(matches!(
+        service.restore_entry(user, id).await,
+        Err(AppError::NotFound)
+    ));
+}
+
+/// BG-PROF-14: Undo works for 10 minutes only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn restore_after_the_window_is_not_found(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let id = service
+        .log_film(user, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service.delete_entry(user, id).await.unwrap();
+    age_trash(&db, id, 11).await;
+
+    assert!(matches!(
+        service.restore_entry(user, id).await,
+        Err(AppError::NotFound)
+    ));
+    assert!(service.diary(user, None, None).await.unwrap().is_empty());
+}
+
+/// Hiding test (BG-PROF-14, SEC-PROF-12): only the owner restores; another user's entry is
+/// `NotFound`, like an unknown id.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn restoring_another_users_entry_is_not_found(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service.delete_entry(owner, id).await.unwrap();
+
+    for (user, entry) in [(other, id), (owner, Uuid::now_v7())] {
+        assert!(matches!(
+            service.restore_entry(user, entry).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert!(service.diary(other, None, None).await.unwrap().is_empty());
+    service.restore_entry(owner, id).await.unwrap();
+}
+
+/// SEC-PROF-12: Undo never bypasses moderation; a removed review comes back removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removed_review_stays_removed_after_restore(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let id = service
+        .log_film(user, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service
+        .write_review(user, id, "Sand, everywhere.", false)
+        .await
+        .unwrap();
+    let review: Uuid = sqlx::query_scalar("SELECT id FROM profile.reviews WHERE entry_id = $1")
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    service.review_source().remove(review).await.unwrap();
+
+    service.delete_entry(user, id).await.unwrap();
+    service.restore_entry(user, id).await.unwrap();
+
+    let removed: Option<bool> =
+        sqlx::query_scalar("SELECT removed_at IS NOT NULL FROM profile.reviews WHERE id = $1")
+            .bind(review)
+            .fetch_optional(&db)
+            .await
+            .unwrap();
+    assert_eq!(removed, Some(true));
+    assert_eq!(
+        service.diary(user, None, None).await.unwrap()[0].review,
+        None
+    );
+    assert!(matches!(
+        service.write_review(user, id, "Again.", false).await,
+        Err(AppError::Conflict(_))
+    ));
+}
+
+/// BG-PROF-14: the hourly purge forgets trash rows older than the window and keeps newer ones.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn purge_forgets_old_trash_only(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let old = service
+        .log_film(user, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    let recent = service
+        .log_film(user, log(ARRIVAL, "2026-11-02"))
+        .await
+        .unwrap();
+    service.delete_entry(user, old).await.unwrap();
+    service.delete_entry(user, recent).await.unwrap();
+    age_trash(&db, old, 11).await;
+
+    assert_eq!(service.purge_deleted_entries().await.unwrap(), 1);
+
+    assert_eq!(trash_rows(&db).await, 1);
+    service.restore_entry(user, recent).await.unwrap();
+    assert_eq!(service.purge_deleted_entries().await.unwrap(), 0);
+}
