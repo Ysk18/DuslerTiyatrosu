@@ -175,7 +175,6 @@ export function AddToListDialog({
         <div className="flex justify-end">
           <button
             type="button"
-            data-close
             data-testid={`${ID}.done`}
             onClick={onClose}
             className={buttonStyles.primary}

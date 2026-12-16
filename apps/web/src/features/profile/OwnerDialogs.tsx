@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../../api/client.ts';
 import { failureText, paths, watchDate } from './data.ts';
 import { FilmSearch, type FilmResult } from './FilmSearch.tsx';
+import { DISCARD_CHANGES, DISCARD_REVIEW } from './discard.ts';
 import { Dialog, ErrorLine } from './parts.tsx';
 import { buttonStyles, fieldStyle } from './styles.ts';
 
@@ -125,7 +126,6 @@ function Actions({
     <div className="flex justify-end gap-2 pt-2">
       <button
         type="button"
-        data-close
         data-testid={`${id}.close`}
         onClick={onCancel}
         className={buttonStyles.quiet}
@@ -166,6 +166,9 @@ export function LogDialog({
   const [rewatchChosen, setRewatchChosen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the user chose themselves; the rewatch mark the film's state sets does not count.
+  const dirty =
+    film?.id !== initialFilm?.id || date !== localToday() || rating !== '' || rewatchChosen;
 
   // A film logged before is a rewatch (UC-08.1 A2): pre-select the mark.
   const filmId = film?.id;
@@ -206,41 +209,48 @@ export function LogDialog({
   }
 
   return (
-    <Dialog title="Log a film" testId={LOG_ID} onClose={onClose}>
-      <form onSubmit={save} className="space-y-4">
-        {film ? (
-          <p className="flex items-center justify-between rounded bg-neutral-800 px-3 py-2 text-sm">
-            <span>
-              {film.title}
-              {film.release_year != null && ` · ${film.release_year}`}
-            </span>
-            <button
-              type="button"
-              data-testid={`${LOG_ID}.change-film`}
-              onClick={() => setFilm(null)}
-              className={buttonStyles.quiet}
-            >
-              Change
-            </button>
-          </p>
-        ) : (
-          <FilmSearch id={LOG_ID} onPick={setFilm} />
-        )}
-        <ViewingFields
-          id={LOG_ID}
-          date={date}
-          setDate={setDate}
-          rating={rating}
-          setRating={setRating}
-          rewatch={rewatch}
-          setRewatch={(value) => {
-            setRewatchChosen(true);
-            setRewatch(value);
-          }}
-        />
-        <ErrorLine text={error} testId={`${LOG_ID}.error`} />
-        <Actions id={LOG_ID} busy={busy} onCancel={onClose} save="Save" />
-      </form>
+    <Dialog
+      title="Log a film"
+      testId={LOG_ID}
+      onClose={onClose}
+      discard={dirty && !busy ? DISCARD_CHANGES : null}
+    >
+      {(leave) => (
+        <form onSubmit={save} className="space-y-4">
+          {film ? (
+            <p className="flex items-center justify-between rounded bg-neutral-800 px-3 py-2 text-sm">
+              <span>
+                {film.title}
+                {film.release_year != null && ` · ${film.release_year}`}
+              </span>
+              <button
+                type="button"
+                data-testid={`${LOG_ID}.change-film`}
+                onClick={() => setFilm(null)}
+                className={buttonStyles.quiet}
+              >
+                Change
+              </button>
+            </p>
+          ) : (
+            <FilmSearch id={LOG_ID} onPick={setFilm} />
+          )}
+          <ViewingFields
+            id={LOG_ID}
+            date={date}
+            setDate={setDate}
+            rating={rating}
+            setRating={setRating}
+            rewatch={rewatch}
+            setRewatch={(value) => {
+              setRewatchChosen(true);
+              setRewatch(value);
+            }}
+          />
+          <ErrorLine text={error} testId={`${LOG_ID}.error`} />
+          <Actions id={LOG_ID} busy={busy} onCancel={leave} save="Save" />
+        </form>
+      )}
     </Dialog>
   );
 }
@@ -260,6 +270,10 @@ export function EntryDialog({
   const [rewatch, setRewatch] = useState(entry.rewatch);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dirty =
+    date !== entry.watched_on ||
+    rating !== (entry.rating != null ? String(entry.rating) : '') ||
+    rewatch !== entry.rewatch;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -278,21 +292,28 @@ export function EntryDialog({
   }
 
   return (
-    <Dialog title="Edit entry" testId={EDIT_ID} onClose={onClose}>
-      <form onSubmit={save} className="space-y-4">
-        <p className="text-sm text-neutral-400">{entry.film.title}</p>
-        <ViewingFields
-          id={EDIT_ID}
-          date={date}
-          setDate={setDate}
-          rating={rating}
-          setRating={setRating}
-          rewatch={rewatch}
-          setRewatch={setRewatch}
-        />
-        <ErrorLine text={error} testId={`${EDIT_ID}.error`} />
-        <Actions id={EDIT_ID} busy={busy} onCancel={onClose} save="Save" />
-      </form>
+    <Dialog
+      title="Edit entry"
+      testId={EDIT_ID}
+      onClose={onClose}
+      discard={dirty && !busy ? DISCARD_CHANGES : null}
+    >
+      {(leave) => (
+        <form onSubmit={save} className="space-y-4">
+          <p className="text-sm text-neutral-400">{entry.film.title}</p>
+          <ViewingFields
+            id={EDIT_ID}
+            date={date}
+            setDate={setDate}
+            rating={rating}
+            setRating={setRating}
+            rewatch={rewatch}
+            setRewatch={setRewatch}
+          />
+          <ErrorLine text={error} testId={`${EDIT_ID}.error`} />
+          <Actions id={EDIT_ID} busy={busy} onCancel={leave} save="Save" />
+        </form>
+      )}
     </Dialog>
   );
 }
@@ -332,7 +353,6 @@ export function DeleteEntryDialog({
       <div className="flex justify-end gap-2 pt-4">
         <button
           type="button"
-          data-close
           data-testid={`${DELETE_ID}.cancel`}
           onClick={onClose}
           className={buttonStyles.quiet}
@@ -355,7 +375,10 @@ export function DeleteEntryDialog({
 
 const MAX_REVIEW = 5000;
 
-/** W-DIARY-02: write, change or delete the review of an entry (FR-08.3, FR-15.1). */
+/**
+ * W-DIARY-02: write, change or delete the review of an entry (FR-08.3, FR-15.1). Leaving with
+ * changed text asks "Discard this review?"; "Delete review" asks before it deletes (copy.md).
+ */
 export function ReviewDialog({
   entry,
   onClose,
@@ -369,7 +392,9 @@ export function ReviewDialog({
   const [spoiler, setSpoiler] = useState(entry.review?.spoiler ?? false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const length = [...text].length;
+  const dirty = text !== (entry.review?.text ?? '') || spoiler !== (entry.review?.spoiler ?? false);
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -401,65 +426,109 @@ export function ReviewDialog({
     }
   }
 
-  return (
-    <Dialog title={`Review of ${entry.film.title}`} testId={REVIEW_ID} onClose={onClose}>
-      <form onSubmit={save} className="space-y-3">
-        <label className="block space-y-1 text-sm">
-          <span>Review</span>
-          <textarea
-            data-testid={`${REVIEW_ID}.text`}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            rows={8}
-            className={fieldStyle}
-          />
-        </label>
-        <p
-          className={`text-right font-mono text-xs ${length > MAX_REVIEW ? 'text-red-300' : 'text-neutral-400'}`}
-        >
-          {length} / {MAX_REVIEW}
+  if (deleting) {
+    const id = `${REVIEW_ID}.delete-dialog`;
+    return (
+      <Dialog title="Delete this review?" testId={id} onClose={() => !busy && setDeleting(false)}>
+        <p className="text-sm text-neutral-300">
+          Your review of {entry.film.title} will be removed. The diary entry and your rating stay.
         </p>
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            data-testid={`${REVIEW_ID}.spoiler`}
-            checked={spoiler}
-            onChange={(e) => setSpoiler(e.target.checked)}
-          />
-          Contains spoilers
-        </label>
-        <ErrorLine text={error} testId={`${REVIEW_ID}.error`} />
+        <ErrorLine text={error} testId={`${id}.error`} />
         <div className="flex flex-wrap justify-end gap-2 pt-2">
-          {entry.review && (
-            <button
-              type="button"
-              data-testid={`${REVIEW_ID}.delete`}
-              disabled={busy}
-              onClick={remove}
-              className={buttonStyles.quiet}
-            >
-              Delete review
-            </button>
-          )}
           <button
             type="button"
-            data-close
-            data-testid={`${REVIEW_ID}.close`}
-            onClick={onClose}
-            className={buttonStyles.quiet}
+            data-testid={`${id}.cancel`}
+            disabled={busy}
+            onClick={() => {
+              setError(null);
+              setDeleting(false);
+            }}
+            className={buttonStyles.secondary}
           >
             Cancel
           </button>
           <button
-            type="submit"
-            data-testid={`${REVIEW_ID}.save`}
-            disabled={busy || length === 0 || length > MAX_REVIEW}
-            className={buttonStyles.primary}
+            type="button"
+            data-testid={`${id}.confirm`}
+            disabled={busy}
+            onClick={remove}
+            className={buttonStyles.danger}
           >
-            {busy ? 'Saving…' : 'Save review'}
+            {busy ? 'Deleting…' : 'Delete'}
           </button>
         </div>
-      </form>
+      </Dialog>
+    );
+  }
+
+  return (
+    <Dialog
+      title={`Review of ${entry.film.title}`}
+      testId={REVIEW_ID}
+      onClose={onClose}
+      discard={dirty && !busy ? DISCARD_REVIEW : null}
+    >
+      {(leave) => (
+        <form onSubmit={save} className="space-y-3">
+          <label className="block space-y-1 text-sm">
+            <span>Review</span>
+            <textarea
+              data-testid={`${REVIEW_ID}.text`}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={8}
+              className={fieldStyle}
+            />
+          </label>
+          <p
+            className={`text-right font-mono text-xs ${length > MAX_REVIEW ? 'text-red-300' : 'text-neutral-400'}`}
+          >
+            {length} / {MAX_REVIEW}
+          </p>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              data-testid={`${REVIEW_ID}.spoiler`}
+              checked={spoiler}
+              onChange={(e) => setSpoiler(e.target.checked)}
+            />
+            Contains spoilers
+          </label>
+          <ErrorLine text={error} testId={`${REVIEW_ID}.error`} />
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            {entry.review && (
+              <button
+                type="button"
+                data-testid={`${REVIEW_ID}.delete`}
+                disabled={busy}
+                onClick={() => {
+                  setError(null);
+                  setDeleting(true);
+                }}
+                className={buttonStyles.quiet}
+              >
+                Delete review
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid={`${REVIEW_ID}.close`}
+              onClick={leave}
+              className={buttonStyles.quiet}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              data-testid={`${REVIEW_ID}.save`}
+              disabled={busy || length === 0 || length > MAX_REVIEW}
+              className={buttonStyles.primary}
+            >
+              {busy ? 'Saving…' : 'Save review'}
+            </button>
+          </div>
+        </form>
+      )}
     </Dialog>
   );
 }

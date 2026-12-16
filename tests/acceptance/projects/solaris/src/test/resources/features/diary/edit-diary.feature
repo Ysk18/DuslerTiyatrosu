@@ -73,6 +73,7 @@ Feature: Edit the diary
     When I tap on "EDIT_REVIEW"
     Then I should be on "ReviewEditorPage" page
     When I tap on "DELETE"
+    And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | WRITE_REVIEW |

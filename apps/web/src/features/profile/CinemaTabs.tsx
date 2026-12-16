@@ -280,6 +280,7 @@ function DiaryEntries({
                     {entry.review && (
                       <ReviewText
                         review={entry.review}
+                        own={own}
                         testId={`W-DIARY-03.entry-${entry.id}.text`}
                       />
                     )}
