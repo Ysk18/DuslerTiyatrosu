@@ -80,6 +80,38 @@ void main() {
     expect(await store.read(), isNull);
   });
 
+  test('a restart while suspended stays suspended (UI-162)', () async {
+    final store = MemoryTokenStore(_tokens);
+    final before = SessionController(store);
+    await before.restore();
+    await before.markSuspended();
+
+    // The app starts again: no tokens, but the suspended marker.
+    final after = SessionController(store);
+    await after.restore();
+    expect(after.status, SessionStatus.suspended);
+    expect(await store.read(), isNull);
+
+    // Log out on the suspended screen forgets the marker.
+    await after.signOut();
+    final third = SessionController(store);
+    await third.restore();
+    expect(third.status, SessionStatus.signedOut);
+  });
+
+  test('a successful login forgets the suspended marker (UI-162)', () async {
+    final api = _withApi((_) => json(200, tokenJson()));
+    await api.session.markSuspended();
+    await api.session.logIn(email: 'ece@solaris.test', password: 'p');
+
+    final again = SessionController(api.store);
+    await again.restore();
+    expect(again.status, SessionStatus.signedIn);
+    await api.store.clear();
+    await again.restore();
+    expect(again.status, SessionStatus.signedOut);
+  });
+
   test('tokens are never printed (SEC-MOB-03)', () {
     expect('$_tokens', isNot(contains('access')));
     expect('$_tokens', isNot(contains('refresh')));
@@ -228,6 +260,71 @@ void main() {
       expect(session.status, SessionStatus.signedOut);
       expect(session.ended, SessionEnd.deleted);
       expect(await session.tokens.read(), isNull);
+    });
+
+    // Log out of all devices and deleting the account end the session in the API: the live
+    // connection closes with 4001 and parallel requests are refused, often before the API
+    // answers the call itself. That is the user's own ending, not an expired session.
+    test(
+      'endWith(): an expiry while the call runs is the ending asked for',
+      () async {
+        final session = SessionController(MemoryTokenStore(_tokens));
+        await session.restore();
+
+        await session.endWith(SessionEnd.loggedOutEverywhere, () async {
+          await session.expire();
+        });
+
+        expect(session.status, SessionStatus.signedOut);
+        expect(session.ended, SessionEnd.loggedOutEverywhere);
+        expect(await session.tokens.read(), isNull);
+      },
+    );
+
+    test('endWith(): a failed call keeps the session', () async {
+      final session = SessionController(MemoryTokenStore(_tokens));
+      await session.restore();
+
+      await expectLater(
+        session.endWith(
+          SessionEnd.deleted,
+          () async => throw DioException(requestOptions: RequestOptions()),
+        ),
+        throwsA(isA<DioException>()),
+      );
+
+      expect(session.status, SessionStatus.signedIn);
+      expect(session.ended, isNull);
+      expect(await session.tokens.read(), _tokens);
+    });
+
+    test(
+      'endWith(): a failed call after an expiry leaves the session expired',
+      () async {
+        final session = SessionController(MemoryTokenStore(_tokens));
+        await session.restore();
+
+        await expectLater(
+          session.endWith(SessionEnd.loggedOutEverywhere, () async {
+            await session.expire();
+            throw DioException(requestOptions: RequestOptions());
+          }),
+          throwsA(isA<DioException>()),
+        );
+
+        expect(session.status, SessionStatus.signedOut);
+        expect(session.ended, SessionEnd.expired);
+      },
+    );
+
+    test('an expiry after the session ended keeps the reason', () async {
+      final session = SessionController(MemoryTokenStore(_tokens));
+      await session.restore();
+      await session.end(SessionEnd.loggedOutEverywhere);
+
+      await session.expire();
+
+      expect(session.ended, SessionEnd.loggedOutEverywhere);
     });
 
     test('clearEnded() forgets the reason once it was shown', () async {
