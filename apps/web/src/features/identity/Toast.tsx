@@ -19,7 +19,7 @@ export default function Toast({
     <p
       role="status"
       data-testid={testId}
-      className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-xl bg-neutral-800 px-4 py-3 text-sm shadow-xl ring-1 ring-neutral-700"
+      className="fixed bottom-6 left-1/2 max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))] z-50 -translate-x-1/2 rounded-xl bg-neutral-800 px-4 py-3 text-sm shadow-xl ring-1 ring-neutral-700"
     >
       {message}
     </p>

@@ -7,6 +7,15 @@ admin and moderation screens (web only).
 - **Design system (cinema theme, shared with Flutter):** WBS-16.5, whole team. The design is in
   `/design` (rules in `design/CLAUDE.md`): web, admin and moderation screens in `design/web/`
   (`W-…` IDs), tokens in `design/tokens/solaris.tokens.json`, texts in `design/copy.md`.
+  The shared parts of it are in `src/design/`:
+  - `theme.g.css`: the Tailwind colours, fonts, type styles and radii, generated from the tokens by
+    `yarn workspace @solaris/web theme:generate` (a test fails when it is outdated). Use the
+    token names (`bg-surface-1`, `text-secondary`, `bg-accent-fill`). `legacy.css` maps the old
+    names (`bg-neutral-900`, `text-rose-400`) to the tokens; replace them where you rebuild a screen.
+  - `styles.ts`, `Button.tsx`: buttons, icon buttons, links, fields and chips. An area has no
+    button styles of its own.
+  - `Icon.tsx`: Material Symbols as SVG paths (`iconPaths.ts`); no emoji and no text arrows as icons.
+  - The fonts come from npm packages and our own origin (the CSP allows no other).
 - **Feature screens:** each feature's owner (see `/CLAUDE.md`)
 
 ## Commands
@@ -28,6 +37,9 @@ admin and moderation screens (web only).
   `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
   `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
   everything else from `react-router`.
+- The shell (`src/app/Layout.tsx`, W-SYSTEM-05) changes at 1024 px (`lg`): the sidebar and the top
+  bar from there, the app bar and the bottom bar below. The header is sticky, so a page's own
+  sticky parts start at `top-14` / `lg:top-16`, and fixed parts at the bottom stay above the 72 px bar.
 - Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly; the only
   exceptions are refresh and logout inside `src/api/session.ts`, which `api()` itself uses): it adds the
   token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`

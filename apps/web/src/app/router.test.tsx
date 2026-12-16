@@ -76,10 +76,7 @@ test('a skip link lets keyboard users jump to the page content', async () => {
   // The shell's test ids (acceptance tests, W-SYSTEM-05).
   expect(skip).toHaveAttribute('data-testid', 'W-SYSTEM-05.skip-to-content');
   expect(screen.getByRole('main')).toHaveAttribute('data-testid', 'W-SYSTEM-05.content');
-  expect(screen.getByRole('navigation', { name: 'Main' })).toHaveAttribute(
-    'data-testid',
-    'W-SYSTEM-05.header',
-  );
+  expect(screen.getByRole('banner')).toHaveAttribute('data-testid', 'W-SYSTEM-05.header');
   expect(screen.getByRole('link', { name: 'Solaris home' })).toHaveAttribute(
     'data-testid',
     'W-SYSTEM-05.logo',
