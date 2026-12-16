@@ -67,8 +67,8 @@ jobs, routes).
   canceller fields, as `MovieNight`.
 - Films (`service/films.rs`): every `ScreeningFilm` carries `directors` (`ScreeningPerson`)
   and `platforms` (`ScreeningPlatform`, the viewer's "Where to watch" country; catalog's
-  `platform_links`, BG-SCR-07, asked outside any transaction). Until catalog's BG-CAT-08 and
-  BG-CAT-13 land, `platforms` is the contract placeholder (always empty).
+  `platform_links`, BG-SCR-07, asked outside any transaction; `Me.country` read once per answer).
+  Empty until catalog's real `platform_links` (BG-CAT-13) lands on `feat/backend-gaps`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport` (also `vote_reminders`,
   `event_reminders`: each claimed once with a conditional update, NFR-33, and claimed again
