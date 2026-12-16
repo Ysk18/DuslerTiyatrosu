@@ -729,6 +729,35 @@ async fn matched_users_open_their_conversation_from_either_side(db: PgPool) {
     assert_eq!(mine[0]["other"], user_json(&ada, "ada", false));
 }
 
+/// UI-091: a message read in the chat is not new in the bell either.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn opening_a_conversation_clears_its_message_notice(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz) = (app.user("ada").await, app.user("deniz").await);
+    app.matched(&ada, &deniz).await;
+    let (_, opened) = app
+        .post("/api/conversations", &deniz, json!({"user_id": ada.id}))
+        .await;
+    let room = opened["room"].as_str().unwrap();
+    let mut events = app.state.events.subscribe();
+    let messages = format!("/api/rooms/{room}/messages");
+    let (status, sent) = app.post(&messages, &deniz, json!({"text": "hi"})).await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    // What the API's background job does with every event.
+    while let Ok(event) = events.try_recv() {
+        app.state.notification.handle_event(&event).await.unwrap();
+    }
+    let (_, unread) = app.get("/api/notifications/unread", &ada).await;
+    assert_eq!(unread["unread"], 1, "{unread}");
+
+    let read = format!("/api/rooms/{room}/read");
+    let (status, body) = app.post(&read, &ada, json!({})).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (_, unread) = app.get("/api/notifications/unread", &ada).await;
+    assert_eq!(unread["unread"], 0, "{unread}");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_conversation_needs_a_match_and_another_user(db: PgPool) {
     let app = TestApp::new(db);

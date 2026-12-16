@@ -615,6 +615,30 @@ async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
 
 // The database refuses what the rules refuse (FR-11.1, FR-11.8)
 
+/// The read mark is stored: a bell that cannot be updated must not fail the request, the next
+/// read repairs it (BG-CHAT-14).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_is_read_even_if_its_notice_cannot_be(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let closed = PgPool::connect_lazy_with((*db.connect_options()).clone());
+    closed.close().await;
+    let notifications = notification::NotificationService::new(
+        closed,
+        h.identity.clone(),
+        identity::VerificationService::new(db.clone()),
+        h.hub.clone(),
+    );
+    let chat = h.chat.clone().with_notifications(notifications);
+    let room = testing::conversation(&chat, ada.id, deniz.id).await;
+    chat.send(&deniz, room, text("hello")).await.unwrap();
+    assert_eq!(chat.my_rooms(&ada).await.unwrap()[0].unread, 1);
+
+    chat.mark_read(&ada, room).await.unwrap();
+
+    assert_eq!(chat.my_rooms(&ada).await.unwrap()[0].unread, 0);
+}
+
 // The new owner (BG-CHAT-13, FR-11.7)
 
 /// The new owners announced so far.
