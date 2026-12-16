@@ -43,6 +43,8 @@ impl ChatService {
                 "Leave the room instead of removing yourself.".into(),
             ));
         }
+        // Read before the transaction: never ask another area while holding the room lock.
+        let names = self.identity.usernames(&[actor.id]).await?;
         let mut tx = self.db.begin().await?;
         let actor_role = self.locked_role(&mut tx, room, actor.id).await?;
         if !actor_role.can_moderate() {
@@ -61,7 +63,8 @@ impl ChatService {
             return Err(AppError::Forbidden);
         }
         store::delete_member(&mut *tx, room.0, target.0).await?;
-        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0).await?;
+        let name = names.get(&actor.id).map(String::as_str);
+        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0, name).await?;
         tx.commit().await?;
 
         // Told first, so the removed user's own sockets hear it too (design D17).
@@ -81,7 +84,8 @@ impl ChatService {
     }
 
     /// The users removed from `room`, for the owner and the room moderators, newest first in
-    /// pages of 50 (`page` 0 is the first; design D13).
+    /// pages of 50 (`page` 0 is the first; design D13), each with who removed them
+    /// (BG-CHAT-07).
     pub async fn removed_users(
         &self,
         actor: &Actor,
@@ -98,12 +102,11 @@ impl ChatService {
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(user, removed_at)| Removal {
+            .map(|(user, removed_at, removed_by, removed_by_name)| Removal {
                 user: UserId(user),
                 removed_at,
-                // Contract placeholder (BG-CHAT-07): who removed them comes with the logic.
-                removed_by: None,
-                removed_by_name: None,
+                removed_by: removed_by.map(UserId),
+                removed_by_name,
             })
             .collect())
     }

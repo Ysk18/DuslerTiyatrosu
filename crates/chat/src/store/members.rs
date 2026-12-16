@@ -100,19 +100,23 @@ pub async fn is_removed(db: impl PgExecutor<'_>, room: Uuid, user: Uuid) -> sqlx
     .await
 }
 
+/// Records that `by`, whose username is `by_name` now, removed `user` from `room`.
 pub async fn insert_removal(
     db: impl PgExecutor<'_>,
     room: Uuid,
     user: Uuid,
     by: Uuid,
+    by_name: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO chat.removals (room_id, user_id, removed_by) VALUES ($1, $2, $3)
+        "INSERT INTO chat.removals (room_id, user_id, removed_by, removed_by_name)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (room_id, user_id) DO NOTHING",
     )
     .bind(room)
     .bind(user)
     .bind(by)
+    .bind(by_name)
     .execute(db)
     .await?;
     Ok(())
@@ -127,16 +131,21 @@ pub async fn delete_removal(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result
     Ok(())
 }
 
+/// `(user, removed_at, removed_by, removed_by_name)` of a removal; `removed_at` as RFC 3339 UTC
+/// text.
+pub type RemovalRow = (Uuid, String, Option<Uuid>, Option<String>);
+
 /// The users removed from `room`, most recent first.
-/// `(user, removed_at)` of the removals of `room`, `removed_at` as RFC 3339 UTC text.
 pub async fn removals(
     db: &PgPool,
     room: Uuid,
     limit: i64,
     offset: i64,
-) -> sqlx::Result<Vec<(Uuid, String)>> {
+) -> sqlx::Result<Vec<RemovalRow>> {
     sqlx::query_as(
-        "SELECT user_id, chat.rfc3339(removed_at) FROM chat.removals WHERE room_id = $1
+        "SELECT user_id, chat.rfc3339(removed_at), removed_by, removed_by_name
+           FROM chat.removals
+          WHERE room_id = $1
           ORDER BY removed_at DESC, user_id
           LIMIT $2 OFFSET $3",
     )
