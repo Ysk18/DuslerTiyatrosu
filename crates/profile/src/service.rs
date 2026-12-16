@@ -865,6 +865,9 @@ impl ProfileService {
                 }
                 _ => unknown_film_is_not_found(error),
             })?;
+        store::touch_list(&mut tx, list)
+            .await
+            .map_err(AppError::internal)?;
         tx.commit().await.map_err(AppError::internal)
     }
 
@@ -877,10 +880,18 @@ impl ProfileService {
         list: Uuid,
         film: FilmId,
     ) -> Result<(), AppError> {
-        self.own_list(user, list).await?;
-        store::remove_list_film(&self.db, list, film)
+        let mut tx = self.db.begin().await.map_err(AppError::internal)?;
+        self.own_list_in(&mut tx, user, list).await?;
+        // Only a real removal changes the list's "updated" time (BG-PROF-10).
+        if store::remove_list_film(&mut tx, list, film)
             .await
-            .map_err(AppError::internal)
+            .map_err(AppError::internal)?
+        {
+            store::touch_list(&mut tx, list)
+                .await
+                .map_err(AppError::internal)?;
+        }
+        tx.commit().await.map_err(AppError::internal)
     }
 
     /// Puts the films of one of `user`'s lists in a new order.
@@ -903,6 +914,9 @@ impl ProfileService {
             .map_err(AppError::internal)?;
         domain::check_reorder(&current, films)?;
         store::set_list_order(&mut tx, list, films)
+            .await
+            .map_err(AppError::internal)?;
+        store::touch_list(&mut tx, list)
             .await
             .map_err(AppError::internal)?;
         tx.commit().await.map_err(AppError::internal)
@@ -1002,7 +1016,7 @@ impl ProfileService {
         page: u32,
     ) -> Result<ListView, AppError> {
         domain::check_page(page)?;
-        let (owner, title, description) = store::list_info(&self.db, list)
+        let (owner, title, description, updated_at) = store::list_info(&self.db, list)
             .await
             .map_err(AppError::internal)?
             .ok_or(AppError::NotFound)?;
@@ -1025,6 +1039,19 @@ impl ProfileService {
         .await
         .map_err(AppError::internal)?;
         let (films, has_more) = domain::split_page(films);
+        let owner_display_name = store::about_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?
+            .and_then(|(display_name, _)| display_name);
+        let owner_photo_version = store::photo_of(&self.db, owner)
+            .await
+            .map_err(AppError::internal)?
+            .map(|(key, _)| photo_version(&key).to_owned());
+        let owner_verified = self
+            .verification
+            .is_verified(&[owner])
+            .await?
+            .contains(&owner);
         Ok(ListView {
             id: list,
             owner,
@@ -1037,11 +1064,12 @@ impl ProfileService {
                 has_more,
                 total: 0,
             },
-            // Contract placeholder (BG-PROF-10): the owner card and the time come with the logic.
-            owner_display_name: None,
-            owner_photo_version: None,
-            owner_verified: false,
-            updated_at: OffsetDateTime::UNIX_EPOCH,
+            // The list's `Scope::Lists` check above implies `Scope::Profile` (a section is never
+            // more visible than the profile), so the owner's name and photo are shown with it.
+            owner_display_name,
+            owner_photo_version,
+            owner_verified,
+            updated_at,
         })
     }
 
@@ -1883,7 +1911,7 @@ impl ListSource {
     /// see it in moderation (a staff tool: staff see every list, others only what they may
     /// browse): `NotFound` when it does not exist, was removed, or is hidden from `viewer`.
     pub async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<(UserId, String), AppError> {
-        let (owner, title, description) = store::list_info(&self.db, id)
+        let (owner, title, description, _) = store::list_info(&self.db, id)
             .await
             .map_err(AppError::internal)?
             .ok_or(AppError::NotFound)?;

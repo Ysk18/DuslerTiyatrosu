@@ -674,10 +674,24 @@ pub async fn add_list_film(
     Ok(())
 }
 
-pub async fn remove_list_film(db: &PgPool, list: Uuid, film: FilmId) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM profile.list_films WHERE list_id = $1 AND film_id = $2")
+/// Takes `film` off `list`; returns whether it was on it.
+pub async fn remove_list_film(
+    db: &mut PgConnection,
+    list: Uuid,
+    film: FilmId,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query("DELETE FROM profile.list_films WHERE list_id = $1 AND film_id = $2")
         .bind(list)
         .bind(film)
+        .execute(db)
+        .await?;
+    Ok(result.rows_affected() > 0)
+}
+
+/// Marks `list` changed now (BG-PROF-10), in the transaction of the change to its films.
+pub async fn touch_list(db: &mut PgConnection, list: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE profile.lists SET updated_at = now() WHERE id = $1")
+        .bind(list)
         .execute(db)
         .await?;
     Ok(())
@@ -768,13 +782,13 @@ pub async fn first_list_films(
     .await
 }
 
-/// A list that is not removed: `(owner, title, description)`.
-pub async fn list_info(
-    db: &PgPool,
-    id: Uuid,
-) -> Result<Option<(UserId, String, Option<String>)>, sqlx::Error> {
+/// A list that is not removed: `(owner, title, description, last change)`.
+pub type ListInfo = (UserId, String, Option<String>, time::OffsetDateTime);
+
+/// A list that is not removed, as [`ListInfo`].
+pub async fn list_info(db: &PgPool, id: Uuid) -> Result<Option<ListInfo>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT user_id, title, description FROM profile.lists
+        "SELECT user_id, title, description, updated_at FROM profile.lists
          WHERE id = $1 AND removed_at IS NULL",
     )
     .bind(id)
