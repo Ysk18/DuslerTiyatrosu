@@ -56,6 +56,13 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   authors with one `usernames` call. A private conversation's source gives the room and the
   target only; closed items and the histories carry no context; there is no route to read
   further.
+- Author card and history header (BG-STAFF-04, BG-STAFF-07, SEC-MOD-09): `ModeratedUser` from
+  `IdentityService::staff_user_cards` (role, join date, suspensions; staff only), the profile
+  card through `identity::ProfileCards` bound with `with_profile_cards` (as the staff viewer may
+  see it: no staff bypass, decision 7; unbound gives `null`s) and `store::removals_about` (the
+  queue item itself left out). `QueueItemDetail.author` is `null` after the account is deleted;
+  `user_history` answers `NotFound` without a verified account and carries `DecisionPage.user`.
+  Real-wiring tests: `services/api/tests/moderation_context.rs`.
 - Queue-row links (BG-STAFF-06): `queue`, `queue_item` and `content_history` fill each row's
   `author_username` (one lookup), and the `room` (message, room) or `diary_entry_id` (review)
   from `context(id, 0)`, each target once, 8 at a time with `futures`' `buffer_unordered`, no
