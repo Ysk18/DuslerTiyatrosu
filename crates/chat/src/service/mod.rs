@@ -204,7 +204,7 @@ impl ChatService {
     /// the clients see it when they reload. No connection of the users in `skip` gets it.
     async fn push_item(&self, item: TimelineItem, skip: &[UserId]) {
         let room = item.room;
-        match self.people(item.author).await {
+        match self.people(None, item.author).await {
             Ok(people) => push_except(
                 &self.hub,
                 room,

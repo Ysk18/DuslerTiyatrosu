@@ -74,7 +74,7 @@ pub(crate) async fn my_rooms(
 ) -> Result<Json<Vec<MyRoomView>>, AppError> {
     let rooms = service.my_rooms(&actor).await?;
     let people = service
-        .people(rooms.iter().filter_map(|room| room.other))
+        .people(Some(&actor), rooms.iter().filter_map(|room| room.other))
         .await?;
     Ok(Json(
         rooms
@@ -99,14 +99,16 @@ pub(crate) async fn my_rooms(
 )]
 pub(crate) async fn public_rooms(
     State(service): State<ChatService>,
-    _actor: Actor,
+    actor: Actor,
     params: Result<Query<PublicRoomsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<PublicRoomView>>, AppError> {
     let params = query(params)?;
     let rooms = service
         .public_rooms(params.search.as_deref(), params.page.unwrap_or(0))
         .await?;
-    let people = service.people(rooms.iter().map(|room| room.owner)).await?;
+    let people = service
+        .people(Some(&actor), rooms.iter().map(|room| room.owner))
+        .await?;
     Ok(Json(
         rooms
             .into_iter()
@@ -255,11 +257,11 @@ pub(crate) async fn mark_read(
 )]
 pub(crate) async fn room_preview(
     State(service): State<ChatService>,
-    _actor: Actor,
+    actor: Actor,
     room: Result<Path<RoomId>, PathRejection>,
 ) -> Result<Json<PublicRoomView>, AppError> {
     let room = service.public_room(path(room)?).await?;
-    let people = service.people([room.owner]).await?;
+    let people = service.people(Some(&actor), [room.owner]).await?;
     Ok(Json(PublicRoomView::new(room, &people)))
 }
 

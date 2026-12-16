@@ -52,7 +52,7 @@ pub(crate) async fn history(
     let (room, params) = (path(room)?, query(params)?);
     let items = service.history(&actor, room, params.before).await?;
     let people = service
-        .people(items.iter().filter_map(|item| item.author))
+        .people(Some(&actor), items.iter().filter_map(|item| item.author))
         .await?;
     Ok(Json(
         items
@@ -86,7 +86,7 @@ pub(crate) async fn send(
     JsonBody(message): JsonBody<NewMessage>,
 ) -> Result<(StatusCode, Json<MessageView>), AppError> {
     let item = service.send(&actor, path(room)?, message).await?;
-    let people = service.people(item.author).await?;
+    let people = service.people(Some(&actor), item.author).await?;
     Ok((StatusCode::CREATED, Json(MessageView::new(item, &people))))
 }
 
