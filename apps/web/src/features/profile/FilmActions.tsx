@@ -102,9 +102,10 @@ export function FilmActions({
       )}
       {listing && me && (
         <AddToListDialog
-          filmId={film.id}
+          film={film}
           username={me.username}
           onClose={() => setListing(false)}
+          showToast={showToast}
         />
       )}
       <Toast toast={toast} />

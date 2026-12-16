@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import SafetyMenu from '../identity/SafetyMenu.tsx';
 import { blockedToast } from '../identity/safety.ts';
+import { ListablePoster } from './AddToListPoster.tsx';
 import { AboutDialog } from './AboutDialog.tsx';
 import { DiaryTab, ListsTab, ShelvesTab, WatchlistTab } from './CinemaTabs.tsx';
 import { paths, useMe, useResource, useToast } from './data.ts';
@@ -246,10 +247,12 @@ function Cinema({
           {frames.map((film, n) =>
             film ? (
               <li key={film.id}>
-                <FilmLink film={film}>
-                  <Poster film={film} className="shadow-lg shadow-rose-950/40" />
-                  <FilmCaption film={film} />
-                </FilmLink>
+                <ListablePoster film={film}>
+                  <FilmLink film={film}>
+                    <Poster film={film} className="shadow-lg shadow-rose-950/40" />
+                    <FilmCaption film={film} />
+                  </FilmLink>
+                </ListablePoster>
               </li>
             ) : (
               <li

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import ReportDialog from '../identity/ReportDialog.tsx';
+import { ListablePoster } from './AddToListPoster.tsx';
 import { failureText, moved, paths, useMe, usePaged, useToast } from './data.ts';
 import { AddFilmsDialog, DeleteListDialog, ListTextsDialog } from './ListDialogs.tsx';
 import { EmptyState, FilmCaption, FilmLink, LoadMore, LoadState, Poster, Toast } from './parts.tsx';
@@ -187,10 +188,12 @@ function ListView({
           {films.map((film, n) => (
             <li key={film.id}>
               <span className="font-mono text-xs text-neutral-500">{n + 1}</span>
-              <FilmLink film={film}>
-                <Poster film={film} />
-                <FilmCaption film={film} />
-              </FilmLink>
+              <ListablePoster film={film}>
+                <FilmLink film={film}>
+                  <Poster film={film} />
+                  <FilmCaption film={film} />
+                </FilmLink>
+              </ListablePoster>
               {own && (
                 <div className="mt-1 flex justify-between">
                   {!hasMore && (

@@ -147,7 +147,34 @@ test('a rating that cannot be saved goes back and says so', async () => {
   expect(screen.getByRole('radio', { name: '3 stars' })).toBeChecked();
 });
 
-test('W-LISTS-01: the film is added to a list and taken off again (FR-07.7)', async () => {
+test('W-LISTS-01: the dialog names the film and lists mine as checkboxes with their counts', async () => {
+  signIn('token', me('deniz'));
+  stubApi(answers());
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  const dialog = screen.getByRole('dialog', { name: 'Add to list' });
+  expect(dialog).toHaveAttribute('data-testid', 'W-LISTS-01');
+  // F10: the film header row, then the lists as a group of checkboxes.
+  expect(within(dialog).getByTestId('W-LISTS-01.film')).toHaveTextContent('Past Lives 2023');
+  const lists = within(dialog).getByRole('group', { name: 'Your lists' });
+  const rainy = await within(lists).findByRole('checkbox', { name: 'Rainy Sunday' });
+  expect(rainy).not.toBeChecked();
+  expect(rainy).toHaveAccessibleDescription('14 films');
+  expect(within(lists).getByRole('checkbox', { name: 'Slow cinema' })).toHaveAccessibleDescription(
+    '1 film',
+  );
+  expect(within(dialog).getByRole('button', { name: 'New list' })).toBeInTheDocument();
+  expect(within(dialog).getByRole('button', { name: 'Done' })).toHaveAttribute(
+    'data-testid',
+    'W-LISTS-01.done',
+  ); // F10 also has the round close button.
+  await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+test('W-LISTS-01: a tick adds the film at once and an untick takes it off, with a toast (FR-07.7)', async () => {
   signIn('token', me('deniz'));
   const fetchMock = stubApi(
     answers({
@@ -159,21 +186,47 @@ test('W-LISTS-01: the film is added to a list and taken off again (FR-07.7)', as
   open();
 
   await user.click(await screen.findByRole('button', { name: 'Add to list' }));
-  const dialog = screen.getByRole('dialog', { name: 'Add to list' });
-  expect(dialog).toHaveAttribute('data-testid', 'W-LISTS-01');
-  expect(await within(dialog).findByText('14 films')).toBeInTheDocument();
-  expect(within(dialog).getByText('1 film')).toBeInTheDocument();
-  await user.click(within(dialog).getByRole('button', { name: 'Add to Rainy Sunday' }));
+  const rainy = await screen.findByRole('checkbox', { name: 'Rainy Sunday' });
+  await user.click(rainy);
 
   expect(await screen.findByText('Added to Rainy Sunday')).toBeInTheDocument();
   expect(sentBody(fetchMock, 'POST /api/lists/l1/films')).toEqual({ film_id: 666277 });
-  await user.click(within(dialog).getByRole('button', { name: 'Remove from Rainy Sunday' }));
+  expect(rainy).toBeChecked();
+  expect(rainy).toHaveAccessibleDescription('15 films');
+  await user.click(rainy);
 
   expect(await screen.findByText('Removed from Rainy Sunday')).toBeInTheDocument();
-  expect(within(dialog).getByRole('button', { name: 'Add to Rainy Sunday' })).toBeInTheDocument();
+  expect(rainy).not.toBeChecked();
+  expect(rainy).toHaveAccessibleDescription('14 films');
 });
 
-test('a film already on the list shows that, not an error', async () => {
+test('a list whose first films show this one starts ticked', async () => {
+  signIn('token', me('deniz'));
+  stubApi(
+    answers({
+      [LISTS]: {
+        lists: [
+          {
+            ...list('l1', 'Rainy Sunday', 2),
+            preview: [card(1, 'Dune'), card(666277, 'Past Lives')],
+          },
+          list('l2', 'Slow cinema', 1),
+        ],
+        page: 1,
+        has_more: false,
+      } satisfies Schemas['ListsPageDto'],
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+
+  expect(await screen.findByRole('checkbox', { name: 'Rainy Sunday' })).toBeChecked();
+  expect(screen.getByRole('checkbox', { name: 'Slow cinema' })).not.toBeChecked();
+});
+
+test('a film already on the list ends up ticked, not as an error', async () => {
   signIn('token', me('deniz'));
   stubApi(
     answers({
@@ -186,13 +239,35 @@ test('a film already on the list shows that, not an error', async () => {
   open();
 
   await user.click(await screen.findByRole('button', { name: 'Add to list' }));
-  await user.click(await screen.findByRole('button', { name: 'Add to Rainy Sunday' }));
+  const rainy = await screen.findByRole('checkbox', { name: 'Rainy Sunday' });
+  await user.click(rainy);
 
-  expect(await screen.findByText('Already on Rainy Sunday')).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Remove from Rainy Sunday' })).toBeInTheDocument();
+  expect(await screen.findByText('Added to Rainy Sunday')).toBeInTheDocument();
+  expect(rainy).toBeChecked();
+  // It was there already: the count stays.
+  expect(rainy).toHaveAccessibleDescription('14 films');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-test('a new list is made with the film on it', async () => {
+test('a failed tick says so and leaves the box as it was', async () => {
+  signIn('token', me('deniz'));
+  stubApi(
+    answers({
+      'POST /api/lists/l1/films': reply(500, { error: { code: 'internal', message: 'Boom.' } }),
+    }),
+  );
+  const user = userEvent.setup();
+  open();
+
+  await user.click(await screen.findByRole('button', { name: 'Add to list' }));
+  const rainy = await screen.findByRole('checkbox', { name: 'Rainy Sunday' });
+  await user.click(rainy);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't add the film. Try again.");
+  expect(rainy).not.toBeChecked();
+});
+
+test('New list opens a field inline, and Create makes the list with the film on it', async () => {
   signIn('token', me('deniz'));
   const fetchMock = stubApi(
     answers({
@@ -205,8 +280,12 @@ test('a new list is made with the film on it', async () => {
 
   await user.click(await screen.findByRole('button', { name: 'Add to list' }));
   const dialog = screen.getByRole('dialog', { name: 'Add to list' });
-  await user.type(within(dialog).getByLabelText('New list'), 'Best of 2026');
-  await user.click(within(dialog).getByRole('button', { name: 'Create and add' }));
+  await user.click(within(dialog).getByRole('button', { name: 'New list' }));
+  const field = within(dialog).getByRole('textbox', { name: 'New list' });
+  expect(field).toHaveFocus();
+  expect(within(dialog).getByRole('button', { name: 'Create' })).toBeDisabled();
+  await user.type(field, 'Best of 2026');
+  await user.click(within(dialog).getByRole('button', { name: 'Create' }));
 
   expect(await screen.findByText('Added to Best of 2026')).toBeInTheDocument();
   expect(sentBody(fetchMock, 'POST /api/lists')).toEqual({
@@ -214,6 +293,8 @@ test('a new list is made with the film on it', async () => {
     description: null,
   });
   expect(sentBody(fetchMock, 'POST /api/lists/l3/films')).toEqual({ film_id: 666277 });
+  // The field closes back into the New list row.
+  expect(within(dialog).getByRole('button', { name: 'New list' })).toBeInTheDocument();
 });
 
 test('a list that was made without the film is not made twice', async () => {
@@ -227,12 +308,15 @@ test('a list that was made without the film is not made twice', async () => {
   open();
 
   await user.click(await screen.findByRole('button', { name: 'Add to list' }));
-  await user.type(screen.getByLabelText('New list'), 'Best of 2026');
+  await user.click(screen.getByRole('button', { name: 'New list' }));
+  await user.type(screen.getByRole('textbox', { name: 'New list' }), 'Best of 2026');
   replies[LISTS] = { lists: [list('l3', 'Best of 2026', 0)], page: 1, has_more: false };
-  await user.click(screen.getByRole('button', { name: 'Create and add' }));
+  await user.click(screen.getByRole('button', { name: 'Create' }));
   expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't add the film. Try again.");
   replies['POST /api/lists/l3/films'] = reply(204);
-  await user.click(await screen.findByRole('button', { name: 'Add to Best of 2026' }));
+  const made = await screen.findByRole('checkbox', { name: 'Best of 2026' });
+  expect(made).not.toBeChecked();
+  await user.click(made);
 
   expect(await screen.findByText('Added to Best of 2026')).toBeInTheDocument();
   expect(requestedPaths(fetchMock).filter((path) => path === 'POST /api/lists')).toHaveLength(1);
