@@ -1105,11 +1105,13 @@ impl ProfileService {
             Some(about) => (about.display_name, about.bio),
             None => (None, None),
         };
-        let verified = self
+        // The tick and its account type are public (FR-03.4); the approval date is not shown.
+        let account_type = self
             .verification
-            .is_verified(&[owner])
+            .verified_as(owner)
             .await?
-            .contains(&owner);
+            .map(|(account_type, _)| account_type);
+        let verified = account_type.is_some();
         let sections = self.lobby_sections(viewer, owner).await?;
         let (film_count, review_count, list_count) = store::lobby_counts(&self.db, owner)
             .await
@@ -1125,8 +1127,7 @@ impl ProfileService {
             favorites: self.cards(&favorites).await?,
             photo_version: photo.map(|(key, _)| photo_version(&key).to_owned()),
             verified,
-            // Contract placeholder (BG-PROF-02): the type comes with the logic.
-            account_type: None,
+            account_type,
             sections,
             film_count: count(sections.diary, film_count),
             review_count: count(sections.reviews, review_count),
