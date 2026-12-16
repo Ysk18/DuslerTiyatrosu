@@ -643,6 +643,43 @@ fn every_chat_route_is_in_the_contract() {
     }
 }
 
+/// UI-036: the row shows who wrote what last; a spoiler shows no text.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_room_list_shows_the_last_message_but_no_spoiler_text(db: PgPool) {
+    let app = TestApp::new(db);
+    let ada = app.user("ada").await;
+    let room = app.private_room(&ada, "Film night").await;
+    let messages = format!("/api/rooms/{room}/messages");
+    let (_, mine) = app.get("/api/rooms/mine", &ada).await;
+    assert_eq!(mine[0]["last_message"], Value::Null, "an empty room");
+
+    let (_, sent) = app
+        .post(
+            &messages,
+            &ada,
+            json!({"text": "Doors at nine\nBring snacks"}),
+        )
+        .await;
+    let (_, mine) = app.get("/api/rooms/mine", &ada).await;
+    assert_eq!(
+        mine[0]["last_message"],
+        json!({
+            "id": sent["id"],
+            "author": user_json(&ada, "ada", false),
+            "created_at": sent["created_at"],
+            "kind": "text",
+            "preview": "Doors at nine Bring snacks",
+        })
+    );
+
+    let spoiler = json!({"text": "He was dead all along", "spoiler": {"film": null}});
+    app.post(&messages, &ada, spoiler).await;
+    let (_, mine) = app.get("/api/rooms/mine", &ada).await;
+    let last = &mine[0]["last_message"];
+    assert_eq!(last["spoiler"], json!({"film": null}));
+    assert!(!last.to_string().contains("dead"), "{last}");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn mute_and_unmute_a_room(db: PgPool) {
     let app = TestApp::new(db);

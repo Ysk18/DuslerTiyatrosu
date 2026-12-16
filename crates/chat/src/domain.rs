@@ -223,6 +223,8 @@ pub struct MyRoom {
     pub unread: i64,
     /// The user muted this room's counters (BG-CHAT-12).
     pub muted: bool,
+    /// The newest item of the room the user can see (BG-CHAT-10).
+    pub last: Option<TimelineItem>,
 }
 
 /// A user as the chat routes show them: the current username and the blue tick, which shows
@@ -342,6 +344,17 @@ pub enum ItemContent {
     },
 }
 
+impl ItemContent {
+    /// What a list row or a quote shows of the text (BG-CHAT-10).
+    #[allow(dead_code, reason = "used once the room list shows the last message")]
+    pub(crate) fn preview(&self) -> Option<String> {
+        match self {
+            Self::Text { body, .. } => Some(preview(body)),
+            Self::Deleted | Self::Card { .. } => None,
+        }
+    }
+}
+
 /// The room name, trimmed, if it has 3 to 50 characters (FR-11.1).
 pub(crate) fn room_name(raw: &str) -> Result<String, AppError> {
     let name = raw.trim();
@@ -382,6 +395,12 @@ pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
         )));
     }
     Ok(text)
+}
+
+/// The first characters of a message for a list row or a quote (BG-CHAT-10).
+#[allow(dead_code, reason = "used once the room list shows the last message")]
+pub(crate) fn preview(body: &str) -> String {
+    body.to_owned()
 }
 
 /// An invite code made from `random` bytes: 5 bits of each byte pick one character.
@@ -539,6 +558,35 @@ mod tests {
         assert!(message_text(" \n\t").is_err());
         assert!(message_text(&"ğ".repeat(2_000)).is_ok());
         assert!(message_text(&"ğ".repeat(2_001)).is_err());
+    }
+
+    #[test]
+    fn previews_cut_at_140_characters_and_flatten_lines() {
+        assert_eq!(
+            preview("Doors at nine\nBring snacks"),
+            "Doors at nine Bring snacks"
+        );
+        assert_eq!(preview("a \r\n\t b"), "a b");
+        assert_eq!(preview(&"ğ".repeat(140)), "ğ".repeat(140));
+    }
+
+    #[test]
+    fn a_spoiler_has_no_preview() {
+        let text = |spoiler, marked| ItemContent::Text {
+            body: "He was dead all along".into(),
+            spoiler,
+            marked,
+        };
+        let shown = text(None, false).preview();
+        assert_eq!(shown.as_deref(), Some("He was dead all along"));
+        assert_eq!(text(Some(Spoiler { film: None }), false).preview(), None);
+        assert_eq!(text(None, true).preview(), None, "a room moderator's mark");
+    }
+
+    #[test]
+    fn a_long_message_is_cut_to_140_characters() {
+        let cut = preview(&"ş".repeat(141));
+        assert_eq!(cut, "ş".repeat(140));
     }
 
     #[test]

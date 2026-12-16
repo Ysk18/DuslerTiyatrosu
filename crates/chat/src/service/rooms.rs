@@ -268,6 +268,7 @@ impl ChatService {
                     members: row.members,
                     unread: row.unread,
                     muted: row.muted,
+                    last: None,
                 })
             })
             .collect()
