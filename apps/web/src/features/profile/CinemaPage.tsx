@@ -111,8 +111,21 @@ function Cinema({
 
   return (
     <article data-testid={id} className="space-y-8 py-8">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div className="flex items-center gap-4">
+      {/* A visited cinema keeps its actions in the top-right slot (frames G1, G2, G4, G5), so the
+          ⋯ never wraps to the left edge, where its menu opened off-screen (UI-018). */}
+      <header
+        data-testid={`${id}.header`}
+        className={
+          own
+            ? 'flex flex-wrap items-end justify-between gap-4'
+            : 'grid grid-cols-[minmax(0,1fr)_auto] items-start gap-4 sm:items-center'
+        }
+      >
+        {/* On a phone a visited cinema puts the photo above the name, so a long name and bio
+            keep the column beside the ⋯ (frame G5). */}
+        <div
+          className={`flex min-w-0 gap-4 ${own ? 'items-center' : 'flex-col items-start sm:flex-row sm:items-center'}`}
+        >
           {own ? (
             <PhotoEditor
               username={lobby.username}
@@ -163,20 +176,27 @@ function Cinema({
         </div>
         {/* W-PROFILE-01.profile-menu: a signed-in visitor shares, reports or blocks (FR-02.11). */}
         {me !== null && !own && (
-          <SafetyMenu
-            id={`${id}.more`}
-            items={[
-              { name: 'share', label: 'Share cinema', icon: 'share', onSelect: () => void share() },
-            ]}
-            report={{ target: { kind: 'user', id: lobby.id }, username: lobby.username }}
-            reportLabel={`Report @${lobby.username}`}
-            blockable={{ id: lobby.id, username: lobby.username }}
-            onBlocked={(username) => {
-              // Blocked users get "not found" both ways: reading the lobby again shows it.
-              showToast(blockedToast(username));
-              reloadLobby();
-            }}
-          />
+          <div data-testid={`${id}.actions`} className="flex justify-self-end">
+            <SafetyMenu
+              id={`${id}.more`}
+              items={[
+                {
+                  name: 'share',
+                  label: 'Share cinema',
+                  icon: 'share',
+                  onSelect: () => void share(),
+                },
+              ]}
+              report={{ target: { kind: 'user', id: lobby.id }, username: lobby.username }}
+              reportLabel={`Report @${lobby.username}`}
+              blockable={{ id: lobby.id, username: lobby.username }}
+              onBlocked={(username) => {
+                // Blocked users get "not found" both ways: reading the lobby again shows it.
+                showToast(blockedToast(username));
+                reloadLobby();
+              }}
+            />
+          </div>
         )}
         {own && (
           <button
