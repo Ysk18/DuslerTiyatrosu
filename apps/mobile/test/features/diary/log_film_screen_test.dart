@@ -412,7 +412,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(byId('$_id.discard-dialog'), findsOneWidget);
-      expect(find.text('Leave without saving?'), findsOneWidget);
+      expect(find.text('LEAVE WITHOUT SAVING?'), findsOneWidget);
       await tester.tap(byId('$_id.discard-dialog.keep'));
       await tester.pumpAndSettle();
       expect(byId(_id), findsOneWidget);
@@ -468,7 +468,7 @@ void main() {
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
-      expect(find.text('Discard this review?'), findsOneWidget);
+      expect(find.text('DISCARD THIS REVIEW?'), findsOneWidget);
       await tester.tap(byId('$_id.discard-dialog.discard'));
       await tester.pumpAndSettle();
       // The viewing itself is logged: the caller still hears so.

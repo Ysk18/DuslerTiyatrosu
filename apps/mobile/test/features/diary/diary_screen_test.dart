@@ -386,7 +386,7 @@ void main() {
       await _tapEntryAction(tester, 'e1', 'review');
       await tester.tap(byId('$_reviewId.delete'));
       await tester.pumpAndSettle();
-      expect(find.text('Delete this review?'), findsOneWidget);
+      expect(find.text('DELETE THIS REVIEW?'), findsOneWidget);
       expect(api.calls, isNot(contains('DELETE /api/diary/e1/review')));
       await tester.tap(byId('$_reviewId.delete-dialog.confirm'));
       await tester.pumpAndSettle();
@@ -404,7 +404,7 @@ void main() {
       await tester.tap(byId('$_reviewId.close'));
       await tester.pumpAndSettle();
 
-      expect(find.text('Discard this review?'), findsOneWidget);
+      expect(find.text('DISCARD THIS REVIEW?'), findsOneWidget);
       await tester.tap(byId('$_reviewId.discard-dialog.keep'));
       await tester.pumpAndSettle();
       expect(byId(_reviewId), findsOneWidget);
@@ -460,7 +460,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(byId('$_entryId.discard-dialog'), findsOneWidget);
-    expect(find.text('Leave without saving?'), findsOneWidget);
+    expect(find.text('LEAVE WITHOUT SAVING?'), findsOneWidget);
     expect(find.text('Your changes will be lost.'), findsOneWidget);
     await tester.tap(byId('$_entryId.discard-dialog.keep'));
     await tester.pumpAndSettle();
