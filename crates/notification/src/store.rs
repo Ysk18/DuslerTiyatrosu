@@ -230,6 +230,25 @@ pub async fn delete_unread_match_request(
     .await
 }
 
+/// `recipient` answered `requester`'s match request (BG-SOC-05): their unread "Match request
+/// from …" notice is read. Returns its id (at most one: one unread notice per pair).
+pub async fn mark_read_match_request(
+    db: &PgPool,
+    recipient: Uuid,
+    requester: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE notification.notifications SET read_at = now()
+          WHERE recipient_id = $1 AND kind = 'match_requested' AND actor_id = $2
+            AND read_at IS NULL
+         RETURNING id",
+    )
+    .bind(recipient)
+    .bind(requester)
+    .fetch_all(db)
+    .await
+}
+
 /// Deletes `recipient`'s unread notice with `key`, if any (a spoiler mark that was removed).
 pub async fn delete_unread_with_key(
     db: &PgPool,

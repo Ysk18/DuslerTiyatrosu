@@ -118,7 +118,6 @@ impl NotificationService {
                 notice.actor = Some(*requester);
                 self.notify(notice).await
             }
-            // `a` asked first; `b` accepted, or asked back (recommender `announce_match`).
             // A pending request was withdrawn (#136): its unread notice goes, so the target is
             // not sent to a request that no longer exists, and their open lists and bells drop
             // it at once (FR-12.9). A read one stays in the history.
@@ -128,10 +127,18 @@ impl NotificationService {
                 self.announce_deleted(deleted).await;
                 Ok(())
             }
+            // `a` asked first; `b` accepted, or asked back (recommender `announce_match`), so
+            // `b`'s notice of the request is answered (BG-SOC-05).
             DomainEvent::MatchApproved { a, b } => {
                 let mut notice = Notice::new(*a, NotificationKind::MatchApproved, "user", b.0);
                 notice.actor = Some(*b);
-                self.notify(notice).await
+                let notified = self.notify(notice).await;
+                self.read_match_request(*b, *a).await?;
+                notified
+            }
+            // Only the target's own notice: the requester never learns of a decline (FR-09.4).
+            DomainEvent::MatchRequestDeclined { requester, target } => {
+                self.read_match_request(*target, *requester).await
             }
             DomainEvent::DirectMessageSent {
                 room,
@@ -495,6 +502,33 @@ impl NotificationService {
                 unread,
             },
         );
+        Ok(())
+    }
+
+    /// `recipient` answered `requester`'s match request: their unread notice of it is marked
+    /// read, and their open clients get `notification.read` with the new counter (BG-SOC-05).
+    /// Nothing to mark is `Ok`.
+    async fn read_match_request(
+        &self,
+        recipient: UserId,
+        requester: UserId,
+    ) -> Result<(), AppError> {
+        let read = store::mark_read_match_request(&self.db, recipient.0, requester.0).await?;
+        if read.is_empty() {
+            return Ok(());
+        }
+        let hidden = self.hidden(recipient).await?;
+        let unread = store::unread(&self.db, recipient.0, &hidden).await?;
+        for id in read {
+            self.push(
+                recipient,
+                "notification.read",
+                &NotificationReadFrame {
+                    id: Some(id),
+                    unread,
+                },
+            );
+        }
         Ok(())
     }
 
