@@ -55,6 +55,77 @@ void main() {
     },
   );
 
+  testWidgets(
+    'a visited cinema has a ⋯ with Share, Report and Block (M-PROFILE-01.denizs-cinema-menu)',
+    (tester) async {
+      await visit(tester, {
+        lobbyOfAda: [ok(lobby())],
+        shelvesOfAda: [ok(shelves([]))],
+      });
+
+      await tester.tap(byId('M-PROFILE-01.more'));
+      await tester.pumpAndSettle();
+      expect(find.text('Share cinema'), findsOneWidget);
+      expect(find.text('Report @ada'), findsOneWidget);
+      expect(find.text('Block @ada'), findsOneWidget);
+      final share = tester.getTopLeft(byId('M-PROFILE-01.more.share')).dy;
+      final report = tester.getTopLeft(byId('M-PROFILE-01.more.report')).dy;
+      final block = tester.getTopLeft(byId('M-PROFILE-01.more.block')).dy;
+      expect(share, lessThan(report));
+      expect(report, lessThan(block));
+
+      await tester.tap(byId('M-PROFILE-01.more.report'));
+      await tester.pumpAndSettle();
+      expect(byId('M-SAFETY-02'), findsOneWidget);
+    },
+  );
+
+  testWidgets('blocking from the cinema blocks by user id and leaves it', (
+    tester,
+  ) async {
+    final api = await visit(tester, {
+      lobbyOfAda: [ok(lobby())],
+      shelvesOfAda: [ok(shelves([]))],
+      'PUT /api/users/me/blocks/u-ada': [noContent()],
+    });
+
+    await tester.tap(byId('M-PROFILE-01.more'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('M-PROFILE-01.more.block'));
+    await tester.pumpAndSettle();
+    expect(byId('M-SAFETY-01'), findsOneWidget);
+    await tester.tap(byId('M-SAFETY-01.block'));
+    await settle(tester);
+
+    expect(api.requests, contains('PUT /api/users/me/blocks/u-ada'));
+    expect(byId('M-PROFILE-01'), findsNothing);
+    expect(find.text('Home'), findsOneWidget);
+  });
+
+  testWidgets('no ⋯ on my own cinema', (tester) async {
+    final api = FakeApi({
+      myAccount: [ok(me('ada'))],
+      lobbyOfAda: [ok(lobby())],
+      shelvesOfAda: [ok(shelves([]))],
+    });
+    await pumpAt(tester, '/u/ada', api);
+
+    expect(byId('M-PROFILE-02'), findsOneWidget);
+    expect(byId('M-PROFILE-02.more'), findsNothing);
+    expect(byId('M-PROFILE-01.more'), findsNothing);
+  });
+
+  testWidgets('no ⋯ while the viewer is unknown', (tester) async {
+    final api = FakeApi({
+      lobbyOfAda: [ok(lobby())],
+      shelvesOfAda: [ok(shelves([]))],
+    });
+    await pumpAt(tester, '/u/ada', api);
+
+    expect(byId('M-PROFILE-01'), findsOneWidget);
+    expect(byId('M-PROFILE-01.more'), findsNothing);
+  });
+
   testWidgets('a verified account shows the blue tick (FR-03.4)', (
     tester,
   ) async {

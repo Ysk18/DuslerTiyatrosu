@@ -6,6 +6,8 @@ import '../../app/app_scope.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 import 'diary_format.dart';
 import 'diary_screen.dart';
 import 'diary_widgets.dart';
@@ -19,6 +21,9 @@ enum _Status { loading, ready, hidden, failed }
 /// missing. A spoiler review stays veiled until shown (FR-08.3); the viewer's own review is
 /// marked and leads to their diary, where it is edited.
 ///
+/// Every review the viewer did not write has a ⋯ with "Report review" (M-FILM-01.review-menu,
+/// FR-02.8); it is left out until the viewer is known, so it never shows on their own.
+///
 /// It is a column without its own scrolling, for the film page's scroll view. The film page
 /// decides where an author's name leads ([onOpenCinema]).
 class FilmReviews extends StatefulWidget {
@@ -30,7 +35,8 @@ class FilmReviews extends StatefulWidget {
   });
 
   /// The component's test id; inside it `C-FILM-REVIEWS.review-<id>.author`,
-  /// `.review-<id>.show-spoiler`, `.review-<id>.edit-in-diary`, `.load-more`, `.retry`.
+  /// `.review-<id>.show-spoiler`, `.review-<id>.edit-in-diary`, `.review-<id>.more` (with
+  /// `.more.report`), `.load-more`, `.retry`.
   static const id = 'C-FILM-REVIEWS';
 
   final int filmId;
@@ -205,6 +211,7 @@ class _FilmReviewsState extends State<FilmReviews> {
               _ReviewItem(
                 review: review,
                 own: _me != null && _me == review.username.toLowerCase(),
+                reportable: _me != null && _me != review.username.toLowerCase(),
                 onOpenCinema: widget.onOpenCinema,
                 onOpenDiary: _openDiary,
               ),
@@ -309,29 +316,22 @@ class _ReviewItem extends StatelessWidget {
   const _ReviewItem({
     required this.review,
     required this.own,
+    required this.reportable,
     required this.onOpenCinema,
     required this.onOpenDiary,
   });
 
   final FilmReviewDto review;
   final bool own;
+
+  /// Someone else's review: it gets the ⋯ with Report.
+  final bool reportable;
   final ValueChanged<String>? onOpenCinema;
   final VoidCallback onOpenDiary;
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = context.palette;
     final prefix = '${FilmReviews.id}.review-${review.id}';
-    final rating = review.rating;
-    final watchedOn = review.watchedOn;
-    final open = onOpenCinema;
-    final author = Text(
-      review.username,
-      style: theme.textTheme.titleSmall?.copyWith(
-        color: open == null ? null : palette.accentText,
-      ),
-    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         SolarisSpacing.s4,
@@ -342,69 +342,19 @@ class _ReviewItem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Wrap(
-            spacing: SolarisSpacing.s3,
-            runSpacing: SolarisSpacing.s1,
-            crossAxisAlignment: WrapCrossAlignment.center,
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              TestId(
-                '$prefix.author',
-                child: open == null
-                    ? author
-                    : Semantics(
-                        link: true,
-                        label: "${review.username}'s cinema",
-                        excludeSemantics: true,
-                        child: InkWell(
-                          onTap: () => open(review.username),
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(
-                              minHeight: SolarisSize.touchMin,
-                            ),
-                            child: Align(widthFactor: 1, child: author),
-                          ),
-                        ),
-                      ),
-              ),
-              if (own)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SolarisSpacing.s2,
+              Expanded(child: _header(context, prefix)),
+              // M-FILM-01.review-menu: Block needs the author's user id, which the review
+              // does not carry yet; the author is blocked from their cinema meanwhile.
+              if (reportable)
+                SafetyMenuButton(
+                  id: '$prefix.more',
+                  target: ReportTarget.review(
+                    id: review.id,
+                    subtitle: 'Review by @${review.username}',
                   ),
-                  decoration: BoxDecoration(
-                    color: palette.accentContainer,
-                    borderRadius: BorderRadius.circular(SolarisRadius.xs),
-                  ),
-                  child: Text('Your review', style: theme.textTheme.labelSmall),
-                ),
-              if (rating != null)
-                Semantics(
-                  label: '${starsNumber(rating)} stars',
-                  excludeSemantics: true,
-                  child: Text(
-                    starsText(rating),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                ),
-              if (watchedOn != null)
-                Text(
-                  'Watched ${watchDate(watchedOn)}',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: palette.textSecondary,
-                  ),
-                ),
-              if (review.rewatch == true)
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SolarisSpacing.s2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.surface3,
-                    borderRadius: BorderRadius.circular(SolarisRadius.xs),
-                  ),
-                  child: Text('Rewatch', style: theme.textTheme.labelSmall),
                 ),
             ],
           ),
@@ -425,6 +375,83 @@ class _ReviewItem extends StatelessWidget {
           const Divider(),
         ],
       ),
+    );
+  }
+
+  /// The author, the "Your review" mark, the rating, the watch date and the rewatch mark.
+  Widget _header(BuildContext context, String prefix) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    final rating = review.rating;
+    final watchedOn = review.watchedOn;
+    final open = onOpenCinema;
+    final author = Text(
+      review.username,
+      style: theme.textTheme.titleSmall?.copyWith(
+        color: open == null ? null : palette.accentText,
+      ),
+    );
+    return Wrap(
+      spacing: SolarisSpacing.s3,
+      runSpacing: SolarisSpacing.s1,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        TestId(
+          '$prefix.author',
+          child: open == null
+              ? author
+              : Semantics(
+                  link: true,
+                  label: "${review.username}'s cinema",
+                  excludeSemantics: true,
+                  child: InkWell(
+                    onTap: () => open(review.username),
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: SolarisSize.touchMin,
+                      ),
+                      child: Align(widthFactor: 1, child: author),
+                    ),
+                  ),
+                ),
+        ),
+        if (own)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s2),
+            decoration: BoxDecoration(
+              color: palette.accentContainer,
+              borderRadius: BorderRadius.circular(SolarisRadius.xs),
+            ),
+            child: Text('Your review', style: theme.textTheme.labelSmall),
+          ),
+        if (rating != null)
+          Semantics(
+            label: '${starsNumber(rating)} stars',
+            excludeSemantics: true,
+            child: Text(
+              starsText(rating),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.primary,
+              ),
+            ),
+          ),
+        if (watchedOn != null)
+          Text(
+            'Watched ${watchDate(watchedOn)}',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: palette.textSecondary,
+            ),
+          ),
+        if (review.rewatch == true)
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s2),
+            decoration: BoxDecoration(
+              color: palette.surface3,
+              borderRadius: BorderRadius.circular(SolarisRadius.xs),
+            ),
+            child: Text('Rewatch', style: theme.textTheme.labelSmall),
+          ),
+      ],
     );
   }
 }

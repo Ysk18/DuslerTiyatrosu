@@ -106,6 +106,43 @@ void main() {
     expect(byId(ScreenIds.diary), findsOneWidget);
   });
 
+  testWidgets(
+    "another user's review has a ⋯ with Report review (M-FILM-01.review-menu)",
+    (tester) async {
+      final api = _api(
+        (request) => reviewsPage([
+          filmReview('r1', 'Ada', text: 'Mine.'),
+          filmReview('r2', 'mert', text: 'Bullet time!'),
+        ]),
+      );
+      await api.pump(tester, _page());
+
+      // Never on my own review (design E6).
+      expect(byId('$_id.review-r1.more'), findsNothing);
+      await tester.tap(byId('$_id.review-r2.more'));
+      await tester.pumpAndSettle();
+      expect(byId('$_id.review-r2.more.report'), findsOneWidget);
+      expect(find.text('Report review'), findsOneWidget);
+
+      await tester.tap(byId('$_id.review-r2.more.report'));
+      await tester.pumpAndSettle();
+      expect(byId(ScreenIds.reportSheet), findsOneWidget);
+      expect(find.text('Review by @mert'), findsOneWidget);
+    },
+  );
+
+  testWidgets('no review gets a ⋯ while the viewer is unknown', (tester) async {
+    final api = _api(
+      (request) =>
+          reviewsPage([filmReview('r2', 'mert', text: 'Bullet time!')]),
+    );
+    api.routes.remove('GET /api/auth/me');
+    await api.pump(tester, _page());
+
+    expect(find.text('Bullet time!'), findsOneWidget);
+    expect(byId('$_id.review-r2.more'), findsNothing);
+  });
+
   testWidgets("opens the author's cinema", (tester) async {
     String? opened;
     final api = _api((request) => reviewsPage([filmReview('r1', 'deniz')]));

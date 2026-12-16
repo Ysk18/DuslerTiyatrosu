@@ -68,6 +68,11 @@ Future<void> pumpAt(WidgetTester tester, String location, FakeApi api) async {
     initialLocation: location,
     routes: [
       GoRoute(path: '/', builder: (context, state) => const SizedBox()),
+      // Where a blocked user's cinema closes to when nothing is behind it.
+      GoRoute(
+        path: Routes.home,
+        builder: (context, state) => const Scaffold(body: Text('Home')),
+      ),
       GoRoute(
         path: Routes.profile,
         builder: (context, state) => const MyCinemaScreen(),

@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/profile/models/lobby_dto.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
 import '../diary/year_in_film_card.dart';
+import '../safety/report_sheet.dart';
+import '../safety/safety_menu.dart';
 import '../system/not_found_screen.dart';
 import 'about_editor.dart';
 import 'cinema_tabs.dart';
@@ -14,6 +18,7 @@ import 'favorites_screen.dart';
 import 'photo_editor.dart';
 import 'profile_parts.dart';
 import 'profile_photo.dart';
+import 'share_link.dart';
 
 /// The username of the signed-in user, or `null` when it can't be read (the cinema then
 /// shows as it does to any visitor).
@@ -87,6 +92,9 @@ class _CinemaViewState extends State<CinemaView> {
   var _status = _Status.loading;
   LobbyDto? _lobby;
   var _own = false;
+
+  /// Who is looking; `null` when unknown, and then no ⋯ is offered (never on my own cinema).
+  String? _viewerName;
   var _tab = 0;
 
   @override
@@ -105,6 +113,7 @@ class _CinemaViewState extends State<CinemaView> {
       if (!mounted) return;
       setState(() {
         _lobby = lobby;
+        _viewerName = viewer;
         _own =
             viewer != null &&
             viewer.toLowerCase() == lobby.username.toLowerCase();
@@ -128,7 +137,11 @@ class _CinemaViewState extends State<CinemaView> {
       child: Scaffold(
         appBar: AppBar(
           title: Text(_own ? 'My cinema' : 'Cinema'),
-          actions: widget.actions,
+          actions: [
+            ...widget.actions,
+            if (lobby != null && _viewerName != null && !_own)
+              _menu(context, id, lobby),
+          ],
         ),
         body: switch (_status) {
           _Status.ready when lobby != null => _cinema(context, id, lobby),
@@ -137,6 +150,35 @@ class _CinemaViewState extends State<CinemaView> {
         },
       ),
     );
+  }
+
+  /// The ⋯ of someone else's cinema (M-PROFILE-01.denizs-cinema-menu, FR-02.11): Share cinema,
+  /// Report @{username}, Block @{username}. After a block the cinema closes.
+  Widget _menu(BuildContext context, String id, LobbyDto lobby) {
+    final menuId = '$id.more';
+    return SafetyMenuButton(
+      id: menuId,
+      target: ReportTarget.user(id: lobby.id, username: lobby.username),
+      items: [
+        shareItem(
+          context,
+          menuId: menuId,
+          label: 'Share cinema',
+          link: webLink(Routes.cinema(lobby.username)),
+        ),
+      ],
+      onBlocked: _leave,
+    );
+  }
+
+  /// Leaves the cinema of someone just blocked: back where the visit came from, else Home.
+  void _leave() {
+    if (!mounted) return;
+    if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go(Routes.home);
+    }
   }
 
   Widget _cinema(BuildContext context, String id, LobbyDto lobby) {
