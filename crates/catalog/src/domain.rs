@@ -1,6 +1,8 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
 use kernel::{AppError, FilmId, PersonId};
+use serde::Serialize;
+use utoipa::ToSchema;
 
 /// What other areas need to show or count a film (FR-05.12): the film list's data, plus the
 /// runtime and directors when the film's details are stored (FR-05.14). For a film without
@@ -18,6 +20,20 @@ pub struct FilmSummary {
     pub runtime_minutes: Option<i32>,
     /// In credit order.
     pub directors: Vec<Director>,
+    /// The Turkish release date when known, else TMDB's primary date; `None` when TMDB has
+    /// neither. Same rule as Coming Soon (BG-CAT-01).
+    pub release_date: Option<time::Date>,
+    /// `release_date` is the Turkish release date.
+    pub turkish_date: bool,
+}
+
+/// The date "Coming Soon" and the film page use: the Turkish release date when catalog has one
+/// (`catalog.releases_tr`), else TMDB's primary date (`films.release_date`) (BG-CAT-12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReleaseDate {
+    pub date: time::Date,
+    /// `date` is the Turkish release date.
+    pub turkish: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,6 +293,75 @@ pub struct FilmSearch {
     pub actor: Option<PersonId>,
     /// 1-based.
     pub page: u32,
+    /// The order of the results (BG-CAT-03).
+    pub sort: FilmSort,
+    /// How several genres combine (BG-CAT-04).
+    pub genre_match: GenreMatch,
+}
+
+/// The order of `GET /api/films` (BG-CAT-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum FilmSort {
+    /// Text matches first, then popularity (no text: popularity).
+    #[default]
+    Relevance,
+    /// Newest release first.
+    Newest,
+    /// TMDB's average rating, highest first.
+    Rating,
+}
+
+impl FilmSort {
+    /// `relevance`, `newest` or `rating`.
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value.trim() {
+            "relevance" => Ok(Self::Relevance),
+            "newest" => Ok(Self::Newest),
+            "rating" => Ok(Self::Rating),
+            _ => Err(invalid("sort must be relevance, newest or rating")),
+        }
+    }
+}
+
+/// How several genre filters combine (BG-CAT-04). `All` by default, so older clients keep their
+/// meaning.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GenreMatch {
+    /// A film matches with any one of the genres.
+    Any,
+    /// A film matches only with every one of the genres.
+    #[default]
+    All,
+}
+
+impl GenreMatch {
+    /// `any` or `all`.
+    pub fn parse(value: &str) -> Result<Self, AppError> {
+        match value.trim() {
+            "any" => Ok(Self::Any),
+            "all" => Ok(Self::All),
+            _ => Err(invalid("genre_match must be any or all")),
+        }
+    }
+}
+
+/// The role filter of `GET /api/people` (BG-CAT-05).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PersonRole {
+    /// People with a director credit.
+    Director,
+    /// People with a cast credit.
+    Actor,
+}
+
+/// Reads the `role` parameter of `GET /api/people`: absent is no filter.
+pub fn person_role(value: Option<&str>) -> Result<Option<PersonRole>, AppError> {
+    match value.map(str::trim) {
+        None => Ok(None),
+        Some("director") => Ok(Some(PersonRole::Director)),
+        Some("actor") => Ok(Some(PersonRole::Actor)),
+        Some(_) => Err(invalid("role must be director or actor")),
+    }
 }
 
 impl FilmSearch {
@@ -301,6 +386,8 @@ pub fn film_search(pairs: &[(String, String)]) -> Result<FilmSearch, AppError> {
         director: None,
         actor: None,
         page: 1,
+        sort: FilmSort::default(),
+        genre_match: GenreMatch::default(),
     };
     for (key, value) in pairs {
         match key.as_str() {
@@ -322,6 +409,8 @@ pub fn film_search(pairs: &[(String, String)]) -> Result<FilmSearch, AppError> {
             "director" => search.director = Some(person_param(value, "director")?),
             "actor" => search.actor = Some(person_param(value, "actor")?),
             "page" => search.page = page(value)?,
+            "sort" => search.sort = FilmSort::parse(value)?,
+            "genre_match" => search.genre_match = GenreMatch::parse(value)?,
             _ => {}
         }
     }
@@ -493,6 +582,8 @@ pub struct FilmCard {
     pub release_year: Option<i32>,
     pub poster_path: Option<String>,
     pub genres: Vec<String>,
+    /// In credit order; empty when the film's details are not stored (BG-CAT-02).
+    pub directors: Vec<Director>,
 }
 
 /// One page of film search results.
@@ -501,6 +592,8 @@ pub struct FilmCards {
     pub films: Vec<FilmCard>,
     pub page: u32,
     pub has_more: bool,
+    /// Films matching the search and filters, all pages together (BG-CAT-03).
+    pub total: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -549,6 +642,20 @@ pub struct PlatformLink {
     pub platform: Platform,
     /// A search for the film on the platform (FR-05.8, FR-05.9).
     pub search_url: String,
+    /// How the film is offered there, in the order stream, rent, buy; at least one (BG-CAT-08).
+    pub kinds: Vec<WatchKind>,
+    /// TMDB logo path of the platform's main provider in the country; `None`: the client's own
+    /// icon for the platform's key.
+    pub logo_path: Option<String>,
+}
+
+/// How a platform offers a film (FR-05.7; BG-CAT-08). TMDB's "free" and "ads" count as stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WatchKind {
+    Stream,
+    Rent,
+    Buy,
 }
 
 /// The person page (FR-05.4).
@@ -561,6 +668,8 @@ pub struct PersonPage {
     /// `YYYY-MM-DD`.
     pub birthday: Option<String>,
     pub deathday: Option<String>,
+    /// TMDB's department, for example `Directing` or `Acting` (BG-CAT-06).
+    pub known_for_department: Option<String>,
     /// Newest release first.
     pub directed: Vec<FilmCard>,
     pub acted: Vec<ActedFilm>,
@@ -572,8 +681,8 @@ pub struct ActedFilm {
     pub character: Option<String>,
 }
 
-/// The five platforms "Where to watch" shows (design §3). Every other provider in TMDB's data
-/// is left out, and there is no stream / rent / buy grouping.
+/// The platforms "Where to watch" shows (design §3; MUBI joins with BG-CAT-08). Every other
+/// provider in TMDB's data is left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Platform {
     Netflix,
@@ -581,16 +690,19 @@ pub enum Platform {
     DisneyPlus,
     AppleTv,
     HboMax,
+    /// MUBI (BG-CAT-08). Contract stage: the variant exists, no provider maps to it yet.
+    Mubi,
 }
 
 impl Platform {
     /// The order of the icons on the film page.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Netflix,
         Self::PrimeVideo,
         Self::DisneyPlus,
         Self::AppleTv,
         Self::HboMax,
+        Self::Mubi,
     ];
 
     /// The platform of a TMDB provider, by its name. TMDB splits some platforms into several
@@ -625,6 +737,7 @@ impl Platform {
             Self::DisneyPlus => "disney_plus",
             Self::AppleTv => "apple_tv",
             Self::HboMax => "hbo_max",
+            Self::Mubi => "mubi",
         }
     }
 
@@ -635,6 +748,7 @@ impl Platform {
             Self::DisneyPlus => "Disney+",
             Self::AppleTv => "Apple TV",
             Self::HboMax => "HBO Max",
+            Self::Mubi => "MUBI",
         }
     }
 
@@ -646,6 +760,7 @@ impl Platform {
             Self::DisneyPlus => "https://www.disneyplus.com/search?q=",
             Self::AppleTv => "https://tv.apple.com/search?term=",
             Self::HboMax => "https://play.hbomax.com/search?q=",
+            Self::Mubi => "https://mubi.com/search/films?query=",
         };
         format!("{base}{}", percent_encode(title))
     }
@@ -663,6 +778,9 @@ pub fn platform_links(provider_names: &[String], title: &str) -> Vec<PlatformLin
         .map(|platform| PlatformLink {
             platform,
             search_url: platform.search_url(title),
+            // Contract placeholder (BG-CAT-08): the kinds and the logo come with the logic.
+            kinds: vec![WatchKind::Stream],
+            logo_path: None,
         })
         .collect()
 }

@@ -216,16 +216,16 @@ async fn people_search_finds_names_best_match_first(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
 
-    let people = service.search_people("nolan").await.unwrap();
+    let people = service.search_people("nolan", None).await.unwrap();
     assert_eq!(people.len(), 1);
     assert_eq!(people[0].id, PersonId(525));
     assert_eq!(people[0].known_for_department.as_deref(), Some("Directing"));
 
-    let christians = service.search_people("christ").await.unwrap();
+    let christians = service.search_people("christ", None).await.unwrap();
     assert_eq!(christians.len(), 2);
 
     assert!(matches!(
-        service.search_people("  ").await,
+        service.search_people("  ", None).await,
         Err(AppError::Validation(_))
     ));
 }

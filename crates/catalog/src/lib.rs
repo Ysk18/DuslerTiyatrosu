@@ -10,9 +10,9 @@ mod store;
 mod tmdb;
 
 pub use domain::{
-    ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage, FilmSummary,
-    Genre, OnDemandFetch, PersonCard, PersonPage, Platform, PlatformLink, UpcomingFilm,
-    UpcomingFilms,
+    ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage, FilmSort,
+    FilmSummary, Genre, GenreMatch, OnDemandFetch, PersonCard, PersonPage, PersonRole, Platform,
+    PlatformLink, ReleaseDate, UpcomingFilm, UpcomingFilms, WatchKind,
 };
 pub use http::{ApiDoc, router};
 pub use jobs::{
