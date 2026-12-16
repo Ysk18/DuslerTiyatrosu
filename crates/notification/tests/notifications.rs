@@ -5,8 +5,10 @@
 mod common;
 
 use common::*;
-use kernel::{Actor, AppError, DomainEvent, VerificationDecision};
-use notification::NotificationKind;
+use kernel::{
+    Actor, AppError, DomainEvent, FilmEventId, MessageId, MovieNightId, VerificationDecision,
+};
+use notification::{NotificationKind, Subject, SubjectOf};
 use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
@@ -1353,4 +1355,195 @@ async fn notifications_older_than_90_days_are_deleted(db: PgPool) {
         .await
         .unwrap();
     assert_eq!((deleted, h.list(&ada).await.len()), (1, 0));
+}
+
+// The names of rooms, nights, events, reviews and lists (BG-SOC-07)
+
+fn in_room(name: &str) -> Subject {
+    Subject {
+        room: Some(name.into()),
+        ..Subject::default()
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_notices_name_the_room(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    let club = room();
+    let subjects = h.name_subjects(Some(in_room("Moda Night Owls")));
+
+    h.handle(DomainEvent::RoomModeratorAppointed {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::RoomOwnerChanged {
+        room: club,
+        owner: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::SpoilerMarked {
+        room: club,
+        message: MessageId(Uuid::now_v7()),
+        author: ada.id,
+    })
+    .await;
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada])
+        .await;
+
+    let items = h.list(&ada).await;
+    let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "New Movie Night in Moda Night Owls",
+            "A room moderator marked your message as a spoiler in Moda Night Owls",
+            "You're now the owner of Moda Night Owls",
+            "You're now a room moderator in Moda Night Owls",
+        ]
+    );
+    assert_eq!(subjects.asked()[0], SubjectOf::Room(club));
+    let key: Vec<&str> = items[3]
+        .parts
+        .iter()
+        .filter(|part| part.strong)
+        .map(|part| part.text.as_str())
+        .collect();
+    assert_eq!(key, ["You're now a room moderator"]);
+
+    // Removal takes the room's notices along; its own notice still names the room.
+    h.handle(DomainEvent::RoomMemberRemoved {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    let items = h.list(&ada).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text, "You were removed from Moda Night Owls");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn night_decided_names_the_winner(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 986_056, "Fallen Leaves").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(986_056, "Fallen Leaves")),
+        ..in_room("Moda Night Owls")
+    }));
+    let night = Uuid::now_v7();
+
+    h.notice("night_decided", room(), night, &[&ada]).await;
+    h.notice("vote_reminder", room(), night, &[&ada]).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[1].text, "Fallen Leaves won the vote");
+    // A night without its own title is called by its room.
+    assert_eq!(
+        items[0].text,
+        "Voting closes in 1 hour: Movie Night in Moda Night Owls"
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::MovieNight(MovieNightId(night)); 2]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn event_reminder_names_film_and_venue(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 965_150, "Aftersun").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(965_150, "Aftersun")),
+        venue: Some("Kadıköy Sineması".into()),
+        ..in_room("Moda Night Owls")
+    }));
+    let event = Uuid::now_v7();
+
+    h.notice("event_reminder", room(), event, &[&ada]).await;
+
+    assert_eq!(
+        h.list(&ada).await[0].text,
+        "Tomorrow: Aftersun at Kadıköy Sineması"
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::FilmEvent(FilmEventId(event))]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn review_removal_names_the_film(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 965_150, "Aftersun").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(965_150, "Aftersun")),
+        ..Subject::default()
+    }));
+    let (review, message) = (Uuid::now_v7(), Uuid::now_v7());
+
+    for (kind, id) in [("review", review), ("message", message)] {
+        h.handle(DomainEvent::ContentRemoved {
+            author: ada.id,
+            kind,
+            id,
+            reason: "Spam.".into(),
+        })
+        .await;
+    }
+
+    let items = h.list(&ada).await;
+    assert_eq!(
+        items[1].text,
+        "Your review of Aftersun was removed because it broke the community rules. Spam."
+    );
+    assert_eq!(
+        items[0].text,
+        "Your message was removed because it broke the community rules. Spam."
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::Review(review)],
+        "a message has no name to ask for"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_subject_is_read_once_per_event(db: PgPool) {
+    let mut h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let subjects = h.name_subjects(Some(in_room("Moda Night Owls")));
+
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada, &bob, &cem])
+        .await;
+
+    assert_eq!(subjects.asked().len(), 1);
+    for reader in [&ada, &bob, &cem] {
+        h.list(reader).await;
+        assert_eq!(
+            h.list(reader).await[0].text,
+            "New Movie Night in Moda Night Owls"
+        );
+    }
+    assert_eq!(subjects.asked().len(), 1, "reading asks nobody");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_lookup_still_notifies(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    let subjects = h.name_subjects(None);
+
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+
+    assert_eq!(subjects.asked().len(), 1);
+    assert_eq!(h.list(&ada).await[0].text, "New Movie Night in your room");
 }

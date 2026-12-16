@@ -7,12 +7,16 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use crate::subjects::Subject;
+
 /// Notifications per page of the list (FR-12.4).
 pub const PAGE: i64 = 20;
 /// The last page a client may ask for: pages are 1 to 1000, like the other lists of the API.
 pub const MAX_PAGE: u32 = 1000;
 /// Notifications older than this are deleted (FR-12.8).
 pub const KEEP_DAYS: i64 = 90;
+/// The longest subject phrase kept with a notice (BG-SOC-07).
+pub const SUBJECT_MAX: usize = 300;
 /// The longest reason kept with a `content_removed` or verification notice.
 pub const DETAIL_MAX: usize = 1000;
 
@@ -313,6 +317,11 @@ fn removed(target_kind: &str, name: Option<&str>) -> String {
         ("film_event", Some(room)) => format!("Film Event in {room}"),
         (other, _) => other.replace('_', " "),
     }
+}
+
+/// Contract placeholder (BG-SOC-07): the phrase comes with the snapshot.
+pub fn subject(_kind: NotificationKind, _target_kind: &str, _subject: &Subject) -> Option<String> {
+    None
 }
 
 /// A removal reason cut to [`DETAIL_MAX`] characters.
@@ -658,6 +667,44 @@ mod tests {
                 assert_eq!(super::joined(&parts), joined);
             }
         }
+    }
+
+    #[test]
+    fn a_night_without_a_title_is_named_by_its_room() {
+        let named = |title: Option<&str>, room: Option<&str>| {
+            subject(
+                NotificationKind::NightCancelled,
+                "movie_night",
+                &Subject {
+                    night_title: title.map(str::to_owned),
+                    room: room.map(str::to_owned),
+                    ..Subject::default()
+                },
+            )
+        };
+        assert_eq!(
+            named(Some("Kaurismäki night"), Some("Moda Night Owls")).as_deref(),
+            Some("Kaurismäki night")
+        );
+        assert_eq!(
+            named(None, Some("Moda Night Owls")).as_deref(),
+            Some("Movie Night in Moda Night Owls")
+        );
+        // A private conversation has no name.
+        assert_eq!(named(None, None).as_deref(), Some("your Movie Night"));
+    }
+
+    #[test]
+    fn a_long_subject_is_cut() {
+        let phrase = subject(
+            NotificationKind::ContentRemoved,
+            "list",
+            &Subject {
+                list_title: Some("ı".repeat(400)),
+                ..Subject::default()
+            },
+        );
+        assert_eq!(phrase.unwrap().chars().count(), SUBJECT_MAX);
     }
 
     #[test]
