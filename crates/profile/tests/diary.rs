@@ -609,3 +609,39 @@ async fn diary_total_follows_the_month_filter(db: PgPool) {
         .unwrap();
     assert_eq!(all.total, 4);
 }
+
+/// BG-PROF-08: the film state counts the viewings and names the latest one, also when a log is
+/// back-dated after it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn film_state_counts_viewings_and_names_the_latest_entry(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let empty = service.film_state(user, DUNE).await.unwrap();
+    assert_eq!(
+        (empty.viewings, empty.last_watched, empty.last_entry_id),
+        (0, None, None)
+    );
+
+    let newer = service
+        .log_film(user, log(DUNE, "2026-11-03"))
+        .await
+        .unwrap();
+    // Logged later, watched earlier: not the latest viewing.
+    service
+        .log_film(user, log(DUNE, "2026-10-01"))
+        .await
+        .unwrap();
+    service
+        .log_film(user, log(ARRIVAL, "2026-11-20"))
+        .await
+        .unwrap();
+
+    let state = service.film_state(user, DUNE).await.unwrap();
+    assert!(state.logged);
+    assert_eq!(state.viewings, 2);
+    assert_eq!(state.last_watched.as_deref(), Some("2026-11-03"));
+    assert_eq!(state.last_entry_id, Some(newer));
+    // An unknown film answers zeros, as before.
+    let unknown = service.film_state(user, UNKNOWN_FILM).await.unwrap();
+    assert_eq!((unknown.viewings, unknown.last_entry_id), (0, None));
+}

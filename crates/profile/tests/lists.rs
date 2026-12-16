@@ -405,3 +405,43 @@ async fn lists_total_counts_every_page(db: PgPool) {
     let second = service.visible_lists(None, &name, 2).await.unwrap();
     assert_eq!((second.items.len(), second.total), (1, 31));
 }
+
+/// BG-PROF-08: the film state lists the caller's own lists that hold the film, newest list
+/// first; another user's list and a removed list are not listed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn film_state_lists_the_callers_lists_that_hold_it(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let older = service
+        .create_list(owner, texts("Older", None))
+        .await
+        .unwrap();
+    let newer = service
+        .create_list(owner, texts("Newer", None))
+        .await
+        .unwrap();
+    let without = service
+        .create_list(owner, texts("Without", None))
+        .await
+        .unwrap();
+    let removed = service
+        .create_list(owner, texts("Removed", None))
+        .await
+        .unwrap();
+    let foreign = service
+        .create_list(other, texts("Foreign", None))
+        .await
+        .unwrap();
+    for list in [older, newer, removed] {
+        service.add_to_list(owner, list, A).await.unwrap();
+    }
+    service.add_to_list(owner, without, B).await.unwrap();
+    service.add_to_list(other, foreign, A).await.unwrap();
+    service.list_source().remove(removed).await.unwrap();
+
+    let state = service.film_state(owner, A).await.unwrap();
+
+    assert_eq!(state.lists, vec![newer, older]);
+    assert!(service.film_state(owner, C).await.unwrap().lists.is_empty());
+}
