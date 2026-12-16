@@ -279,6 +279,10 @@ pub struct FilmReview {
     pub rating: Option<f32>,
     /// Whether that log is a rewatch; `None` when the viewer may not see the author's diary.
     pub rewatch: Option<bool>,
+    /// The author's display name as their lobby shows it to the viewer (BG-PROF-18).
+    pub display_name: Option<String>,
+    /// The author's blue tick (BG-PROF-18).
+    pub verified: bool,
 }
 
 /// The film page's Solaris data (FR-08.7): the average rating and a page of the reviews the
@@ -1846,6 +1850,9 @@ impl ProfileService {
                     watched_on,
                     rating,
                     rewatch,
+                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
+                    display_name: None,
+                    verified: false,
                 })
             })
             .collect();

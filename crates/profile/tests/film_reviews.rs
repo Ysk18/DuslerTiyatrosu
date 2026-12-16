@@ -501,3 +501,53 @@ async fn a_suspended_raters_rating_is_not_in_the_distribution(db: PgPool) {
     assert_eq!(page.rating_distribution, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
     assert_eq!(page.rating_count, 1);
 }
+
+/// BG-PROF-18: each review names its author's id, display name (as the lobby shows it to the
+/// viewer) and blue tick.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reviews_carry_the_author_id_and_tick(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, ada, DUNE, Some(4.0), "Ada's.", false).await;
+    reviewed(&service, bob, DUNE, None, "Bob's.", false).await;
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(ada)
+        .execute(&db)
+        .await
+        .unwrap();
+    let admin = new_user(&db).await;
+    identity::testing::set_role(&db, admin, Role::Admin).await;
+    let verification = identity::VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            &actor(bob, Role::User),
+            identity::ApplicationForm {
+                account_type: identity::AccountType::Critic,
+                description: "Film critic writing weekly reviews since 2019.".into(),
+                link: "https://example.org/critic".into(),
+            },
+        )
+        .await
+        .unwrap();
+    verification
+        .approve(&actor(admin, Role::Admin), application.id)
+        .await
+        .unwrap();
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    let authors: Vec<(UserId, Option<&str>, bool)> = page
+        .reviews
+        .items
+        .iter()
+        .map(|review| {
+            (
+                review.author,
+                review.display_name.as_deref(),
+                review.verified,
+            )
+        })
+        .collect();
+    assert_eq!(authors, vec![(bob, None, true), (ada, Some("Ada"), false)]);
+}

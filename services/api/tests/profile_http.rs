@@ -1391,3 +1391,47 @@ async fn entry_view_answers_owner_and_entry(db: PgPool) {
     let (status, _) = app.get(&format!("/api/diary/{id}"), Some(&token)).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// BG-PROF-18: each review on the film page names its author's display name (as the lobby
+/// shows it) and blue tick.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn film_reviews_carry_the_display_name_and_tick(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            Some(&token),
+            Some(json!({"display_name": "Ada L.", "bio": null})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let entry = logged["id"].as_str().unwrap().to_owned();
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/diary/{entry}/review"),
+            Some(&token),
+            Some(json!({"text": "Sand everywhere.", "spoiler": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, film) = app.get(&format!("/api/films/{DUNE}/reviews"), None).await;
+
+    assert_eq!(status, StatusCode::OK, "{film}");
+    let review = &film["reviews"][0];
+    assert_eq!(review["author_id"], ada.0.to_string());
+    assert_eq!(review["display_name"], "Ada L.");
+    assert_eq!(review["verified"], false);
+}
