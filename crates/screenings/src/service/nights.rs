@@ -51,6 +51,26 @@ pub enum NightDecision {
     Pick,
 }
 
+impl NightDecision {
+    const ALL: [Self; 3] = [Self::Votes, Self::TieBreak, Self::Pick];
+
+    /// The stored text (`movie_nights.decision`).
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Votes => "votes",
+            Self::TieBreak => "tie_break",
+            Self::Pick => "pick",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, AppError> {
+        Self::ALL
+            .into_iter()
+            .find(|decision| decision.as_str() == value)
+            .ok_or_else(|| AppError::internal(format!("unknown night decision {value:?}")))
+    }
+}
+
 /// The optional note shown with a cancelled night or event (M-NIGHT-08, M-EVENT-03; BG-SCR-06).
 #[derive(Debug, Deserialize, ToSchema)]
 pub struct CancelInput {
@@ -602,9 +622,22 @@ impl ScreeningsService {
             .collect();
         domain::check_pick(state, &candidates, film)?;
         let ends_at = domain::ends_at(row.starts_at, runtime);
-        // A pick has no "yes" (V5); BG-SCR-04 reads the count under the lock.
-        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at, 0, "pick")
+        // The picked film's "yes" votes, counted under the lock: 0 by V5 (BG-SCR-04).
+        let yes = store::nights::tally(&mut tx, id.0)
             .await?
+            .into_iter()
+            .find(|(candidate, _, _)| *candidate == film.0)
+            .map_or(0, |(_, yes, _)| yes);
+        if !store::nights::decide(
+            &mut tx,
+            id.0,
+            "awaiting_pick",
+            film.0,
+            ends_at,
+            i32::try_from(yes).unwrap_or(i32::MAX),
+            NightDecision::Pick.as_str(),
+        )
+        .await?
         {
             return Err(AppError::Conflict(
                 "This Movie Night is not waiting for a pick.".into(),
@@ -857,9 +890,14 @@ impl ScreeningsService {
                     .filter_map(|user| people.get(user))
                     .collect(),
                 finished_voters: count(finished.len()),
-                // Contract placeholders (BG-SCR-04 to -06): filled with the logic.
-                winner_yes: None,
-                decision: None,
+                // Stored with the winner, never recomputed (BG-SCR-04).
+                winner_yes: row.winner_yes.map(i64::from),
+                decision: row
+                    .decision
+                    .as_deref()
+                    .map(NightDecision::parse)
+                    .transpose()?,
+                // Contract placeholders (BG-SCR-05, -06): filled with the logic.
                 previous_starts_at: None,
                 cancelled_by: None,
                 cancelled_by_name: None,
