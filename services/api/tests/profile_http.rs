@@ -1295,3 +1295,51 @@ async fn about_accepts_a_null_display_name(db: PgPool) {
     assert_eq!(status, StatusCode::OK, "{cleared}");
     assert_eq!(cleared, json!({"display_name": null, "bio": null}));
 }
+
+/// BG-PROF-09: 1–100 positive ids; anything else is `422`. Within the bound the answer has one
+/// item per distinct id, in order.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn film_states_refuse_more_than_100_ids(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/ratings/{DUNE}"),
+            Some(&token),
+            Some(json!({"stars": 4.5})),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    let too_many = (1..=101)
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    for ids in [too_many.as_str(), "", "12,abc", "0", "-5"] {
+        let answer = app
+            .get(&format!("/api/profiles/me/films?ids={ids}"), Some(&token))
+            .await;
+        assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+    assert_error(
+        &app.get("/api/profiles/me/films", Some(&token)).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+
+    let (status, body) = app
+        .get(
+            &format!("/api/profiles/me/films?ids={ARRIVAL},{DUNE},{ARRIVAL}"),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"films": [
+            {"film_id": ARRIVAL, "rating": null, "on_watchlist": false, "viewings": 0, "watched": false},
+            {"film_id": DUNE, "rating": 4.5, "on_watchlist": false, "viewings": 0, "watched": true},
+        ]})
+    );
+}
