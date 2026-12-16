@@ -1079,20 +1079,6 @@ async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPoo
                 .is_some_and(|m| !m.is_empty())
         );
     }
-    let missing_name = app
-        .call(
-            Method::PUT,
-            uri,
-            Some(&ada),
-            Some(json!({"bio": "No name."})),
-        )
-        .await;
-    assert_error(
-        &missing_name,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "validation",
-    );
-
     for viewer in [None, Some(bob.as_str())] {
         let (status, lobby) = app.get("/api/profiles/ada", viewer).await;
         assert_eq!(status, StatusCode::OK, "{lobby}");

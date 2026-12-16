@@ -303,29 +303,27 @@ pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
 pub const MAX_BIO_CHARS: usize = 300;
 
 /// A display name and bio, trimmed (FR-07.3, UC-07.1 E4): a display name of 1–50 characters
-/// on one line, and a bio of at most 300 characters (empty means none). Control characters are
+/// on one line, and a bio of at most 300 characters; a missing or blank text is none
+/// (BG-PROF-06). Control characters are
 /// refused (the name also refuses line breaks), so a text cannot break the layout of a lobby,
 /// a chat or a notification.
 pub fn about_texts<'a>(
     display_name: Option<&'a str>,
     bio: Option<&'a str>,
 ) -> Result<(Option<&'a str>, Option<&'a str>), AppError> {
-    // Contract placeholder (BG-PROF-06): without a display name the old refusal stays until the
-    // column may be empty.
-    let display_name = display_name.map(str::trim).unwrap_or_default();
-    let chars = display_name.chars().count();
-    if chars == 0 {
-        return Err(AppError::Validation("Write a display name.".to_owned()));
-    }
-    if chars > MAX_DISPLAY_NAME_CHARS {
-        return Err(AppError::Validation(format!(
-            "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
-        )));
-    }
-    if display_name.chars().any(char::is_control) {
-        return Err(AppError::Validation(
-            "A display name is one line without special characters.".to_owned(),
-        ));
+    // Blank means none (BG-PROF-06): the apps then show the username.
+    let display_name = display_name.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(display_name) = display_name {
+        if display_name.chars().count() > MAX_DISPLAY_NAME_CHARS {
+            return Err(AppError::Validation(format!(
+                "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
+            )));
+        }
+        if display_name.chars().any(char::is_control) {
+            return Err(AppError::Validation(
+                "A display name is one line without special characters.".to_owned(),
+            ));
+        }
     }
     let bio = bio.map(str::trim).filter(|text| !text.is_empty());
     if let Some(bio) = bio {
@@ -340,7 +338,7 @@ pub fn about_texts<'a>(
             ));
         }
     }
-    Ok((Some(display_name), bio))
+    Ok((display_name, bio))
 }
 
 /// The text moderators see for a reported or flagged profile (moderation contract K5,

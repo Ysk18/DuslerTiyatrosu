@@ -1167,12 +1167,13 @@ impl ProfileService {
         })
     }
 
-    /// Sets `user`'s display name and bio (FR-07.3) and returns them as stored: trimmed, an empty
-    /// bio as `None`. Both pass the content filter first, as one text; a refusal stores nothing
-    /// and keeps the previous texts (UC-07.1 E2, E4).
+    /// Sets `user`'s display name and bio (FR-07.3) and returns them as stored: trimmed, a blank
+    /// name or bio as `None` (BG-PROF-06: the apps then show the username). What is set passes
+    /// the content filter first, as one text; a refusal stores nothing and keeps the previous
+    /// texts (UC-07.1 E2, E4). Clearing both removes the row.
     ///
-    /// - `Validation`: an empty or too long display name, a too long bio, control characters,
-    ///   or a text blocked by the filter.
+    /// - `Validation`: a too long display name or bio, control characters, or a text blocked by
+    ///   the filter.
     pub async fn set_about(
         &self,
         user: UserId,
@@ -1180,17 +1181,23 @@ impl ProfileService {
         bio: Option<&str>,
     ) -> Result<About, AppError> {
         let (display_name, bio) = domain::about_texts(display_name, bio)?;
-        let name = display_name.unwrap_or_default();
-        let text = match bio {
-            Some(bio) => format!("{name}\n\n{bio}"),
-            None => name.to_owned(),
+        // The filter screens only what is set, as one text (BG-PROF-06).
+        let text = match (display_name, bio) {
+            (Some(name), Some(bio)) => Some(format!("{name}\n\n{bio}")),
+            (Some(text), None) | (None, Some(text)) => Some(text.to_owned()),
+            (None, None) => None,
         };
-        self.screen
-            .screen(user, ProfileText::Profile(user), &text)
-            .await?;
-        store::set_about(&self.db, user, name, bio)
-            .await
-            .map_err(AppError::internal)?;
+        match text {
+            Some(text) => {
+                self.screen
+                    .screen(user, ProfileText::Profile(user), &text)
+                    .await?;
+                store::set_about(&self.db, user, display_name, bio).await
+            }
+            // Nothing left: no row, as for a user who never set them.
+            None => store::delete_about(&self.db, user).await,
+        }
+        .map_err(AppError::internal)?;
         Ok(About {
             display_name: display_name.map(str::to_owned),
             bio: bio.map(str::to_owned),
@@ -1203,10 +1210,7 @@ impl ProfileService {
         let about = store::about_of(&self.db, user)
             .await
             .map_err(AppError::internal)?;
-        Ok(about.map(|(display_name, bio)| About {
-            display_name: Some(display_name),
-            bio,
-        }))
+        Ok(about.map(|(display_name, bio)| About { display_name, bio }))
     }
 
     /// Makes `upload` `user`'s profile photo, replacing an older one (FR-07.4), and returns the
@@ -1901,7 +1905,7 @@ impl AboutSource {
             .map_err(AppError::internal)?
             .is_some();
         let (display_name, bio) = match &about {
-            Some((name, bio)) => (Some(name.as_str()), bio.as_deref()),
+            Some((name, bio)) => (name.as_deref(), bio.as_deref()),
             None => (None, None),
         };
         Ok((user, domain::about_snapshot(display_name, bio, has_photo)))

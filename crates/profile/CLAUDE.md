@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters, bio up to 300 or none; no row until the user sets them). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters or none, bio up to 300 or none, at least one of them (`about_not_empty`); no row until the user sets them, and clearing both deletes it). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
@@ -75,10 +75,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
   answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
   unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
-- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, display_name, bio)` → the
+- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, Option<display_name>, Option<bio>)` → the
   stored `About` (`domain::about_texts` trims both; name 1–50 characters on one line, bio at most
-  300 with line breaks, blank means none; both pass `TextScreen` as one text with
-  `ProfileText::Profile(user)`), `about(user)` (own data, `None` until set). The lobby carries
+  300 with line breaks; a missing or blank text is none (BG-PROF-06); what is set passes
+  `TextScreen` as one text with `ProfileText::Profile(user)`, nothing set skips the filter and
+  deletes the row), `about(user)` (own data, `None` until set). The lobby carries
   `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
   username only; never copy it here.
 - `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):

@@ -863,22 +863,23 @@ pub async fn named_photo_keys(db: &PgPool, keys: &[String]) -> Result<Vec<String
         .await
 }
 
-/// `user`'s display name and bio; `None` when they have set neither.
+/// `user`'s display name and bio; `None` when they have set neither (no row).
 pub async fn about_of(
     db: &PgPool,
     user: UserId,
-) -> Result<Option<(String, Option<String>)>, sqlx::Error> {
+) -> Result<Option<(Option<String>, Option<String>)>, sqlx::Error> {
     sqlx::query_as("SELECT display_name, bio FROM profile.about WHERE user_id = $1")
         .bind(user)
         .fetch_optional(db)
         .await
 }
 
-/// Sets `user`'s display name and bio (`None`: no bio), replacing the old ones.
+/// Sets `user`'s display name and bio (`None`: none), replacing the old ones. At least one is
+/// set (`about_not_empty`); clearing both is [`delete_about`].
 pub async fn set_about(
     db: &PgPool,
     user: UserId,
-    display_name: &str,
+    display_name: Option<&str>,
     bio: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -892,6 +893,15 @@ pub async fn set_about(
     .bind(bio)
     .execute(db)
     .await?;
+    Ok(())
+}
+
+/// Removes `user`'s display name and bio (both cleared, BG-PROF-06); without a row is fine.
+pub async fn delete_about(db: &PgPool, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM profile.about WHERE user_id = $1")
+        .bind(user)
+        .execute(db)
+        .await?;
     Ok(())
 }
 
