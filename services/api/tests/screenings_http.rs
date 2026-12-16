@@ -565,7 +565,7 @@ impl TestApp {
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn cancel_with_a_note(db: PgPool) {
     let app = TestApp::new(db).await;
-    let (ada, ada_token) = app.user("ada").await;
+    let (ada, _) = app.user("ada").await;
     let (bob, bob_token) = app.user("bob").await;
     let room = app.room(ada, &[bob]).await;
     let id = app.night(&bob_token, room).await;
