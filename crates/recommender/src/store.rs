@@ -519,20 +519,68 @@ mod tests {
         assert_eq!(third, Requested::AlreadyMatched);
     }
 
-    /// Design decision: a declined request can never be resent (no harassment), but the user who
-    /// declined can still send a request themself if they change their mind.
+    /// Design decision (product owner, 2026-12-16, UI-156): a declined request cannot be resent
+    /// before the waiting time (no harassment), but the user who declined can change their mind.
+    /// While baran's request still shows to baran as sent (SEC-REC-03), cem asking baran is cem
+    /// accepting it: the pair is matched at once and no request is left on either side.
     #[sqlx::test(
         migrations = "../../db/migrations",
         fixtures(path = "../tests/fixtures", scripts("users"))
     )]
-    async fn the_user_who_declined_can_still_send_a_request(db: PgPool) {
+    async fn the_user_who_declined_matches_by_asking_back(db: PgPool) {
         let (baran, cem) = (user(4), user(5));
         insert_request(&db, baran, cem).await.unwrap();
         decline_request(&db, baran, cem).await.unwrap();
 
-        assert!(insert_request(&db, cem, baran).await.unwrap());
-        assert!(approve_request(&db, cem, baran).await.unwrap());
+        let asked = request_or_match(&db, cem, baran).await.unwrap();
+        assert_eq!(asked, Requested::Matched);
         assert!(are_matched(&db, baran, cem).await.unwrap());
+        assert!(sent_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(sent_requests(&db, cem, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, cem, 10).await.unwrap().is_empty());
+        assert_eq!(request_rows(&db).await, 0, "no request row left");
+    }
+
+    /// UI-156: rows left by the old rules (a declined request kept after the pair matched) never
+    /// show a matched pair under "Sent" or "Received".
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
+    async fn a_matched_pair_never_shows_as_a_request(db: PgPool) {
+        let (baran, cem, ece) = (user(4), user(5), user(6));
+        for (from, to, declined) in [(baran, cem, true), (ece, baran, false)] {
+            sqlx::query(
+                "INSERT INTO recommender.match_requests (requester_id, target_id, declined_at)
+                 VALUES ($1, $2, CASE WHEN $3 THEN now() END)",
+            )
+            .bind(from)
+            .bind(to)
+            .bind(declined)
+            .execute(&db)
+            .await
+            .unwrap();
+            let (a, b) = ordered(from, to);
+            sqlx::query("INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2)")
+                .bind(a)
+                .bind(b)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        assert!(sent_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(pending_requests_to(&db, baran).await.unwrap().is_empty());
+    }
+
+    /// Every request row, in either direction.
+    async fn request_rows(db: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM recommender.match_requests")
+            .fetch_one(db)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(

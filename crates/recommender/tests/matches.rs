@@ -122,21 +122,85 @@ async fn a_declined_request_gives_no_match_and_cannot_be_sent_again(db: PgPool) 
     assert!(approvals(&mut events).is_empty());
 }
 
-/// Design decision: the user who declined can still ask themself.
+/// Design decision (product owner, 2026-12-16, UI-156): the user who declined can change their
+/// mind. ada still sees her request as sent (SEC-REC-03), so deniz asking her accepts it: they
+/// are matched at once, announced once, and neither has a request left to answer or withdraw.
 #[sqlx::test(
     migrations = "../../db/migrations",
     fixtures(path = "fixtures", scripts("users"))
 )]
-async fn the_user_who_declined_can_ask_later(db: PgPool) {
-    let (service, _events) = service(db);
+async fn the_user_who_declined_matches_by_asking_back(db: PgPool) {
+    let (service, mut events) = service(db);
     let (ada, deniz) = (user(ADA), user(DENIZ));
     service.request_match(&actor(ada), deniz).await.unwrap();
     service.decline(&actor(deniz), ada).await.unwrap();
+    std::iter::from_fn(|| events.try_recv().ok()).count();
+
+    let sent = service.request_match(&actor(deniz), ada).await.unwrap();
+    assert_eq!(sent, MatchRequestOutcome::Matched);
+    assert!(service.are_matched(ada, deniz).await.unwrap());
+    assert_eq!(approvals(&mut events).len(), 1, "announced once");
+    for (viewer, other) in [(ada, deniz), (deniz, ada)] {
+        let seen = service.relations(&actor(viewer), &[other]).await.unwrap();
+        assert_eq!(seen[&other], Relation::Matched);
+        assert!(
+            service
+                .incoming_requests(&actor(viewer))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(matches!(
+            service.withdraw_request(&actor(viewer), other).await,
+            Err(AppError::NotFound)
+        ));
+    }
+}
+
+/// UI-156: once ada withdrew her declined request she no longer sees it, so deniz asking her is
+/// a new request she answers, as usual.
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn asking_back_after_a_withdrawn_decline_is_a_new_request(db: PgPool) {
+    let (service, mut events) = service(db);
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.decline(&actor(deniz), ada).await.unwrap();
+    service.withdraw_request(&actor(ada), deniz).await.unwrap();
+    requests(&mut events);
 
     let sent = service.request_match(&actor(deniz), ada).await.unwrap();
     assert_eq!(sent, MatchRequestOutcome::Requested);
-    service.approve(&actor(ada), deniz).await.unwrap();
-    assert!(service.are_matched(ada, deniz).await.unwrap());
+    assert!(!service.are_matched(ada, deniz).await.unwrap());
+    assert_eq!(
+        service.incoming_requests(&actor(ada)).await.unwrap(),
+        [deniz]
+    );
+    assert_eq!(requests(&mut events).len(), 1, "ada is told");
+}
+
+/// UI-156: after the waiting time ada no longer sees her declined request either, so deniz
+/// asking her is a new request.
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn asking_back_after_the_decline_expired_is_a_new_request(db: PgPool) {
+    let (service, _events) = service(db.clone());
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.decline(&actor(deniz), ada).await.unwrap();
+    decline_days_ago(&db, ada, deniz, 31).await;
+
+    let sent = service.request_match(&actor(deniz), ada).await.unwrap();
+    assert_eq!(sent, MatchRequestOutcome::Requested);
+    assert!(!service.are_matched(ada, deniz).await.unwrap());
+    assert_eq!(
+        service.incoming_requests(&actor(ada)).await.unwrap(),
+        [deniz]
+    );
 }
 
 /// Design decision: if both ask, both want it, so the match is created at once.
