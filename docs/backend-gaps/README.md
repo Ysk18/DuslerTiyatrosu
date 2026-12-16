@@ -616,3 +616,44 @@ option and wrote it down here.
 1. **Decision 12.** An earlier draft of this plan left the suspended page's support e-mail line out;
    the binding decision of 2026-12-16 gives it an address (solaris.sinema@gmail.com). This page and
    `identity.md` now say so. It is frontend and design work, so the backend round has no item for it.
+2. **Catalog.** `Platform::Mubi` exists in the contract without a TMDB provider mapping: the mapping
+   is BG-CAT-08's, test first. The new query parameters `sort`, `genre_match` and `role` are already
+   parsed and validated (a bad value is `422`), so only their effect is left. The
+   `PersonPageDto.biography` doc stays as it is until BG-CAT-09 changes the language.
+3. **Verification.** `ApplicationForm`'s doc already says 20–500 characters; `DESCRIPTION_CHARS`
+   keeps its current value until BG-SOC-06 changes it, test first.
+4. **Identity.** `POST /api/auth/suspension` already parses its proofs (the refresh cookie, or exactly
+   one login proof; anything else is `422`); the lookup behind it is the placeholder.
+5. **Profile.** `AboutRequest.display_name` is optional in the contract, but `None` is still refused
+   ("Write a display name.") until BG-PROF-06's migration lets the column be empty. The `film_ids`
+   parser (1–100 ids, duplicates dropped), the diary-months year check and its `Scope::Diary` check
+   are real already; the answers behind them are placeholders.
+6. **Recommender.** `with_display_names(profile)` stores the profile service in the same `People`
+   as `with_people`, so it must be called after `with_people` (as `state.rs` does); called before,
+   it does nothing.
+7. **Chat.** Only the HTTP views gained `last_message` and `reply_to` (`LastMessageView`,
+   `ReplyView`, `ReplyState`); the domain types `MyRoom` and `TimelineItem` are unchanged until the
+   owner builds them, so those view types carry `#[allow(dead_code)]` with a reason. The store's
+   `open_room_ids` now also returns the other member of a conversation (for `rooms_of`'s block
+   filter); `subscribe_rooms` uses only the ids, as before. BG-CHAT-13 is split across the owner's
+   two branches: chat publishes `RoomOwnerChanged` (`--chat`), the notice and migration 8 are on
+   `--notification`.
+8. **Moderation.** `ReviewContext.rating` is a float, so `ItemContext`, `ReviewContext` and
+   `QueueItemDetail` derive `PartialEq` without `Eq`. `futures` is a dependency before BG-STAFF-06
+   uses it; `use futures as _;` in `lib.rs` keeps cargo's unused-dependency warning away until then.
+9. **Notification.** `NotificationKind::RoomOwner` is in the contract (23 kinds) before migration 8
+   adds `room_owner` to the database constraint; nothing creates it until BG-CHAT-13, so no row can
+   fail the constraint. `NoticeSubjectsAdapter` in `services/api/src/adapters.rs` is a shell that
+   holds the four lookups and answers `Subject::default()`; @tahacali fills its body in BG-SOC-07.
+10. **Apps (decision 14).** The web and the app only got what the new contract forces: the removals
+    list reads `RemovalView.user`, both cancel calls send `{}`, "Message" reads
+    `OpenedConversationView`, test fakes and helpers fill the new required fields with empty or
+    `false` values, a picked favorite copies the film's directors, the app's router hides the
+    generated `PrivacyPreview` model behind its own screen type, and `room_owner` opens the room
+    in the web's `linkOf` and the app's exhaustive switches (as BG-CHAT-13's frontend line says).
+    The acceptance tests call no API and needed no change.
+11. **Security register.** The 16 new rows are in `docs/security.md` under A01 (access), A04 (design)
+    and A07 (identification) with the status `planned (backend gaps, …)`; an owner sets `done` (the
+    register's word for "in force") once the named tests exist and pass.
+12. **Profile's order of work.** `profile.md` puts BG-PROF-19 sixth, while this page's "Order of
+    work" says profile's provider items come first; the owner prompt follows this page.
