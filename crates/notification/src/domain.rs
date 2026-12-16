@@ -354,6 +354,18 @@ mod tests {
     }
 
     #[test]
+    fn a_new_owner_is_told_so() {
+        assert_eq!(
+            NotificationKind::parse("room_owner"),
+            Some(NotificationKind::RoomOwner)
+        );
+        assert_eq!(
+            text(NotificationKind::RoomOwner, None, 1, "room", None),
+            "You're now the owner of a room"
+        );
+    }
+
+    #[test]
     fn screening_notices_link_to_a_night_or_an_event() {
         assert_eq!(
             NotificationKind::of_screening("vote_reminder"),

@@ -117,6 +117,32 @@ async fn room_moderator_and_removal_notices_link_to_the_room(db: PgPool) {
     assert!(items.iter().all(|item| item.actor.is_none()));
 }
 
+/// BG-CHAT-13: the owner left, so the room has a new one; only they hear of it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_new_owner_hears_that_they_own_the_room(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let club = room();
+    let event = DomainEvent::RoomOwnerChanged {
+        room: club,
+        owner: ada.id,
+    };
+
+    h.handle(event.clone()).await;
+    h.handle(event).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::RoomOwner]);
+    assert_eq!(items[0].text, "You're now the owner of a room");
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("room", club.0)
+    );
+    assert_eq!(items[0].room, Some(club.0));
+    assert_eq!(items[0].actor, None);
+    assert!(h.list(&bob).await.is_empty());
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn removed_content_notifies_its_author_with_the_reason(db: PgPool) {
     let h = harness(&db);
