@@ -445,3 +445,151 @@ async fn film_state_lists_the_callers_lists_that_hold_it(db: PgPool) {
     assert_eq!(state.lists, vec![newer, older]);
     assert!(service.film_state(owner, C).await.unwrap().lists.is_empty());
 }
+
+/// Sets the list's `updated_at` far back, so the next change shows as a newer time.
+async fn age_list(db: &PgPool, list: Uuid) -> time::OffsetDateTime {
+    sqlx::query_scalar(
+        "UPDATE profile.lists SET updated_at = '2000-01-01T00:00:00Z' WHERE id = $1
+         RETURNING updated_at",
+    )
+    .bind(list)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+async fn updated_at(service: &ProfileService, list: Uuid) -> time::OffsetDateTime {
+    service
+        .visible_list(None, list, 1)
+        .await
+        .unwrap()
+        .updated_at
+}
+
+/// BG-PROF-10: adding, reordering or removing films bumps the list's "updated" time; a
+/// removal that removes nothing does not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn adding_or_moving_a_film_updates_the_list_time(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    let created = updated_at(&service, list).await;
+    assert!(created > time::OffsetDateTime::UNIX_EPOCH);
+
+    let old = age_list(&db, list).await;
+    service.add_to_list(owner, list, A).await.unwrap();
+    service.add_to_list(owner, list, B).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    let old = age_list(&db, list).await;
+    service.reorder_list(owner, list, &[B, A]).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    let old = age_list(&db, list).await;
+    service.remove_from_list(owner, list, A).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    // Removing a film that is not on the list changes nothing.
+    let old = age_list(&db, list).await;
+    service.remove_from_list(owner, list, E).await.unwrap();
+    assert_eq!(updated_at(&service, list).await, old);
+}
+
+/// BG-PROF-10: a list names its owner as the lobby does: display name, photo and tick.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn list_names_its_owner_with_display_name_and_photo(db: PgPool) {
+    let service = setup(&db)
+        .await
+        .with_photo_store(std::sync::Arc::new(profile::MemoryPhotoStore::default()));
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    let plain = service.visible_list(None, list, 1).await.unwrap();
+    assert_eq!(
+        (
+            plain.owner,
+            plain.username.as_str(),
+            plain.owner_display_name,
+            plain.owner_photo_version,
+            plain.owner_verified
+        ),
+        (owner, name.as_str(), None, None, false)
+    );
+
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    let version = service
+        .set_photo(owner, &profile::photo_samples::png(10, 10, "x"))
+        .await
+        .unwrap();
+    let admin = new_user(&db).await;
+    identity::testing::set_role(&db, admin, Role::Admin).await;
+    let verification = identity::VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            &actor(owner, Role::User),
+            identity::ApplicationForm {
+                account_type: identity::AccountType::Critic,
+                description: "Film critic writing weekly reviews since 2019.".into(),
+                link: "https://example.org/critic".into(),
+            },
+        )
+        .await
+        .unwrap();
+    verification
+        .approve(&actor(admin, Role::Admin), application.id)
+        .await
+        .unwrap();
+
+    let view = service.visible_list(None, list, 1).await.unwrap();
+
+    assert_eq!(view.owner_display_name.as_deref(), Some("Ada"));
+    assert_eq!(view.owner_photo_version, Some(version));
+    assert!(view.owner_verified);
+}
+
+/// Hiding test (BG-PROF-10, SEC-PROF-02): a list hidden by its owner's level reveals nothing
+/// about the owner, not even their name.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_hidden_lists_owner_is_not_revealed(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    identity::testing::set_privacy(
+        &db,
+        owner,
+        identity::Scope::Lists,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+
+    for viewer in [None, Some(&stranger)] {
+        assert!(matches!(
+            service.visible_list(viewer, list, 1).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    let own = service
+        .visible_list(Some(&actor(owner, Role::User)), list, 1)
+        .await
+        .unwrap();
+    assert_eq!(own.owner_display_name.as_deref(), Some("Ada"));
+}
