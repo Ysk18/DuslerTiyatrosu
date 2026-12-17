@@ -1,51 +1,46 @@
 import 'package:go_router/go_router.dart';
 
 import '../../app/paths.dart';
-import '../../app/placeholder_screen.dart';
-import '../../app/screen_ids.dart';
+import 'create_event_screen.dart';
+import 'create_night_screen.dart';
+import 'event_screen.dart';
+import 'night_screen.dart';
 
 /// The screenings area's screens: Movie Nights (M-NIGHT-02..07) and Film Events (M-EVENT-01,
-/// M-EVENT-02). The New… menu (M-NIGHT-01) is a sheet in the room; the night and event cards
-/// (M-NIGHT-08, M-EVENT-03) are `NightCard` / `EventCard` in the room's timeline.
+/// M-EVENT-02). The New… menu (M-NIGHT-01) is `showNewPlanSheet` from the room's composer; the
+/// room's timeline cards (M-NIGHT-08, M-EVENT-03) are `MovieNightCard` / `FilmEventCard`
+/// (`cards.dart`). Signed-out visitors are sent to Welcome by the app's router.
 final List<RouteBase> screeningsRoutes = [
   GoRoute(
     path: Paths.nightPattern,
-    builder: (context, state) => PlaceholderScreen(
-      id: ScreenIds.movieNight,
-      details: {'id': state.pathParameters['id']},
-    ),
+    builder: (context, state) =>
+        NightScreen(nightId: state.pathParameters['id']!),
     routes: [
-      _night('vote', ScreenIds.swipeVoting),
-      _night('result', ScreenIds.nightResult),
-      _night('countdown', ScreenIds.nightCountdown),
-      _night('live', ScreenIds.liveNight),
+      _night('vote', NightView.vote),
+      _night('result', NightView.result),
+      _night('countdown', NightView.countdown),
+      _night('live', NightView.live),
     ],
   ),
   GoRoute(
     path: Paths.eventPattern,
-    builder: (context, state) => PlaceholderScreen(
-      id: ScreenIds.filmEvent,
-      details: {'id': state.pathParameters['id']},
-    ),
+    builder: (context, state) =>
+        EventScreen(eventId: state.pathParameters['id']!),
   ),
   GoRoute(
     path: Paths.newNightPattern,
-    builder: (context, state) => PlaceholderScreen(
-      id: ScreenIds.createNight,
-      details: {'room': state.pathParameters['room']},
-    ),
+    builder: (context, state) =>
+        CreateNightScreen(roomId: state.pathParameters['room']!),
   ),
   GoRoute(
     path: Paths.newEventPattern,
-    builder: (context, state) => PlaceholderScreen(
-      id: ScreenIds.createEvent,
-      details: {'room': state.pathParameters['room']},
-    ),
+    builder: (context, state) =>
+        CreateEventScreen(roomId: state.pathParameters['room']!),
   ),
 ];
 
-GoRoute _night(String path, String id) => GoRoute(
+GoRoute _night(String path, NightView view) => GoRoute(
   path: path,
   builder: (context, state) =>
-      PlaceholderScreen(id: id, details: {'id': state.pathParameters['id']}),
+      NightScreen(nightId: state.pathParameters['id']!, view: view),
 );
