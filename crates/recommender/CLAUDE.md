@@ -59,8 +59,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
-  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
-  (blocked, suspended) are never listed and are `404` (`visible_users`); users who opted out of
+  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`; then
+  `.with_display_names(profile)` (after `with_people`; before it does nothing) puts each user's
+  display name on `UserCard` as profile shows it to the caller (`display_name`, BG-SOC-02);
+  `UserCard.account_type` and `verified` come from one `account_types` call (BG-SOC-01). Hidden users
+  (blocked, suspended, or whose profile the caller may not see: `visible_owners` with
+  `Scope::Profile`, choice 68) are never listed and are `404` (`visible_users`); users who opted out of
   film twins leave twin lists, twin details and new requests only, and keep their requests and
   matches (`domain::visibility::Listing`). Tests:
   `services/api/tests/matches_http.rs`.

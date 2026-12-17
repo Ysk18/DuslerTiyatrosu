@@ -177,7 +177,7 @@ impl RecommenderService {
         }
         let twins = self.twins(actor).await?;
         let ids: Vec<UserId> = twins.iter().map(|twin| twin.user).collect();
-        let users = user_cards(people, &ids).await?;
+        let users = user_cards(people, actor, &ids).await?;
         let relations = self.relations(actor, &ids).await?;
         let open = diary_visible(people, actor, &ids).await?;
         let mut asked = ids.clone();
@@ -228,7 +228,7 @@ impl RecommenderService {
             .into_iter()
             .find(|twin| twin.user == user)
             .ok_or(AppError::NotFound)?;
-        let card = user_cards(people, &[user])
+        let card = user_cards(people, actor, &[user])
             .await?
             .remove(&user)
             .ok_or(AppError::NotFound)?;
@@ -330,7 +330,7 @@ impl RecommenderService {
         let ids: Vec<UserId> = rows.iter().map(|(id, _)| *id).collect();
         let shown = self.visible_users(actor, &ids, Listing::Existing).await?;
         let shown: Vec<UserId> = ids.into_iter().filter(|id| shown.contains(id)).collect();
-        let mut cards = user_cards(people, &shown).await?;
+        let mut cards = user_cards(people, actor, &shown).await?;
         Ok(rows
             .into_iter()
             .filter_map(|(id, at)| Some((cards.remove(&id)?, at)))
@@ -376,28 +376,37 @@ impl RecommenderService {
     }
 }
 
-/// Names and blue ticks of `ids`; an id without an account is missing.
+/// Cards of `ids` for `actor`: username, display name (only where profile shows it to the actor),
+/// blue tick and its account type (BG-SOC-02). An id without an account is missing. Two batch
+/// calls besides the names, bounded by the list sizes.
 async fn user_cards(
     people: &People,
+    actor: &Actor,
     ids: &[UserId],
 ) -> Result<HashMap<UserId, UserCard>, AppError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
     let names = people.identity.usernames(ids).await?;
-    let verified = people.verification.is_verified(ids).await?;
+    // One answer for the tick and its type, so they never disagree (BG-SOC-01).
+    let mut types = people.verification.account_types(ids).await?;
+    // As profile gives them to the actor (`Scope::Profile`); none without the profile service.
+    let mut display_names = match &people.profile {
+        Some(profile) => profile.display_names(Some(actor), ids).await?,
+        None => HashMap::new(),
+    };
     Ok(names
         .into_iter()
         .map(|(id, username)| {
+            let account_type = types.remove(&id);
             (
                 id,
                 UserCard {
                     id: id.0,
                     username,
-                    // Contract placeholder (BG-SOC-02): the name and type come with the logic.
-                    display_name: None,
-                    verified: verified.contains(&id),
-                    account_type: None,
+                    display_name: display_names.remove(&id),
+                    verified: account_type.is_some(),
+                    account_type,
                 },
             )
         })
