@@ -15,14 +15,18 @@ export type Asking = { kind: 'decline' | 'withdraw'; user: UserCard } | null;
 /** The matched moment: who, and the match when it is known. */
 export type Matched = { user: UserCard; percent: number | null } | null;
 
+/** A relation changed here, and the relation it was changed from. */
+type Change = { from: Relation; to: Relation };
+
 /**
  * The relation calls of the twins page (C-RELATION-BUTTON): send, withdraw (after asking),
- * accept, decline (after asking). Keeps each user's relation as changed here, busy and error
+ * accept, decline (after asking). Keeps each user's relation as changed here until the lists
+ * load a relation other than the one it was changed from (a live reload wins), busy and error
  * state, and the rate limit of Send; `onChanged(user, relation)` lets the page move the user
  * between its lists.
  */
 export function useRelations(onChanged: (user: UserCard, relation: Relation) => void) {
-  const [changed, setChanged] = useState<Record<string, Relation>>({});
+  const [changed, setChanged] = useState<Record<string, Change>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [limited, setLimited] = useState<number | null>(null);
@@ -30,12 +34,17 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
   const [matched, setMatched] = useState<Matched>(null);
 
   const run = useCallback(
-    async (user: UserCard, call: () => Promise<Relation>, percent: number | null = null) => {
+    async (
+      user: UserCard,
+      from: Relation,
+      call: () => Promise<Relation>,
+      percent: number | null = null,
+    ) => {
       setBusy(user.id);
       setErrors((current) => ({ ...current, [user.id]: '' }));
       try {
         const next = await call();
-        setChanged((current) => ({ ...current, [user.id]: next }));
+        setChanged((current) => ({ ...current, [user.id]: { from, to: next } }));
         onChanged(user, next);
         if (next === 'matched') setMatched({ user, percent });
         return true;
@@ -53,6 +62,7 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
   const send = (user: UserCard, percent: number | null) =>
     void run(
       user,
+      'none',
       async () => {
         const answer = await api<{ outcome: 'requested' | 'matched' }>(endpoints.requests, {
           method: 'POST',
@@ -66,6 +76,7 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
   const accept = (user: UserCard, percent: number | null) =>
     void run(
       user,
+      'received',
       async () => {
         await api(`${endpoints.request(user.id)}/approve`, { method: 'POST' });
         void clearRequestNotice(user.id);
@@ -78,7 +89,7 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
   async function confirm() {
     if (!asking) return;
     const { kind, user } = asking;
-    await run(user, async () => {
+    await run(user, kind === 'withdraw' ? 'sent' : 'received', async () => {
       if (kind === 'withdraw') {
         await api(endpoints.request(user.id), { method: 'DELETE' });
       } else {
@@ -92,7 +103,11 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
   }
 
   return {
-    relationOf: (user: UserCard, fallback: Relation) => changed[user.id] ?? fallback,
+    /** The relation changed here, while `loaded` is still the one it was changed from. */
+    relationOf: (user: UserCard, loaded: Relation) => {
+      const change = changed[user.id];
+      return change && change.from === loaded ? change.to : loaded;
+    },
     busy,
     errorOf: (user: UserCard) => errors[user.id] || null,
     limited,
