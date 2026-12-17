@@ -129,6 +129,56 @@ test('a selected twin shows their detail next to the list', async () => {
   expect(link).toHaveAttribute('aria-current', 'true');
 });
 
+test("the twin detail links to the twin's cinema (UI-029)", async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(list),
+    'GET /api/matches/twins/u-deniz': json({
+      user: deniz,
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [],
+      loved_unseen: [],
+      films_hidden: false,
+    } satisfies Schemas['TwinDetail']),
+  });
+
+  renderAt('/twins/u-deniz');
+
+  const panel = await screen.findByRole('complementary', { name: 'Twin detail' });
+  expect(await within(panel).findByRole('link', { name: 'Visit cinema' })).toHaveAttribute(
+    'href',
+    '/u/deniz',
+  );
+});
+
+test('every poster on the twins page opens its film page (UI-030)', async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(list),
+    'GET /api/matches/twins/u-deniz': json({
+      user: deniz,
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [moonlight],
+      loved_unseen: [stalker],
+      films_hidden: false,
+    } satisfies Schemas['TwinDetail']),
+  });
+
+  renderAt('/twins/u-deniz');
+
+  const cards = await screen.findByRole('list', { name: 'Your film twins' });
+  expect(within(cards).getByRole('link', { name: 'Moonlight (2016)' })).toHaveAttribute(
+    'href',
+    '/film/376867',
+  );
+  const panel = await screen.findByRole('complementary', { name: 'Twin detail' });
+  const unseen = await within(panel).findByRole('list', { name: "They loved, you haven't seen" });
+  expect(within(unseen).getByRole('link', { name: 'Stalker (1979)' })).toHaveAttribute(
+    'href',
+    '/film/1398',
+  );
+});
+
 test('a twin whose diary is private shows no films', async () => {
   fakeApi({
     'GET /api/matches/twins': json(list),

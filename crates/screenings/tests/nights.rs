@@ -246,6 +246,41 @@ async fn a_join_replaces_the_unvoted_suggestions_and_keeps_the_voted_ones(db: Pg
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_match_left_alone_keeps_the_suggestions(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    r.world.films.answer(&[INCEPTION, ALIEN]);
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+    let asked = r.world.films.asked.lock().unwrap().len();
+
+    // Bob, who created the night, leaves: Cem's personal list must not appear (SR-15, #268).
+    r.world.films.answer(&[FilmId(1), FilmId(2)]);
+    screenings.leave_night(&r.bob, night.id).await.unwrap();
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    assert_eq!(r.world.films.asked.lock().unwrap().len(), asked);
+    assert_eq!(
+        films(&r.seen_by(&r.ada, night.id).await),
+        vec![INCEPTION, ALIEN]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_creator_left_alone_still_gets_suggestions(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night().await;
+    screenings.join_night(&r.cem, night.id).await.unwrap();
+
+    r.world.films.answer(&[MATRIX]);
+    screenings.leave_night(&r.cem, night.id).await.unwrap();
+
+    assert_eq!(r.world.films.last_group(), vec![r.bob.id]);
+    assert_eq!(films(&r.seen_by(&r.bob, night.id).await), vec![MATRIX]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn suggestions_never_pass_five_or_fill_the_list_beyond_ten(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
