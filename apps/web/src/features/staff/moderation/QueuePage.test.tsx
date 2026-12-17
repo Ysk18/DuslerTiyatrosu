@@ -198,6 +198,55 @@ describe('W-MOD-01 Queue', () => {
     expect(api.count(`POST ${ITEM}/decision`)).toBe(0);
   });
 
+  // #377 review: holding D repeats the key; each repeat would dismiss the next item, and Undo
+  // brings back only the last one.
+  test('holding D dismisses one item: a repeated key is ignored', async () => {
+    const user = userEvent.setup();
+    fakeApi({
+      ...staffShell(),
+      [QUEUE]: queue(),
+      [`GET ${ITEM}`]: json(itemDetail(LIST_ITEM)),
+      [`GET /api/moderation/queue/${NIGHT.id}`]: json(itemDetail(NIGHT)),
+    });
+    renderApp('/moderation', { as: moderator() });
+
+    await user.click(await screen.findByTestId(`W-MOD-01.open-${ITEM_ID}`));
+    await panelHeading();
+    act(() => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }));
+    });
+    act(() => {
+      document.body.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'd', repeat: true, bubbles: true }),
+      );
+    });
+
+    expect(screen.queryByTestId(`W-MOD-01.item-${ITEM_ID}`)).not.toBeInTheDocument();
+    expect(screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`)).toBeInTheDocument();
+  });
+
+  // #377 review: the failure was only in the screen-reader line.
+  test('a dismissal that was not saved says so in a toast and brings the item back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    fakeApi({
+      ...staffShell(),
+      [QUEUE]: queue(),
+      [`GET ${ITEM}`]: json(itemDetail(LIST_ITEM)),
+      [`POST ${ITEM}/decision`]: failure(500, 'internal', 'Something went wrong.'),
+    });
+    renderApp('/moderation', { as: moderator() });
+
+    await user.click(await screen.findByTestId(`W-MOD-01.open-${ITEM_ID}`));
+    await user.click(await screen.findByTestId('W-MOD-01.dismiss'));
+    act(() => vi.advanceTimersByTime(7000));
+
+    expect(await screen.findByTestId('W-MOD-01.dismiss-failed-toast')).toHaveTextContent(
+      "The dismissal wasn't saved: Something went wrong.",
+    );
+    expect(await screen.findByTestId(`W-MOD-01.item-${ITEM_ID}`)).toBeInTheDocument();
+  });
+
   test('Remove needs a reason, removes the item and tells who was told', async () => {
     const api = fakeApi({
       ...staffShell(),

@@ -157,6 +157,56 @@ describe('W-MOD-06 Word lists', () => {
     expect(api.bodies(`PATCH /api/moderation/words/${KUMAR.id}`)).toEqual([{ action: 'block' }]);
   });
 
+  // #377 review: a failure was shown in the green success banner.
+  test('a failed change or removal is shown as an error, not as a success', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR] }),
+      [`PATCH /api/moderation/words/${KUMAR.id}`]: failure(
+        500,
+        'internal',
+        'Something went wrong.',
+      ),
+      [`DELETE /api/moderation/words/${KUMAR.id}`]: failure(500, 'internal', 'Still wrong.'),
+    });
+    renderApp('/moderation/words', { as: moderator() });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Change the action of “kumar”' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Block' }));
+    const changed = await screen.findByTestId('W-MOD-06.status');
+    expect(changed).toHaveTextContent('Something went wrong.');
+    expect(changed).toHaveAttribute('role', 'alert');
+
+    await userEvent.click(screen.getByTestId('W-MOD-06.remove'));
+    await userEvent.click(
+      within(screen.getByTestId('W-MOD-06.remove-dialog')).getByTestId(
+        'W-MOD-06.remove-dialog.confirm',
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId('W-MOD-06.status')).toHaveTextContent('Still wrong.'),
+    );
+    expect(screen.getByTestId('W-MOD-06.status')).toHaveAttribute('role', 'alert');
+  });
+
+  test('a saved change is shown as a success', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR] }),
+      [`PATCH /api/moderation/words/${KUMAR.id}`]: json({ ...KUMAR, action: 'block' }),
+    });
+    renderApp('/moderation/words', { as: moderator() });
+
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Change the action of “kumar”' }),
+    );
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Block' }));
+
+    expect(await screen.findByTestId('W-MOD-06.status')).toHaveAttribute('role', 'status');
+  });
+
   test('a failed load says so; a 403 shows not found; a long word renders', async () => {
     fakeApi({ ...staffShell(), [TR_LIST]: failure(500, 'internal') });
     renderApp('/moderation/words', { as: moderator() });
@@ -253,6 +303,32 @@ describe('W-MOD-07 Blocked domains', () => {
         ),
       ).toHaveFocus(),
     );
+  });
+
+  // #377 review: a failed removal was shown in the green success banner.
+  test('a failed removal is shown as an error and keeps the domain', async () => {
+    fakeApi({
+      ...staffShell(),
+      'GET /api/moderation/domains': json({ entries: [SEEDED] }),
+      [`DELETE /api/moderation/domains/${SEEDED.domain}`]: failure(
+        500,
+        'internal',
+        'Something went wrong.',
+      ),
+    });
+    renderApp('/moderation/domains', { as: moderator() });
+
+    await userEvent.click(await screen.findByTestId('W-MOD-07.remove'));
+    await userEvent.click(
+      within(screen.getByTestId('W-MOD-07.remove-dialog')).getByTestId(
+        'W-MOD-07.remove-dialog.confirm',
+      ),
+    );
+
+    const status = await screen.findByTestId('W-MOD-07.status');
+    expect(status).toHaveTextContent('Something went wrong.');
+    expect(status).toHaveAttribute('role', 'alert');
+    expect(screen.getByTestId(`W-MOD-07.entry-${SEEDED.domain}`)).toBeInTheDocument();
   });
 
   test('no blocked domains says so', async () => {
