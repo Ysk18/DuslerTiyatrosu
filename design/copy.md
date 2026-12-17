@@ -164,6 +164,7 @@ This file lists every error and refusal message (checked against every frame on 
 | [M-TWINS-02](mobile/cinema.dc.html#M-TWINS-02) [W-TWINS-02](web/twins-verified.dc.html#W-TWINS-02)      | Confirmation | Decline {name}'s request? · {name} won't be told. You can still send them a request later.                                                |
 | [M-TWINS-02](mobile/cinema.dc.html#M-TWINS-02) [W-TWINS-02](web/twins-verified.dc.html#W-TWINS-02)      | Confirmation | (withdraw) {name} won't be told. You can send a new request any time.                                                                     |
 | [M-TWINS-02](mobile/cinema.dc.html#M-TWINS-02) [W-TWINS-02](web/twins-verified.dc.html#W-TWINS-02)      | Empty        | When someone sends you a match request, it shows up here.                                                                                 |
+| [M-TWINS-02](mobile/cinema.dc.html#M-TWINS-02)                                                          | Toast        | This request is no longer available. (Accept or Decline on a request withdrawn in the meantime; the row returns to Send request, UI-182)  |
 
 ## CHAT
 
