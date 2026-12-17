@@ -2,16 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useLive } from '../../api/live.ts';
-import { buttonClass, smallFieldClass } from '../../design/styles.ts';
-
-/** The shared controls (`src/design/styles.ts`) in the size the screenings screens use. */
-export const buttonStyles = {
-  primary: buttonClass('primary', 'small'),
-  secondary: buttonClass('secondary', 'small'),
-  danger: buttonClass('dangerConfirm', 'small'),
-};
-
-export const fieldStyle = smallFieldClass;
 
 /** What a page shows while it loads its data. */
 export type Load<T> =

@@ -1,15 +1,17 @@
 import type { RouteObject } from 'react-router';
-import CreateFilmEventPage from './CreateFilmEventPage.tsx';
-import CreateMovieNightPage from './CreateMovieNightPage.tsx';
-import FilmEventPage from './FilmEventPage.tsx';
-import MovieNightPage from './MovieNightPage.tsx';
-import RoomPlansPage from './RoomPlansPage.tsx';
+import Placeholder from '../../app/Placeholder.tsx';
+import RequireLogin from '../../auth/RequireLogin.tsx';
 
-/** The Movie Night and Film Event pages (T-13, T-14), owned by @itu-itis23-ciftcia22. */
-export const screeningsRoutes: RouteObject[] = [
-  { path: 'movie-nights/:nightId', element: <MovieNightPage /> },
-  { path: 'film-events/:eventId', element: <FilmEventPage /> },
-  { path: 'rooms/:roomId/plans', element: <RoomPlansPage /> },
-  { path: 'rooms/:roomId/movie-nights/new', element: <CreateMovieNightPage /> },
-  { path: 'rooms/:roomId/film-events/new', element: <CreateFilmEventPage /> },
+/** Screenings area (T-13/T-14, @itu-itis23-ciftcia22): NIGHT, EVENT. */
+export const routes: RouteObject[] = [
+  { path: 'movie-nights/:nightId', element: <Placeholder id="W-NIGHT-04" /> },
+  { path: 'film-events/:eventId', element: <Placeholder id="W-EVENT-02" /> },
+  {
+    element: <RequireLogin />,
+    children: [
+      { path: 'rooms/:roomId/plans', element: <Placeholder id="W-NIGHT-01" /> },
+      { path: 'rooms/:roomId/movie-nights/new', element: <Placeholder id="W-NIGHT-03" /> },
+      { path: 'rooms/:roomId/film-events/new', element: <Placeholder id="W-EVENT-01" /> },
+    ],
+  },
 ];
