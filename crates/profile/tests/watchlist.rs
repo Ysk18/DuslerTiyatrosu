@@ -146,3 +146,35 @@ async fn watchers_lists_who_waits_for_each_of_the_given_films(db: PgPool) {
     );
     assert_eq!(profile.watchers(&[]).await.unwrap(), vec![]);
 }
+
+/// BG-PROF-03: the watchlist's total counts every film on it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn watchlist_total_counts_every_page(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name: String =
+        sqlx::query_scalar("SELECT username::text FROM identity.users WHERE id = $1")
+            .bind(owner)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    for id in 1..=31 {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, 'F', 'F')")
+            .bind(10_000 + id)
+            .execute(&db)
+            .await
+            .unwrap();
+        service
+            .add_to_watchlist(owner, FilmId(10_000 + id))
+            .await
+            .unwrap();
+    }
+
+    let first = service.visible_watchlist(None, &name, 1).await.unwrap();
+    assert_eq!(
+        (first.items.len(), first.has_more, first.total),
+        (30, true, 31)
+    );
+    let second = service.visible_watchlist(None, &name, 2).await.unwrap();
+    assert_eq!((second.items.len(), second.total), (1, 31));
+}

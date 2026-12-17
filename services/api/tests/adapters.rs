@@ -5,8 +5,8 @@ use std::sync::Arc;
 use api::{
     AppState,
     adapters::{
-        ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
-        ProfileReviewSource,
+        ModerationTextScreen, ProfileAboutSource, ProfileChatPhotos, ProfileListSource,
+        ProfileRatingsSource, ProfileReviewSource,
     },
 };
 use identity::mail::MemoryMailer;
@@ -229,7 +229,7 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
 
     state
         .profile
-        .set_about(user, "Ada", Some("Night films."))
+        .set_about(user, Some("Ada"), Some("Night films."))
         .await
         .unwrap();
     state
@@ -269,4 +269,44 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         Err(AppError::NotFound)
     ));
     assert!(source.snapshot(&moderator, user.0).await.is_ok());
+}
+
+/// BG-CHAT-01, BG-PROF-19: chat's photos are profile's photo versions, the lobby's value, under
+/// the lobby's rule.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn profile_chat_photos_forwards_photo_versions(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), identity::testing::test_config(), mailer.clone());
+    let ada = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let bob = identity::testing::user(&db).await;
+    let version = state
+        .profile
+        .set_photo(ada, &profile::photo_samples::png(64, 64, "x"))
+        .await
+        .unwrap();
+    let photos = ProfileChatPhotos::new(state.profile.clone());
+
+    let answer = chat::ChatPhotos::photo_versions(&photos, None, &[ada, bob])
+        .await
+        .unwrap();
+
+    assert_eq!(answer, std::collections::HashMap::from([(ada, version)]));
+    let lobby = state.profile.lobby(None, "ada").await.unwrap();
+    assert_eq!(lobby.photo_version.as_ref(), answer.get(&ada));
+
+    // Hidden from an anonymous viewer once suspended, as the lobby is.
+    identity::testing::suspend(&db, ada).await;
+    assert!(
+        chat::ChatPhotos::photo_versions(&photos, None, &[ada])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

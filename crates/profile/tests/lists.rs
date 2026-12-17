@@ -378,3 +378,379 @@ async fn a_listed_film_stays_and_a_deleted_account_takes_its_lists(db: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
 }
+
+/// BG-PROF-03: the lists' total counts every list that is not removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lists_total_counts_every_page(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let mut last = None;
+    for index in 0..32 {
+        last = Some(
+            service
+                .create_list(owner, texts(&format!("List {index}"), None))
+                .await
+                .unwrap(),
+        );
+    }
+    // One of the 32 is removed by a moderator: 31 are left.
+    service.list_source().remove(last.unwrap()).await.unwrap();
+
+    let first = service.visible_lists(None, &name, 1).await.unwrap();
+    assert_eq!(
+        (first.items.len(), first.has_more, first.total),
+        (30, true, 31)
+    );
+    let second = service.visible_lists(None, &name, 2).await.unwrap();
+    assert_eq!((second.items.len(), second.total), (1, 31));
+}
+
+/// BG-PROF-08: the film state lists the caller's own lists that hold the film, newest list
+/// first; another user's list and a removed list are not listed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn film_state_lists_the_callers_lists_that_hold_it(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let older = service
+        .create_list(owner, texts("Older", None))
+        .await
+        .unwrap();
+    let newer = service
+        .create_list(owner, texts("Newer", None))
+        .await
+        .unwrap();
+    let without = service
+        .create_list(owner, texts("Without", None))
+        .await
+        .unwrap();
+    let removed = service
+        .create_list(owner, texts("Removed", None))
+        .await
+        .unwrap();
+    let foreign = service
+        .create_list(other, texts("Foreign", None))
+        .await
+        .unwrap();
+    for list in [older, newer, removed] {
+        service.add_to_list(owner, list, A).await.unwrap();
+    }
+    service.add_to_list(owner, without, B).await.unwrap();
+    service.add_to_list(other, foreign, A).await.unwrap();
+    service.list_source().remove(removed).await.unwrap();
+
+    let state = service.film_state(owner, A).await.unwrap();
+
+    assert_eq!(state.lists, vec![newer, older]);
+    assert!(service.film_state(owner, C).await.unwrap().lists.is_empty());
+}
+
+/// Sets the list's `updated_at` far back, so the next change shows as a newer time.
+async fn age_list(db: &PgPool, list: Uuid) -> time::OffsetDateTime {
+    sqlx::query_scalar(
+        "UPDATE profile.lists SET updated_at = '2000-01-01T00:00:00Z' WHERE id = $1
+         RETURNING updated_at",
+    )
+    .bind(list)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+async fn updated_at(service: &ProfileService, list: Uuid) -> time::OffsetDateTime {
+    service
+        .visible_list(None, list, 1)
+        .await
+        .unwrap()
+        .updated_at
+}
+
+/// BG-PROF-10: adding, reordering or removing films bumps the list's "updated" time; a
+/// removal that removes nothing does not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn adding_or_moving_a_film_updates_the_list_time(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    let created = updated_at(&service, list).await;
+    assert!(created > time::OffsetDateTime::UNIX_EPOCH);
+
+    let old = age_list(&db, list).await;
+    service.add_to_list(owner, list, A).await.unwrap();
+    service.add_to_list(owner, list, B).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    let old = age_list(&db, list).await;
+    service.reorder_list(owner, list, &[B, A]).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    let old = age_list(&db, list).await;
+    service.remove_from_list(owner, list, A).await.unwrap();
+    assert!(updated_at(&service, list).await > old);
+
+    // Removing a film that is not on the list changes nothing.
+    let old = age_list(&db, list).await;
+    service.remove_from_list(owner, list, E).await.unwrap();
+    assert_eq!(updated_at(&service, list).await, old);
+}
+
+/// BG-PROF-10: a list names its owner as the lobby does: display name, photo and tick.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn list_names_its_owner_with_display_name_and_photo(db: PgPool) {
+    let service = setup(&db)
+        .await
+        .with_photo_store(std::sync::Arc::new(profile::MemoryPhotoStore::default()));
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    let plain = service.visible_list(None, list, 1).await.unwrap();
+    assert_eq!(
+        (
+            plain.owner,
+            plain.username.as_str(),
+            plain.owner_display_name,
+            plain.owner_photo_version,
+            plain.owner_verified
+        ),
+        (owner, name.as_str(), None, None, false)
+    );
+
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    let version = service
+        .set_photo(owner, &profile::photo_samples::png(10, 10, "x"))
+        .await
+        .unwrap();
+    let admin = new_user(&db).await;
+    identity::testing::set_role(&db, admin, Role::Admin).await;
+    let verification = identity::VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            &actor(owner, Role::User),
+            identity::ApplicationForm {
+                account_type: identity::AccountType::Critic,
+                description: "Film critic writing weekly reviews since 2019.".into(),
+                link: "https://example.org/critic".into(),
+            },
+        )
+        .await
+        .unwrap();
+    verification
+        .approve(&actor(admin, Role::Admin), application.id)
+        .await
+        .unwrap();
+
+    let view = service.visible_list(None, list, 1).await.unwrap();
+
+    assert_eq!(view.owner_display_name.as_deref(), Some("Ada"));
+    assert_eq!(view.owner_photo_version, Some(version));
+    assert!(view.owner_verified);
+}
+
+/// Hiding test (BG-PROF-10, SEC-PROF-02): a list hidden by its owner's level reveals nothing
+/// about the owner, not even their name.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_hidden_lists_owner_is_not_revealed(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(owner)
+        .execute(&db)
+        .await
+        .unwrap();
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    identity::testing::set_privacy(
+        &db,
+        owner,
+        identity::Scope::Lists,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+
+    for viewer in [None, Some(&stranger)] {
+        assert!(matches!(
+            service.visible_list(viewer, list, 1).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    let own = service
+        .visible_list(Some(&actor(owner, Role::User)), list, 1)
+        .await
+        .unwrap();
+    assert_eq!(own.owner_display_name.as_deref(), Some("Ada"));
+}
+
+/// BG-PROF-11: one call adds, removes and orders the films.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_adds_removes_and_orders_at_once(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B, C] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    let old = age_list(&db, list).await;
+    service
+        .replace_list_films(owner, list, &[D, C, A])
+        .await
+        .unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, C, A]);
+    assert!(
+        updated_at(&service, list).await > old,
+        "the list time moves"
+    );
+
+    // An empty list clears it.
+    service.replace_list_films(owner, list, &[]).await.unwrap();
+    assert!(films_of(&service, list).await.is_empty());
+}
+
+/// BG-PROF-11: another user's list is `NotFound` and keeps its films.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_another_users_list_is_not_found(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    service.add_to_list(owner, list, A).await.unwrap();
+
+    for (user, id) in [(other, list), (owner, Uuid::now_v7())] {
+        assert!(matches!(
+            service.replace_list_films(user, id, &[B]).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert_eq!(films_of(&service, list).await, vec![A]);
+}
+
+/// BG-PROF-11: a list removed by a moderator cannot be changed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn replacing_a_removed_list_is_a_conflict(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    service.list_source().remove(list).await.unwrap();
+
+    assert!(matches!(
+        service.replace_list_films(owner, list, &[A]).await,
+        Err(AppError::Conflict(_))
+    ));
+}
+
+/// BG-PROF-11: a film outside the catalogue is `NotFound`, and the list stays as it was.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_film_leaves_the_list_unchanged(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    assert!(matches!(
+        service
+            .replace_list_films(owner, list, &[C, FilmId(999_999_999), A])
+            .await,
+        Err(AppError::NotFound)
+    ));
+    assert_eq!(films_of(&service, list).await, vec![A, B]);
+    assert!(matches!(
+        service.replace_list_films(owner, list, &[A, A]).await,
+        Err(AppError::Validation(_))
+    ));
+}
+
+/// BG-PROF-12: moving one film shifts the films between its old and new place, and keeps the
+/// rest; moving it to its own place changes nothing.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_one_film_keeps_the_others_in_order(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let other = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Title", None))
+        .await
+        .unwrap();
+    for film in [A, B, C, D, E] {
+        service.add_to_list(owner, list, film).await.unwrap();
+    }
+
+    let old = age_list(&db, list).await;
+    service.move_list_film(owner, list, D, 2).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![A, D, B, C, E]);
+    assert!(
+        updated_at(&service, list).await > old,
+        "the list time moves"
+    );
+    service.move_list_film(owner, list, A, 5).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, B, C, E, A]);
+    service.move_list_film(owner, list, C, 3).await.unwrap();
+    assert_eq!(films_of(&service, list).await, vec![D, B, C, E, A]);
+
+    assert!(matches!(
+        service.move_list_film(owner, list, C, 6).await,
+        Err(AppError::Validation(_))
+    ));
+    assert!(matches!(
+        service.move_list_film(owner, list, FilmId(999), 1).await,
+        Err(AppError::NotFound)
+    ));
+    assert!(matches!(
+        service.move_list_film(other, list, C, 1).await,
+        Err(AppError::NotFound)
+    ));
+    service.list_source().remove(list).await.unwrap();
+    assert!(matches!(
+        service.move_list_film(owner, list, C, 1).await,
+        Err(AppError::Conflict(_))
+    ));
+}
+
+/// BG-PROF-19: notification names the list its owner was told was removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn list_title_finds_a_removed_list(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Night films", None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        service.list_title(list).await.unwrap().as_deref(),
+        Some("Night films")
+    );
+    service.list_source().remove(list).await.unwrap();
+    assert_eq!(
+        service.list_title(list).await.unwrap().as_deref(),
+        Some("Night films")
+    );
+    assert_eq!(service.list_title(Uuid::now_v7()).await.unwrap(), None);
+}
