@@ -650,7 +650,7 @@ sequenceDiagram
 | **Use case ID** | UC-08.1 |
 | **Use case name** | Log and review a film |
 | **Related Project Plan task(s)** | T-08 / WBS-8.1, WBS-8.2, WBS-8.3 |
-| **Related functional requirement(s)** | FR-08.1–FR-08.4, FR-08.6, FR-08.9 |
+| **Related functional requirement(s)** | FR-08.1–FR-08.3, FR-08.6, FR-08.9 |
 | **Actor(s)** | UT-02 — Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile, CMP-10 Moderation, CMP-11 Recommender |
 | **Pre-condition(s)** | The user is logged in. |
@@ -681,8 +681,9 @@ sequenceDiagram
     UI->>H: POST /api/diary {film_id, watched_on, rating, rewatch}
     H->>P: check_write_limit(user), log_film(user, LogFilm)
     P->>P: Stars::new(rating)
+    P->>C: check_released: upcoming_release(film, today)
     P->>DB: begin, date_not_after_tomorrow(watched_on)
-    alt E1: future or invalid date, bad rating
+    alt E1: not released yet, future or invalid date, bad rating
         P-->>UI: 422 validation, nothing stored
     else valid
         P->>DB: insert_entry (film_id references catalog.films)
@@ -715,7 +716,7 @@ sequenceDiagram
 
 **Main success flow:** The log dialog finds the film through catalog's search; `film_state` presets "Rewatch" for a film logged before. `POST /api/diary` counts the write (60 a minute), then `log_film` runs one transaction: it checks stars and date, stores the entry, makes its rating current unless a newer viewing has one (FR-08.2), and takes the film off the watchlist (FR-08.6). After commit, `RatingLogged` lets the recommender fold the user in. The review dialog sends the text; moderation's filter screens it before `upsert_review` stores it with its spoiler mark (FR-08.3).
 
-**Alternative / exception flows:** A1: rating and review are optional; without a rating no event is published. E1: a date after tomorrow in UTC (so UTC+3 users can log their local today), a malformed date or a bad rating answers `422`, storing nothing; a blocked review answers `422` with the reason. A flagged review is stored and queued for moderators. Unknown film or foreign entry: `404`; review removed by a moderator: `409`; over the limit: `429`.
+**Alternative / exception flows:** A1: rating and review are optional; without a rating no event is published. E1: an unreleased film, a date after tomorrow in UTC (so UTC+3 users can log their local today), a malformed date or a bad rating answers `422`, storing nothing; a blocked review answers `422` with the reason. A flagged review is stored and queued for moderators. Unknown film or foreign entry: `404`; review removed by a moderator: `409`; over the limit: `429`.
 
 #### 3.2.10 UC-09.1 — Find a film twin
 
