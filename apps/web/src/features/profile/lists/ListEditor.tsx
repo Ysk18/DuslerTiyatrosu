@@ -145,6 +145,8 @@ function Editor({
     films.some((film, index) => film.id !== original.films[index].id);
   const dirty = !done && (textsChanged || filmsChanged);
   const allowLeaving = useRef(false);
+  // A new list created by a save whose films then failed: trying again saves to it, not a second.
+  const created = useRef<string | null>(null);
   const blocker = useBlocker(() => dirty && !allowLeaving.current);
 
   function move(index: number, step: number) {
@@ -168,9 +170,10 @@ function Editor({
     setError(null);
     try {
       const body = { title: title.trim(), description: description.trim() ? description : null };
-      let id = listId;
+      let id = listId ?? created.current;
       if (!id) {
         id = (await api<{ id: string }>(endpoints.newList, { method: 'POST', body })).id;
+        created.current = id;
       } else if (textsChanged) {
         await api(endpoints.listEdit(id), { method: 'PUT', body });
       }
