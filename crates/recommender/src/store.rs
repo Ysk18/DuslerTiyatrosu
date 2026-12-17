@@ -263,7 +263,9 @@ pub(crate) async fn received_requests(
 /// Requests `requester` sent that still show as "request sent", newest first, at most `limit`
 /// (the Requests tab, "Sent"). A declined request stays here until
 /// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined, unless
-/// the sender withdrew it (SEC-REC-03).
+/// the sender withdrew it (SEC-REC-03). A request also leaves once the pair is matched or the
+/// target has a pending request back (BG-SOC-10): the sender then sees the match or that request,
+/// and neither tells whether their own was declined.
 pub(crate) async fn sent_requests(
     db: &PgPool,
     requester: UserId,
@@ -273,6 +275,15 @@ pub(crate) async fn sent_requests(
         "SELECT target_id, created_at FROM recommender.match_requests
          WHERE requester_id = $1 AND withdrawn_at IS NULL
            AND (declined_at IS NULL OR declined_at >= now() - make_interval(days => $2))
+           AND NOT EXISTS (
+               SELECT 1 FROM recommender.matches m
+               WHERE m.user_a = LEAST(requester_id, target_id)
+                 AND m.user_b = GREATEST(requester_id, target_id))
+           AND NOT EXISTS (
+               SELECT 1 FROM recommender.match_requests back
+               WHERE back.requester_id = match_requests.target_id
+                 AND back.target_id = match_requests.requester_id
+                 AND back.declined_at IS NULL AND back.withdrawn_at IS NULL)
          ORDER BY created_at DESC, target_id
          LIMIT $3",
     )
