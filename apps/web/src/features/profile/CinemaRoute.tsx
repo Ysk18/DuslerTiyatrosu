@@ -1,20 +1,25 @@
 import { useParams, useSearchParams } from 'react-router';
-import { useCurrentUser } from '../../api/session.ts';
-import Placeholder from '../../app/Placeholder.tsx';
+import CinemaPage from './cinema/CinemaPage.tsx';
+import DiaryPage from './diary/DiaryPage.tsx';
+import WatchlistPage from './diary/WatchlistPage.tsx';
+import ListsPage from './lists/ListsPage.tsx';
+import StatsPage from './stats/StatsPage.tsx';
 
-const TABS: Record<string, string> = {
-  diary: 'W-DIARY-03',
-  watchlist: 'W-DIARY-04',
-  lists: 'W-LISTS-02',
-  stats: 'W-STATS-01',
-};
-
-/** The cinema and its tabs: my cinema (W-PROFILE-05) or a visited one (W-PROFILE-01). */
+/** The cinema and its pages: the lobby (W-PROFILE-05 / W-PROFILE-01) or one of `?tab=`. */
 export default function CinemaRoute() {
   const { username = '' } = useParams();
   const [search] = useSearchParams();
-  const me = useCurrentUser();
-  const tab = TABS[search.get('tab') ?? ''];
-  const mine = me !== null && me.username.toLowerCase() === username.toLowerCase();
-  return <Placeholder id={tab ?? (mine ? 'W-PROFILE-05' : 'W-PROFILE-01')} />;
+  const key = username.toLowerCase();
+  switch (search.get('tab')) {
+    case 'diary':
+      return <DiaryPage key={key} username={username} />;
+    case 'watchlist':
+      return <WatchlistPage key={key} username={username} />;
+    case 'lists':
+      return <ListsPage key={key} username={username} />;
+    case 'stats':
+      return <StatsPage key={key} username={username} />;
+    default:
+      return <CinemaPage key={key} username={username} />;
+  }
 }

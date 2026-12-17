@@ -1,6 +1,8 @@
 import type { RouteObject } from 'react-router';
-import Placeholder from '../../app/Placeholder.tsx';
 import RequireLogin from '../../auth/RequireLogin.tsx';
+import WatchedPage from './cinema/WatchedPage.tsx';
+import ListEditor from './lists/ListEditor.tsx';
+import ListPage from './lists/ListPage.tsx';
 import CinemaRoute from './CinemaRoute.tsx';
 
 /**
@@ -9,13 +11,21 @@ import CinemaRoute from './CinemaRoute.tsx';
  */
 export const routes: RouteObject[] = [
   { path: 'u/:username', element: <CinemaRoute /> },
-  { path: 'u/:username/watched', element: <Placeholder id="W-PROFILE-04" /> },
-  { path: 'lists/:listId', element: <Placeholder id="W-LISTS-03" /> },
+  { path: 'u/:username/watched', element: <WatchedPage /> },
+  { path: 'lists/:listId', element: <ListPage /> },
+  {
+    path: 'lists/new',
+    element: (
+      <RequireLogin>
+        <ListEditor />
+      </RequireLogin>
+    ),
+  },
   {
     path: 'lists/:listId/edit',
     element: (
       <RequireLogin>
-        <Placeholder id="W-LISTS-04" />
+        <ListEditor />
       </RequireLogin>
     ),
   },
