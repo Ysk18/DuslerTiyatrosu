@@ -79,7 +79,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
   (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
-exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
+exclude, limit)` → `Recommendations` (a participant's watched films are left out only when every
+  other participant may see their diary, choice 76, SR-15); `group_scores(participants, films)` →
   `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
 
 ## Design decisions
