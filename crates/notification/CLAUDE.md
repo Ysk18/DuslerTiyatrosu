@@ -56,7 +56,8 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   in `services/api/src/adapters.rs`).
 - `mark_conversation_read(actor, room)` (BG-CHAT-14): chat calls it when a conversation is read,
   after its membership check. Marks the actor's own unread `direct_message` notice of that room
-  and sends `notification.read` to their connections; other notices of the room stay.
+  and sends `notification.read` to their connections; other notices of the room stay, and so
+  does a hidden one (blocked or suspended author), as with `mark_read`.
 - `NotificationKind::RoomOwner` (`room_owner`) exists in the contract; nothing creates it until
   BG-SOC-09.
 - `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
