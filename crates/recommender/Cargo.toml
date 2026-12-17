@@ -25,4 +25,5 @@ uuid.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true
+# `testing::set_privacy` and `test_service` for the private-diary rule of "also liked" (SR-39).
 identity = { workspace = true, features = ["test-util"] }

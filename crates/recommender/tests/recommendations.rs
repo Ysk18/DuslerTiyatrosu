@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use identity::{PrivacyLevel, Scope};
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
 use recommender::recommend;
 use recommender::taste::{FilmSpace, TasteModel};
@@ -294,6 +295,66 @@ async fn also_liked_lists_survive_a_restart(db: PgPool) {
     // A new service (a restart) loads the stored model and its lists; no refit.
     let restarted = service(db, HashMap::<UserId, Ratings>::new());
     assert_eq!(restarted.also_liked(FilmId(9)).await.unwrap(), before);
+}
+
+/// SR-39 (#292), product owner 2026-12-16: "also liked" counts only likers whose diary anyone
+/// may see. Users 0 and 1 (two accounts of one attacker) and user 2 (the target) like films 99
+/// and 100; without the rule, film 100 under film 99 would tell that user 2 liked it.
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn also_liked_counts_only_likers_with_a_public_diary(db: PgPool) {
+    let mut all: HashMap<UserId, Ratings> = HashMap::new();
+    for u in 0..3 {
+        all.insert(
+            user(u),
+            [(FilmId(99), 5.0), (FilmId(100), 4.5)]
+                .into_iter()
+                .collect(),
+        );
+    }
+    // Each round fits a new model: a stored one would be loaded, not refitted.
+    let with_people = async |db: &PgPool| {
+        sqlx::query("DELETE FROM recommender.models")
+            .execute(db)
+            .await
+            .unwrap();
+        service(db.clone(), all.clone()).with_people(
+            identity::testing::test_service(db.clone()).0,
+            identity::VerificationService::new(db.clone()),
+        )
+    };
+
+    let public = with_people(&db).await;
+    public.recompute_twins().await.unwrap();
+    assert_eq!(
+        public.also_liked(FilmId(99)).await.unwrap(),
+        vec![FilmId(100)]
+    );
+
+    for level in [PrivacyLevel::Private, PrivacyLevel::MatchesOnly] {
+        identity::testing::set_privacy(&db, user(2), Scope::Diary, level).await;
+        let hidden = with_people(&db).await;
+        hidden.recompute_twins().await.unwrap();
+        assert!(
+            hidden.also_liked(FilmId(99)).await.unwrap().is_empty(),
+            "{level:?}"
+        );
+    }
+
+    // A private profile hides the diary too (the stricter level wins).
+    identity::testing::set_privacy(&db, user(2), Scope::Diary, PrivacyLevel::Public).await;
+    identity::testing::set_privacy(&db, user(2), Scope::Profile, PrivacyLevel::Private).await;
+    let profile_hidden = with_people(&db).await;
+    profile_hidden.recompute_twins().await.unwrap();
+    assert!(
+        profile_hidden
+            .also_liked(FilmId(99))
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[sqlx::test(

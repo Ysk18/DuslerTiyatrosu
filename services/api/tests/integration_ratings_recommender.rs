@@ -61,13 +61,14 @@ async fn ratings_and_diary_logs_over_http_publish_rating_logged(db: PgPool) {
 async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
     let app = TestApp::new(db);
     catalogue(&app).await;
-    // Three users love films 1-6 and three love films 7-12 (a film is "also liked" only with
+    // Four users love films 1-6 and three love films 7-12 (a film is "also liked" only with
     // at least three fans, `MIN_FILM_RATERS`); each rates every film.
     let mut users = Vec::new();
     for (name, loves_first_half, offset) in [
         ("ada", true, 0.0),
         ("bob", true, 0.5),
         ("can", true, 0.0),
+        ("dil", true, 0.5),
         ("cem", false, 0.0),
         ("deniz", false, 0.5),
         ("ece", false, 0.0),
@@ -85,8 +86,9 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
         }
         users.push(user);
     }
-    // Privacy does not stop recommendations (FR-02.3): Ada hides every section of her cinema,
-    // and her ratings still count.
+    // Ada hides every section of her cinema. Her ratings still feed the taste model (FR-02.3),
+    // but not "also liked", a list anyone can read (choice 78, SR-39): film 1 keeps three
+    // public fans, Bob, Can and Dil.
     let ada = &users[0];
     let hidden = app
         .patch(
@@ -105,7 +107,6 @@ async fn the_recommender_learns_from_ratings_logged_over_http(db: PgPool) {
         .await;
     expect(&also_liked, StatusCode::OK);
     let films = ids(&also_liked.1["films"]);
-    // Without Ada, film 1 would have two fans, too few for a list.
     assert!(!films.is_empty(), "{}", also_liked.1);
     assert!(
         films.iter().all(|f| (2..=6).contains(f)),
