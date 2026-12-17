@@ -57,17 +57,18 @@ fn actor(user: UserId, role: Role) -> Actor {
 }
 
 fn card(film: FilmId) -> FilmCard {
-    let (title, year) = match film {
-        DUNE => ("Dune", Some(2021)),
-        ARRIVAL => ("Arrival", Some(2016)),
-        _ => ("Stalker", None),
+    // The worldwide date from `setup`: these films have no Turkish date (BG-PROF-04).
+    let (title, year, date) = match film {
+        DUNE => ("Dune", Some(2021), Some("2021-09-15")),
+        ARRIVAL => ("Arrival", Some(2016), Some("2016-11-10")),
+        _ => ("Stalker", None, None),
     };
     FilmCard {
         id: film,
         title: title.to_owned(),
         release_year: year,
         poster_path: Some(format!("/{}.jpg", film.0)),
-        release_date: None,
+        release_date: date.map(str::to_owned),
         turkish_date: false,
         directors: Vec::new(),
     }
