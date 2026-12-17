@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-11-29 |
-| **Document version** | 2.0 |
+| **Document version** | 2.1 |
 
 ---
 
@@ -23,6 +23,7 @@
 | 1.1 | 2026-11-28 | All members | 2, 3 | Updated | Review fixes (#38). |
 | 2.0 | 2026-11-29 | All members | All sections | Added / Updated | Requirements Analysis: built behaviour, Sections 4–5 (#102–#115). |
 | 2.0 | 2026-11-29 | Ahmet Enes Çiğdem | All sections | Updated | Shortened; UC-08.2, UT-09 and Level 0 flows added. |
+| 2.1 | 2026-12-17 | Ahmet Enes Çiğdem | 1–5 | Updated | Revised after the TA review: UC-04.5, UC-14.3, system boundaries, ER keys, deletion flows. |
 
 ---
 
@@ -30,7 +31,7 @@
 
 Solaris is a social film platform where every profile is a small cinema: users log and review films, find film twins, chat, and plan Movie Nights and Film Events, on web and mobile.
 
-This document is version 2.0 of the Requirements Specification. Section 2 lists the functional and non-functional requirements; Section 3 the users, scenarios, user stories, use case diagrams and use cases; Section 4 the main screens; Section 5 the data model, data exchanges and data flow diagrams.
+This document is version 2.1 of the Requirements Specification. Section 2 lists the functional and non-functional requirements; Section 3 the users, scenarios, user stories, use case diagrams and use cases; Section 4 the main screens; Section 5 the data model, data exchanges and data flow diagrams.
 
 ---
 
@@ -329,8 +330,6 @@ Thresholds come from the Project Plan (Section 1.4); security measures and tests
 | NFR-41 | Resource use | Limit user-triggered TMDB calls to 5 seconds and 30 per minute. | FR-05.4, FR-05.14 | Catalogue |
 | NFR-42 | Security | Allow 5 real-time connections per user; close silent or oversized ones. | FR-11.13 | WebSocket |
 
-Load tests run on staging; per-route limits are in `docs/security.md`.
-
 ---
 
 ## 3. Use Cases
@@ -355,8 +354,6 @@ Load tests run on staging; per-route limits are in `docs/security.md`.
 
 #### Personas
 
-Every persona starts as a guest; external actors have none.
-
 | ID | Name | User type | Goals and context | Needs or constraints |
 |---|---|---|---|---|
 | P-01 | Ada Yılmaz | UT-02 | Film student; logs everything, organises class film nights | Uses laptop and phone; diary for matches only |
@@ -367,7 +364,7 @@ Every persona starts as a guest; external actors have none.
 
 #### Scenario Narratives
 
-Each narrative gives a persona's situation, actions, the system's response and the outcome; 3.4 gives the formal steps.
+Each narrative gives situation, actions, response and outcome; 3.4 gives the formal steps.
 
 **SC-01.1 — Ada joins Solaris** · P-01 · FR-01.1–FR-01.4, FR-01.7–FR-01.9, FR-01.17, FR-01.18  
 Ada's weak password is refused; she verifies her e-mail, and Google sign-in on her phone opens the same account.
@@ -431,7 +428,7 @@ Cem removes spam, suspends its author, blocks a phishing domain and reviews repe
 
 #### User Stories Linked to the Project Plan
 
-One story per user-facing WBS activity of the Project Plan (Section 2), with its scenario and requirements; internal activities are explained in the last rows.
+One story per user-facing WBS activity (Project Plan, Section 2); internal activities are in the last rows.
 
 | ID | Scenario | WBS | User story | Requirements |
 |---|---|---|---|---|
@@ -516,7 +513,7 @@ One story per user-facing WBS activity of the Project Plan (Section 2), with its
 
 ### 3.3 Use Case Diagrams
 
-Actors stand outside the Solaris system boundary; use cases, rounded, stay inside it. The inner box is the feature; use cases of other features carry their task ID.
+Actors stand outside the Solaris boundary, use cases inside; the inner box is the feature.
 
 #### 3.3.1 Whole-System Use Case Diagram
 
@@ -728,7 +725,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-04 / FR-04.1–FR-04.9 / UC-04.1–UC-04.5  
-**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user. The operator appoints the first Admin by a server command (FR-04.9).
+**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user. UC-04.5 is a server command.
 
 #### 3.3.6 T-05 Film Database & Where to Watch
 
@@ -797,7 +794,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-06 / FR-06.1–FR-06.9 / UC-06.1  
-**Diagram notes:** Anyone opens "Coming Soon"; users add films to the watchlist and get reminders. Each daily sync ends by removing unused films (FR-06.9).
+**Diagram notes:** Anyone opens "Coming Soon"; users add films to the watchlist and get reminders.
 
 #### 3.3.8 T-07 Cinema Profile
 
@@ -1081,7 +1078,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-14 / FR-14.1–FR-14.10 / UC-14.1–UC-14.3  
-**Diagram notes:** Room members organise and join events; the creator or a room moderator changes or cancels them (UC-14.3).
+**Diagram notes:** Room members organise and join events; UC-14.3 changes or cancels them.
 
 #### 3.3.16 T-15 Content Moderation
 
@@ -1284,7 +1281,7 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 ## 4. User Interface Model
 
-Ten screens from the design hand-off show the main workflows.
+Ten design screens show the main workflows.
 
 | Screen ID | Screen name | User stories | Project Plan components | Requirements / use cases |
 |---|---|---|---|---|
@@ -1303,7 +1300,7 @@ Ten screens from the design hand-off show the main workflows.
 
 ![Mobile log-in screen](images/requirements-analysis/ui-01-log-in.png)
 
-Reached from the welcome screen or after a session ends: Google, e-mail and password, reset and sign-up links; success opens Home. Errors: one "wrong e-mail or password", "not verified", "too many attempts".
+From the welcome screen or after a session ends: Google, e-mail and password, reset and sign-up links; success opens Home. Errors: one "wrong e-mail or password", "not verified", "too many attempts".
 
 ### 4.2 UI-02 — Privacy settings
 
@@ -1902,8 +1899,6 @@ erDiagram
 | TMDB import | TMDB REST JSON with a backend token | Agreed film source | Rate limits; attribution |
 | Profile photo | Image bytes to object storage | Files stay out of the database | Type from bytes, 5 MB |
 | Database | PostgreSQL 17, schema per area, migrations only | Transactions plus ownership | CI boundary check |
-
-Generated client types make a contract change fail CI, not an app.
 
 ### 5.3 Data Flow Diagrams
 
