@@ -30,7 +30,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
   users in from it after a restart;
   `twin_index::TwinIndex` answers twin lists at request time (`twins(user, skip)`, `upsert`,
-  `remove`).
+  `remove`) and one pair's score by the same rule (`pair_score(a, b)`, the percent on request and
+  match rows, BG-SOC-04).
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
   `examples/scale_check.rs` (time and memory); `examples/surprise_compare.py` runs the Surprise
   library's algorithms on the folds `quality_check` writes (rating prediction on the same folds). Run both before and after an engine change and

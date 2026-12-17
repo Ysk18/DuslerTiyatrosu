@@ -279,44 +279,64 @@ impl RecommenderService {
         let sent = store::sent_requests(&self.db, actor.id, REQUESTS_LEN).await?;
         let received = self.entries(actor, received).await?;
         let sent = self.entries(actor, sent).await?;
+        let ids: Vec<UserId> = received
+            .iter()
+            .chain(&sent)
+            .map(|(user, _)| UserId(user.id))
+            .collect();
+        let scores = self.pair_scores(actor, &ids).await?;
+        let entry = |(user, sent_at): (UserCard, OffsetDateTime)| RequestEntry {
+            match_percent: scores.get(&UserId(user.id)).copied().map(match_percent),
+            user,
+            sent_at,
+        };
         Ok(MatchRequests {
-            received: received
-                .into_iter()
-                .map(|(user, sent_at)| RequestEntry {
-                    user,
-                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
-                    match_percent: None,
-                    sent_at,
-                })
-                .collect(),
-            sent: sent
-                .into_iter()
-                .map(|(user, sent_at)| RequestEntry {
-                    user,
-                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
-                    match_percent: None,
-                    sent_at,
-                })
-                .collect(),
+            received: received.into_iter().map(entry).collect(),
+            sent: sent.into_iter().map(entry).collect(),
         })
     }
 
     /// The Matches tab: everyone the actor is matched with, newest first.
     pub async fn match_list(&self, actor: &Actor) -> Result<MatchList, AppError> {
         let matches = store::recent_matches(&self.db, actor.id, MATCHES_LEN).await?;
+        let matches = self.entries(actor, matches).await?;
+        let ids: Vec<UserId> = matches.iter().map(|(user, _)| UserId(user.id)).collect();
+        let scores = self.pair_scores(actor, &ids).await?;
         Ok(MatchList {
-            matches: self
-                .entries(actor, matches)
-                .await?
+            matches: matches
                 .into_iter()
                 .map(|(user, matched_at)| MatchEntry {
+                    match_percent: scores.get(&UserId(user.id)).copied().map(match_percent),
                     user,
-                    // Contract placeholder (BG-SOC-04): the percent comes with the logic.
-                    match_percent: None,
                     matched_at,
                 })
                 .collect(),
         })
+    }
+
+    /// The actor's pair score with each of `others` that has one (BG-SOC-04): the twin lists'
+    /// rule, so a percent is the same on a twin card and on a request. Users who turned off "Use
+    /// my ratings for film twins" get none (FR-02.12; one-way: the actor's own opt-out hides
+    /// nothing from them). Loads the stored model first, as the twin list does, so the percent
+    /// is there after a restart; no model: none.
+    async fn pair_scores(
+        &self,
+        actor: &Actor,
+        others: &[UserId],
+    ) -> Result<HashMap<UserId, f32>, AppError> {
+        if others.is_empty() || !self.ensure_engine().await? {
+            return Ok(HashMap::new());
+        }
+        let opted_out = match &self.people {
+            Some(people) => people.identity.policy().twin_opt_outs().await?,
+            None => HashSet::new(),
+        };
+        let counted: Vec<UserId> = others
+            .iter()
+            .copied()
+            .filter(|user| !opted_out.contains(user))
+            .collect();
+        Ok(self.pair_scores_from_index(actor.id, &counted))
     }
 
     /// `rows` (requests or matches the actor already has) with a [`UserCard`] each, leaving out

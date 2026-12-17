@@ -151,8 +151,13 @@ impl TwinIndex {
     /// both are listed, they are two users, and the score reaches `MIN_TWIN_SCORE`. The same
     /// value a twin list shows for that pair, from either side.
     pub fn pair_score(&self, a: UserId, b: UserId) -> Option<f32> {
-        let _ = (a, b);
-        None
+        if a == b {
+            return None;
+        }
+        let (&slot_a, &slot_b) = (self.slots.get(&a)?, self.slots.get(&b)?);
+        let cosine = dot(self.row(slot_a), self.row(slot_b)).clamp(-1.0, 1.0);
+        let score = cosine * self.confidence(self.counts[slot_a], self.counts[slot_b]);
+        (score >= MIN_TWIN_SCORE).then_some(score)
     }
 
     /// The `TWIN_LIST_LEN` listed users most similar to `me`, which need not be in the index
