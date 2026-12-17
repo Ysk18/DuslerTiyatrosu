@@ -1,5 +1,7 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
+use std::collections::BTreeSet;
+
 use kernel::{AppError, FilmId, PersonId};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -263,6 +265,13 @@ impl ProviderKind {
             Self::Rent => "rent",
             Self::Buy => "buy",
         }
+    }
+
+    /// The kind stored as [`Self::as_str`].
+    pub fn from_stored(kind: &str) -> Option<Self> {
+        [Self::Stream, Self::Rent, Self::Buy]
+            .into_iter()
+            .find(|known| known.as_str() == kind)
     }
 }
 
@@ -694,6 +703,16 @@ pub enum WatchKind {
     Buy,
 }
 
+impl From<ProviderKind> for WatchKind {
+    fn from(kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::Stream => Self::Stream,
+            ProviderKind::Rent => Self::Rent,
+            ProviderKind::Buy => Self::Buy,
+        }
+    }
+}
+
 /// The person page (FR-05.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonPage {
@@ -717,8 +736,8 @@ pub struct ActedFilm {
     pub character: Option<String>,
 }
 
-/// The platforms "Where to watch" shows (design §3; MUBI joins with BG-CAT-08). Every other
-/// provider in TMDB's data is left out.
+/// The platforms "Where to watch" shows (design §3). Every other provider in TMDB's data is left
+/// out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Platform {
     Netflix,
@@ -726,7 +745,6 @@ pub enum Platform {
     DisneyPlus,
     AppleTv,
     HboMax,
-    /// MUBI (BG-CAT-08). Contract stage: the variant exists, no provider maps to it yet.
     Mubi,
 }
 
@@ -760,6 +778,8 @@ impl Platform {
             Some(Self::AppleTv)
         } else if name.starts_with("hbo max") || name == "max" {
             Some(Self::HboMax)
+        } else if name == "mubi" {
+            Some(Self::Mubi)
         } else {
             None
         }
@@ -802,21 +822,39 @@ impl Platform {
     }
 }
 
-/// The platforms among a film's providers in one country: each once, in [`Platform::ALL`]
-/// order, with a search for `title`.
-pub fn platform_links(provider_names: &[String], title: &str) -> Vec<PlatformLink> {
-    let found: std::collections::BTreeSet<Platform> = provider_names
-        .iter()
-        .filter_map(|name| Platform::from_provider_name(name))
-        .collect();
-    found
+/// One way one TMDB provider offers a film in a country (`catalog.film_providers` with its
+/// provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderOffer {
+    pub name: String,
+    pub kind: ProviderKind,
+    pub logo_path: Option<String>,
+    /// TMDB's order of providers, lowest first.
+    pub display_priority: i32,
+    pub provider_id: i32,
+}
+
+/// The platforms among a film's offers in one country: each once, in [`Platform::ALL`] order,
+/// with a search for `title`, every kind of its providers, and the logo of its main provider
+/// (the lowest `display_priority`, then the lowest id). The order of `offers` does not matter.
+pub fn platform_links(offers: &[ProviderOffer], title: &str) -> Vec<PlatformLink> {
+    Platform::ALL
         .into_iter()
-        .map(|platform| PlatformLink {
-            platform,
-            search_url: platform.search_url(title),
-            // Contract placeholder (BG-CAT-08): the kinds and the logo come with the logic.
-            kinds: vec![WatchKind::Stream],
-            logo_path: None,
+        .filter_map(|platform| {
+            let offers: Vec<&ProviderOffer> = offers
+                .iter()
+                .filter(|offer| Platform::from_provider_name(&offer.name) == Some(platform))
+                .collect();
+            let main = offers
+                .iter()
+                .min_by_key(|offer| (offer.display_priority, offer.provider_id))?;
+            let kinds: BTreeSet<WatchKind> = offers.iter().map(|offer| offer.kind.into()).collect();
+            Some(PlatformLink {
+                platform,
+                search_url: platform.search_url(title),
+                kinds: kinds.into_iter().collect(),
+                logo_path: main.logo_path.clone(),
+            })
         })
         .collect()
 }

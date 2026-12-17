@@ -352,7 +352,7 @@ impl CatalogService {
                         profile_path,
                     })
                     .collect();
-                let providers = store::film_provider_names(&self.db, film.0, &country).await?;
+                let providers = store::film_providers(&self.db, film.0, &country).await?;
                 Some(FilmDetails {
                     overview,
                     backdrop_path,

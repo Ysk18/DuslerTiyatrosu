@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::domain::{ProviderKind, ProviderOffer};
+
 /// A row of the film list (`catalog.films`).
 #[derive(Debug, Clone)]
 pub struct FilmRow {
@@ -945,23 +947,41 @@ pub async fn film_cast(db: &PgPool, film: i64, limit: i64) -> sqlx::Result<Vec<C
     .await
 }
 
-/// Names of the providers that offer `film` in `country`, in any way.
-pub async fn film_provider_names(
+/// A provider's name, kind, logo path, display priority and id.
+type OfferRow = (String, String, Option<String>, i32, i32);
+
+/// Every way `film` is offered in `country`, one per provider and kind.
+pub async fn film_providers(
     db: &PgPool,
     film: i64,
     country: &str,
-) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(
-        "SELECT DISTINCT pr.name
+) -> sqlx::Result<Vec<ProviderOffer>> {
+    let rows: Vec<OfferRow> = sqlx::query_as(
+        "SELECT pr.name, fp.kind, pr.logo_path, pr.display_priority, pr.id
          FROM catalog.film_providers fp
          JOIN catalog.providers pr ON pr.id = fp.provider_id
-         WHERE fp.film_id = $1 AND fp.country = $2
-         ORDER BY pr.name",
+         WHERE fp.film_id = $1 AND fp.country = $2",
     )
     .bind(film)
     .bind(country)
     .fetch_all(db)
-    .await
+    .await?;
+    rows.into_iter().map(offer).collect()
+}
+
+fn offer(
+    (name, kind, logo_path, display_priority, provider_id): OfferRow,
+) -> sqlx::Result<ProviderOffer> {
+    // The table's CHECK allows only the known kinds.
+    let kind = ProviderKind::from_stored(&kind)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown provider kind {kind}").into()))?;
+    Ok(ProviderOffer {
+        name,
+        kind,
+        logo_path,
+        display_priority,
+        provider_id,
+    })
 }
 
 /// Records that a film page was opened: `last_viewed_at` of non-permanent details moves at most

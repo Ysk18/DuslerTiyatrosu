@@ -104,6 +104,13 @@ then, or when TMDB fails, they are empty. Only people already in the catalogue a
 
 ## 3. Platforms (decision)
 
+> **Changed by BG-CAT-08** (`docs/backend-gaps/catalog.md`, decision 4 of `docs/backend-gaps/README.md`,
+> 2026-12-16): the stream / rent / buy grouping is back, so FR-05.7's grouping is met again, and
+> **MUBI** joined the list as the sixth platform (`key` `mubi`, shown last). Each platform is still
+> listed once; its `kinds` say how it is offered (stream, rent, buy) and `logo_path` is the TMDB logo
+> of its main provider. MUBI's search template was checked on the website (2026-12-17). The text below
+> is the first version's decision; other providers are still left out.
+
 **Only five platforms are shown: Netflix, Prime Video, Disney+, Apple TV and HBO Max.** Other
 providers in TMDB's data are left out. There is **no grouping** into stream, rent and buy: the
 film page shows one icon per platform where the film is available in the country, and the

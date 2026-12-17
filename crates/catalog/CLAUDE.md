@@ -53,8 +53,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
   `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
-  Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
-  buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
+  Video, Disney+, Apple TV, HBO Max and MUBI, in that order (`domain::Platform`): one entry per
+  platform with a search link, how it is offered (`kinds`: stream, rent, buy; TMDB's free and ads
+  count as stream) and the logo of its main provider (`logo_path`, the lowest display priority;
+  BG-CAT-08). The clients group by `kinds`. The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
