@@ -9,7 +9,7 @@ export const CrumbsContext = createContext<(crumbs: string[]) => void>(() => {})
  */
 export function useCrumbs(...crumbs: string[]) {
   const set = useContext(CrumbsContext);
-  const key = crumbs.join('\u0000');
+  const key = crumbs.filter(Boolean).join('\u0000');
   useEffect(() => {
     set(key ? key.split('\u0000') : []);
     return () => set([]);

@@ -1,7 +1,17 @@
 import { Navigate, type RouteObject } from 'react-router';
-import Placeholder from '../../app/Placeholder.tsx';
 import RequireLogin from '../../auth/RequireLogin.tsx';
 import StatsHandoffPage from '../../auth/StatsHandoffPage.tsx';
+import AccountScreen from './AccountScreen.tsx';
+import BlockedUsersScreen from './BlockedUsersScreen.tsx';
+import CheckInboxScreen from './CheckInboxScreen.tsx';
+import ChooseUsernameScreen from './ChooseUsernameScreen.tsx';
+import ForgotPasswordScreen from './ForgotPasswordScreen.tsx';
+import LoginScreen from './LoginScreen.tsx';
+import PrivacyScreen from './PrivacyScreen.tsx';
+import RegionScreen from './RegionScreen.tsx';
+import RegisterScreen from './RegisterScreen.tsx';
+import ResetPasswordScreen from './ResetPasswordScreen.tsx';
+import VerifyEmailScreen from './VerifyEmailScreen.tsx';
 
 /**
  * Identity area (T-01, @eemreyazc): AUTH, ACCOUNT, SETTINGS, PRIVACY, SAFETY. The first paths
@@ -12,18 +22,18 @@ import StatsHandoffPage from '../../auth/StatsHandoffPage.tsx';
  * inside `SettingsLayout`.
  */
 export const fullScreenRoutes: RouteObject[] = [
-  { path: 'login', element: <Placeholder id="W-AUTH-02" fullScreen /> },
-  { path: 'register', element: <Placeholder id="W-AUTH-03" fullScreen /> },
-  { path: 'verify-email', element: <Placeholder id="W-AUTH-07" fullScreen /> },
-  { path: 'forgot-password', element: <Placeholder id="W-AUTH-05" fullScreen /> },
-  { path: 'reset-password', element: <Placeholder id="W-AUTH-08" fullScreen /> },
-  { path: 'register/check-inbox', element: <Placeholder id="W-AUTH-04" fullScreen /> },
-  { path: 'forgot-password/sent', element: <Placeholder id="W-AUTH-04" fullScreen /> },
+  { path: 'login', element: <LoginScreen /> },
+  { path: 'register', element: <RegisterScreen /> },
+  { path: 'verify-email', element: <VerifyEmailScreen /> },
+  { path: 'forgot-password', element: <ForgotPasswordScreen /> },
+  { path: 'reset-password', element: <ResetPasswordScreen /> },
+  { path: 'register/check-inbox', element: <CheckInboxScreen variant="signup" /> },
+  { path: 'forgot-password/sent', element: <CheckInboxScreen variant="reset" /> },
   {
     path: 'welcome/username',
     element: (
       <RequireLogin>
-        <Placeholder id="W-AUTH-06" fullScreen />
+        <ChooseUsernameScreen />
       </RequireLogin>
     ),
   },
@@ -35,9 +45,10 @@ export const routes: RouteObject[] = [
 ];
 
 export const settingsRoutes: RouteObject[] = [
+  // From 768 px Settings opens Account; on phones `/settings` is the list (SettingsLayout).
   { index: true, element: <Navigate to="account" replace /> },
-  { path: 'account', element: <Placeholder id="W-ACCOUNT-01" /> },
-  { path: 'privacy', element: <Placeholder id="W-PRIVACY-01" /> },
-  { path: 'blocked', element: <Placeholder id="W-SAFETY-01" /> },
-  { path: 'region', element: <Placeholder id="W-SETTINGS-01" /> },
+  { path: 'account', element: <AccountScreen /> },
+  { path: 'privacy', element: <PrivacyScreen /> },
+  { path: 'blocked', element: <BlockedUsersScreen /> },
+  { path: 'region', element: <RegionScreen /> },
 ];
