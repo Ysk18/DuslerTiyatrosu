@@ -262,6 +262,8 @@ pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, s
     .execute(&mut *tx)
     .await?;
     // The entry and its review (removed or not) go to the Undo trash first (BG-PROF-14).
+    // A delete of the same entry running now has copied it already: this one copies nothing,
+    // then finds no entry to delete below, so it is `NotFound` and not a duplicate key error.
     sqlx::query(
         "INSERT INTO profile.deleted_diary_entries
              (id, user_id, film_id, watched_on, half_stars, rewatch, created_at, review_id,
@@ -271,7 +273,8 @@ pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, s
                 e.created_at, r.id, r.body, r.spoiler, r.created_at, r.updated_at, r.removed_at
          FROM profile.diary_entries e
          LEFT JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.id = $1 AND e.user_id = $2",
+         WHERE e.id = $1 AND e.user_id = $2
+         ON CONFLICT (id) DO NOTHING",
     )
     .bind(id)
     .bind(user)
