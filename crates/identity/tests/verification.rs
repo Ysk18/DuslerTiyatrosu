@@ -960,3 +960,42 @@ async fn a_501_character_description_is_refused(db: PgPool) {
     longest.description = "a".repeat(500);
     service.apply(&user, longest).await.unwrap();
 }
+
+/// A card lookup that always fails, as a database error would.
+struct BrokenCards;
+
+#[async_trait::async_trait]
+impl ProfileCards for BrokenCards {
+    async fn cards(
+        &self,
+        _viewer: &Actor,
+        _users: &[UserId],
+    ) -> Result<HashMap<UserId, ProfileCard>, AppError> {
+        Err(AppError::Internal("profile cards unavailable".into()))
+    }
+}
+
+/// Review of #361: the decision is stored and announced before the card is looked up, so a
+/// failed lookup must not answer an error for it (a retry would then get a conflict). The
+/// answer comes without the card.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_card_lookup_still_answers_the_stored_decision(db: PgPool) {
+    let service =
+        VerificationService::new(db.clone()).with_profile_cards(std::sync::Arc::new(BrokenCards));
+    let (admin, user, other) = (
+        actor(&db, Role::Admin).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+    );
+
+    let app = service.apply(&user, form()).await.unwrap();
+    let approved = service.approve(&admin, app.id).await.unwrap();
+    assert_eq!(approved.status, VerificationStatus::Approved);
+    assert_eq!(approved.display_name, None);
+    assert!(verified(&service, user.id).await);
+
+    let app = service.apply(&other, form()).await.unwrap();
+    let rejected = service.reject(&admin, app.id, None).await.unwrap();
+    assert_eq!(rejected.status, VerificationStatus::Rejected);
+    assert_eq!(rejected.photo_version, None);
+}
