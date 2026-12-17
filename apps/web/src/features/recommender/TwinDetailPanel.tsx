@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
-import { Avatar, MatchBadge, Poster, UserName } from './parts.tsx';
+import { Avatar, MatchBadge, Poster, UserName, VisitCinema } from './parts.tsx';
 
 type Detail = Schemas['TwinDetail'];
 type State =
@@ -86,6 +86,7 @@ export default function TwinDetailPanel({
             <MatchBadge percent={state.detail.match_percent} />
           </div>
           {action?.(state.detail)}
+          <VisitCinema user={state.detail.user} />
           {state.detail.films_hidden ? (
             <p className="text-sm text-neutral-400">
               {state.detail.user.username} keeps their diary private, so their films aren't shown.
