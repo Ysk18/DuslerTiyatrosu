@@ -516,7 +516,7 @@ One story per user-facing WBS activity of the Project Plan (Section 2), with its
 
 ### 3.3 Use Case Diagrams
 
-Actors stand outside the system boundary; use cases are rounded nodes.
+Actors stand outside the Solaris system boundary; use cases, rounded, stay inside it. The inner box is the feature; use cases of other features carry their task ID.
 
 #### 3.3.1 Whole-System Use Case Diagram
 
@@ -596,17 +596,19 @@ flowchart LR
     Google["UT-06 Google Sign-In<br/>(external system)"]
     Mail["UT-07 E-mail service<br/>(external system)"]
 
-    subgraph System["Authentication / system boundary"]
-        UC011(["UC-01.1: Register and verify an account"])
-        UC012(["UC-01.2: Log in"])
-        UC013(["UC-01.3: Reset a forgotten password"])
-        UC014(["UC-01.4: Stay logged in and log out"])
-        UC015(["UC-01.5: Manage sign-in settings"])
-        UC016(["UC-01.6: Delete my account"])
-        GoogleIn(["Continue with Google"])
-        Passkey(["Log in with a passkey (Could)"])
-        SendMail(["Send account e-mail"])
-        Limit(["Apply rate limits"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-01 Authentication"]
+            UC011(["UC-01.1: Register and verify an account"])
+            UC012(["UC-01.2: Log in"])
+            UC013(["UC-01.3: Reset a forgotten password"])
+            UC014(["UC-01.4: Stay logged in and log out"])
+            UC015(["UC-01.5: Manage sign-in settings"])
+            UC016(["UC-01.6: Delete my account"])
+            GoogleIn(["Continue with Google"])
+            Passkey(["Log in with a passkey (Could)"])
+            SendMail(["Send account e-mail"])
+        end
+        Limit(["Apply rate limits<br/>(T-02)"])
     end
 
     Guest --> UC011
@@ -640,15 +642,16 @@ flowchart LR
     User["UT-02 Registered user"]
     Mod["UT-04 Moderator"]
 
-    subgraph System["Authorization & Security / system boundary"]
-        UC021(["UC-02.1: Set privacy levels"])
-        UC022(["UC-02.2: View another user's content"])
-        UC023(["UC-02.3: Block or unblock a user"])
-        UC024(["UC-02.4: Report a user or content"])
-        Check(["Check access rules<br/>(role, privacy, block, suspension)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-02 Authorization & Security"]
+            UC021(["UC-02.1: Set privacy levels"])
+            UC022(["UC-02.2: View another user's content"])
+            UC023(["UC-02.3: Block or unblock a user"])
+            UC024(["UC-02.4: Report a user or content"])
+            Check(["Check access rules<br/>(role, privacy, block, suspension)"])
+        end
+        Queue(["UC-15.2: Review the moderator queue<br/>(T-15)"])
     end
-
-    Queue(["Review the moderation queue<br/>(T-15)"])
 
     User --> UC021
     User --> UC022
@@ -672,12 +675,14 @@ flowchart LR
     V["UT-03 Verified user"]
     Adm["UT-05 Admin"]
 
-    subgraph System["Verified Accounts / system boundary"]
-        UC1(["UC-03.1: Apply for a verified account"])
-        Status(["View application status"])
-        Review(["UC-04.3: Review verification requests"])
-        UC2(["UC-03.2: Revoke a blue tick"])
-        Public(["Open a public chat room (T-11)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-03 Verified Accounts"]
+            UC1(["UC-03.1: Apply for a verified account"])
+            Status(["View application status"])
+            UC2(["UC-03.2: Revoke a blue tick"])
+        end
+        Review(["UC-04.3: Review verification requests<br/>(T-04)"])
+        Public(["Create a public chat room<br/>(UC-11.2, T-11)"])
     end
 
     U --> UC1
@@ -697,14 +702,16 @@ flowchart LR
     Admin["UT-05 Admin"]
     Op["UT-09 Operator"]
 
-    subgraph System["Admin Panel (web only) / system boundary"]
-        UC041(["UC-04.1: Change a user's role"])
-        UC042(["UC-04.2: Suspend or unsuspend a user"])
-        UC043(["UC-04.3: Review verification requests"])
-        UC044(["UC-04.4: View platform statistics"])
-        UC045(["UC-04.5: Appoint the first Admin<br/>(server command)"])
-        Find(["Find a user"])
-        Audit(["Record in the user's history"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-04 Admin Panel"]
+            UC041(["UC-04.1: Change a user's role"])
+            UC042(["UC-04.2: Suspend or unsuspend a user"])
+            UC043(["UC-04.3: Review verification requests"])
+            UC044(["UC-04.4: View platform statistics"])
+            UC045(["UC-04.5: Appoint the first Admin<br/>(server command)"])
+            Find(["Find a user"])
+            Audit(["Record in the user's history"])
+        end
     end
 
     Admin --> UC041
@@ -730,15 +737,17 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Film Database & Where to Watch / system boundary"]
-        UC1(["UC-05.1: Browse and search films"])
-        Filter(["Filter films by genre, year, director, actor"])
-        Film(["View a film page"])
-        Person(["View a director or actor page"])
-        Where(["See where to watch"])
-        Open(["Open the film on a platform"])
-        Country(["Change the country"])
-        Sync(["Sync the catalogue"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-05 Film Database & Where to Watch"]
+            UC1(["UC-05.1: Browse and search films"])
+            Filter(["Filter films by genre, year, director, actor"])
+            Film(["View a film page"])
+            Person(["View a director or actor page"])
+            Where(["See where to watch"])
+            Open(["Open the film on a platform"])
+            Country(["Change the country"])
+            Sync(["Sync the catalogue"])
+        end
     end
 
     TMDB["UT-08 TMDB API"]
@@ -765,13 +774,15 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Upcoming Releases / system boundary"]
-        UC1(["UC-06.1: Follow upcoming releases"])
-        Genre(["Filter by genre"])
-        Watch(["Add a film to the watchlist (T-08)"])
-        Remind(["Receive a release reminder (T-12)"])
-        Sync(["Sync upcoming films and Turkish release dates"])
-        Clean(["Remove unused upcoming films"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-06 Upcoming Releases"]
+            UC1(["UC-06.1: Follow upcoming releases"])
+            Genre(["Filter by genre"])
+            Sync(["Sync upcoming films and Turkish release dates"])
+            Clean(["Remove unused upcoming films"])
+        end
+        Watch(["Add a film to the watchlist<br/>(T-08)"])
+        Remind(["Receive a release reminder<br/>(UC-12.1, T-12)"])
     end
 
     TMDB["UT-08 TMDB API"]
@@ -794,16 +805,18 @@ flowchart LR
     U["UT-02 Registered user"]
     V["UT-02 Registered user (visitor)<br/>or UT-01 Guest"]
 
-    subgraph System["Cinema Profile / system boundary"]
-        UC1(["UC-07.1: Build my cinema profile"])
-        Bio(["Edit display name and bio"])
-        Fav(["Choose favorite films"])
-        Photo(["Crop and upload a profile photo"])
-        Lists(["Manage custom lists"])
-        Filter(["Check the text with the content filter (T-15)"])
-        UC2(["UC-07.2: Visit another user's cinema"])
-        Shelves(["Browse the shelves"])
-        Priv(["Apply privacy levels and blocks (T-02)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-07 Cinema Profile"]
+            UC1(["UC-07.1: Build my cinema profile"])
+            Bio(["Edit display name and bio"])
+            Fav(["Choose favorite films"])
+            Photo(["Crop and upload a profile photo"])
+            Lists(["Manage custom lists"])
+            UC2(["UC-07.2: Visit another user's cinema"])
+            Shelves(["Browse the shelves"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
+        Priv(["Apply privacy levels and blocks<br/>(T-02)"])
     end
 
     U --> UC1
@@ -827,15 +840,17 @@ flowchart LR
 flowchart LR
     U["UT-02 Registered user"]
 
-    subgraph System["Watch Diary & Reviews / system boundary"]
-        UC1(["UC-08.1: Log and review a film"])
-        Rate(["Rate the film"])
-        Review(["Write a review"])
-        Filter(["Check the text with the content filter (T-15)"])
-        Edit(["Edit or delete a diary entry"])
-        Watch(["Manage the watchlist"])
-        Diary(["Browse the diary"])
-        Stats(["UC-08.2: View yearly statistics (web)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-08 Watch Diary & Reviews"]
+            UC1(["UC-08.1: Log and review a film"])
+            Rate(["Rate the film"])
+            Review(["Write a review"])
+            Edit(["Edit or delete a diary entry"])
+            Watch(["Manage the watchlist"])
+            Diary(["Browse the diary"])
+            Stats(["UC-08.2: View yearly statistics (web)"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
     end
 
     U --> UC1
@@ -858,14 +873,16 @@ flowchart LR
     U["UT-02 Registered user"]
     O["UT-02 Other registered user"]
 
-    subgraph System["Taste Matching / system boundary"]
-        UC1(["UC-09.1: Find a film twin"])
-        Detail(["View a twin's shared favorites and unseen films"])
-        Request(["Send a match request"])
-        Withdraw(["Withdraw a match request"])
-        Approve(["Approve or decline a match request"])
-        Matches(["View my matches"])
-        Message(["Send a private message (T-11)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-09 Taste Matching"]
+            UC1(["UC-09.1: Find a film twin"])
+            Detail(["View a twin's shared favorites and unseen films"])
+            Request(["Send a match request"])
+            Withdraw(["Withdraw a match request"])
+            Approve(["Approve or decline a match request"])
+            Matches(["View my matches"])
+        end
+        Message(["UC-11.5: Send a private message to a match<br/>(T-11)"])
     end
 
     U --> UC1
@@ -887,12 +904,14 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Recommendations / system boundary"]
-        UC1(["UC-10.1: Get film recommendations"])
-        Also(["View 'also liked' films"])
-        Popular(["Show popular films"])
-        Night(["Plan a Movie Night (UC-13.1)"])
-        UC2(["UC-10.2: Get group recommendations"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-10 Recommendations"]
+            UC1(["UC-10.1: Get film recommendations"])
+            Also(["View 'also liked' films"])
+            Popular(["Show popular films"])
+            UC2(["UC-10.2: Get group recommendations"])
+        end
+        Night(["UC-13.1: Plan a Movie Night<br/>(T-13)"])
     end
 
     U --> UC1
@@ -914,25 +933,26 @@ flowchart LR
     V["UT-03 Verified user"]
     O["UT-02 Registered user<br/>(room owner or room moderator)"]
 
-    subgraph System["Chat Rooms & Private Messages / system boundary"]
-        UC111(["UC-11.1: Chat in a room"])
-        UC112(["UC-11.2: Create a chat room"])
-        UC113(["UC-11.3: Join a chat room"])
-        UC114(["UC-11.4: Manage room members and moderators"])
-        UC115(["UC-11.5: Send a private message to a match"])
-        Live(["Deliver in real time"])
-        Spoiler(["Tag or reveal a spoiler"])
-        Preview(["Preview a public room"])
-        Code(["Enter an invite code"])
-        Invites(["Manage invite codes"])
-        Mark(["Mark a message as a spoiler"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-11 Chat Rooms & Private Messages"]
+            UC111(["UC-11.1: Chat in a room"])
+            UC112(["UC-11.2: Create a chat room"])
+            UC113(["UC-11.3: Join a chat room"])
+            UC114(["UC-11.4: Manage room members and moderators"])
+            UC115(["UC-11.5: Send a private message to a match"])
+            Live(["Deliver in real time"])
+            Spoiler(["Tag or reveal a spoiler"])
+            Preview(["Preview a public room"])
+            Code(["Enter an invite code"])
+            Invites(["Manage invite codes"])
+            Mark(["Mark a message as a spoiler"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
+        Access(["Check access rules<br/>(T-02)"])
+        Match(["Check the match<br/>(T-09)"])
+        Notify(["Send a notification<br/>(UC-12.1, T-12)"])
+        Report(["UC-02.4: Report a user or content<br/>(T-02)"])
     end
-
-    Filter(["Check the content<br/>(T-15 Content Moderation)"])
-    Access(["Central access check<br/>(T-02 Authorization & Security)"])
-    Match(["Check the match<br/>(T-09 Taste Matching)"])
-    Notify(["Send a notification<br/>(T-12 Notifications)"])
-    Report(["Report a message or room<br/>(T-02 Authorization & Security)"])
 
     U --> UC111
     U --> UC112
@@ -968,16 +988,17 @@ flowchart LR
 flowchart LR
     U["UT-02 Registered user"]
 
-    subgraph System["Notifications / system boundary"]
-        UC121(["UC-12.1: Receive a notification"])
-        UC122(["UC-12.2: Read and manage notifications"])
-        Live(["Deliver in real time"])
-        Combine(["Combine message notifications"])
-        Open(["Open the target"])
-        MarkAll(["Mark all as read"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-12 Notifications"]
+            UC121(["UC-12.1: Receive a notification"])
+            UC122(["UC-12.2: Read and manage notifications"])
+            Live(["Deliver in real time"])
+            Combine(["Combine message notifications"])
+            Open(["Open the target"])
+            MarkAll(["Mark all as read"])
+        end
+        Access(["Check access rules: blocks, suspension<br/>(T-02)"])
     end
-
-    Access(["Block and suspension check<br/>(T-02 Authorization & Security)"])
 
     U --> UC121
     U --> UC122
@@ -999,19 +1020,20 @@ flowchart LR
 flowchart LR
     User["UT-02 Registered user<br/>(room member or match)"]
 
-    subgraph System["Movie Nights / system boundary"]
-        UC131(["UC-13.1: Plan a Movie Night"])
-        UC132(["UC-13.2: Vote on candidates"])
-        UC133(["UC-13.3: Watch together"])
-        Suggest(["Get group suggestions"])
-        Change(["Change or cancel the night"])
-        Pick(["Pick the film when nobody voted yes"])
-        Only(["Let only participants write<br/>(optional)"])
-        Clock(["Follow the film with a clock<br/>(optional)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-13 Movie Nights"]
+            UC131(["UC-13.1: Plan a Movie Night"])
+            UC132(["UC-13.2: Vote on candidates"])
+            UC133(["UC-13.3: Watch together"])
+            Suggest(["Get group suggestions"])
+            Change(["Change or cancel the night"])
+            Pick(["Pick the film when nobody voted yes"])
+            Only(["Let only participants write<br/>(optional)"])
+            Clock(["Follow the film with a clock<br/>(optional)"])
+        end
+        Recs(["UC-10.2: Get group recommendations<br/>(T-10)"])
+        Chat(["UC-11.1: Chat in a room<br/>(T-11)"])
     end
-
-    Recs(["Group recommendations<br/>(T-10 Recommendations)"])
-    Chat(["Room chat<br/>(T-11 Chat Rooms)"])
 
     User --> UC131
     User --> UC132
@@ -1035,15 +1057,16 @@ flowchart LR
 flowchart LR
     User["UT-02 Registered user<br/>(room member)"]
 
-    subgraph System["Film Events / system boundary"]
-        UC141(["UC-14.1: Organize a Film Event"])
-        UC142(["UC-14.2: Join an event and keep a ticket card"])
-        Film(["Choose a film"])
-        Links(["Check the texts and links"])
-        Change(["Change or cancel the event"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-14 Film Events"]
+            UC141(["UC-14.1: Organize a Film Event"])
+            UC142(["UC-14.2: Join an event and keep a ticket card"])
+            Film(["Choose a film"])
+            Links(["Check the texts and links"])
+            Change(["Change or cancel the event"])
+        end
+        Catalog(["UC-05.1: Browse and search films<br/>(T-05)"])
     end
-
-    Catalog(["Film database<br/>(T-05 Film Database)"])
 
     User --> UC141
     User --> UC142
@@ -1065,15 +1088,16 @@ flowchart LR
     Mod["UT-04 Moderator"]
     Admin["UT-05 Admin"]
 
-    subgraph System["Content Moderation (screens web only) / system boundary"]
-        UC151(["UC-15.1: Check content when it is posted"])
-        UC152(["UC-15.2: Review the moderator queue"])
-        UC153(["UC-15.3: Manage the filter lists"])
-        Record(["Record the decision"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-15 Content Moderation (screens web only)"]
+            UC151(["UC-15.1: Check content when it is posted"])
+            UC152(["UC-15.2: Review the moderator queue"])
+            UC153(["UC-15.3: Manage the filter lists"])
+            Record(["Record the decision"])
+        end
+        Report(["UC-02.4: Report a user or content<br/>(T-02)"])
+        Suspend(["Suspend the author<br/>(T-02, FR-02.10)"])
     end
-
-    Report(["Report a user or content<br/>(UC-02.4, T-02)"])
-    Suspend(["Suspend the author<br/>(identity, FR-02.10)"])
 
     User --> UC151
     User --> Report
