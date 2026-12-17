@@ -2003,7 +2003,7 @@ flowchart LR
     P8(("8.0<br/>Notify users"))
 
     P1 -->|"answers to access questions"| P3 & P4 & P5 & P6
-    P1 -->|"deletion steps"| P5
+    P1 -->|"account deletion<br/>(one transaction)"| P3 & P4 & P5 & P6 & P7 & P8
     P2 -->|"film summaries"| P3 & P4 & P6
     P3 -->|"ratings"| P4
     P4 -->|"group candidates"| P6
@@ -2014,7 +2014,7 @@ flowchart LR
     P1 & P2 & P3 & P4 & P5 & P6 & P7 -.->|"events"| P8
 ```
 
-Solid arrows are calls; dashed arrows are events.
+Solid arrows are calls; dashed arrows are events. Account deletion reaches every area in one transaction (NFR-39).
 
 #### 5.3.3 Level 2 — process 1.0 Manage identity and access
 
@@ -2067,8 +2067,11 @@ flowchart LR
     U -->|"deletion confirmation"| S14
     S14 -->|"account removed"| D11
     S14 -->|"ended sessions"| D12
-    S14 -->|"deletion step"| P5
-    S14 -->|"sessions revoked"| P8
+    S14 -->|"user's rows removed"| D13 & D14 & D15 & D16
+    S14 -->|"user's data removed"| OP
+    S14 -->|"room hand-over first"| P5
+    S14 -->|"user's data removed or anonymised"| P7
+    S14 -->|"user's data removed, sessions revoked"| P8
 
     U -->|"privacy levels, twin switch, blocks"| S15
     S15 <-->|"settings, blocks"| D15
