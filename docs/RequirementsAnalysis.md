@@ -11,7 +11,7 @@
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-11-29 |
-| **Document version** | 2.0 |
+| **Document version** | 2.1 |
 
 ---
 
@@ -23,6 +23,7 @@
 | 1.1 | 2026-11-28 | All members | 2, 3 | Updated | Review fixes (#38). |
 | 2.0 | 2026-11-29 | All members | All sections | Added / Updated | Requirements Analysis: built behaviour, Sections 4–5 (#102–#115). |
 | 2.0 | 2026-11-29 | Ahmet Enes Çiğdem | All sections | Updated | Shortened; UC-08.2, UT-09 and Level 0 flows added. |
+| 2.1 | 2026-12-17 | Ahmet Enes Çiğdem | 1–5 | Updated | Revised after the TA review: UC-04.5, UC-14.3, system boundaries, ER keys, deletion flows. |
 
 ---
 
@@ -30,7 +31,7 @@
 
 Solaris is a social film platform where every profile is a small cinema: users log and review films, find film twins, chat, and plan Movie Nights and Film Events, on web and mobile.
 
-This document is version 2.0 of the Requirements Specification. Section 2 lists the functional and non-functional requirements; Section 3 the users, scenarios, user stories, use case diagrams and use cases; Section 4 the main screens; Section 5 the data model, data exchanges and data flow diagrams.
+This document is version 2.1 of the Requirements Specification. Section 2 lists the functional and non-functional requirements; Section 3 the users, scenarios, user stories, use case diagrams and use cases; Section 4 the main screens; Section 5 the data model, data exchanges and data flow diagrams.
 
 ---
 
@@ -236,7 +237,7 @@ Each requirement reads "The system shall …" and links its Project Plan task an
 | FR-13.4 | T-13 | D-01–D-03 | Suggest up to five group-suited candidates. | Must | C |
 | FR-13.5 | T-13 | D-01–D-03 | Record yes or no swipes per candidate. | Must | U/A |
 | FR-13.6 | T-13 | D-01–D-03 | Close voting at the deadline. | Must | C |
-| FR-13.7 | T-13 | D-01–D-03 | Pick the most-voted film; ties by group score. | Must | U/C |
+| FR-13.7 | T-13 | D-01–D-03 | Pick the most-voted film; ties by group score, then first added. | Must | U/C |
 | FR-13.8 | T-13 | D-01–D-03 | Show the winner, countdown and platforms. | Must | A/E |
 | FR-13.9 | T-13 | D-01–D-03 | Keep the night live for the film's runtime. | Must | C |
 | FR-13.10 | T-13 | D-01–D-03 | Let organisers reschedule or cancel nights. | Should | C |
@@ -329,8 +330,6 @@ Thresholds come from the Project Plan (Section 1.4); security measures and tests
 | NFR-41 | Resource use | Limit user-triggered TMDB calls to 5 seconds and 30 per minute. | FR-05.4, FR-05.14 | Catalogue |
 | NFR-42 | Security | Allow 5 real-time connections per user; close silent or oversized ones. | FR-11.13 | WebSocket |
 
-Load tests run on staging; per-route limits are in `docs/security.md`.
-
 ---
 
 ## 3. Use Cases
@@ -339,7 +338,7 @@ Load tests run on staging; per-route limits are in `docs/security.md`.
 
 | ID | User type / actor | Description | Goals / typical actions | Related requirements |
 |---|---|---|---|---|
-| UT-01 | Guest | Visitor not logged in | Register, browse films and public cinemas | FR-01.1–FR-01.8, FR-05.1–FR-05.15, FR-06.1–FR-06.5, FR-07.8 |
+| UT-01 | Guest | Visitor not logged in | Register, browse films and public cinemas | FR-01.1–FR-01.8, FR-05.1–FR-05.15, FR-06.1–FR-06.5, FR-07.8, FR-10.2 |
 | UT-02 | Registered user | Film fan with an account | Log films, match, chat, plan nights | FR-01.9–FR-01.20, FR-02.3–FR-02.12, all of T-07–T-14 |
 | UT-03 | Verified user | Registered user with a blue tick | Also open public rooms | FR-03.4–FR-03.6 |
 | UT-04 | Moderator | Platform Moderator role | Work the queue, suspend, edit lists | FR-15.1–FR-15.12 |
@@ -355,8 +354,6 @@ Load tests run on staging; per-route limits are in `docs/security.md`.
 
 #### Personas
 
-Every persona starts as a guest; external actors have none.
-
 | ID | Name | User type | Goals and context | Needs or constraints |
 |---|---|---|---|---|
 | P-01 | Ada Yılmaz | UT-02 | Film student; logs everything, organises class film nights | Uses laptop and phone; diary for matches only |
@@ -367,7 +364,7 @@ Every persona starts as a guest; external actors have none.
 
 #### Scenario Narratives
 
-Each narrative gives a persona's situation, actions, the system's response and the outcome; 3.4 gives the formal steps.
+Each narrative gives situation, actions, response and outcome; 3.4 gives the formal steps.
 
 **SC-01.1 — Ada joins Solaris** · P-01 · FR-01.1–FR-01.4, FR-01.7–FR-01.9, FR-01.17, FR-01.18  
 Ada's weak password is refused; she verifies her e-mail, and Google sign-in on her phone opens the same account.
@@ -431,7 +428,7 @@ Cem removes spam, suspends its author, blocks a phishing domain and reviews repe
 
 #### User Stories Linked to the Project Plan
 
-One story per user-facing WBS activity of the Project Plan (Section 2), with its scenario and requirements; internal activities are explained in the last rows.
+One story per user-facing WBS activity (Project Plan, Section 2); internal activities are in the last rows.
 
 | ID | Scenario | WBS | User story | Requirements |
 |---|---|---|---|---|
@@ -439,7 +436,7 @@ One story per user-facing WBS activity of the Project Plan (Section 2), with its
 | US-01.2 | SC-01.1 | WBS-1.1 | As a user, I want Google sign-in. | FR-01.8, FR-01.15 |
 | US-01.3 | SC-01.1 | WBS-1.1 | As a user, I want to stay logged in safely. | FR-01.7, FR-01.9, FR-01.10 |
 | US-01.4 | SC-01.2 | WBS-1.1 | As a user, I want password reset and global logout. | FR-01.11–FR-01.13 |
-| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want clear sign-in pages. | FR-01.14, FR-01.16, FR-01.17 |
+| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want sign-in pages with passkeys and username changes. | FR-01.14, FR-01.16, FR-01.17 |
 | US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want secure persistent login. | FR-01.17, FR-01.18, FR-01.20 |
 | US-01.7 | SC-01.3 | WBS-1.1 | As a user, I want to delete my account. | FR-01.19 |
 | US-02.1 | SC-02.1 | WBS-2.1 | As a user, I want privacy enforced everywhere. | FR-02.1–FR-02.7, FR-02.10 |
@@ -516,7 +513,7 @@ One story per user-facing WBS activity of the Project Plan (Section 2), with its
 
 ### 3.3 Use Case Diagrams
 
-Actors stand outside the system boundary; use cases are rounded nodes.
+Actors stand outside the Solaris boundary, use cases inside; the inner box is the feature.
 
 #### 3.3.1 Whole-System Use Case Diagram
 
@@ -527,12 +524,14 @@ flowchart LR
     V["UT-03 Verified user"]
     Mod["UT-04 Moderator"]
     Adm["UT-05 Admin"]
+    Op["UT-09 Operator"]
 
     subgraph System["Solaris / system boundary"]
         UC01(["UC-01.1: Register and verify an account"])
         UC02(["UC-02.1: Set privacy levels"])
         UC03(["UC-03.1: Apply for a verified account"])
         UC04(["UC-04.1: Change a user's role"])
+        UC045(["UC-04.5: Appoint the first Admin"])
         UC05(["UC-05.1: Browse and search films"])
         UC06(["UC-06.1: Follow upcoming releases"])
         UC07(["UC-07.1: Build my cinema profile"])
@@ -576,6 +575,7 @@ flowchart LR
     Mod --> UC152
     Adm --> UC04
     Adm --> UC152
+    Op --> UC045
     UC01 --- G
     UC01 --- Mail
     UC05 --- TMDB
@@ -593,17 +593,19 @@ flowchart LR
     Google["UT-06 Google Sign-In<br/>(external system)"]
     Mail["UT-07 E-mail service<br/>(external system)"]
 
-    subgraph System["Authentication / system boundary"]
-        UC011(["UC-01.1: Register and verify an account"])
-        UC012(["UC-01.2: Log in"])
-        UC013(["UC-01.3: Reset a forgotten password"])
-        UC014(["UC-01.4: Stay logged in and log out"])
-        UC015(["UC-01.5: Manage sign-in settings"])
-        UC016(["UC-01.6: Delete my account"])
-        GoogleIn(["Continue with Google"])
-        Passkey(["Log in with a passkey (Could)"])
-        SendMail(["Send account e-mail"])
-        Limit(["Apply rate limits"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-01 Authentication"]
+            UC011(["UC-01.1: Register and verify an account"])
+            UC012(["UC-01.2: Log in"])
+            UC013(["UC-01.3: Reset a forgotten password"])
+            UC014(["UC-01.4: Stay logged in and log out"])
+            UC015(["UC-01.5: Manage sign-in settings"])
+            UC016(["UC-01.6: Delete my account"])
+            GoogleIn(["Continue with Google"])
+            Passkey(["Log in with a passkey (Could)"])
+            SendMail(["Send account e-mail"])
+        end
+        Limit(["Apply rate limits<br/>(T-02)"])
     end
 
     Guest --> UC011
@@ -637,15 +639,16 @@ flowchart LR
     User["UT-02 Registered user"]
     Mod["UT-04 Moderator"]
 
-    subgraph System["Authorization & Security / system boundary"]
-        UC021(["UC-02.1: Set privacy levels"])
-        UC022(["UC-02.2: View another user's content"])
-        UC023(["UC-02.3: Block or unblock a user"])
-        UC024(["UC-02.4: Report a user or content"])
-        Check(["Check access rules<br/>(role, privacy, block, suspension)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-02 Authorization & Security"]
+            UC021(["UC-02.1: Set privacy levels"])
+            UC022(["UC-02.2: View another user's content"])
+            UC023(["UC-02.3: Block or unblock a user"])
+            UC024(["UC-02.4: Report a user or content"])
+            Check(["Check access rules<br/>(role, privacy, block, suspension)"])
+        end
+        Queue(["UC-15.2: Review the moderator queue<br/>(T-15)"])
     end
-
-    Queue(["Review the moderation queue<br/>(T-15)"])
 
     User --> UC021
     User --> UC022
@@ -669,12 +672,14 @@ flowchart LR
     V["UT-03 Verified user"]
     Adm["UT-05 Admin"]
 
-    subgraph System["Verified Accounts / system boundary"]
-        UC1(["UC-03.1: Apply for a verified account"])
-        Status(["View application status"])
-        Review(["UC-04.3: Review verification requests"])
-        UC2(["UC-03.2: Revoke a blue tick"])
-        Public(["Open a public chat room (T-11)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-03 Verified Accounts"]
+            UC1(["UC-03.1: Apply for a verified account"])
+            Status(["View application status"])
+            UC2(["UC-03.2: Revoke a blue tick"])
+        end
+        Review(["UC-04.3: Review verification requests<br/>(T-04)"])
+        Public(["Create a public chat room<br/>(UC-11.2, T-11)"])
     end
 
     U --> UC1
@@ -692,20 +697,26 @@ flowchart LR
 ```mermaid
 flowchart LR
     Admin["UT-05 Admin"]
+    Op["UT-09 Operator"]
 
-    subgraph System["Admin Panel (web only) / system boundary"]
-        UC041(["UC-04.1: Change a user's role"])
-        UC042(["UC-04.2: Suspend or unsuspend a user"])
-        UC043(["UC-04.3: Review verification requests"])
-        UC044(["UC-04.4: View platform statistics"])
-        Find(["Find a user"])
-        Audit(["Record in the user's history"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-04 Admin Panel"]
+            UC041(["UC-04.1: Change a user's role"])
+            UC042(["UC-04.2: Suspend or unsuspend a user"])
+            UC043(["UC-04.3: Review verification requests"])
+            UC044(["UC-04.4: View platform statistics"])
+            UC045(["UC-04.5: Appoint the first Admin<br/>(server command)"])
+            Find(["Find a user"])
+            Audit(["Record in the user's history"])
+        end
     end
 
     Admin --> UC041
     Admin --> UC042
     Admin --> UC043
     Admin --> UC044
+    Op --> UC045
+    UC045 -.->|«include»| Audit
 
     UC041 -.->|«include»| Find
     UC042 -.->|«include»| Find
@@ -713,8 +724,8 @@ flowchart LR
     UC042 -.->|«include»| Audit
 ```
 
-**Functionality covered:** T-04 / FR-04.1–FR-04.9 / UC-04.1–UC-04.4  
-**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user.
+**Functionality covered:** T-04 / FR-04.1–FR-04.9 / UC-04.1–UC-04.5  
+**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user. UC-04.5 is a server command.
 
 #### 3.3.6 T-05 Film Database & Where to Watch
 
@@ -723,15 +734,17 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Film Database & Where to Watch / system boundary"]
-        UC1(["UC-05.1: Browse and search films"])
-        Filter(["Filter films by genre, year, director, actor"])
-        Film(["View a film page"])
-        Person(["View a director or actor page"])
-        Where(["See where to watch"])
-        Open(["Open the film on a platform"])
-        Country(["Change the country"])
-        Sync(["Sync the catalogue"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-05 Film Database & Where to Watch"]
+            UC1(["UC-05.1: Browse and search films"])
+            Filter(["Filter films by genre, year, director, actor"])
+            Film(["View a film page"])
+            Person(["View a director or actor page"])
+            Where(["See where to watch"])
+            Open(["Open the film on a platform"])
+            Country(["Change the country"])
+            Sync(["Sync the catalogue"])
+        end
     end
 
     TMDB["UT-08 TMDB API"]
@@ -758,13 +771,15 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Upcoming Releases / system boundary"]
-        UC1(["UC-06.1: Follow upcoming releases"])
-        Genre(["Filter by genre"])
-        Watch(["Add a film to the watchlist (T-08)"])
-        Remind(["Receive a release reminder (T-12)"])
-        Sync(["Sync upcoming films and Turkish release dates"])
-        Clean(["Remove unused upcoming films"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-06 Upcoming Releases"]
+            UC1(["UC-06.1: Follow upcoming releases"])
+            Genre(["Filter by genre"])
+            Sync(["Sync upcoming films and Turkish release dates"])
+            Clean(["Remove unused upcoming films"])
+        end
+        Watch(["Add a film to the watchlist<br/>(T-08)"])
+        Remind(["Receive a release reminder<br/>(UC-12.1, T-12)"])
     end
 
     TMDB["UT-08 TMDB API"]
@@ -774,6 +789,7 @@ flowchart LR
     Genre -.->|«extend»| UC1
     Watch -.->|«extend»| UC1
     U --> Remind
+    Sync -.->|«include»| Clean
     Sync --- TMDB
 ```
 
@@ -787,16 +803,18 @@ flowchart LR
     U["UT-02 Registered user"]
     V["UT-02 Registered user (visitor)<br/>or UT-01 Guest"]
 
-    subgraph System["Cinema Profile / system boundary"]
-        UC1(["UC-07.1: Build my cinema profile"])
-        Bio(["Edit display name and bio"])
-        Fav(["Choose favorite films"])
-        Photo(["Crop and upload a profile photo"])
-        Lists(["Manage custom lists"])
-        Filter(["Check the text with the content filter (T-15)"])
-        UC2(["UC-07.2: Visit another user's cinema"])
-        Shelves(["Browse the shelves"])
-        Priv(["Apply privacy levels and blocks (T-02)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-07 Cinema Profile"]
+            UC1(["UC-07.1: Build my cinema profile"])
+            Bio(["Edit display name and bio"])
+            Fav(["Choose favorite films"])
+            Photo(["Crop and upload a profile photo"])
+            Lists(["Manage custom lists"])
+            UC2(["UC-07.2: Visit another user's cinema"])
+            Shelves(["Browse the shelves"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
+        Priv(["Apply privacy levels and blocks<br/>(T-02)"])
     end
 
     U --> UC1
@@ -820,15 +838,17 @@ flowchart LR
 flowchart LR
     U["UT-02 Registered user"]
 
-    subgraph System["Watch Diary & Reviews / system boundary"]
-        UC1(["UC-08.1: Log and review a film"])
-        Rate(["Rate the film"])
-        Review(["Write a review"])
-        Filter(["Check the text with the content filter (T-15)"])
-        Edit(["Edit or delete a diary entry"])
-        Watch(["Manage the watchlist"])
-        Diary(["Browse the diary"])
-        Stats(["UC-08.2: View yearly statistics (web)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-08 Watch Diary & Reviews"]
+            UC1(["UC-08.1: Log and review a film"])
+            Rate(["Rate the film"])
+            Review(["Write a review"])
+            Edit(["Edit or delete a diary entry"])
+            Watch(["Manage the watchlist"])
+            Diary(["Browse the diary"])
+            Stats(["UC-08.2: View yearly statistics (web)"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
     end
 
     U --> UC1
@@ -851,14 +871,16 @@ flowchart LR
     U["UT-02 Registered user"]
     O["UT-02 Other registered user"]
 
-    subgraph System["Taste Matching / system boundary"]
-        UC1(["UC-09.1: Find a film twin"])
-        Detail(["View a twin's shared favorites and unseen films"])
-        Request(["Send a match request"])
-        Withdraw(["Withdraw a match request"])
-        Approve(["Approve or decline a match request"])
-        Matches(["View my matches"])
-        Message(["Send a private message (T-11)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-09 Taste Matching"]
+            UC1(["UC-09.1: Find a film twin"])
+            Detail(["View a twin's shared favorites and unseen films"])
+            Request(["Send a match request"])
+            Withdraw(["Withdraw a match request"])
+            Approve(["Approve or decline a match request"])
+            Matches(["View my matches"])
+        end
+        Message(["UC-11.5: Send a private message to a match<br/>(T-11)"])
     end
 
     U --> UC1
@@ -880,12 +902,14 @@ flowchart LR
     Guest["UT-01 Guest"]
     U["UT-02 Registered user"]
 
-    subgraph System["Recommendations / system boundary"]
-        UC1(["UC-10.1: Get film recommendations"])
-        Also(["View 'also liked' films"])
-        Popular(["Show popular films"])
-        Night(["Plan a Movie Night (UC-13.1)"])
-        UC2(["UC-10.2: Get group recommendations"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-10 Recommendations"]
+            UC1(["UC-10.1: Get film recommendations"])
+            Also(["View 'also liked' films"])
+            Popular(["Show popular films"])
+            UC2(["UC-10.2: Get group recommendations"])
+        end
+        Night(["UC-13.1: Plan a Movie Night<br/>(T-13)"])
     end
 
     U --> UC1
@@ -897,7 +921,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-10 / FR-10.1–FR-10.4 / UC-10.1, UC-10.2  
-**Diagram notes:** Personal, film-page and group recommendations.
+**Diagram notes:** Personal and group recommendations need login; guests see "also liked" films.
 
 #### 3.3.12 T-11 Chat Rooms & Private Messages
 
@@ -907,25 +931,26 @@ flowchart LR
     V["UT-03 Verified user"]
     O["UT-02 Registered user<br/>(room owner or room moderator)"]
 
-    subgraph System["Chat Rooms & Private Messages / system boundary"]
-        UC111(["UC-11.1: Chat in a room"])
-        UC112(["UC-11.2: Create a chat room"])
-        UC113(["UC-11.3: Join a chat room"])
-        UC114(["UC-11.4: Manage room members and moderators"])
-        UC115(["UC-11.5: Send a private message to a match"])
-        Live(["Deliver in real time"])
-        Spoiler(["Tag or reveal a spoiler"])
-        Preview(["Preview a public room"])
-        Code(["Enter an invite code"])
-        Invites(["Manage invite codes"])
-        Mark(["Mark a message as a spoiler"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-11 Chat Rooms & Private Messages"]
+            UC111(["UC-11.1: Chat in a room"])
+            UC112(["UC-11.2: Create a chat room"])
+            UC113(["UC-11.3: Join a chat room"])
+            UC114(["UC-11.4: Manage room members and moderators"])
+            UC115(["UC-11.5: Send a private message to a match"])
+            Live(["Deliver in real time"])
+            Spoiler(["Tag or reveal a spoiler"])
+            Preview(["Preview a public room"])
+            Code(["Enter an invite code"])
+            Invites(["Manage invite codes"])
+            Mark(["Mark a message as a spoiler"])
+        end
+        Filter(["UC-15.1: Check content when it is posted<br/>(T-15)"])
+        Access(["Check access rules<br/>(T-02)"])
+        Match(["Check the match<br/>(T-09)"])
+        Notify(["Send a notification<br/>(UC-12.1, T-12)"])
+        Report(["UC-02.4: Report a user or content<br/>(T-02)"])
     end
-
-    Filter(["Check the content<br/>(T-15 Content Moderation)"])
-    Access(["Central access check<br/>(T-02 Authorization & Security)"])
-    Match(["Check the match<br/>(T-09 Taste Matching)"])
-    Notify(["Send a notification<br/>(T-12 Notifications)"])
-    Report(["Report a message or room<br/>(T-02 Authorization & Security)"])
 
     U --> UC111
     U --> UC112
@@ -961,16 +986,17 @@ flowchart LR
 flowchart LR
     U["UT-02 Registered user"]
 
-    subgraph System["Notifications / system boundary"]
-        UC121(["UC-12.1: Receive a notification"])
-        UC122(["UC-12.2: Read and manage notifications"])
-        Live(["Deliver in real time"])
-        Combine(["Combine message notifications"])
-        Open(["Open the target"])
-        MarkAll(["Mark all as read"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-12 Notifications"]
+            UC121(["UC-12.1: Receive a notification"])
+            UC122(["UC-12.2: Read and manage notifications"])
+            Live(["Deliver in real time"])
+            Combine(["Combine message notifications"])
+            Open(["Open the target"])
+            MarkAll(["Mark all as read"])
+        end
+        Access(["Check access rules: blocks, suspension<br/>(T-02)"])
     end
-
-    Access(["Block and suspension check<br/>(T-02 Authorization & Security)"])
 
     U --> UC121
     U --> UC122
@@ -992,19 +1018,20 @@ flowchart LR
 flowchart LR
     User["UT-02 Registered user<br/>(room member or match)"]
 
-    subgraph System["Movie Nights / system boundary"]
-        UC131(["UC-13.1: Plan a Movie Night"])
-        UC132(["UC-13.2: Vote on candidates"])
-        UC133(["UC-13.3: Watch together"])
-        Suggest(["Get group suggestions"])
-        Change(["Change or cancel the night"])
-        Pick(["Pick the film when nobody voted yes"])
-        Only(["Let only participants write<br/>(optional)"])
-        Clock(["Follow the film with a clock<br/>(optional)"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-13 Movie Nights"]
+            UC131(["UC-13.1: Plan a Movie Night"])
+            UC132(["UC-13.2: Vote on candidates"])
+            UC133(["UC-13.3: Watch together"])
+            Suggest(["Get group suggestions"])
+            Change(["Change or cancel the night"])
+            Pick(["Pick the film when nobody voted yes"])
+            Only(["Let only participants write<br/>(optional)"])
+            Clock(["Follow the film with a clock<br/>(optional)"])
+        end
+        Recs(["UC-10.2: Get group recommendations<br/>(T-10)"])
+        Chat(["UC-11.1: Chat in a room<br/>(T-11)"])
     end
-
-    Recs(["Group recommendations<br/>(T-10 Recommendations)"])
-    Chat(["Room chat<br/>(T-11 Chat Rooms)"])
 
     User --> UC131
     User --> UC132
@@ -1027,28 +1054,31 @@ flowchart LR
 ```mermaid
 flowchart LR
     User["UT-02 Registered user<br/>(room member)"]
+    Org["UT-02 Registered user<br/>(event creator or room moderator)"]
 
-    subgraph System["Film Events / system boundary"]
-        UC141(["UC-14.1: Organize a Film Event"])
-        UC142(["UC-14.2: Join an event and keep a ticket card"])
-        Film(["Choose a film"])
-        Links(["Check the texts and links"])
-        Change(["Change or cancel the event"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-14 Film Events"]
+            UC141(["UC-14.1: Organize a Film Event"])
+            UC142(["UC-14.2: Join an event and keep a ticket card"])
+            UC143(["UC-14.3: Change or cancel a Film Event"])
+            Film(["Choose a film"])
+            Links(["Check the texts and links"])
+        end
+        Catalog(["UC-05.1: Browse and search films<br/>(T-05)"])
     end
-
-    Catalog(["Film database<br/>(T-05 Film Database)"])
 
     User --> UC141
     User --> UC142
+    Org --> UC143
 
     UC141 -.->|«include»| Film
     Film -.->|«include»| Catalog
     UC141 -.->|«include»| Links
-    Change -.->|«extend»| UC141
+    UC143 -.->|«include»| Links
 ```
 
-**Functionality covered:** T-14 / FR-14.1–FR-14.10 / UC-14.1–UC-14.2  
-**Diagram notes:** Room members organise and join events.
+**Functionality covered:** T-14 / FR-14.1–FR-14.10 / UC-14.1–UC-14.3  
+**Diagram notes:** Room members organise and join events; UC-14.3 changes or cancels them.
 
 #### 3.3.16 T-15 Content Moderation
 
@@ -1058,15 +1088,16 @@ flowchart LR
     Mod["UT-04 Moderator"]
     Admin["UT-05 Admin"]
 
-    subgraph System["Content Moderation (screens web only) / system boundary"]
-        UC151(["UC-15.1: Check content when it is posted"])
-        UC152(["UC-15.2: Review the moderator queue"])
-        UC153(["UC-15.3: Manage the filter lists"])
-        Record(["Record the decision"])
+    subgraph System["Solaris / system boundary"]
+        subgraph Feature["T-15 Content Moderation (screens web only)"]
+            UC151(["UC-15.1: Check content when it is posted"])
+            UC152(["UC-15.2: Review the moderator queue"])
+            UC153(["UC-15.3: Manage the filter lists"])
+            Record(["Record the decision"])
+        end
+        Report(["UC-02.4: Report a user or content<br/>(T-02)"])
+        Suspend(["Suspend the author<br/>(T-02, FR-02.10)"])
     end
-
-    Report(["Report a user or content<br/>(UC-02.4, T-02)"])
-    Suspend(["Suspend the author<br/>(identity, FR-02.10)"])
 
     User --> UC151
     User --> Report
@@ -1093,7 +1124,7 @@ Each feature has one detailed use case (3.4.2–3.4.16); the further use cases, 
 | T-01 | FR-01.1–FR-01.20 | UC-01.1–UC-01.6 | SC-01.1–SC-01.3 |
 | T-02 | FR-02.1–FR-02.12 | UC-02.1–UC-02.4 | SC-02.1–SC-02.2 |
 | T-03 | FR-03.1–FR-03.6 | UC-03.1–UC-03.2 | SC-03.1 |
-| T-04 | FR-04.1–FR-04.9 | UC-04.1–UC-04.4 | SC-04.1–SC-04.2 |
+| T-04 | FR-04.1–FR-04.9 | UC-04.1–UC-04.5 | SC-04.1–SC-04.2 |
 | T-05 | FR-05.1–FR-05.15 | UC-05.1 | SC-05.1 |
 | T-06 | FR-06.1–FR-06.9 | UC-06.1 | SC-06.1 |
 | T-07 | FR-07.1–FR-07.9 | UC-07.1–UC-07.2 | SC-07.1 |
@@ -1103,13 +1134,13 @@ Each feature has one detailed use case (3.4.2–3.4.16); the further use cases, 
 | T-11 | FR-11.1–FR-11.18 | UC-11.1–UC-11.5 | SC-11.1–SC-11.2 |
 | T-12 | FR-12.1–FR-12.9 | UC-12.1–UC-12.2 | SC-12.1 |
 | T-13 | FR-13.1–FR-13.17 | UC-13.1–UC-13.3 | SC-13.1 |
-| T-14 | FR-14.1–FR-14.10 | UC-14.1–UC-14.2 | SC-14.1 |
+| T-14 | FR-14.1–FR-14.10 | UC-14.1–UC-14.3 | SC-14.1 |
 | T-15 | FR-15.1–FR-15.12 | UC-15.1–UC-15.3 | SC-15.1 |
 | T-16 | — | — | — |
 | T-17 | — | — | — |
 | T-18 | — | — | — |
 
-Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user-facing behaviour; FR-04.9, FR-05.12 and FR-05.15 have no user goal.
+Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user-facing behaviour; FR-05.12 and FR-05.15 have no user goal.
 
 #### 3.4.2 UC-01.1 — Register and verify an account
 
@@ -1194,7 +1225,7 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 #### 3.4.11 UC-10.1 — Get film recommendations
 
-**Goal:** choose the next film. **Actors:** UT-02 Registered user; UT-01 Guest. **Task / requirements:** T-10 / FR-10.1, FR-10.2, FR-10.4.  
+**Goal:** choose the next film. **Actor:** UT-02 Registered user. **Task / requirements:** T-10 / FR-10.1, FR-10.2, FR-10.4.  
 **Pre-condition:** the user is logged in.  
 **Main flow:** 1. Actor opens "For you". 2. System ranks unseen films. 3. Actor opens one. 4. System shows "also liked".  
 **Alternative flow:** A1 (step 2): too few ratings shows popular films.  
@@ -1230,12 +1261,12 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 #### 3.4.15 UC-14.1 — Organize a Film Event
 
-**Goal:** gather members for a screening. **Actor:** UT-02 Registered user. **Task / requirements:** T-14 / FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10.  
+**Goal:** gather members for a screening. **Actor:** UT-02 Registered user. **Task / requirements:** T-14 / FR-14.1, FR-14.2, FR-14.7, FR-14.9, FR-14.10.  
 **Pre-condition:** the user is a room member.  
 **Main flow:** 1. Actor enters film, date, venue and links. 2. System validates them. 3. System shows the card.  
-**Alternative flow:** A1 (step 3): the creator may change or cancel.  
+**Alternative flow:** A1 (step 1): festival and ticket links may be omitted.  
 **Exception:** E1 (step 2): a non-HTTPS link is refused.  
-**Post-condition:** members can join.
+**Post-condition:** members can join; changing or cancelling is UC-14.3 (FR-14.6).
 
 #### 3.4.16 UC-15.1 — Check content when it is posted
 
@@ -1250,7 +1281,7 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 ## 4. User Interface Model
 
-Ten screens from the design hand-off show the main workflows.
+Ten design screens show the main workflows.
 
 | Screen ID | Screen name | User stories | Project Plan components | Requirements / use cases |
 |---|---|---|---|---|
@@ -1269,7 +1300,7 @@ Ten screens from the design hand-off show the main workflows.
 
 ![Mobile log-in screen](images/requirements-analysis/ui-01-log-in.png)
 
-Reached from the welcome screen or after a session ends: Google, e-mail and password, reset and sign-up links; success opens Home. Errors: one "wrong e-mail or password", "not verified", "too many attempts".
+From the welcome screen or after a session ends: Google, e-mail and password, reset and sign-up links; success opens Home. Errors: one "wrong e-mail or password", "not verified", "too many attempts".
 
 ### 4.2 UI-02 — Privacy settings
 
@@ -1418,7 +1449,8 @@ erDiagram
         citext email
     }
     identity_role_changes {
-        uuid user_id FK "planned"
+        uuid id PK "planned"
+        uuid user_id FK
         enum old_role
         enum new_role
         uuid changed_by FK "null = operator"
@@ -1453,13 +1485,17 @@ erDiagram
     identity_sessions ||--|{ identity_refresh_tokens : "rotates"
     identity_users ||--o{ identity_email_tokens : "receives"
     identity_users ||--o{ identity_suspensions : "is suspended in"
-    identity_users |o--o{ identity_suspensions : "suspends or lifts"
+    identity_users |o--o{ identity_suspensions : "suspends (suspended_by)"
+    identity_users |o--o{ identity_suspensions : "lifts (lifted_by)"
     identity_users ||--o{ identity_verification_requests : "applies with"
-    identity_users |o--o{ identity_verification_requests : "decides or revokes"
+    identity_users |o--o{ identity_verification_requests : "decides (decided_by)"
+    identity_users |o--o{ identity_verification_requests : "revokes (revoked_by)"
     identity_users ||--o| identity_privacy_settings : "sets"
-    identity_users ||--o{ identity_blocks : "blocks or is blocked in"
+    identity_users ||--o{ identity_blocks : "blocks (blocker)"
+    identity_users ||--o{ identity_blocks : "is blocked (blocked)"
     identity_users ||--o{ identity_oauth_identities : "signs in with"
-    identity_users ||--o{ identity_role_changes : "has role history"
+    identity_users ||--o{ identity_role_changes : "has role history (user_id)"
+    identity_users |o--o{ identity_role_changes : "changes roles (changed_by)"
     identity_users |o--o{ moderation_queue_items : "is author of"
     moderation_queue_items ||--o{ moderation_reports : "collects"
     moderation_queue_items ||--o{ moderation_flags : "collects"
@@ -1622,14 +1658,14 @@ erDiagram
         int byte_size "max 5 MB"
     }
     recommender_match_requests {
-        uuid requester_id PK
-        uuid target_id PK
+        uuid requester_id PK, FK
+        uuid target_id PK, FK
         timestamptz created_at
         timestamptz declined_at
     }
     recommender_matches {
-        uuid user_a PK "user_a < user_b"
-        uuid user_b PK
+        uuid user_a PK, FK "user_a < user_b"
+        uuid user_b PK, FK
         timestamptz matched_at
     }
     recommender_models {
@@ -1638,7 +1674,7 @@ erDiagram
         float mean
     }
     recommender_user_vectors {
-        uuid user_id PK
+        uuid user_id PK, FK
         bigint model_version FK
         float_array vector "taste vector"
     }
@@ -1671,8 +1707,10 @@ erDiagram
     catalog_films ||--o{ profile_list_films : "is in"
     identity_users ||--o| profile_photos : "has"
     identity_users ||--o| profile_about : "describes itself in"
-    identity_users ||..o{ recommender_match_requests : "sends or receives"
-    identity_users ||..o{ recommender_matches : "is matched in"
+    identity_users ||..o{ recommender_match_requests : "sends (requester_id)"
+    identity_users ||..o{ recommender_match_requests : "receives (target_id)"
+    identity_users ||..o{ recommender_matches : "is matched as user_a"
+    identity_users ||..o{ recommender_matches : "is matched as user_b"
     identity_users ||..o| recommender_user_vectors : "is described by"
     recommender_models ||--o{ recommender_user_vectors : "fits"
     recommender_models ||--|{ recommender_film_vectors : "fits"
@@ -1757,7 +1795,7 @@ erDiagram
         bigint film_id PK, FK
         text source "suggested, added"
         uuid added_by FK "SET NULL, name kept"
-        timestamptz added_at "tie-break: added first"
+        timestamptz added_at "last tie-break: added first"
     }
     screenings_night_votes {
         uuid night_id PK, FK
@@ -1789,13 +1827,18 @@ erDiagram
     chat_rooms ||--o{ chat_members : "has"
     identity_users ||--o{ chat_members : "joins as"
     chat_rooms ||--o| chat_conversations : "is the room of"
-    identity_users ||--o{ chat_conversations : "talks in"
+    identity_users ||--o{ chat_conversations : "talks in as user_low"
+    identity_users ||--o{ chat_conversations : "talks in as user_high"
     chat_rooms ||--o{ chat_messages : "contains"
     identity_users |o--o{ chat_messages : "writes"
     catalog_films |o--o{ chat_messages : "is spoiled in"
     chat_rooms ||--o{ chat_invites : "is joined with"
     chat_rooms ||--o{ chat_removals : "removed"
+    identity_users ||--o{ chat_removals : "is removed (user_id)"
+    identity_users |o--o{ chat_removals : "removes (removed_by)"
     chat_rooms ||--o{ chat_read_marks : "is read up to"
+    identity_users |o--o{ chat_invites : "creates (created_by)"
+    identity_users ||--o{ chat_read_marks : "reads up to"
     chat_rooms ||..o{ screenings_movie_nights : "hosts"
     chat_rooms ||..o{ screenings_film_events : "hosts"
     identity_users |o--o{ screenings_movie_nights : "creates"
@@ -1856,8 +1899,6 @@ erDiagram
 | TMDB import | TMDB REST JSON with a backend token | Agreed film source | Rate limits; attribution |
 | Profile photo | Image bytes to object storage | Files stay out of the database | Type from bytes, 5 MB |
 | Database | PostgreSQL 17, schema per area, migrations only | Transactions plus ownership | CI boundary check |
-
-Generated client types make a contract change fail CI, not an app.
 
 ### 5.3 Data Flow Diagrams
 
@@ -1996,7 +2037,7 @@ flowchart LR
     P8(("8.0<br/>Notify users"))
 
     P1 -->|"answers to access questions"| P3 & P4 & P5 & P6
-    P1 -->|"deletion steps"| P5
+    P1 -->|"account deletion<br/>(one transaction)"| P3 & P4 & P5 & P6 & P7 & P8
     P2 -->|"film summaries"| P3 & P4 & P6
     P3 -->|"ratings"| P4
     P4 -->|"group candidates"| P6
@@ -2007,7 +2048,7 @@ flowchart LR
     P1 & P2 & P3 & P4 & P5 & P6 & P7 -.->|"events"| P8
 ```
 
-Solid arrows are calls; dashed arrows are events.
+Solid arrows are calls; dashed arrows are events. Account deletion reaches every area in one transaction (NFR-39).
 
 #### 5.3.3 Level 2 — process 1.0 Manage identity and access
 
@@ -2047,7 +2088,8 @@ flowchart LR
     U -->|"credentials, refresh token, hand-off code"| S12
     GS -->|"ID token claims, signing keys"| S12
     S12 -->|"access and refresh tokens, WebSocket ticket"| U
-    S12 -->|"account and password hash"| D11
+    D11 -->|"account and password hash"| S12
+    S12 -->|"new or linked Google account"| D11
     S12 <-->|"sessions, rotated tokens"| D12
     S12 <-->|"counters, tickets, codes"| M1
 
@@ -2060,8 +2102,11 @@ flowchart LR
     U -->|"deletion confirmation"| S14
     S14 -->|"account removed"| D11
     S14 -->|"ended sessions"| D12
-    S14 -->|"deletion step"| P5
-    S14 -->|"sessions revoked"| P8
+    S14 -->|"user's rows removed"| D13 & D14 & D15 & D16
+    S14 -->|"user's data removed"| OP
+    S14 -->|"room hand-over first"| P5
+    S14 -->|"user's data removed or anonymised"| P7
+    S14 -->|"user's data removed, sessions revoked"| P8
 
     U -->|"privacy levels, twin switch, blocks"| S15
     S15 <-->|"settings, blocks"| D15
