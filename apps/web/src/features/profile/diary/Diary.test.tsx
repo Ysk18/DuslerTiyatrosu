@@ -253,6 +253,25 @@ describe('W-DIARY-01 log a film', () => {
     expect(screen.getByRole('button', { name: 'View in diary' })).toBeInTheDocument();
   });
 
+  test('while saving, Ctrl+Enter and Add a review do not log the film again', async () => {
+    let answer: (response: Response) => void = () => {};
+    const pending = new Promise<Response>((resolve) => (answer = resolve));
+    const api = fakeApi(cinemaRoutes('ada', { ...search, 'POST /api/diary': () => pending }));
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-PROFILE-05.log-film'));
+    const dialog = await screen.findByTestId('W-DIARY-01');
+    await userEvent.type(within(dialog).getByTestId('W-DIARY-01.search'), 'Arrival');
+    await userEvent.click(await within(dialog).findByTestId(`W-DIARY-01.result-${ARRIVAL.id}`));
+    await userEvent.click(within(dialog).getByRole('button', { name: '4 stars' }));
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await waitFor(() => expect(api.count('POST /api/diary')).toBe(1));
+    await userEvent.keyboard('{Control>}{Enter}{/Control}');
+    await userEvent.click(within(dialog).getByTestId('W-DIARY-01.add-review'));
+    answer(Response.json({ id: 'new' }, { status: 201 }));
+    expect(await screen.findByText('Logged. Removed from your watchlist.')).toBeInTheDocument();
+    expect(api.count('POST /api/diary')).toBe(1);
+  });
+
   // RR-009: the watch date is the app's date field ("Today · Wed 16 Dec 2026"), typed or
   // picked, never a native date input; a day typed without a year is in the past.
   test('the watched date reads "Today · …" and takes a typed day', async () => {
