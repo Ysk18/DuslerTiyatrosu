@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::domain::{ProviderKind, ProviderOffer};
+
 /// A row of the film list (`catalog.films`).
 #[derive(Debug, Clone)]
 pub struct FilmRow {
@@ -236,6 +238,23 @@ pub async fn film_summaries(db: &PgPool, ids: &[i64]) -> sqlx::Result<Vec<Summar
              WHERE c.film_id = f.id AND c.kind = 'crew' AND c.job = 'Director'
          ) directors ON true
          WHERE f.id = ANY($1)",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
+/// `(film, Turkish release date, TMDB's primary date)` of the films in `ids` that have either,
+/// in one query.
+pub async fn release_dates(
+    db: &PgPool,
+    ids: &[i64],
+) -> sqlx::Result<Vec<(i64, Option<time::Date>, Option<time::Date>)>> {
+    sqlx::query_as(
+        "SELECT f.id, r.release_date, f.release_date
+         FROM catalog.films f
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE f.id = ANY($1) AND coalesce(r.release_date, f.release_date) IS NOT NULL",
     )
     .bind(ids)
     .fetch_all(db)
@@ -928,23 +947,68 @@ pub async fn film_cast(db: &PgPool, film: i64, limit: i64) -> sqlx::Result<Vec<C
     .await
 }
 
-/// Names of the providers that offer `film` in `country`, in any way.
-pub async fn film_provider_names(
+/// A provider's name, kind, logo path, display priority and id.
+type OfferRow = (String, String, Option<String>, i32, i32);
+
+/// Every way `film` is offered in `country`, one per provider and kind.
+pub async fn film_providers(
     db: &PgPool,
     film: i64,
     country: &str,
-) -> sqlx::Result<Vec<String>> {
-    sqlx::query_scalar(
-        "SELECT DISTINCT pr.name
+) -> sqlx::Result<Vec<ProviderOffer>> {
+    let rows: Vec<OfferRow> = sqlx::query_as(
+        "SELECT pr.name, fp.kind, pr.logo_path, pr.display_priority, pr.id
          FROM catalog.film_providers fp
          JOIN catalog.providers pr ON pr.id = fp.provider_id
-         WHERE fp.film_id = $1 AND fp.country = $2
-         ORDER BY pr.name",
+         WHERE fp.film_id = $1 AND fp.country = $2",
     )
     .bind(film)
     .bind(country)
     .fetch_all(db)
-    .await
+    .await?;
+    rows.into_iter().map(offer).collect()
+}
+
+/// A film's id and title, then the columns of [`OfferRow`].
+type FilmOfferRow = (i64, String, String, String, Option<String>, i32, i32);
+
+/// `(film, title, offer)` of every way each film in `ids` is offered in `country`, in one query.
+pub async fn films_providers(
+    db: &PgPool,
+    ids: &[i64],
+    country: &str,
+) -> sqlx::Result<Vec<(i64, String, ProviderOffer)>> {
+    let rows: Vec<FilmOfferRow> = sqlx::query_as(
+        "SELECT f.id, f.title, pr.name, fp.kind, pr.logo_path, pr.display_priority, pr.id
+         FROM catalog.film_providers fp
+         JOIN catalog.films f ON f.id = fp.film_id
+         JOIN catalog.providers pr ON pr.id = fp.provider_id
+         WHERE fp.film_id = ANY($1) AND fp.country = $2",
+    )
+    .bind(ids)
+    .bind(country)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|(film, title, name, kind, logo_path, priority, id)| {
+            Ok((film, title, offer((name, kind, logo_path, priority, id))?))
+        })
+        .collect()
+}
+
+fn offer(
+    (name, kind, logo_path, display_priority, provider_id): OfferRow,
+) -> sqlx::Result<ProviderOffer> {
+    // The table's CHECK allows only the known kinds.
+    let kind = ProviderKind::from_stored(&kind)
+        .ok_or_else(|| sqlx::Error::Decode(format!("unknown provider kind {kind}").into()))?;
+    Ok(ProviderOffer {
+        name,
+        kind,
+        logo_path,
+        display_priority,
+        provider_id,
+    })
 }
 
 /// Records that a film page was opened: `last_viewed_at` of non-permanent details moves at most
