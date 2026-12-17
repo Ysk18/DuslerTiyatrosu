@@ -185,8 +185,8 @@ impl RecommenderService {
     /// asking again shows as sent, but `target` is not asked before it is over (SEC-REC-03).
     /// `NotFound` when no request to `target` shows as sent (none, or already withdrawn). Only a
     /// deleted pending request publishes `MatchRequestWithdrawn` (after the delete), so
-    /// notification takes back `target`'s notice (#136); a declined one publishes nothing, as the
-    /// decline itself did not.
+    /// notification takes back `target`'s notice (#136); a declined one publishes nothing: the
+    /// decline already published `MatchRequestDeclined` for `target`'s own notice (BG-SOC-05).
     pub async fn withdraw_request(&self, actor: &Actor, target: UserId) -> Result<(), AppError> {
         match store::withdraw_request(&self.db, actor.id, target).await? {
             store::Withdrawn::Deleted => {
@@ -242,6 +242,12 @@ impl RecommenderService {
     /// user can always get rid of a request they received (see [`Self::approve`]).
     pub async fn decline(&self, actor: &Actor, requester: UserId) -> Result<(), AppError> {
         if store::decline_request(&self.db, requester, actor.id).await? {
+            // After the update: notification marks the actor's own notice read (BG-SOC-05).
+            // In-process only; the requester is never told (SEC-REC-03).
+            self.events.publish(DomainEvent::MatchRequestDeclined {
+                requester,
+                target: actor.id,
+            });
             Ok(())
         } else {
             Err(AppError::NotFound)

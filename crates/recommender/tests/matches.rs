@@ -684,7 +684,8 @@ async fn only_withdrawing_a_pending_request_publishes_match_request_withdrawn(db
     assert!(service.withdraw_request(&actor(ada), deniz).await.is_err());
     assert_eq!(withdrawals(&mut events), vec![]);
 
-    // A decline publishes nothing, and neither does withdrawing the declined request.
+    // A decline publishes no withdrawal (it has its own event, BG-SOC-05), and neither does
+    // withdrawing the declined request.
     service.request_match(&actor(baran), deniz).await.unwrap();
     service.decline(&actor(deniz), baran).await.unwrap();
     service
