@@ -946,3 +946,65 @@ async fn an_opted_out_user_has_no_percent_on_requests(db: PgPool) {
         "{deniz_side}"
     );
 }
+
+/// ada asks deniz, deniz declines, then deniz asks ada. Before #341 (UI-156) that is a pending
+/// request ("requested"); with #341 the one who declined asking back matches the pair at once
+/// ("matched"). The BG-SOC-10 tests hold under both.
+async fn decline_then_ask_back(app: &TestApp) -> String {
+    app.ask("ada", &app.id("deniz")).await;
+    let decline = format!("/api/matches/requests/{}/decline", app.id("ada"));
+    let (status, _) = app.call("POST", &decline, "deniz", None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, back) = app.ask("deniz", &app.id("ada")).await;
+    assert!(status.is_success(), "{status} {back}");
+    back["outcome"].as_str().unwrap_or_default().to_owned()
+}
+
+/// BG-SOC-10 (UI-156; W-TWINS-04, M-TWINS-04), SEC-REC-03: once the pair has matched, ada's old
+/// request leaves "Sent".
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_sent_request_leaves_sent_once_the_pair_matches(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    if decline_then_ask_back(&app).await != "matched" {
+        let accept = format!("/api/matches/requests/{}/approve", app.id("deniz"));
+        let (status, answer) = app.call("POST", &accept, "ada", None).await;
+        assert!(status.is_success(), "{status} {answer}");
+    }
+
+    let (_, matches) = app.get("/api/matches", "ada").await;
+    assert_eq!(
+        matches["matches"][0]["user"]["username"], "deniz",
+        "{matches}"
+    );
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["sent"], json!([]), "{ada_side}");
+    assert_eq!(ada_side["received"], json!([]), "{ada_side}");
+}
+
+/// BG-SOC-10, SEC-REC-03: while deniz's request back waits, ada sees it under "Received" and her
+/// own request leaves "Sent" (one person never shows in both). With #341 the pair is matched
+/// instead, and "Sent" is empty all the same.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_sent_request_leaves_sent_while_the_other_person_asks_back(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let outcome = decline_then_ask_back(&app).await;
+
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["sent"], json!([]), "{ada_side}");
+    if outcome == "matched" {
+        assert_eq!(ada_side["received"], json!([]), "{ada_side}");
+    } else {
+        assert_eq!(
+            ada_side["received"][0]["user"]["username"], "deniz",
+            "{ada_side}"
+        );
+    }
+    // deniz's own view is unchanged: his request is under "Sent" while it waits.
+    let (_, deniz_side) = app.get("/api/matches/requests", "deniz").await;
+    if outcome != "matched" {
+        assert_eq!(
+            deniz_side["sent"][0]["user"]["username"], "ada",
+            "{deniz_side}"
+        );
+    }
+}
