@@ -2054,7 +2054,8 @@ flowchart LR
     U -->|"credentials, refresh token, hand-off code"| S12
     GS -->|"ID token claims, signing keys"| S12
     S12 -->|"access and refresh tokens, WebSocket ticket"| U
-    S12 -->|"account and password hash"| D11
+    D11 -->|"account and password hash"| S12
+    S12 -->|"new or linked Google account"| D11
     S12 <-->|"sessions, rotated tokens"| D12
     S12 <-->|"counters, tickets, codes"| M1
 
