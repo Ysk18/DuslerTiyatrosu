@@ -236,7 +236,7 @@ Each requirement reads "The system shall …" and links its Project Plan task an
 | FR-13.4 | T-13 | D-01–D-03 | Suggest up to five group-suited candidates. | Must | C |
 | FR-13.5 | T-13 | D-01–D-03 | Record yes or no swipes per candidate. | Must | U/A |
 | FR-13.6 | T-13 | D-01–D-03 | Close voting at the deadline. | Must | C |
-| FR-13.7 | T-13 | D-01–D-03 | Pick the most-voted film; ties by group score. | Must | U/C |
+| FR-13.7 | T-13 | D-01–D-03 | Pick the most-voted film; ties by group score, then first added. | Must | U/C |
 | FR-13.8 | T-13 | D-01–D-03 | Show the winner, countdown and platforms. | Must | A/E |
 | FR-13.9 | T-13 | D-01–D-03 | Keep the night live for the film's runtime. | Must | C |
 | FR-13.10 | T-13 | D-01–D-03 | Let organisers reschedule or cancel nights. | Should | C |
@@ -1764,7 +1764,7 @@ erDiagram
         bigint film_id PK, FK
         text source "suggested, added"
         uuid added_by FK "SET NULL, name kept"
-        timestamptz added_at "tie-break: added first"
+        timestamptz added_at "last tie-break: added first"
     }
     screenings_night_votes {
         uuid night_id PK, FK
