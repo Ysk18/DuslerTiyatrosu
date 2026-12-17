@@ -66,6 +66,9 @@ export default function LogFilmDialog({
   const [limited, setLimited] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   const dateInput = useRef<HTMLInputElement>(null);
+  // Set at once, unlike `saving`: a second Ctrl/⌘+Enter or "Add a review" press in the same
+  // tick must not log the film twice.
+  const busy = useRef(false);
   const { results, searching } = useFilmSearch(film ? '' : query);
   // The highlighted result (RR-010): ↑/↓ move it, Enter chooses it, as in the top-bar search.
   const [active, setActive] = useState(0);
@@ -110,10 +113,12 @@ export default function LogFilmDialog({
   }
 
   async function save(thenReview = false) {
+    if (busy.current) return;
     if (!film) {
       setError('Choose the film you watched.');
       return;
     }
+    busy.current = true;
     setSaving(true);
     setError(null);
     try {
@@ -142,6 +147,7 @@ export default function LogFilmDialog({
       setLimited(rateLimitUntil(failure));
       setError(failureText(failure, 'Couldn’t save. Your log is still here.'));
     } finally {
+      busy.current = false;
       setSaving(false);
     }
   }
@@ -329,6 +335,7 @@ export default function LogFilmDialog({
             <button
               type="button"
               data-testid={`${ID}.add-review`}
+              aria-disabled={saving}
               onClick={() => void save(true)}
               className="flex min-h-12 items-center gap-3 border-t border-outline-subtle pt-3 text-left"
             >
