@@ -399,3 +399,58 @@ async fn statistics_are_not_found_across_a_block(db: PgPool) {
         assert_eq!(stats.films, 3);
     }
 }
+
+/// Hiding test (BG-PROF-16, SEC-PROF-09): individual ratings are diary data, so a visitor who
+/// may see the statistics but not the diary gets no "highest rated"; the owner does.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn top_rated_is_null_when_the_diary_is_hidden(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    seed_diary(&service, owner).await;
+
+    let shown = service
+        .visible_top_rated(None, &name, 2025)
+        .await
+        .unwrap()
+        .unwrap();
+    let ranked: Vec<(FilmId, f32)> = shown.iter().map(|top| (top.film.id, top.rating)).collect();
+    assert_eq!(ranked, vec![(DUNE, 4.5), (ARRIVAL, 3.0)]);
+    assert_eq!(shown[0].film.title, "Dune");
+
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    assert_eq!(
+        service.visible_top_rated(None, &name, 2025).await.unwrap(),
+        None
+    );
+    let own = service
+        .visible_top_rated(Some(&actor(owner, Role::User)), &name, 2025)
+        .await
+        .unwrap();
+    assert_eq!(own.map(|films| films.len()), Some(2));
+
+    // Hidden statistics hide the page itself.
+    set_privacy(&db, owner, Scope::Stats, PrivacyLevel::Private).await;
+    assert!(matches!(
+        service.visible_top_rated(None, &name, 2025).await,
+        Err(AppError::NotFound)
+    ));
+}
+
+/// BG-PROF-16: films without a current rating are not ranked, and the year's films only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unrated_films_are_not_top_rated(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    log(&service, owner, STALKER, "2025-05-01", None, false).await;
+    log(&service, owner, ARRIVAL, "2024-05-01", Some(5.0), false).await;
+
+    let top = service
+        .visible_top_rated(None, &name, 2025)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert!(top.is_empty());
+}

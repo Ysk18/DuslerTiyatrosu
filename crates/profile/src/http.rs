@@ -649,13 +649,8 @@ pub(crate) async fn set_about(
     JsonBody(body): JsonBody<AboutRequest>,
 ) -> Result<Json<AboutDto>, AppError> {
     service.check_write_limit(actor.id)?;
-    // Contract placeholder (BG-PROF-06): without a display name the old refusal stays until the
-    // logic lands.
-    let display_name = body
-        .display_name
-        .ok_or_else(|| AppError::Validation("Write a display name.".to_owned()))?;
     let about = service
-        .set_about(actor.id, &display_name, body.bio.as_deref())
+        .set_about(actor.id, body.display_name.as_deref(), body.bio.as_deref())
         .await?;
     Ok(Json(about.into()))
 }
@@ -1616,9 +1611,8 @@ impl From<FilmReviews> for FilmReviewsDto {
                     id: review.id,
                     author_id: review.author.0,
                     username: review.username,
-                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
-                    display_name: None,
-                    verified: false,
+                    display_name: review.display_name,
+                    verified: review.verified,
                     text: review.text,
                     spoiler: review.spoiler,
                     watched_on: review.watched_on,
