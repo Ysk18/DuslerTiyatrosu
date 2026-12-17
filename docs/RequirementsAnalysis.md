@@ -339,7 +339,7 @@ Load tests run on staging; per-route limits are in `docs/security.md`.
 
 | ID | User type / actor | Description | Goals / typical actions | Related requirements |
 |---|---|---|---|---|
-| UT-01 | Guest | Visitor not logged in | Register, browse films and public cinemas | FR-01.1–FR-01.8, FR-05.1–FR-05.15, FR-06.1–FR-06.5, FR-07.8 |
+| UT-01 | Guest | Visitor not logged in | Register, browse films and public cinemas | FR-01.1–FR-01.8, FR-05.1–FR-05.15, FR-06.1–FR-06.5, FR-07.8, FR-10.2 |
 | UT-02 | Registered user | Film fan with an account | Log films, match, chat, plan nights | FR-01.9–FR-01.20, FR-02.3–FR-02.12, all of T-07–T-14 |
 | UT-03 | Verified user | Registered user with a blue tick | Also open public rooms | FR-03.4–FR-03.6 |
 | UT-04 | Moderator | Platform Moderator role | Work the queue, suspend, edit lists | FR-15.1–FR-15.12 |
@@ -897,7 +897,7 @@ flowchart LR
 ```
 
 **Functionality covered:** T-10 / FR-10.1–FR-10.4 / UC-10.1, UC-10.2  
-**Diagram notes:** Personal, film-page and group recommendations.
+**Diagram notes:** Personal and group recommendations need login; guests see "also liked" films.
 
 #### 3.3.12 T-11 Chat Rooms & Private Messages
 
@@ -1194,7 +1194,7 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 #### 3.4.11 UC-10.1 — Get film recommendations
 
-**Goal:** choose the next film. **Actors:** UT-02 Registered user; UT-01 Guest. **Task / requirements:** T-10 / FR-10.1, FR-10.2, FR-10.4.  
+**Goal:** choose the next film. **Actor:** UT-02 Registered user. **Task / requirements:** T-10 / FR-10.1, FR-10.2, FR-10.4.  
 **Pre-condition:** the user is logged in.  
 **Main flow:** 1. Actor opens "For you". 2. System ranks unseen films. 3. Actor opens one. 4. System shows "also liked".  
 **Alternative flow:** A1 (step 2): too few ratings shows popular films.  
