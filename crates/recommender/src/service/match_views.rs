@@ -133,7 +133,7 @@ pub struct MatchList {
     pub matches: Vec<MatchEntry>,
 }
 
-/// `score` as the whole percent clients show: 1–100 (choice 66 keeps listed scores at 1 % or more).
+/// `score` as the whole percent clients show: 1–100 (choice 83 keeps listed scores at 10 % or more).
 fn match_percent(score: f32) -> u8 {
     (score * 100.0).round().clamp(1.0, 100.0) as u8
 }

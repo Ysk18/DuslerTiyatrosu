@@ -358,13 +358,13 @@ mod tests {
     }
 
     #[test]
-    fn every_listed_score_shows_as_at_least_one_percent() {
+    fn every_listed_score_shows_as_at_least_ten_percent() {
         let model = model();
         let index = TwinIndex::from_model(&model);
         for n in 1..=60 {
             for twin in index.twins(user(n), |_| false) {
                 assert!(twin.score >= MIN_TWIN_SCORE, "user {n}: {}", twin.score);
-                assert!((twin.score * 100.0).round() >= 1.0);
+                assert!((twin.score * 100.0).round() >= 10.0);
             }
         }
     }
