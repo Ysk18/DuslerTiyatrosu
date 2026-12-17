@@ -41,6 +41,8 @@ struct TestApp {
     matches: Router,
     /// The shared event bus, to check what was announced.
     events: EventBus,
+    /// The database, for fixtures no route can make (an approved blue tick).
+    db: PgPool,
     users: HashMap<&'static str, UserId>,
     tokens: HashMap<&'static str, String>,
 }
@@ -74,8 +76,9 @@ impl TestApp {
             ratings.insert(users[name], given.clone());
         }
 
-        let service = RecommenderService::new(db, state.events.clone(), Arc::new(ratings))
+        let service = RecommenderService::new(db.clone(), state.events.clone(), Arc::new(ratings))
             .with_people(state.identity.clone(), state.verification.clone())
+            .with_display_names(state.profile.clone())
             .with_film_summaries(state.catalog.clone());
         service.recompute_twins().await.unwrap();
         let matches = Router::new()
@@ -88,6 +91,7 @@ impl TestApp {
             api,
             matches,
             events: state.events.clone(),
+            db,
             users,
             tokens: HashMap::new(),
         };
@@ -198,6 +202,32 @@ impl TestApp {
         let body = json!({ "user_id": target });
         self.call("POST", "/api/matches/requests", who, Some(body))
             .await
+    }
+
+    /// `who` names their cinema through profile (FR-07.3).
+    async fn name_cinema(&self, who: &str, display_name: &str) {
+        let body = json!({ "display_name": display_name });
+        let (status, answer) = self
+            .api_call("PUT", "/api/profiles/me/about", who, Some(body))
+            .await;
+        assert!(status.is_success(), "{status} {answer}");
+    }
+
+    /// `who` holds the blue tick as `account_type` (an approved application, as an Admin's
+    /// approval stores it).
+    async fn tick(&self, who: &str, account_type: &str) {
+        sqlx::query(
+            "INSERT INTO identity.verification_requests
+                 (id, user_id, account_type, description, link, status, decided_at, decided_by_name)
+             VALUES ($1, $2, $3, 'A film club with weekly screenings.', 'https://example.org',
+                     'approved', now(), 'admin')",
+        )
+        .bind(Uuid::now_v7())
+        .bind(self.users[who].0)
+        .bind(account_type)
+        .execute(&self.db)
+        .await
+        .unwrap();
     }
 
     fn twin_names(list: &Value) -> Vec<String> {
@@ -682,4 +712,143 @@ async fn an_approved_tick_shows_on_the_twin_and_a_revocation_removes_it(db: PgPo
         .await;
     assert_eq!(status, StatusCode::OK, "{mine}");
     assert_eq!(mine["application"]["status"], "revoked");
+}
+
+/// BG-SOC-02 (UI-093, UI-158, UI-100; W-TWINS-01/02, M-TWINS-01/02): every card carries the
+/// display name and the blue tick's account type: twins, twin detail, requests and matches.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cards_carry_the_display_name_and_account_type(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.name_cinema("deniz", "Deniz Aydın").await;
+    app.tick("deniz", "festival").await;
+    let card = |user: &Value| {
+        (
+            user["username"].clone(),
+            user["display_name"].clone(),
+            user["verified"].clone(),
+            user["account_type"].clone(),
+        )
+    };
+    let deniz = (
+        json!("deniz"),
+        json!("Deniz Aydın"),
+        json!(true),
+        json!("festival"),
+    );
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(card(&twins["twins"][0]["user"]), deniz, "{twins}");
+    let (_, detail) = app
+        .get(&format!("/api/matches/twins/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(card(&detail["user"]), deniz, "{detail}");
+
+    app.ask("ada", &app.id("deniz")).await;
+    let (_, requests) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(card(&requests["sent"][0]["user"]), deniz, "{requests}");
+    let (_, received) = app.get("/api/matches/requests", "deniz").await;
+    // ada has neither a name nor a tick.
+    assert_eq!(
+        card(&received["received"][0]["user"]),
+        (json!("ada"), Value::Null, json!(false), Value::Null)
+    );
+
+    let approve = format!("/api/matches/requests/{}/approve", app.id("ada"));
+    app.call("POST", &approve, "deniz", None).await;
+    let (_, matches) = app.get("/api/matches", "ada").await;
+    assert_eq!(card(&matches["matches"][0]["user"]), deniz, "{matches}");
+}
+
+/// BG-SOC-02, SEC-PROF-13: no card shows a display name the caller may not see. A user whose
+/// profile is hidden from the caller is not on any card at all (the match lists' rule,
+/// `visible_owners` with `Scope::Profile`, choice 68; product owner, 2026-12-17), so neither
+/// their name nor their username reaches the caller.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_private_profile_shows_no_display_name_on_cards(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.name_cinema("deniz", "Deniz Aydın").await;
+    app.ask("deniz", &app.id("ada")).await;
+    app.set_privacy("deniz", json!({"profile": "private"}))
+        .await;
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    let (_, requests) = app.get("/api/matches/requests", "ada").await;
+    for answer in [&twins, &requests] {
+        let text = answer.to_string();
+        assert!(!text.contains("Deniz Aydın"), "{text}");
+        assert!(!text.contains("deniz"), "{text}");
+    }
+    let (status, _) = app
+        .get(&format!("/api/matches/twins/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// BG-SOC-02: a `matches_only` profile shows its name only to a match (identity's
+/// `RelationshipLookup` is bound to the recommender in `AppState`). Strangers do not see the
+/// user at all (choice 68), so the match is a fixture: the routes cannot make it.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_matches_only_profile_shows_its_name_to_a_match(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.name_cinema("deniz", "Deniz Aydın").await;
+    app.set_privacy("deniz", json!({"profile": "matches_only"}))
+        .await;
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert!(!twins.to_string().contains("deniz"), "{twins}");
+
+    let (a, b) = {
+        let (x, y) = (app.users["ada"].0, app.users["deniz"].0);
+        if x < y { (x, y) } else { (y, x) }
+    };
+    sqlx::query("INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2)")
+        .bind(a)
+        .bind(b)
+        .execute(&app.db)
+        .await
+        .unwrap();
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    assert_eq!(
+        twins["twins"][0]["user"]["display_name"], "Deniz Aydın",
+        "{twins}"
+    );
+    let (_, matches) = app.get("/api/matches", "ada").await;
+    assert_eq!(
+        matches["matches"][0]["user"]["display_name"], "Deniz Aydın",
+        "{matches}"
+    );
+}
+
+/// BG-SOC-02: each twin card has its own user's name; a user without one has `null`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn twin_list_cards_have_display_names(db: PgPool) {
+    let mut rated = club();
+    rated.push(("eve", taste(true, 0.25)));
+    rated.push(("ece", taste(true, 0.75)));
+    let app = TestApp::new(db, &rated, &[]).await;
+    app.name_cinema("deniz", "Deniz Aydın").await;
+    app.name_cinema("eve", "Eve's Cinema").await;
+
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    let names: HashMap<String, Value> = twins["twins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|twin| {
+            (
+                twin["user"]["username"].as_str().unwrap().to_owned(),
+                twin["user"]["display_name"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        names,
+        HashMap::from([
+            ("deniz".to_owned(), json!("Deniz Aydın")),
+            ("eve".to_owned(), json!("Eve's Cinema")),
+            ("ece".to_owned(), Value::Null),
+        ]),
+        "{twins}"
+    );
 }
