@@ -236,7 +236,7 @@ impl VerificationService {
     pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
         let app = self.decide(actor, id, "approved", None).await?;
         self.announce(&app, VerificationDecision::Approved, None);
-        self.with_card(actor, app).await
+        Ok(self.decided_with_card(actor, app).await)
     }
 
     /// Rejects a pending application: the applicant stays unverified and may apply again
@@ -253,7 +253,7 @@ impl VerificationService {
             .decide(actor, id, "rejected", reason.as_deref())
             .await?;
         self.announce(&app, VerificationDecision::Rejected, reason);
-        self.with_card(actor, app).await
+        Ok(self.decided_with_card(actor, app).await)
     }
 
     /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
@@ -367,6 +367,23 @@ impl VerificationService {
         let mut apps = self.with_cards(actor, vec![app]).await?;
         apps.pop()
             .ok_or_else(|| AppError::Internal("an application went missing".into()))
+    }
+
+    /// [`Self::with_card`] for a decision that is already stored and announced: a failed lookup
+    /// is logged and the decision answered without the card, since an error would tell the Admin
+    /// the decision failed and a retry would get a conflict (review of #361).
+    async fn decided_with_card(&self, actor: &Actor, app: Application) -> Application {
+        match self.with_card(actor, app.clone()).await {
+            Ok(app) => app,
+            Err(error) => {
+                tracing::warn!(
+                    application = %app.id.0,
+                    ?error,
+                    "applicant card lookup failed; answering the decision without it"
+                );
+                app
+            }
+        }
     }
 
     /// Tells the other areas about a stored approval or rejection.
