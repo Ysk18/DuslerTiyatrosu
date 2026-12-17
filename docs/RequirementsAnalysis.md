@@ -792,11 +792,12 @@ flowchart LR
     Genre -.->|«extend»| UC1
     Watch -.->|«extend»| UC1
     U --> Remind
+    Sync -.->|«include»| Clean
     Sync --- TMDB
 ```
 
 **Functionality covered:** T-06 / FR-06.1–FR-06.9 / UC-06.1  
-**Diagram notes:** Anyone opens "Coming Soon"; users add films to the watchlist and get reminders.
+**Diagram notes:** Anyone opens "Coming Soon"; users add films to the watchlist and get reminders. Each daily sync ends by removing unused films (FR-06.9).
 
 #### 3.3.8 T-07 Cinema Profile
 
