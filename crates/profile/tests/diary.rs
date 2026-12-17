@@ -912,3 +912,59 @@ async fn purge_forgets_old_trash_only(db: PgPool) {
     service.restore_entry(user, recent).await.unwrap();
     assert_eq!(service.purge_deleted_entries().await.unwrap(), 0);
 }
+
+/// BG-PROF-14 (review on #362): two deletes of one entry without a review at the same time give
+/// one success and one `NotFound`, never an internal error from the trash row's primary key.
+///
+/// The test holds the entry's row lock so both deletes reach the trash insert before either
+/// commits: the first copies the entry and waits on the lock, the second waits on the first's
+/// trash row. Then the lock is released.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn two_deletes_at_once_give_one_success_and_one_not_found(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let id = service
+        .log_film(user, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    let mut hold = db.begin().await.unwrap();
+    sqlx::query("SELECT id FROM profile.diary_entries WHERE id = $1 FOR UPDATE")
+        .bind(id)
+        .execute(&mut *hold)
+        .await
+        .unwrap();
+    let release = async {
+        // Both deletes are waiting on a lock: one on the entry, one on the trash row.
+        loop {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock'",
+            )
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            if waiting >= 2 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        hold.rollback().await.unwrap();
+    };
+
+    let (first, second, ()) = tokio::join!(
+        service.delete_entry(user, id),
+        service.delete_entry(user, id),
+        release
+    );
+
+    let mut results = [first, second];
+    results.sort_by_key(Result::is_err);
+    assert!(matches!(results[0], Ok(())), "got {results:?}");
+    assert!(
+        matches!(results[1], Err(AppError::NotFound)),
+        "got {results:?}"
+    );
+    assert_eq!(trash_rows(&db).await, 1);
+    service.restore_entry(user, id).await.unwrap();
+}
