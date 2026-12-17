@@ -732,3 +732,25 @@ async fn moving_one_film_keeps_the_others_in_order(db: PgPool) {
         Err(AppError::Conflict(_))
     ));
 }
+
+/// BG-PROF-19: notification names the list its owner was told was removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn list_title_finds_a_removed_list(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let list = service
+        .create_list(owner, texts("Night films", None))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        service.list_title(list).await.unwrap().as_deref(),
+        Some("Night films")
+    );
+    service.list_source().remove(list).await.unwrap();
+    assert_eq!(
+        service.list_title(list).await.unwrap().as_deref(),
+        Some("Night films")
+    );
+    assert_eq!(service.list_title(Uuid::now_v7()).await.unwrap(), None);
+}

@@ -1273,3 +1273,62 @@ pub async fn viewings_of_films(
     .fetch_all(db)
     .await
 }
+
+/// A user's display name and photo object key, for the per-viewer lookups (BG-PROF-19,
+/// BG-STAFF-02): `(user, display name, photo key)`.
+pub type ProfileCardRow = (UserId, Option<String>, Option<String>);
+
+/// The display names and photo keys of `users` in one query; users with neither are left out.
+pub async fn profile_cards(
+    db: &PgPool,
+    users: &[UserId],
+) -> Result<Vec<ProfileCardRow>, sqlx::Error> {
+    let user_ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+    sqlx::query_as(
+        "SELECT u.id, a.display_name, p.object_key
+         FROM unnest($1::uuid[]) AS u(id)
+         LEFT JOIN profile.about a ON a.user_id = u.id
+         LEFT JOIN profile.photos p ON p.user_id = u.id
+         WHERE a.display_name IS NOT NULL OR p.object_key IS NOT NULL",
+    )
+    .bind(&user_ids)
+    .fetch_all(db)
+    .await
+}
+
+/// The film of a review, removed or not.
+pub async fn review_film(db: &PgPool, review: Uuid) -> Result<Option<FilmId>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT e.film_id FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE r.id = $1",
+    )
+    .bind(review)
+    .fetch_optional(db)
+    .await
+}
+
+/// The title of a list, removed or not.
+pub async fn list_title(db: &PgPool, list: Uuid) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT title FROM profile.lists WHERE id = $1")
+        .bind(list)
+        .fetch_optional(db)
+        .await
+}
+
+/// A review's log for the moderation panel, removed reviews included: `(entry, film, half
+/// stars, watch date, spoiler)`.
+pub type ReviewFactsRow = (Uuid, FilmId, Option<i16>, time::Date, bool);
+
+/// The facts of review `id`'s log (BG-STAFF-05); `None` for an unknown review.
+pub async fn review_facts(db: &PgPool, id: Uuid) -> Result<Option<ReviewFactsRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT e.id, e.film_id, e.half_stars, e.watched_on, r.spoiler
+         FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE r.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}

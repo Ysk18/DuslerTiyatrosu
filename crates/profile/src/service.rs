@@ -12,7 +12,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::{
-    ProfileText, TextScreen, domain,
+    ProfileText, TextScreen, cards, domain,
     domain::Stars,
     photos::{MemoryPhotoStore, PhotoStore},
     store,
@@ -1935,9 +1935,18 @@ impl ProfileService {
         viewer: Option<&Actor>,
         users: &[UserId],
     ) -> Result<HashMap<UserId, String>, AppError> {
-        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
-        let _ = (viewer, users, domain::MAX_LOOKUP_USERS);
-        Ok(HashMap::new())
+        let cards = cards::visible_cards(
+            &self.db,
+            &self.identity.policy(),
+            viewer,
+            users,
+            domain::MAX_LOOKUP_USERS,
+        )
+        .await?;
+        Ok(cards
+            .into_iter()
+            .filter_map(|(user, card)| card.display_name.map(|name| (user, name)))
+            .collect())
     }
 
     /// Photo versions (the lobby's `photo_version`) of those of `users` whose profile `viewer`
@@ -1948,25 +1957,34 @@ impl ProfileService {
         viewer: Option<&Actor>,
         users: &[UserId],
     ) -> Result<HashMap<UserId, String>, AppError> {
-        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
-        let _ = (viewer, users);
-        Ok(HashMap::new())
+        let cards = cards::visible_cards(
+            &self.db,
+            &self.identity.policy(),
+            viewer,
+            users,
+            domain::MAX_LOOKUP_USERS,
+        )
+        .await?;
+        Ok(cards
+            .into_iter()
+            .filter_map(|(user, card)| card.photo_version.map(|version| (user, version)))
+            .collect())
     }
 
     /// The film of a review, removed or not (BG-PROF-19, for notification's subjects). No access
     /// check: a server-side lookup for the notice to the review's own author; it backs no HTTP
     /// answer.
     pub async fn review_film(&self, review: Uuid) -> Result<Option<FilmId>, AppError> {
-        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
-        let _ = review;
-        Ok(None)
+        store::review_film(&self.db, review)
+            .await
+            .map_err(AppError::internal)
     }
 
     /// The title of a list, removed or not (BG-PROF-19). Same rule as [`Self::review_film`].
     pub async fn list_title(&self, list: Uuid) -> Result<Option<String>, AppError> {
-        // Contract placeholder (BG-PROF-19): the lookup comes with the logic.
-        let _ = list;
-        Ok(None)
+        store::list_title(&self.db, list)
+            .await
+            .map_err(AppError::internal)
     }
 }
 
@@ -2153,9 +2171,30 @@ impl ReviewSource {
     /// The facts of a review for the moderation queue (BG-STAFF-05): removed reviews included;
     /// `None` for an unknown review. Staff tools only (no viewer).
     pub async fn context(&self, review: Uuid) -> Result<Option<ReviewFacts>, AppError> {
-        // Contract placeholder (BG-STAFF-05): the read comes with the logic.
-        let _ = (review, &self.catalog);
-        Ok(None)
+        let Some((entry, film, half_stars, watched_on, spoiler)) =
+            store::review_facts(&self.db, review)
+                .await
+                .map_err(AppError::internal)?
+        else {
+            return Ok(None);
+        };
+        // No connection is held here (#174): the store call above has returned its own.
+        let summary = self.catalog.summaries(&[film]).await?.remove(&film);
+        let (film_title, film_year) = match summary {
+            Some(summary) => (summary.title, summary.release_year),
+            // `catalog.films` rows are never deleted while a diary entry names them (RESTRICT);
+            // an empty title only guards against a catalogue answer without the film.
+            None => (String::new(), None),
+        };
+        Ok(Some(ReviewFacts {
+            entry,
+            film,
+            film_title,
+            film_year,
+            half_stars,
+            spoiler,
+            watched_on,
+        }))
     }
 }
 
@@ -2196,6 +2235,6 @@ fn unknown_film_is_not_found(error: sqlx::Error) -> AppError {
 }
 
 /// The part of an object key that changes with every photo: its random name without the type.
-fn photo_version(key: &str) -> &str {
+pub(crate) fn photo_version(key: &str) -> &str {
     key.split('.').next().unwrap_or(key)
 }
