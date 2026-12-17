@@ -292,3 +292,25 @@ async fn a_visitor_sees_the_review_with_its_spoiler_mark(db: PgPool) {
     assert_eq!(review.text, "The ending!");
     assert!(review.spoiler);
 }
+
+/// BG-PROF-19: notification names the film of a review its author was told was removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn review_film_finds_a_removed_review(db: PgPool) {
+    let service = setup(&db).await;
+    let user = new_user(&db).await;
+    let entry = logged(&service, user).await;
+    service
+        .write_review(user, entry, "Sand, everywhere.", false)
+        .await
+        .unwrap();
+    let review: Uuid = sqlx::query_scalar("SELECT id FROM profile.reviews WHERE entry_id = $1")
+        .bind(entry)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    assert_eq!(service.review_film(review).await.unwrap(), Some(DUNE));
+    service.review_source().remove(review).await.unwrap();
+    assert_eq!(service.review_film(review).await.unwrap(), Some(DUNE));
+    assert_eq!(service.review_film(Uuid::now_v7()).await.unwrap(), None);
+}
