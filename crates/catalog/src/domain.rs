@@ -1079,6 +1079,39 @@ mod tests {
         assert!(platform_links(&[], "x").is_empty());
     }
 
+    fn day(year: i32, month: time::Month, day: u8) -> time::Date {
+        time::Date::from_calendar_date(year, month, day).unwrap()
+    }
+
+    #[test]
+    fn release_date_prefers_turkish() {
+        let turkish = day(2010, time::Month::July, 30);
+        let primary = day(2010, time::Month::July, 15);
+        let expected = Some(ReleaseDate {
+            date: turkish,
+            turkish: true,
+        });
+        assert_eq!(release_date(Some(turkish), Some(primary)), expected);
+        assert_eq!(release_date(Some(turkish), None), expected);
+    }
+
+    #[test]
+    fn release_date_falls_back_to_primary() {
+        let primary = day(2014, time::Month::November, 5);
+        assert_eq!(
+            release_date(None, Some(primary)),
+            Some(ReleaseDate {
+                date: primary,
+                turkish: false,
+            })
+        );
+    }
+
+    #[test]
+    fn none_without_dates() {
+        assert_eq!(release_date(None, None), None);
+    }
+
     #[test]
     fn fetch_window_allows_per_minute_then_resets() {
         let start = std::time::Instant::now();
