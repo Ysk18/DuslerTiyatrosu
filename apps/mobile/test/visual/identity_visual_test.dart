@@ -32,8 +32,7 @@ import 'visual_harness.dart';
 /// (router, session, fake API) at the two phone sizes, written to
 /// `$VISUAL_OUT/../identity/mobile/<screen>-<width>.png` next to the design frames.
 String get _out =>
-    Platform.environment['VISUAL_OUT'] ??
-    '/home/eemreyazc/DuslerTiyatrosu-worktrees/.rebuild/shots/identity/mobile';
+    Platform.environment['VISUAL_OUT'] ?? 'build/shots/identity/mobile';
 
 const _longEmail =
     'cinephile.with.a.really.long.address.name@solaris-film-club.test';
