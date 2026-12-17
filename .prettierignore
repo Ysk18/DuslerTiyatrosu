@@ -31,5 +31,3 @@ docs/Charter.md
 docs/ProjectPlan.md
 docs/RequirementsSpec.md
 
-# Written by `yarn workspace @solaris/web theme:generate` from the design tokens
-apps/web/src/design/theme.g.css

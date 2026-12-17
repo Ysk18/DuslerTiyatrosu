@@ -1,14 +1,17 @@
 import type { RouteObject } from 'react-router';
-import CreateRoomPage from './CreateRoomPage.tsx';
-import DiscoverPage from './DiscoverPage.tsx';
-import JoinWithCodePage from './JoinWithCodePage.tsx';
-import RoomsPage from './RoomsPage.tsx';
+import Placeholder from '../../app/Placeholder.tsx';
+import RequireLogin from '../../auth/RequireLogin.tsx';
 
-/** The chat pages (W-CHAT-01 to W-CHAT-08), owned by @tahacali. */
-export const chatRoutes: RouteObject[] = [
-  { path: 'rooms', element: <RoomsPage /> },
-  { path: 'rooms/discover', element: <DiscoverPage /> },
-  { path: 'rooms/new', element: <CreateRoomPage /> },
-  { path: 'rooms/join', element: <JoinWithCodePage /> },
-  { path: 'rooms/:roomId', element: <RoomsPage /> },
+/** Chat area (T-11, @tahacali): the rooms page, private conversations, discover, join, create. */
+export const routes: RouteObject[] = [
+  {
+    element: <RequireLogin />,
+    children: [
+      { path: 'rooms', element: <Placeholder id="W-CHAT-07" /> },
+      { path: 'rooms/discover', element: <Placeholder id="W-CHAT-02" /> },
+      { path: 'rooms/new', element: <Placeholder id="W-CHAT-01" /> },
+      { path: 'rooms/join', element: <Placeholder id="W-CHAT-03" /> },
+      { path: 'rooms/:roomId', element: <Placeholder id="W-CHAT-07" /> },
+    ],
+  },
 ];
