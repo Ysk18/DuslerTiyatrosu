@@ -890,3 +890,59 @@ async fn twin_detail_hides_the_counts_when_the_diary_is_hidden(db: PgPool) {
     assert_eq!(detail["both_rated"], Value::Null, "{detail}");
     assert_eq!(detail["agreed"], Value::Null, "{detail}");
 }
+
+/// BG-SOC-04 (UI-093; W-TWINS-02, M-TWINS-02): request and match rows carry the pair's percent,
+/// the same as on the twin card; a pair without shared taste has none.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn requests_and_matches_carry_the_pair_percent(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let (_, twins) = app.get("/api/matches/twins", "ada").await;
+    let percent = twins["twins"][0]["match_percent"].clone();
+    assert!(
+        percent.as_u64().is_some_and(|p| (1..=100).contains(&p)),
+        "{twins}"
+    );
+
+    app.ask("ada", &app.id("deniz")).await;
+    app.ask("cem", &app.id("ada")).await;
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["sent"][0]["match_percent"], percent, "{ada_side}");
+    // cem's opposite taste is no twin: no percent.
+    assert_eq!(ada_side["received"][0]["user"]["username"], "cem");
+    assert_eq!(ada_side["received"][0]["match_percent"], Value::Null);
+    let (_, deniz_side) = app.get("/api/matches/requests", "deniz").await;
+    assert_eq!(deniz_side["received"][0]["match_percent"], percent);
+
+    let approve = format!("/api/matches/requests/{}/approve", app.id("ada"));
+    app.call("POST", &approve, "deniz", None).await;
+    for who in ["ada", "deniz"] {
+        let (_, matches) = app.get("/api/matches", who).await;
+        assert_eq!(
+            matches["matches"][0]["match_percent"], percent,
+            "{who}: {matches}"
+        );
+    }
+}
+
+/// BG-SOC-04, SEC-REC-04, FR-02.12: a user who turned off "Use my ratings for film twins" shows
+/// no percent to others; their own view still has it (the opt-out is one-way).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_opted_out_user_has_no_percent_on_requests(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("deniz", &app.id("ada")).await;
+    app.set_privacy("deniz", json!({"use_ratings_for_twins": false}))
+        .await;
+
+    let (_, ada_side) = app.get("/api/matches/requests", "ada").await;
+    assert_eq!(ada_side["received"][0]["user"]["username"], "deniz");
+    assert_eq!(
+        ada_side["received"][0]["match_percent"],
+        Value::Null,
+        "{ada_side}"
+    );
+    let (_, deniz_side) = app.get("/api/matches/requests", "deniz").await;
+    assert!(
+        deniz_side["sent"][0]["match_percent"].as_u64().is_some(),
+        "{deniz_side}"
+    );
+}
