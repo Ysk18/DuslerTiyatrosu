@@ -34,6 +34,12 @@ export default function DomainsPage() {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  // A failed change shows in the danger tone, not as a success (#377 review).
+  const [failed, setFailed] = useState(false);
+  const say = (text: string | null, failure = false) => {
+    setStatus(text);
+    setFailed(failure);
+  };
   const [added, setAdded] = useState<string | null>(null);
   const [removing, setRemoving] = useState<BlockedDomain | null>(null);
   const [busy, setBusy] = useState(false);
@@ -76,7 +82,7 @@ export default function DomainsPage() {
   async function add(event: FormEvent) {
     event.preventDefault();
     const text = domain.trim().toLowerCase();
-    setStatus(null);
+    say(null);
     if (!DOMAIN.test(text)) {
       setError(NOT_A_DOMAIN);
       return;
@@ -94,7 +100,7 @@ export default function DomainsPage() {
       setAdded(entry.domain);
       setDomain('');
       setScanned(null);
-      setStatus(`${entry.domain} is blocked. New content with links to it is refused.`);
+      say(`${entry.domain} is blocked. New content with links to it is refused.`);
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 422) setError(NOT_A_DOMAIN);
       else if (failure instanceof ApiError && failure.status === 409) {
@@ -116,14 +122,14 @@ export default function DomainsPage() {
       await api(paths.domain(entry.domain), { method: 'DELETE' });
     } catch (failure) {
       if (!(failure instanceof ApiError && failure.status === 404)) {
-        setStatus(messageOf(failure));
+        say(messageOf(failure), true);
         setBusy(false);
         setRemoving(null);
         return;
       }
     }
     update((list) => ({ entries: list.entries.filter((e) => e.domain !== entry.domain) }));
-    setStatus(`${entry.domain} is allowed again in new content.`);
+    say(`${entry.domain} is allowed again in new content.`);
     setRemoving(null);
     setBusy(false);
     refocus.current = Math.max(0, at);
@@ -164,7 +170,7 @@ export default function DomainsPage() {
         </Button>
       </form>
       {status && (
-        <Banner variant="inline" tone="success" testId="W-MOD-07.status">
+        <Banner variant="inline" tone={failed ? 'danger' : 'success'} testId="W-MOD-07.status">
           {status}
         </Banner>
       )}

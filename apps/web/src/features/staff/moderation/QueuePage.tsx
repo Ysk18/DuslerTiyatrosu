@@ -173,10 +173,12 @@ function Queue({
           return;
         }
         hide(waiting.item.id, false);
-        setStatus(`The dismissal wasn't saved: ${messageOf(error)}`);
+        const message = `The dismissal wasn't saved: ${messageOf(error)}`;
+        setStatus(message);
+        toast.show({ message, tone: 'error', testId: 'W-MOD-01.dismiss-failed-toast' });
       });
     },
-    [hide],
+    [hide, toast],
   );
 
   // Leaving the page sends a dismissal still waiting for its toast. There is no API to reopen
@@ -297,7 +299,8 @@ function Queue({
   // Keys: J / K next and previous item, D dismiss, R remove, S suspend author, Esc close.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
   const onKey = (event: KeyboardEvent) => {
-    if (event.ctrlKey || event.metaKey || event.altKey || dialog) return;
+    // A held key repeats: each repeat would decide on the next item (#377 review).
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey || dialog) return;
     const target = event.target as HTMLElement | null;
     if (target?.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
     const key = event.key.toLowerCase();

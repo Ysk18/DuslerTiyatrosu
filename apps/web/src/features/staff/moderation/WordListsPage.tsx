@@ -50,6 +50,12 @@ function Lists({ list }: { list: WordList }) {
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  // A failed change shows in the danger tone, not as a success (#377 review).
+  const [failed, setFailed] = useState(false);
+  const say = (text: string | null, failure = false) => {
+    setStatus(text);
+    setFailed(failure);
+  };
   const [highlight, setHighlight] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [only, setOnly] = useState<WordAction | null>(null);
@@ -69,7 +75,7 @@ function Lists({ list }: { list: WordList }) {
   async function add(event: FormEvent) {
     event.preventDefault();
     const text = word.trim();
-    setStatus(null);
+    say(null);
     if (!text) {
       setError('Type a word or phrase.');
       return;
@@ -85,7 +91,7 @@ function Lists({ list }: { list: WordList }) {
       setHighlight(entry.id);
       setWord('');
       setQuery('');
-      setStatus(
+      say(
         `“${entry.word}” added to the ${language} list as ${actionLabel(entry.action)}. It applies to new content now.`,
       );
     } catch (failure) {
@@ -105,7 +111,7 @@ function Lists({ list }: { list: WordList }) {
 
   async function change(entry: WordEntry, next: WordAction) {
     if (entry.action === next) return;
-    setStatus(null);
+    say(null);
     try {
       const saved = await api<WordEntry>(paths.word(entry.id), {
         method: 'PATCH',
@@ -116,9 +122,9 @@ function Lists({ list }: { list: WordList }) {
         entries: page.entries.map((e) => (e.id === saved.id ? saved : e)),
       }));
       setHighlight(saved.id);
-      setStatus(`“${saved.word}” is now ${actionLabel(saved.action)} on the ${language} list.`);
+      say(`“${saved.word}” is now ${actionLabel(saved.action)} on the ${language} list.`);
     } catch (failure) {
-      setStatus(messageOf(failure));
+      say(messageOf(failure), true);
     }
   }
 
@@ -127,15 +133,15 @@ function Lists({ list }: { list: WordList }) {
     try {
       await api(paths.word(entry.id), { method: 'DELETE' });
       update((page) => ({ ...page, entries: page.entries.filter((e) => e.id !== entry.id) }));
-      setStatus(`“${entry.word}” removed from the ${language} list.`);
+      say(`“${entry.word}” removed from the ${language} list.`);
       setRemoving(null);
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 404) {
         update((page) => ({ ...page, entries: page.entries.filter((e) => e.id !== entry.id) }));
         setRemoving(null);
-        setStatus(`“${entry.word}” was already removed from the ${language} list.`);
+        say(`“${entry.word}” was already removed from the ${language} list.`);
       } else {
-        setStatus(messageOf(failure));
+        say(messageOf(failure), true);
         setRemoving(null);
       }
     } finally {
@@ -214,7 +220,7 @@ function Lists({ list }: { list: WordList }) {
         Block: the text is refused with a reason. Flag: it is published and sent to the queue.
       </p>
       {status && (
-        <Banner variant="inline" tone="success" testId="W-MOD-06.status">
+        <Banner variant="inline" tone={failed ? 'danger' : 'success'} testId="W-MOD-06.status">
           {status}
         </Banner>
       )}
