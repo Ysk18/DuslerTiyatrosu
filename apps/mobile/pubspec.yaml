@@ -17,11 +17,14 @@ dependencies:
   url_launcher: ^6.3.3
   google_sign_in: ^7.2.0
   share_plus: ^13.3.1
+  material_symbols_icons: ^4.2960.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
   swagger_parser: 2.3.0
+  flutter_native_splash: ^2.4.8
+  flutter_launcher_icons: ^0.14.4
 flutter:
   uses-material-design: true
   assets:
@@ -41,3 +44,26 @@ flutter:
         - asset: assets/fonts/ibm-plex-mono/IBMPlexMono-Regular.ttf
         - asset: assets/fonts/ibm-plex-mono/IBMPlexMono-Medium.ttf
           weight: 500
+
+# Launcher icon and native splash from the design (UI-177): the images are rendered from the
+# logo painter by test/visual/brand_assets_test.dart; the colours are the tokens (surface.0).
+# Regenerate: flutter test --tags visual test/visual/brand_assets_test.dart, then
+# dart run flutter_launcher_icons && dart run flutter_native_splash:create
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: assets/brand/icon.png
+  remove_alpha_ios: true
+  adaptive_icon_background: '#0D0A0A'
+  adaptive_icon_foreground: assets/brand/icon-foreground.png
+  adaptive_icon_monochrome: assets/brand/icon-monochrome.png
+
+flutter_native_splash:
+  color: '#0D0A0A'
+  image: assets/brand/splash.png
+  android_12:
+    color: '#0D0A0A'
+    image: assets/brand/splash-android12.png
+    icon_background_color: '#0D0A0A'
+  fullscreen: false
+  web: false

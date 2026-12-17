@@ -1,0 +1,46 @@
+/// The Solaris design components (`design/components.md`), one file each. Import this file:
+/// `import '../../design/design.dart';`.
+library;
+
+export 'app_bar.dart';
+export 'banner.dart';
+export 'bell.dart';
+export 'blue_tick.dart';
+export 'blue_tick_sheet.dart';
+export 'bottom_nav.dart';
+export 'bottom_sheet.dart';
+export 'brand.dart';
+export 'button.dart';
+export 'chat_bubble.dart';
+export 'date_picker.dart';
+export 'chip.dart';
+export 'composer.dart';
+export 'confirmation.dart';
+export 'countdown.dart';
+export 'dashed_border.dart';
+export 'empty_state.dart';
+export 'error_state.dart';
+export 'event_card.dart';
+export 'google_button.dart';
+export 'ids.dart';
+export 'images.dart';
+export 'links.dart';
+export 'match_badge.dart';
+export 'night_card.dart';
+export 'not_found.dart';
+export 'notif_row.dart';
+export 'poster_card.dart';
+export 'rating_input.dart';
+export 'relation_button.dart';
+export 'review_card.dart';
+export 'scaffold.dart';
+export 'segmented.dart';
+export 'shelf.dart';
+export 'skeleton.dart';
+export 'spoiler_veil.dart';
+export 'swipe_card.dart';
+export 'tabs.dart';
+export 'text_field.dart';
+export 'ticket_card.dart';
+export 'toast.dart';
+export 'user_chip.dart';
