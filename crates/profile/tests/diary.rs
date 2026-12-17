@@ -850,6 +850,45 @@ async fn a_removed_review_stays_removed_after_restore(db: PgPool) {
     ));
 }
 
+/// SEC-PROF-12: a moderator who removes the review while its entry is in the Undo trash wins;
+/// the restored review stays removed and hidden from others (review on #362).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_review_removed_while_in_the_trash_stays_removed_after_restore(db: PgPool) {
+    let (service, _) = setup(&db).await;
+    let user = new_user(&db).await;
+    let id = service
+        .log_film(user, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service
+        .write_review(user, id, "Sand, everywhere.", false)
+        .await
+        .unwrap();
+    let review: Uuid = sqlx::query_scalar("SELECT id FROM profile.reviews WHERE entry_id = $1")
+        .bind(id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    service.delete_entry(user, id).await.unwrap();
+    service.review_source().remove(review).await.unwrap();
+    service.restore_entry(user, id).await.unwrap();
+
+    let removed: Option<bool> =
+        sqlx::query_scalar("SELECT removed_at IS NOT NULL FROM profile.reviews WHERE id = $1")
+            .bind(review)
+            .fetch_optional(&db)
+            .await
+            .unwrap();
+    assert_eq!(removed, Some(true));
+    let reviews = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert!(reviews.reviews.items.is_empty());
+    assert_eq!(
+        service.diary(user, None, None).await.unwrap()[0].review,
+        None
+    );
+}
+
 /// BG-PROF-14: the hourly purge forgets trash rows older than the window and keeps newer ones.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn purge_forgets_old_trash_only(db: PgPool) {
