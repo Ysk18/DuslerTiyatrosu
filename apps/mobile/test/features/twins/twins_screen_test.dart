@@ -457,4 +457,143 @@ void main() {
       findsOneWidget,
     );
   });
+
+  // UI-029: every person leads to their cinema (screen map: M-TWINS-01/02 go to M-PROFILE-01).
+
+  testWidgets('a person on Requests or Matches opens their cinema', (
+    tester,
+  ) async {
+    for (final (tab, name, lists_) in [
+      ('requests', 'ada', lists(requestLists: requests(received: ['ada']))),
+      ('requests', 'cem', lists(requestLists: requests(sent: ['cem']))),
+      ('matches', 'deniz', lists(matches: matchList(['deniz']))),
+    ]) {
+      final api = FakeMatchesApi(lists_);
+      await api.pumpRouted(tester, const TwinsScreen());
+      await openTab(tester, tab);
+
+      await tester.tap(byId('${ScreenIds.twins}.person.u-$name'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('cinema $name'), findsOneWidget, reason: '$tab $name');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets("the twin detail opens the twin's cinema", (tester) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['GET /api/matches/twins/u-deniz'] = (_) => {
+      'user': user('deniz'),
+      'match_percent': 87,
+      'relation': 'none',
+      'shared_favorites': <Object?>[],
+      'loved_unseen': <Object?>[],
+      'films_hidden': false,
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+
+    await tester.tap(find.text('deniz'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('${ScreenIds.twinDetail}.visit-cinema'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('cinema deniz'), findsOneWidget);
+  });
+
+  // UI-182: the screen follows match events while it is open (live frames, FR-12.9).
+
+  testWidgets('a request that arrives while the screen is open shows at once', (
+    tester,
+  ) async {
+    final live = await FakeLive.start();
+    final routes = lists(twins: twinList([twin('deniz')]));
+    var asked = false;
+    routes['GET /api/matches/requests'] = (_) =>
+        asked ? requests(received: ['deniz']) : requests();
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen(), live: live.connection);
+    expect(byId('C-RELATION-BUTTON.send'), findsOneWidget);
+
+    asked = true;
+    live.say('notification.created', noticeFrame('match_requested', 'deniz'));
+    await tester.pumpAndSettle();
+
+    expect(byId('C-RELATION-BUTTON.send'), findsNothing);
+    expect(byId('C-RELATION-BUTTON.accept'), findsOneWidget);
+    expect(find.bySemanticsLabel('Requests, 1 waiting'), findsOneWidget);
+    await live.close(tester);
+  });
+
+  testWidgets('a request withdrawn while the screen is open leaves it', (
+    tester,
+  ) async {
+    final live = await FakeLive.start();
+    final routes = lists(requestLists: requests(received: ['cem']));
+    var withdrawn = false;
+    routes['GET /api/matches/requests'] = (_) =>
+        withdrawn ? requests() : requests(received: ['cem']);
+    final api = FakeMatchesApi(routes);
+    await api.pump(tester, const TwinsScreen(), live: live.connection);
+    await openTab(tester, 'requests');
+    expect(byId('C-RELATION-BUTTON.accept'), findsOneWidget);
+
+    withdrawn = true;
+    live.say('notification.deleted', {
+      'ids': ['n-match_requested-cem'],
+      'unread': 0,
+    });
+    await tester.pumpAndSettle();
+
+    expect(byId('C-RELATION-BUTTON.accept'), findsNothing);
+    expect(byId('${ScreenIds.twins}.no-requests'), findsOneWidget);
+    await live.close(tester);
+  });
+
+  testWidgets('frames about other things do not reload the lists', (
+    tester,
+  ) async {
+    final live = await FakeLive.start();
+    final api = FakeMatchesApi(lists(twins: twinList([twin('deniz')])));
+    await api.pump(tester, const TwinsScreen(), live: live.connection);
+    final before = api.calls.length;
+
+    live.say('notification.created', noticeFrame('direct_message', 'deniz'));
+    live.say('chat.message', {});
+    await tester.pumpAndSettle();
+
+    expect(api.calls.length, before);
+    await live.close(tester);
+  });
+
+  for (final action in ['accept', 'decline']) {
+    testWidgets('$action on a request that was withdrawn says so', (
+      tester,
+    ) async {
+      final routes = lists(requestLists: requests(received: ['cem']));
+      var reads = 0;
+      routes['GET /api/matches/requests'] = (_) =>
+          reads++ == 0 ? requests(received: ['cem']) : requests();
+      final path = action == 'accept' ? 'approve' : 'decline';
+      routes['POST /api/matches/requests/u-cem/$path'] = (_) =>
+          apiError(404, 'not_found', 'Not found.');
+      final api = FakeMatchesApi(routes);
+      await api.pump(tester, const TwinsScreen());
+      await openTab(tester, 'requests');
+
+      await tester.tap(byId('C-RELATION-BUTTON.$action'));
+      await tester.pumpAndSettle();
+      if (action == 'decline') {
+        await tester.tap(
+          byId('${ScreenIds.twins}.decline-confirmation.confirm'),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      expect(find.text('This request is no longer available.'), findsOneWidget);
+      expect(find.text("This person isn't available."), findsNothing);
+      expect(reads, 2, reason: 'the lists are read again');
+      expect(byId('C-RELATION-BUTTON.accept'), findsNothing);
+    });
+  }
 }

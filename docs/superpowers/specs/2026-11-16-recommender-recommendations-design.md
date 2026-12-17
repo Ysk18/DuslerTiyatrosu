@@ -111,8 +111,11 @@ Rules, the same in both calls so a tie is broken the way suggestions are ranked:
 3. `GroupScore { passes_floor, mean }`: `passes_floor` is false when some counted participant's
    prediction is below `MISERY_FLOOR`; ordered by `passes_floor` first, then `mean`. A film that
    would bore one person comes after every film that suits all, but the list never runs empty.
-4. Suggestions: films with at least `MIN_FILM_RATERS` raters, not watched by **any** participant
-   (counted or not), not in `exclude`, best `GroupScore` first, ties by film id.
+4. Suggestions: films with at least `MIN_FILM_RATERS` raters, not watched by any participant
+   (counted or not) **whose diary every other participant may see** (`Scope::Diary`; amended
+   2026-12-16 for SR-15, #268, choice 76), not in `exclude`, best `GroupScore` first, ties by
+   film id. A private diary's films are not left out, so the list never tells the others what
+   someone watched; the popular fallback follows the same rule.
 5. Scores: a film the model does not know (added by a participant, never rated in Solaris) has
    no score and is left out of the answer; `screenings` treats it as unscored, so equal
    scores and missing scores both fall back to "added first" (FR-13.7).
