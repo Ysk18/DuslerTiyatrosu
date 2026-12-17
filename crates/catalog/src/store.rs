@@ -969,6 +969,33 @@ pub async fn film_providers(
     rows.into_iter().map(offer).collect()
 }
 
+/// A film's id and title, then the columns of [`OfferRow`].
+type FilmOfferRow = (i64, String, String, String, Option<String>, i32, i32);
+
+/// `(film, title, offer)` of every way each film in `ids` is offered in `country`, in one query.
+pub async fn films_providers(
+    db: &PgPool,
+    ids: &[i64],
+    country: &str,
+) -> sqlx::Result<Vec<(i64, String, ProviderOffer)>> {
+    let rows: Vec<FilmOfferRow> = sqlx::query_as(
+        "SELECT f.id, f.title, pr.name, fp.kind, pr.logo_path, pr.display_priority, pr.id
+         FROM catalog.film_providers fp
+         JOIN catalog.films f ON f.id = fp.film_id
+         JOIN catalog.providers pr ON pr.id = fp.provider_id
+         WHERE fp.film_id = ANY($1) AND fp.country = $2",
+    )
+    .bind(ids)
+    .bind(country)
+    .fetch_all(db)
+    .await?;
+    rows.into_iter()
+        .map(|(film, title, name, kind, logo_path, priority, id)| {
+            Ok((film, title, offer((name, kind, logo_path, priority, id))?))
+        })
+        .collect()
+}
+
 fn offer(
     (name, kind, logo_path, display_priority, provider_id): OfferRow,
 ) -> sqlx::Result<ProviderOffer> {

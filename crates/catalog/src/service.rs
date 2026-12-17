@@ -11,8 +11,8 @@ use crate::{
     TmdbClient,
     domain::{
         self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
-        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ReleaseDate,
-        UpcomingFilm, UpcomingFilms,
+        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ProviderOffer,
+        ReleaseDate, UpcomingFilm, UpcomingFilms,
     },
     jobs, store,
 };
@@ -235,17 +235,30 @@ impl CatalogService {
 
     /// "Where to watch" of many films in one country, as the film page shows it (BG-CAT-13;
     /// BG-CAT-08: one entry per platform, `Platform::ALL` order, with kinds and logo). `country`:
-    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films without stored providers
-    /// in that country (or without stored details) are left out. Never fetches from TMDB. At most
-    /// 1000 films (`Validation` above; a Movie Night page names at most 220).
+    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films with nothing to show in
+    /// that country (no stored details, no providers, or none of our platforms) are left out.
+    /// Never fetches from TMDB. At most 1000 films (`Validation` above; a Movie Night page names
+    /// at most 220).
     pub async fn platform_links(
         &self,
         films: &[FilmId],
         country: Option<&str>,
     ) -> Result<HashMap<FilmId, Vec<PlatformLink>>, AppError> {
-        // Contract placeholder (BG-CAT-13): the query comes with the logic.
-        let _ = (films, country);
-        Ok(HashMap::new())
+        let country = domain::country(country)?;
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut films: HashMap<i64, (String, Vec<ProviderOffer>)> = HashMap::new();
+        for (id, title, offer) in store::films_providers(&self.db, &ids, &country).await? {
+            let (_, offers) = films.entry(id).or_insert_with(|| (title, Vec::new()));
+            offers.push(offer);
+        }
+        Ok(films
+            .into_iter()
+            .map(|(id, (title, offers))| (FilmId(id), domain::platform_links(&offers, &title)))
+            .filter(|(_, links)| !links.is_empty())
+            .collect())
     }
 
     /// One page of films matching a search and filters (FR-05.5, FR-05.6). `query` is the
