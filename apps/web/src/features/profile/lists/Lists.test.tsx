@@ -222,6 +222,36 @@ describe('W-LISTS-04 list editor', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/lists/new-list'));
   });
 
+  test('when the films fail to save, trying again keeps the created list', async () => {
+    const api = fakeApi({
+      ...cinemaRoutes('ada'),
+      ...search('Inception', INCEPTION),
+      'POST /api/lists': [json({ id: 'new-list' }, 201), json({ id: 'second-list' }, 201)],
+      'PUT /api/lists/new-list/films': [failure(500, 'internal'), empty(204)],
+      'PUT /api/lists/new-list': empty(204),
+      'GET /api/lists/new-list?page=1': json(
+        list({ id: 'new-list', title: 'Rainy days', films: [INCEPTION] }),
+      ),
+    });
+    const router = renderApp('/lists/new', { as: ada() });
+    const editor = await screen.findByTestId('W-LISTS-04');
+    await userEvent.type(within(editor).getByTestId('W-LISTS-04.title'), 'Rainy days');
+    await userEvent.type(within(editor).getByTestId('W-LISTS-04.add.search'), 'Inception');
+    await userEvent.click(
+      await within(editor).findByTestId(`W-LISTS-04.add.result-${INCEPTION.id}`),
+    );
+    await userEvent.click(within(editor).getByTestId('W-LISTS-04.add.done'));
+    await userEvent.click(within(editor).getByTestId('W-LISTS-04.save'));
+    expect(await within(editor).findByRole('alert')).toHaveTextContent('Couldn’t save');
+    await userEvent.click(within(editor).getByTestId('W-LISTS-04.save'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/lists/new-list'));
+    expect(api.count('POST /api/lists')).toBe(1);
+    expect(api.bodies('PUT /api/lists/new-list/films')).toEqual([
+      { films: [INCEPTION.id] },
+      { films: [INCEPTION.id] },
+    ]);
+  });
+
   test('moving and removing films is saved once, with the new order', async () => {
     const api = fakeApi({
       ...cinemaRoutes('ada'),
