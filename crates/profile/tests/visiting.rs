@@ -336,3 +336,64 @@ async fn writes_are_limited_per_user(db: PgPool) {
     ));
     service.check_write_limit(other).unwrap();
 }
+
+/// Sets a display name by SQL (the `set_about` use case is not under test here).
+async fn display_name(db: &PgPool, user: UserId, name: &str) {
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, $2)")
+        .bind(user)
+        .bind(name)
+        .execute(db)
+        .await
+        .unwrap();
+}
+
+/// Hiding test (BG-PROF-19, SEC-PROF-13): a private profile's display name is absent for a
+/// stranger, an anonymous viewer and staff browsing (no staff bypass, FR-02.4), and present
+/// for the owner; users without a name are absent for everyone.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn display_names_leave_out_hidden_profiles(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    let cem = new_user(&db).await;
+    display_name(&db, ada, "Ada").await;
+    display_name(&db, bob, "Bob").await;
+    identity::testing::set_privacy(
+        &db,
+        ada,
+        identity::Scope::Profile,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let admin = actor(new_user(&db).await, Role::Admin);
+
+    for viewer in [None, Some(&stranger), Some(&moderator), Some(&admin)] {
+        let names = service
+            .display_names(viewer, &[ada, bob, cem, bob])
+            .await
+            .unwrap();
+        assert_eq!(
+            names,
+            std::collections::HashMap::from([(bob, "Bob".to_owned())])
+        );
+    }
+    let owner = actor(ada, Role::User);
+    let names = service.display_names(Some(&owner), &[ada]).await.unwrap();
+    assert_eq!(names.get(&ada).map(String::as_str), Some("Ada"));
+    assert!(service.display_names(None, &[]).await.unwrap().is_empty());
+}
+
+/// The same bound as `photo_versions`: more than 200 distinct users is a caller bug.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn display_names_refuse_more_than_200_users(db: PgPool) {
+    let service = setup(&db).await;
+    let users: Vec<UserId> = (0..201).map(|_| UserId(Uuid::now_v7())).collect();
+
+    assert!(matches!(
+        service.display_names(None, &users).await,
+        Err(AppError::Internal(_))
+    ));
+    assert!(service.display_names(None, &users[..200]).await.is_ok());
+}

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use kernel::{AppError, FilmId};
+use kernel::{AppError, FilmId, UserId};
 
 pub mod photo;
 pub mod stats;
@@ -269,6 +269,26 @@ pub const UNDO_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 *
 /// Most users one per-viewer lookup for other areas reads (BG-PROF-19).
 pub const MAX_LOOKUP_USERS: usize = 200;
 
+/// Most users one staff profile-card lookup reads (BG-STAFF-02; identity's `ProfileCards` doc).
+pub const MAX_CARD_USERS: usize = 100;
+
+/// `users` without repeats, in their first order; more than `bound` distinct users is a caller
+/// bug (another area asks for a room, a page or a queue), never a client input, so `Internal`.
+pub fn distinct_users(users: &[UserId], bound: usize) -> Result<Vec<UserId>, AppError> {
+    let mut seen = HashSet::with_capacity(users.len());
+    let distinct: Vec<UserId> = users
+        .iter()
+        .copied()
+        .filter(|user| seen.insert(*user))
+        .collect();
+    if distinct.len() > bound {
+        return Err(AppError::internal(format!(
+            "profile: at most {bound} users per lookup"
+        )));
+    }
+    Ok(distinct)
+}
+
 /// Lists one user can have (abuse limit of FR-07.7).
 pub const MAX_LISTS: i64 = 100;
 
@@ -373,6 +393,21 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn distinct_users_drop_repeats_and_keep_the_bound() {
+        let ids: Vec<UserId> = (0..3).map(|_| UserId(uuid::Uuid::now_v7())).collect();
+        let asked = [ids[1], ids[0], ids[1], ids[2], ids[0]];
+        assert_eq!(
+            distinct_users(&asked, 3).unwrap(),
+            vec![ids[1], ids[0], ids[2]]
+        );
+        assert!(matches!(
+            distinct_users(&asked, 2),
+            Err(AppError::Internal(_))
+        ));
+        assert!(distinct_users(&[], 0).unwrap().is_empty());
+    }
 
     #[test]
     fn a_review_shows_its_viewing_only_with_the_authors_diary() {

@@ -111,6 +111,24 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `ProfileService::add_to_watchlist`, `remove_from_watchlist` (both harmless when repeated), `watchlist(user)` newest first (FR-07.5, FR-08.6), `is_on_watchlist`
 - `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
+- Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
+  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
+  through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
+  service: no reference cycle). All three go through one helper, `cards::visible_cards`
+  (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name
+  or photo is never visible through one door and hidden through another; staff get no bypass
+  (decision 7). Repeats are dropped; more than `domain::MAX_LOOKUP_USERS` (200; cards
+  `MAX_CARD_USERS`, 100) distinct users is `Internal` (a caller bug). Users who are hidden or
+  have nothing are absent.
+- `review_film(review)`, `list_title(list)` (BG-PROF-19): the film of a review and the title of a
+  list, removed or not, for notification's subject snapshots (`NoticeSubjectsAdapter`). No
+  access check: a server-side lookup for the notice to the content's own author; no HTTP
+  answer is built from them.
+- `ReviewSource::context(review)` → `ReviewFacts` (BG-STAFF-05): entry, film title and year
+  (catalog `summaries`), the log's half stars and watch date and the spoiler mark, removed
+  reviews included; `None` for an unknown review. Moderation's queue panel reads it through
+  `ProfileReviewSource::context`; staff tools only (no viewer).
 
 Planned:
 
