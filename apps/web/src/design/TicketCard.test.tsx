@@ -1,0 +1,43 @@
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { describe, expect, test } from 'vitest';
+import { TicketCard } from './index.ts';
+
+describe('C-TICKET-CARD', () => {
+  test('a Film Event ticket is a link read as film, day, time and venue', () => {
+    render(
+      <MemoryRouter>
+        <TicketCard
+          film="Past Lives"
+          day="Fri 14 Nov"
+          time="20:30"
+          venue="Kadıköy"
+          to="/film-events/e-1"
+        />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole('link', { name: 'Past Lives, Fri 14 Nov, 20:30, Kadıköy' }),
+    ).toHaveAttribute('href', '/film-events/e-1');
+  });
+
+  test('the static ticket is no link: an eyebrow, a title, a line and the stub', () => {
+    render(
+      <TicketCard
+        variant="static"
+        eyebrow="Admit one · Verify e-mail"
+        title="ada@solaris.test"
+        detail="The link works for 24 hours."
+        stub={{ value: 24, label: 'hours' }}
+        testId="W-AUTH-04.ticket"
+      />,
+    );
+
+    const ticket = screen.getByTestId('W-AUTH-04.ticket');
+    expect(screen.queryByRole('link')).not.toBeInTheDocument();
+    expect(ticket).toHaveTextContent('Admit one · Verify e-mail');
+    expect(ticket).toHaveTextContent('ada@solaris.test');
+    expect(ticket).toHaveTextContent('The link works for 24 hours.');
+    expect(ticket).toHaveTextContent('24hours');
+  });
+});

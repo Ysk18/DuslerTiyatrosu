@@ -1,23 +1,98 @@
-import { render, screen } from '@testing-library/react';
-import { expect, test } from 'vitest';
-import Button from './Button.tsx';
+import { act, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { Button, ButtonLink } from './index.ts';
 
-test('a button does not submit a form unless it says so', () => {
-  render(<Button>Save</Button>);
-  expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('type', 'button');
-});
+afterEach(() => vi.useRealTimers());
 
-test('a loading button says what it is doing and cannot be pressed again', () => {
-  render(<Button loading="Saving">Save</Button>);
-  const button = screen.getByRole('button', { name: 'Saving' });
-  expect(button).toBeDisabled();
-  expect(button).toHaveAttribute('aria-busy', 'true');
-});
+describe('C-BUTTON', () => {
+  test('a primary button with an icon calls onClick', async () => {
+    const onClick = vi.fn();
+    render(
+      <Button variant="primary" icon="add" onClick={onClick}>
+        Log film
+      </Button>,
+    );
 
-test('the icon is not read aloud', () => {
-  render(<Button icon="add">Log film</Button>);
-  expect(screen.getByRole('button', { name: 'Log film' }).querySelector('svg')).toHaveAttribute(
-    'aria-hidden',
-    'true',
-  );
+    const button = screen.getByRole('button', { name: 'Log film' });
+    expect(button).toHaveAttribute('data-variant', 'primary');
+    await userEvent.click(button);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  test('loading shows the spinner and the verb, keeps the name and does not click', async () => {
+    const onClick = vi.fn();
+    render(
+      <Button loading loadingLabel="Saving" onClick={onClick}>
+        Save
+      </Button>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Saving' });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  test('disabled with a reason stays focusable, says why and does not click', async () => {
+    const onClick = vi.fn();
+    render(
+      <Button disabledReason="Choose a reason to send." onClick={onClick}>
+        Send report
+      </Button>,
+    );
+
+    const button = screen.getByRole('button', { name: 'Send report' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).not.toBeDisabled();
+    expect(button).toHaveAccessibleDescription('Choose a reason to send.');
+    expect(screen.getByText('Choose a reason to send.')).toBeVisible();
+    // RR-046: the button keeps its own width; the reason does not stretch it.
+    expect(button.parentElement).toHaveClass('items-start');
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  test('rate limited: "Try again in 0:42" counts down, then the button is back', () => {
+    vi.useFakeTimers();
+    const onClick = vi.fn();
+    render(
+      <Button rateLimitedUntil={Date.now() + 42_000} onClick={onClick}>
+        Log in
+      </Button>,
+    );
+
+    const button = screen.getByRole('button');
+    expect(button).toHaveTextContent('Try again in 0:42');
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    act(() => vi.advanceTimersByTime(2000));
+    expect(button).toHaveTextContent('Try again in 0:40');
+    act(() => vi.advanceTimersByTime(40_000));
+    expect(button).toHaveTextContent('Log in');
+    expect(button).not.toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('an icon-only button needs its label and shows it as a tooltip', () => {
+    render(<Button variant="ghost" icon="close" label="Close" />);
+
+    const button = screen.getByRole('button', { name: 'Close' });
+    expect(button).toHaveAttribute('title', 'Close');
+  });
+
+  test('ButtonLink is a link with the button look', () => {
+    render(
+      <MemoryRouter>
+        <ButtonLink to="/register" variant="primary">
+          Create account
+        </ButtonLink>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByRole('link', { name: 'Create account' })).toHaveAttribute(
+      'href',
+      '/register',
+    );
+  });
 });
