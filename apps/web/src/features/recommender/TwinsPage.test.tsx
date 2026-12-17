@@ -151,6 +151,34 @@ test("the twin detail links to the twin's cinema (UI-029)", async () => {
   );
 });
 
+test('every poster on the twins page opens its film page (UI-030)', async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(list),
+    'GET /api/matches/twins/u-deniz': json({
+      user: deniz,
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [moonlight],
+      loved_unseen: [stalker],
+      films_hidden: false,
+    } satisfies Schemas['TwinDetail']),
+  });
+
+  renderAt('/twins/u-deniz');
+
+  const cards = await screen.findByRole('list', { name: 'Your film twins' });
+  expect(within(cards).getByRole('link', { name: 'Moonlight (2016)' })).toHaveAttribute(
+    'href',
+    '/film/376867',
+  );
+  const panel = await screen.findByRole('complementary', { name: 'Twin detail' });
+  const unseen = await within(panel).findByRole('list', { name: "They loved, you haven't seen" });
+  expect(within(unseen).getByRole('link', { name: 'Stalker (1979)' })).toHaveAttribute(
+    'href',
+    '/film/1398',
+  );
+});
+
 /** A window narrower than 1280 px, where the detail opens as a sheet (UI-034). */
 function narrowWindow() {
   vi.stubGlobal(
