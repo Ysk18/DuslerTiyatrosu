@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kernel::{AppError, FilmId};
+use kernel::{AppError, FilmId, UserId};
 
 pub mod photo;
 pub mod stats;
@@ -297,6 +297,26 @@ pub const UNDO_WINDOW: std::time::Duration = std::time::Duration::from_secs(10 *
 /// Most users one per-viewer lookup for other areas reads (BG-PROF-19).
 pub const MAX_LOOKUP_USERS: usize = 200;
 
+/// Most users one staff profile-card lookup reads (BG-STAFF-02; identity's `ProfileCards` doc).
+pub const MAX_CARD_USERS: usize = 100;
+
+/// `users` without repeats, in their first order; more than `bound` distinct users is a caller
+/// bug (another area asks for a room, a page or a queue), never a client input, so `Internal`.
+pub fn distinct_users(users: &[UserId], bound: usize) -> Result<Vec<UserId>, AppError> {
+    let mut seen = HashSet::with_capacity(users.len());
+    let distinct: Vec<UserId> = users
+        .iter()
+        .copied()
+        .filter(|user| seen.insert(*user))
+        .collect();
+    if distinct.len() > bound {
+        return Err(AppError::internal(format!(
+            "profile: at most {bound} users per lookup"
+        )));
+    }
+    Ok(distinct)
+}
+
 /// Lists one user can have (abuse limit of FR-07.7).
 pub const MAX_LISTS: i64 = 100;
 
@@ -331,27 +351,27 @@ pub const MAX_DISPLAY_NAME_CHARS: usize = 50;
 pub const MAX_BIO_CHARS: usize = 300;
 
 /// A display name and bio, trimmed (FR-07.3, UC-07.1 E4): a display name of 1–50 characters
-/// on one line, and a bio of at most 300 characters (empty means none). Control characters are
+/// on one line, and a bio of at most 300 characters; a missing or blank text is none
+/// (BG-PROF-06). Control characters are
 /// refused (the name also refuses line breaks), so a text cannot break the layout of a lobby,
 /// a chat or a notification.
 pub fn about_texts<'a>(
-    display_name: &'a str,
+    display_name: Option<&'a str>,
     bio: Option<&'a str>,
-) -> Result<(&'a str, Option<&'a str>), AppError> {
-    let display_name = display_name.trim();
-    let chars = display_name.chars().count();
-    if chars == 0 {
-        return Err(AppError::Validation("Write a display name.".to_owned()));
-    }
-    if chars > MAX_DISPLAY_NAME_CHARS {
-        return Err(AppError::Validation(format!(
-            "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
-        )));
-    }
-    if display_name.chars().any(char::is_control) {
-        return Err(AppError::Validation(
-            "A display name is one line without special characters.".to_owned(),
-        ));
+) -> Result<(Option<&'a str>, Option<&'a str>), AppError> {
+    // Blank means none (BG-PROF-06): the apps then show the username.
+    let display_name = display_name.map(str::trim).filter(|name| !name.is_empty());
+    if let Some(display_name) = display_name {
+        if display_name.chars().count() > MAX_DISPLAY_NAME_CHARS {
+            return Err(AppError::Validation(format!(
+                "A display name can be at most {MAX_DISPLAY_NAME_CHARS} characters."
+            )));
+        }
+        if display_name.chars().any(char::is_control) {
+            return Err(AppError::Validation(
+                "A display name is one line without special characters.".to_owned(),
+            ));
+        }
     }
     let bio = bio.map(str::trim).filter(|text| !text.is_empty());
     if let Some(bio) = bio {
@@ -398,6 +418,42 @@ pub fn check_reorder(current: &[FilmId], new_order: &[FilmId]) -> Result<(), App
     }
 }
 
+/// A list's whole new film order (BG-PROF-11): at most [`MAX_LIST_FILMS`] films, none twice.
+pub fn check_list_films(films: &[FilmId]) -> Result<(), AppError> {
+    let mut seen = HashSet::new();
+    let fits = i64::try_from(films.len()).is_ok_and(|count| count <= MAX_LIST_FILMS);
+    if fits && films.iter().all(|film| seen.insert(film)) {
+        Ok(())
+    } else {
+        Err(AppError::Validation(format!(
+            "A list holds each film once, at most {MAX_LIST_FILMS}."
+        )))
+    }
+}
+
+/// `current` with `film` moved to `position` (1 = first), the others keeping their order
+/// (BG-PROF-12).
+///
+/// - `NotFound`: `film` is not in `current`.
+/// - `Validation`: `position` is 0 or beyond the end.
+pub fn move_film(current: &[FilmId], film: FilmId, position: u32) -> Result<Vec<FilmId>, AppError> {
+    let from = current
+        .iter()
+        .position(|listed| *listed == film)
+        .ok_or(AppError::NotFound)?;
+    let to = usize::try_from(position).unwrap_or(usize::MAX);
+    if to == 0 || to > current.len() {
+        return Err(AppError::Validation(format!(
+            "Choose a position from 1 to {}.",
+            current.len()
+        )));
+    }
+    let mut order = current.to_vec();
+    let moved = order.remove(from);
+    order.insert(to - 1, moved);
+    Ok(order)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -426,6 +482,61 @@ mod tests {
         // Equal dates keep the most recently added (1) first; undated last.
         assert_eq!(ids(WatchlistSort::Release, false), [5, 2, 1, 4, 3]);
         assert_eq!(ids(WatchlistSort::Release, true), [1, 4]);
+    }
+
+    #[test]
+    fn move_film_to_first_last_and_middle() {
+        let films = [FilmId(1), FilmId(2), FilmId(3), FilmId(4)];
+        let ids = |order: Vec<FilmId>| order.iter().map(|film| film.0).collect::<Vec<_>>();
+        assert_eq!(ids(move_film(&films, FilmId(3), 1).unwrap()), [3, 1, 2, 4]);
+        assert_eq!(ids(move_film(&films, FilmId(1), 4).unwrap()), [2, 3, 4, 1]);
+        assert_eq!(ids(move_film(&films, FilmId(4), 2).unwrap()), [1, 4, 2, 3]);
+        assert_eq!(ids(move_film(&films, FilmId(2), 2).unwrap()), [1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn move_film_out_of_range() {
+        let films = [FilmId(1), FilmId(2), FilmId(3)];
+        for position in [0, 4] {
+            assert!(matches!(
+                move_film(&films, FilmId(1), position),
+                Err(AppError::Validation(message)) if message == "Choose a position from 1 to 3."
+            ));
+        }
+        assert!(matches!(
+            move_film(&films, FilmId(9), 1),
+            Err(AppError::NotFound)
+        ));
+    }
+
+    #[test]
+    fn check_list_films_refuses_duplicates_and_501() {
+        let films: Vec<FilmId> = (1..=500).map(FilmId).collect();
+        assert!(check_list_films(&films).is_ok());
+        assert!(check_list_films(&[]).is_ok());
+        let too_many: Vec<FilmId> = (1..=501).map(FilmId).collect();
+        for films in [too_many, vec![FilmId(1), FilmId(2), FilmId(1)]] {
+            assert!(matches!(
+                check_list_films(&films),
+                Err(AppError::Validation(message))
+                    if message == "A list holds each film once, at most 500."
+            ));
+        }
+    }
+
+    #[test]
+    fn distinct_users_drop_repeats_and_keep_the_bound() {
+        let ids: Vec<UserId> = (0..3).map(|_| UserId(uuid::Uuid::now_v7())).collect();
+        let asked = [ids[1], ids[0], ids[1], ids[2], ids[0]];
+        assert_eq!(
+            distinct_users(&asked, 3).unwrap(),
+            vec![ids[1], ids[0], ids[2]]
+        );
+        assert!(matches!(
+            distinct_users(&asked, 2),
+            Err(AppError::Internal(_))
+        ));
+        assert!(distinct_users(&[], 0).unwrap().is_empty());
     }
 
     #[test]
@@ -492,24 +603,22 @@ mod tests {
     #[test]
     fn a_display_name_has_1_to_50_characters_and_a_bio_at_most_300() {
         assert_eq!(
-            about_texts("  Ada Lovelace  ", Some("  ")).unwrap(),
-            ("Ada Lovelace", None)
+            about_texts(Some("  Ada Lovelace  "), Some("  ")).unwrap(),
+            (Some("Ada Lovelace"), None)
         );
         assert_eq!(
-            about_texts("Ada", Some(" Films at night.\nTea after. ")).unwrap(),
-            ("Ada", Some("Films at night.\nTea after."))
+            about_texts(Some("Ada"), Some(" Films at night.\nTea after. ")).unwrap(),
+            (Some("Ada"), Some("Films at night.\nTea after."))
         );
-        assert_eq!(about_texts("Ada", None).unwrap(), ("Ada", None));
+        assert_eq!(about_texts(Some("Ada"), None).unwrap(), (Some("Ada"), None));
         // Characters, not bytes: two-byte Turkish letters at the limits are fine.
         let name = "ç".repeat(MAX_DISPLAY_NAME_CHARS);
         let bio = "ş".repeat(MAX_BIO_CHARS);
         assert_eq!(
-            about_texts(&name, Some(&bio)).unwrap(),
-            (name.as_str(), Some(bio.as_str()))
+            about_texts(Some(&name), Some(&bio)).unwrap(),
+            (Some(name.as_str()), Some(bio.as_str()))
         );
         for (name, bio) in [
-            ("".to_owned(), None),
-            ("   ".to_owned(), Some("A bio".to_owned())),
             ("a".repeat(MAX_DISPLAY_NAME_CHARS + 1), None),
             ("Ada".to_owned(), Some("b".repeat(MAX_BIO_CHARS + 1))),
             ("Ada\nLovelace".to_owned(), None),
@@ -518,12 +627,27 @@ mod tests {
         ] {
             assert!(
                 matches!(
-                    about_texts(&name, bio.as_deref()),
+                    about_texts(Some(&name), bio.as_deref()),
                     Err(AppError::Validation(_))
                 ),
                 "{name:?} {bio:?}"
             );
         }
+    }
+
+    /// BG-PROF-06: a missing or blank display name is no display name, not a refusal.
+    #[test]
+    fn a_blank_display_name_is_none() {
+        assert_eq!(
+            about_texts(Some("   "), Some("A bio")).unwrap(),
+            (None, Some("A bio"))
+        );
+        assert_eq!(
+            about_texts(None, Some(" A bio ")).unwrap(),
+            (None, Some("A bio"))
+        );
+        assert_eq!(about_texts(Some(""), None).unwrap(), (None, None));
+        assert_eq!(about_texts(None, Some("  ")).unwrap(), (None, None));
     }
 
     #[test]
