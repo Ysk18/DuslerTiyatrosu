@@ -527,12 +527,14 @@ flowchart LR
     V["UT-03 Verified user"]
     Mod["UT-04 Moderator"]
     Adm["UT-05 Admin"]
+    Op["UT-09 Operator"]
 
     subgraph System["Solaris / system boundary"]
         UC01(["UC-01.1: Register and verify an account"])
         UC02(["UC-02.1: Set privacy levels"])
         UC03(["UC-03.1: Apply for a verified account"])
         UC04(["UC-04.1: Change a user's role"])
+        UC045(["UC-04.5: Appoint the first Admin"])
         UC05(["UC-05.1: Browse and search films"])
         UC06(["UC-06.1: Follow upcoming releases"])
         UC07(["UC-07.1: Build my cinema profile"])
@@ -576,6 +578,7 @@ flowchart LR
     Mod --> UC152
     Adm --> UC04
     Adm --> UC152
+    Op --> UC045
     UC01 --- G
     UC01 --- Mail
     UC05 --- TMDB
@@ -692,12 +695,14 @@ flowchart LR
 ```mermaid
 flowchart LR
     Admin["UT-05 Admin"]
+    Op["UT-09 Operator"]
 
     subgraph System["Admin Panel (web only) / system boundary"]
         UC041(["UC-04.1: Change a user's role"])
         UC042(["UC-04.2: Suspend or unsuspend a user"])
         UC043(["UC-04.3: Review verification requests"])
         UC044(["UC-04.4: View platform statistics"])
+        UC045(["UC-04.5: Appoint the first Admin<br/>(server command)"])
         Find(["Find a user"])
         Audit(["Record in the user's history"])
     end
@@ -706,6 +711,8 @@ flowchart LR
     Admin --> UC042
     Admin --> UC043
     Admin --> UC044
+    Op --> UC045
+    UC045 -.->|«include»| Audit
 
     UC041 -.->|«include»| Find
     UC042 -.->|«include»| Find
@@ -713,8 +720,8 @@ flowchart LR
     UC042 -.->|«include»| Audit
 ```
 
-**Functionality covered:** T-04 / FR-04.1–FR-04.9 / UC-04.1–UC-04.4  
-**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user.
+**Functionality covered:** T-04 / FR-04.1–FR-04.9 / UC-04.1–UC-04.5  
+**Diagram notes:** Admin-only web use cases; role changes and suspensions start from finding a user. The operator appoints the first Admin by a server command (FR-04.9).
 
 #### 3.3.6 T-05 Film Database & Where to Watch
 
@@ -1093,7 +1100,7 @@ Each feature has one detailed use case (3.4.2–3.4.16); the further use cases, 
 | T-01 | FR-01.1–FR-01.20 | UC-01.1–UC-01.6 | SC-01.1–SC-01.3 |
 | T-02 | FR-02.1–FR-02.12 | UC-02.1–UC-02.4 | SC-02.1–SC-02.2 |
 | T-03 | FR-03.1–FR-03.6 | UC-03.1–UC-03.2 | SC-03.1 |
-| T-04 | FR-04.1–FR-04.9 | UC-04.1–UC-04.4 | SC-04.1–SC-04.2 |
+| T-04 | FR-04.1–FR-04.9 | UC-04.1–UC-04.5 | SC-04.1–SC-04.2 |
 | T-05 | FR-05.1–FR-05.15 | UC-05.1 | SC-05.1 |
 | T-06 | FR-06.1–FR-06.9 | UC-06.1 | SC-06.1 |
 | T-07 | FR-07.1–FR-07.9 | UC-07.1–UC-07.2 | SC-07.1 |
@@ -1109,7 +1116,7 @@ Each feature has one detailed use case (3.4.2–3.4.16); the further use cases, 
 | T-17 | — | — | — |
 | T-18 | — | — | — |
 
-Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user-facing behaviour; FR-04.9, FR-05.12 and FR-05.15 have no user goal.
+Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user-facing behaviour; FR-05.12 and FR-05.15 have no user goal.
 
 #### 3.4.2 UC-01.1 — Register and verify an account
 
