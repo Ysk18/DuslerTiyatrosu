@@ -1,12 +1,11 @@
 import type { Schemas } from '@solaris/api-types';
-import { useCallback, useEffect, useState } from 'react';
-import { api } from '../../api/client.ts';
-import { ApiError } from '../../api/errors.ts';
+import { paths as appPaths } from '../../app/paths.ts';
 
 export type QueueItem = Schemas['QueueItem'];
 export type ContentKind = Schemas['ContentKind'];
 export type ReportReason = Schemas['ReportReason'];
 export type FilterReason = Schemas['Reason'];
+export type QueueSource = Schemas['QueueSource'];
 export type Decision = Schemas['Decision'];
 export type WordList = Schemas['WordList'];
 export type WordAction = Schemas['WordAction'];
@@ -68,6 +67,73 @@ const FILTER_LABELS: Record<FilterReason, string> = {
 };
 
 export const filterLabel = (reason: FilterReason) => FILTER_LABELS[reason];
+
+export const FILTER_REASONS = Object.keys(FILTER_LABELS) as FilterReason[];
+
+const isReportReason = (reason: string): reason is ReportReason => reason in REPORT_LABELS;
+const isFilterReason = (reason: string): reason is FilterReason => reason in FILTER_LABELS;
+
+/** The Source menu (W-MOD-01). */
+export const SOURCES: [QueueSource, string][] = [
+  ['reports', 'Reports'],
+  ['filter', 'Content filter'],
+  ['spoiler_marks', 'Spoiler marks'],
+];
+
+/** The queue's filters as the address holds them (`?kind=…&source=…&reason=…`). */
+export interface QueueFilters {
+  kind: ContentKind | null;
+  source: QueueSource | null;
+  /** A report reason or a filter reason (the two sets share no name). */
+  reason: ReportReason | FilterReason | null;
+}
+
+/** Reads the filters from the address, dropping values the API would refuse (`422`). */
+export function readFilters(params: URLSearchParams): QueueFilters {
+  const kind = params.get('kind') ?? '';
+  const source = params.get('source') ?? '';
+  const reason = params.get('reason') ?? '';
+  return {
+    kind: kind in KIND_LABELS ? (kind as ContentKind) : null,
+    source: SOURCES.some(([s]) => s === source) ? (source as QueueSource) : null,
+    reason: isReportReason(reason) || isFilterReason(reason) ? reason : null,
+  };
+}
+
+/** The address of the filters: only those set. */
+export function filterParams(filters: QueueFilters): Record<string, string> {
+  const params: Record<string, string> = {};
+  if (filters.kind) params.kind = filters.kind;
+  if (filters.source) params.source = filters.source;
+  if (filters.reason) params.reason = filters.reason;
+  return params;
+}
+
+/**
+ * Whether `item` matches the filters. The server filters (BG-STAFF-03); the page checks again,
+ * so a server that ignores a filter (the contract placeholder) still shows the right items.
+ */
+export function matches(item: QueueItem, filters: QueueFilters): boolean {
+  const { source, reason } = filters;
+  if (source === 'reports' && item.report_count === 0) return false;
+  if (source === 'filter' && item.filter_reasons.length === 0 && item.flag_count === 0) {
+    return false;
+  }
+  if (source === 'spoiler_marks' && item.spoiler_mark_count === 0) return false;
+  if (reason === null) return true;
+  return isReportReason(reason)
+    ? item.report_reasons.includes(reason)
+    : item.filter_reasons.includes(reason);
+}
+
+/**
+ * The open-item count of a queue page (BG-STAFF-03), or `null` while the server's total is
+ * unknown (0 next to items: the contract placeholder).
+ */
+export function knownTotal(page: Schemas['QueuePage']): number | null {
+  const total = page.total ?? 0;
+  return total >= page.items.length && (total > 0 || page.items.length === 0) ? total : null;
+}
 
 /** Reasons whose text is hard to read all day or spoils a film: veiled until revealed. */
 const SENSITIVE_REPORTS: ReportReason[] = [
@@ -131,9 +197,13 @@ export function decisionReason(decision: Decision): string | null {
 }
 
 export const paths = {
-  queue(kind: ContentKind | '', after: string | null) {
+  queue(filters: QueueFilters, after: string | null) {
     const query = new URLSearchParams();
-    if (kind) query.set('kind', kind);
+    if (filters.kind) query.set('kind', filters.kind);
+    if (filters.source) query.set('source', filters.source);
+    if (filters.reason) {
+      query.set(isReportReason(filters.reason) ? 'report_reason' : 'filter_reason', filters.reason);
+    }
     if (after) query.set('after', after);
     const text = query.toString();
     return text ? `/api/moderation/queue?${text}` : '/api/moderation/queue';
@@ -154,69 +224,6 @@ export const paths = {
   },
 };
 
-export const pages = {
-  contentHistory: (target: Schemas['ContentRef']) =>
-    `/moderation/content/${target.kind}/${encodeURIComponent(target.id)}`,
-  userHistory: (user: string) => `/moderation/users/${encodeURIComponent(user)}`,
-};
-
-/** What a page shows while it loads. `refused` is `401` or `403`: not signed in as staff. */
-export type Load<T> =
-  | { kind: 'loading' }
-  | { kind: 'ready'; data: T }
-  | { kind: 'refused'; signedIn: boolean }
-  | { kind: 'missing' }
-  | { kind: 'failed'; message: string };
-
-/** The `Load` state for a failed call. */
-export function failedLoad(error: unknown): Load<never> {
-  if (error instanceof ApiError) {
-    if (error.status === 401) return { kind: 'refused', signedIn: false };
-    if (error.status === 403) return { kind: 'refused', signedIn: true };
-    if (error.status === 404 || error.status === 422) return { kind: 'missing' };
-  }
-  return { kind: 'failed', message: messageOf(error) };
-}
-
-/** Loads `path` and reloads it on request. */
-export function useLoad<T>(path: string) {
-  const [state, setState] = useState<Load<T>>({ kind: 'loading' });
-  const [version, setVersion] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    api<T>(path, { signal: controller.signal })
-      .then((data) => setState({ kind: 'ready', data }))
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) setState(failedLoad(error));
-      });
-    return () => controller.abort();
-  }, [path, version]);
-  const reload = useCallback(() => {
-    setState({ kind: 'loading' });
-    setVersion((v) => v + 1);
-  }, []);
-  return [state, reload] as const;
-}
-
-/** The message to show for a failed call: the server's own sentence, or a general one. */
-export function messageOf(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.code === 'rate_limited') return 'Too many requests. Try again in a minute.';
-    return error.message;
-  }
-  return 'Something went wrong. Try again.';
-}
-
-/** The current time, refreshed every minute, for "2 h ago". */
-export function useNow(everyMs = 60_000): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), everyMs);
-    return () => clearInterval(timer);
-  }, [everyMs]);
-  return now;
-}
-
 /** A date in the viewer's time zone: "14 Nov 2026". */
 export function day(iso: string): string {
   return new Intl.DateTimeFormat('en-GB', {
@@ -229,3 +236,80 @@ export function day(iso: string): string {
 /** Who added a list entry; a deleted staff account keeps its name (ADR 0020). */
 export const addedBy = (entry: { added_by?: string | null; added_by_name: string }) =>
   entry.added_by == null ? `${entry.added_by_name} (deleted)` : entry.added_by_name;
+
+export const KIND_ICONS: Record<ContentKind, string> = {
+  message: 'chat',
+  review: 'rate_review',
+  user: 'person',
+  list: 'list',
+  room: 'forum',
+  movie_night: 'movie',
+  film_event: 'confirmation_number',
+};
+
+/** The author's current username for links; the kept name after the account was deleted. */
+export const authorUsername = (item: Pick<QueueItem, 'author_name' | 'author_username'>) =>
+  item.author_username ?? item.author_name;
+
+/**
+ * Where a queue item's content lives in Solaris, or `null` when staff cannot open it there
+ * (BG-STAFF-06): a message opens its room when the room is public; private rooms and
+ * conversations open only in the panel (staff cannot browse them), and a message without its
+ * room (the contract placeholder) has no link. A review opens its diary entry, or the author's
+ * diary while the entry is unknown.
+ */
+export function targetPath(
+  item: Pick<QueueItem, 'target' | 'author_name' | 'author_username' | 'room' | 'diary_entry_id'>,
+): string | null {
+  const { kind, id } = item.target;
+  const username = authorUsername(item);
+  switch (kind) {
+    case 'user':
+      return appPaths.cinema(username);
+    case 'review':
+      return item.diary_entry_id
+        ? appPaths.diaryEntry(username, item.diary_entry_id)
+        : appPaths.diary(username);
+    case 'list':
+      return appPaths.list(id);
+    case 'room':
+      return item.room && item.room.kind !== 'public' ? null : appPaths.room(id);
+    case 'movie_night':
+      return appPaths.night(id);
+    case 'film_event':
+      return appPaths.event(id);
+    case 'message':
+      return item.room?.kind === 'public' ? appPaths.room(item.room.id) : null;
+  }
+}
+
+const monthYear = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });
+
+/**
+ * "Member since Jun 2025 · 1 earlier removal · 1 earlier suspension" (W-MOD-01, `earlier`: the
+ * item itself is not counted) or "Member since Jun 2025 · 2 removals · suspended now" (W-MOD-04).
+ */
+export function userFacts(user: Schemas['ModeratedUser'], earlier: boolean): string {
+  const parts = [`Member since ${monthYear.format(new Date(user.joined_at))}`];
+  const word = earlier ? 'earlier ' : '';
+  if (user.removals > 0) parts.push(plural(user.removals, `${word}removal`));
+  if (user.suspensions > 0) parts.push(plural(user.suspensions, `${word}suspension`));
+  if (earlier && user.removals === 0 && user.suspensions === 0) {
+    parts.push('no earlier decisions');
+  }
+  if (user.suspended_now) parts.push('suspended now');
+  return parts.join(' · ');
+}
+
+/** The panel's heading with the context: "Message in Horror Thursdays", "Review of Past Lives". */
+export function contextTitle(
+  item: QueueItem,
+  context: Schemas['ItemContext'] | null,
+): string | null {
+  if (item.target.kind === 'message' && context?.room?.name) {
+    return `Message in ${context.room.name}`;
+  }
+  if (item.target.kind === 'review' && context?.review)
+    return `Review of ${context.review.film_title}`;
+  return null;
+}
