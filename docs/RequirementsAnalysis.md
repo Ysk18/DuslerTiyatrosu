@@ -1057,29 +1057,31 @@ flowchart LR
 ```mermaid
 flowchart LR
     User["UT-02 Registered user<br/>(room member)"]
+    Org["UT-02 Registered user<br/>(event creator or room moderator)"]
 
     subgraph System["Solaris / system boundary"]
         subgraph Feature["T-14 Film Events"]
             UC141(["UC-14.1: Organize a Film Event"])
             UC142(["UC-14.2: Join an event and keep a ticket card"])
+            UC143(["UC-14.3: Change or cancel a Film Event"])
             Film(["Choose a film"])
             Links(["Check the texts and links"])
-            Change(["Change or cancel the event"])
         end
         Catalog(["UC-05.1: Browse and search films<br/>(T-05)"])
     end
 
     User --> UC141
     User --> UC142
+    Org --> UC143
 
     UC141 -.->|«include»| Film
     Film -.->|«include»| Catalog
     UC141 -.->|«include»| Links
-    Change -.->|«extend»| UC141
+    UC143 -.->|«include»| Links
 ```
 
-**Functionality covered:** T-14 / FR-14.1–FR-14.10 / UC-14.1–UC-14.2  
-**Diagram notes:** Room members organise and join events.
+**Functionality covered:** T-14 / FR-14.1–FR-14.10 / UC-14.1–UC-14.3  
+**Diagram notes:** Room members organise and join events; the creator or a room moderator changes or cancels them (UC-14.3).
 
 #### 3.3.16 T-15 Content Moderation
 
@@ -1135,7 +1137,7 @@ Each feature has one detailed use case (3.4.2–3.4.16); the further use cases, 
 | T-11 | FR-11.1–FR-11.18 | UC-11.1–UC-11.5 | SC-11.1–SC-11.2 |
 | T-12 | FR-12.1–FR-12.9 | UC-12.1–UC-12.2 | SC-12.1 |
 | T-13 | FR-13.1–FR-13.17 | UC-13.1–UC-13.3 | SC-13.1 |
-| T-14 | FR-14.1–FR-14.10 | UC-14.1–UC-14.2 | SC-14.1 |
+| T-14 | FR-14.1–FR-14.10 | UC-14.1–UC-14.3 | SC-14.1 |
 | T-15 | FR-15.1–FR-15.12 | UC-15.1–UC-15.3 | SC-15.1 |
 | T-16 | — | — | — |
 | T-17 | — | — | — |
@@ -1262,12 +1264,12 @@ Could: FR-01.16, FR-11.18, FR-12.8, FR-13.14, FR-13.15. T-16–T-18 have no user
 
 #### 3.4.15 UC-14.1 — Organize a Film Event
 
-**Goal:** gather members for a screening. **Actor:** UT-02 Registered user. **Task / requirements:** T-14 / FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10.  
+**Goal:** gather members for a screening. **Actor:** UT-02 Registered user. **Task / requirements:** T-14 / FR-14.1, FR-14.2, FR-14.7, FR-14.9, FR-14.10.  
 **Pre-condition:** the user is a room member.  
 **Main flow:** 1. Actor enters film, date, venue and links. 2. System validates them. 3. System shows the card.  
-**Alternative flow:** A1 (step 3): the creator may change or cancel.  
+**Alternative flow:** A1 (step 1): festival and ticket links may be omitted.  
 **Exception:** E1 (step 2): a non-HTTPS link is refused.  
-**Post-condition:** members can join.
+**Post-condition:** members can join; changing or cancelling is UC-14.3 (FR-14.6).
 
 #### 3.4.16 UC-15.1 — Check content when it is posted
 
