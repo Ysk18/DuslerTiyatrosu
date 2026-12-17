@@ -1,27 +1,33 @@
-import { Outlet, type RouteObject } from 'react-router';
+import type { RouteObject } from 'react-router';
 import Placeholder from '../../app/Placeholder.tsx';
 import RequireAdmin from '../../auth/RequireAdmin.tsx';
 import RequireStaff from '../../auth/RequireStaff.tsx';
 import { NotFound } from '../../design/index.ts';
+import StatisticsPage from './admin/StatisticsPage.tsx';
+import UserPage from './admin/UserPage.tsx';
+import UsersPage from './admin/UsersPage.tsx';
+import VerificationPage from './admin/VerificationPage.tsx';
+import StaffLayout from './StaffLayout.tsx';
 
 /**
  * Staff areas: ADMIN (T-04, @eemreyazc; Admins, desktop only) and MOD (T-15,
  * @itu-itis23-ciftcia22; Moderators and Admins). Anyone else gets the ordinary not-found page.
+ * ADMIN sits in the staff frame (`StaffLayout`); MOD keeps its placeholders until its part lands.
  */
 export const routes: RouteObject[] = [
   {
     path: 'admin',
     element: (
       <RequireAdmin>
-        <Outlet />
+        <StaffLayout area="admin" />
       </RequireAdmin>
     ),
     children: [
-      { index: true, element: <Placeholder id="W-ADMIN-01" /> },
-      { path: 'users', element: <Placeholder id="W-ADMIN-02" /> },
-      { path: 'users/:userId', element: <Placeholder id="W-ADMIN-03" /> },
-      { path: 'verification', element: <Placeholder id="W-ADMIN-08" /> },
-      { path: 'verification/:applicationId', element: <Placeholder id="W-ADMIN-08" /> },
+      { index: true, element: <StatisticsPage /> },
+      { path: 'users', element: <UsersPage /> },
+      { path: 'users/:userId', element: <UserPage /> },
+      { path: 'verification', element: <VerificationPage /> },
+      { path: 'verification/:applicationId', element: <VerificationPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

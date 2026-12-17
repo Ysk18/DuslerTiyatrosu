@@ -2,30 +2,33 @@ import type { Schemas } from '@solaris/api-types';
 import { createContext, useContext, useState, type Dispatch, type SetStateAction } from 'react';
 import { api } from '../../api/client.ts';
 import { useCurrentUser } from '../../api/session.ts';
-import { messageOf, paths, when, type Load } from './moderationData.ts';
+import { type Load, messageOf } from './load.ts';
+import { paths, when } from './moderationData.ts';
 
 export type ModerationSettings = Schemas['ModerationSettings'];
 
 interface SettingsState {
   /** Flag-only mode as the server last answered it (W-MOD-08). */
   settings: Load<ModerationSettings>;
+  /** The mode as the page shows it: the last change an Admin made here, else `settings`. */
+  shown: ModerationSettings | null;
   /** The mode after an Admin changed it, so every part of the page shows the new one. */
   changed: Dispatch<SetStateAction<ModerationSettings | null>>;
-  reload: () => void;
+  reload: (quiet?: boolean) => void;
 }
 
 export const SettingsContext = createContext<SettingsState | null>(null);
 
-/** Flag-only mode for the moderation pages, loaded once by `ModerationLayout`. */
+/** Flag-only mode for the staff pages, loaded once by `StaffLayout`. */
 export function useModerationSettings(): SettingsState {
   const state = useContext(SettingsContext);
-  if (!state) throw new Error('useModerationSettings outside ModerationLayout');
+  if (!state) throw new Error('useModerationSettings outside StaffLayout');
   return state;
 }
 
 /**
  * Turns flag-only mode on or off for an Admin (FR-15.2, `PUT /api/moderation/settings`). The new
- * mode reaches the whole page through `ModerationLayout`. `admin` is only for showing controls:
+ * mode reaches the whole page through `StaffLayout`. `admin` is only for showing controls:
  * the server checks the role.
  */
 export function useFlagOnly() {

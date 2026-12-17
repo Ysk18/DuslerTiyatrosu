@@ -1,15 +1,11 @@
 import type { Schemas } from '@solaris/api-types';
+import { ApiError } from '../../api/errors.ts';
 
 export type AdminUser = Schemas['AdminUser'];
 export type UserRole = Schemas['UserRole'];
 export type HistoryEntry = Schemas['HistoryEntry'];
 export type Decider = Schemas['Decider'];
 export type Application = Schemas['Application'];
-
-/** The load state and the 403 → not found rule are shared with every staff page. */
-import { ApiError } from '../../api/errors.ts';
-
-export { failedLoad, type Load } from '../../auth/load.ts';
 
 export const ROLES: UserRole[] = ['user', 'moderator', 'admin'];
 export const ROLE_LABELS: Record<UserRole, string> = {
@@ -132,16 +128,48 @@ export function statusLabel(user: AdminUser): string {
     : 'Suspended indefinitely';
 }
 
+/** A decider's name; the API writes "(deleted)" itself for a gone account (ADR 0020). */
+export const deciderName = (by: Decider) =>
+  by.deleted && !by.name.endsWith('(deleted)') ? `${by.name} (deleted)` : by.name;
+
 /** "by Deniz · Moderator · from the moderation queue"; a gone decider reads "(deleted)". */
 export function deciderLine(
   by: Decider | null | undefined,
   origin?: Schemas['SuspensionOrigin'] | null,
 ): string {
   if (!by) return '';
-  const parts = [`by ${by.name}${by.deleted ? ' (deleted)' : ''}`];
+  const parts = [`by ${deciderName(by)}`];
   if (by.role) parts.push(ROLE_LABELS[by.role]);
   if (origin === 'moderation_queue') parts.push('from the moderation queue');
   return parts.join(' · ');
+}
+
+/**
+ * How many applications are pending (BG-STAFF-01): the server's `total` of every page, or the
+ * loaded page while the total is unknown (0 next to rows: the contract placeholder). `more`:
+ * there may be more than counted (an unknown total next to a full page).
+ */
+export function pendingCount(page: Schemas['PendingApplications']): {
+  count: number;
+  more: boolean;
+} {
+  const loaded = page.applications.length;
+  const total = page.total ?? 0;
+  if (total >= loaded && (total > 0 || loaded === 0)) return { count: total, more: false };
+  return { count: loaded, more: loaded >= page.page_size };
+}
+
+/** A count for a badge: "4", "50+" while more may follow, "99+" above 99. */
+export const badgeCount = (count: number, more = false) =>
+  more ? `${count}+` : count > 99 ? '99+' : String(count);
+
+/**
+ * A user's profile photo (`GET /api/profiles/{username}/photo?v=…`), or `null` without a photo
+ * version: none, or the profile is hidden from this staff viewer (BG-STAFF-02, decision 7).
+ */
+export function photoOf(username: string, version: string | null | undefined): string | null {
+  if (!version) return null;
+  return `/api/profiles/${encodeURIComponent(username)}/photo?v=${encodeURIComponent(version)}`;
 }
 
 /** Two letters for an avatar from a username. */
@@ -210,3 +238,17 @@ export function localDay(time: number): string {
 
 /** The longest reason the API takes (the suspend and the lift reason alike). */
 export const REASON_MAX = 1000;
+
+export type AccountType = Schemas['AccountType'];
+
+/** The blue tick's account types as the staff pages name them. */
+export const ACCOUNT_TYPES: Record<AccountType, { label: string; icon: string }> = {
+  film_club: { label: 'Film club', icon: 'groups' },
+  independent_cinema: { label: 'Independent cinema', icon: 'theaters' },
+  festival: { label: 'Festival', icon: 'festival' },
+  critic: { label: 'Critic', icon: 'edit_note' },
+};
+
+/** "@mertkaya is now a Moderator. It applies from their next request." */
+export const roleChangedText = (username: string, role: UserRole) =>
+  `@${username} is now ${withArticle(role)}. It applies from their next request.`;
