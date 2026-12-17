@@ -1353,11 +1353,16 @@ pub(crate) async fn watchlist(
                 .to_owned(),
         )
     })?;
-    // Contract placeholder (BG-PROF-05): parsed, then ignored until the logic lands.
-    let _sort = WatchlistSort::parse(query.sort.as_deref())?;
-    let _unreleased = query.unreleased.unwrap_or(false);
+    let sort = WatchlistSort::parse(query.sort.as_deref())?;
+    let unreleased = query.unreleased.unwrap_or(false);
     let page = service
-        .visible_watchlist(actor.as_ref(), &username, query.page.unwrap_or(1))
+        .visible_watchlist(
+            actor.as_ref(),
+            &username,
+            sort,
+            unreleased,
+            query.page.unwrap_or(1),
+        )
         .await?;
     Ok(Json(WatchlistPageDto {
         films: page.items.into_iter().map(Into::into).collect(),

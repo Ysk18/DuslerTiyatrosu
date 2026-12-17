@@ -10,7 +10,9 @@ use identity::{
     testing::{set_privacy, suspend},
 };
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
-use profile::{EntryChange, FilmCard, FilmState, LobbySections, LogFilm, ProfileService};
+use profile::{
+    EntryChange, FilmCard, FilmState, LobbySections, LogFilm, ProfileService, WatchlistSort,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -55,17 +57,18 @@ fn actor(user: UserId, role: Role) -> Actor {
 }
 
 fn card(film: FilmId) -> FilmCard {
-    let (title, year) = match film {
-        DUNE => ("Dune", Some(2021)),
-        ARRIVAL => ("Arrival", Some(2016)),
-        _ => ("Stalker", None),
+    // The worldwide date from `setup`: these films have no Turkish date (BG-PROF-04).
+    let (title, year, date) = match film {
+        DUNE => ("Dune", Some(2021), Some("2021-09-15")),
+        ARRIVAL => ("Arrival", Some(2016), Some("2016-11-10")),
+        _ => ("Stalker", None, None),
     };
     FilmCard {
         id: film,
         title: title.to_owned(),
         release_year: year,
         poster_path: Some(format!("/{}.jpg", film.0)),
-        release_date: None,
+        release_date: date.map(str::to_owned),
         turkish_date: false,
         directors: Vec::new(),
     }
@@ -112,7 +115,9 @@ async fn an_unknown_username_is_not_found_in_every_section(db: PgPool) {
         Err(AppError::NotFound)
     ));
     assert!(matches!(
-        service.visible_watchlist(None, "nobody_here", 1).await,
+        service
+            .visible_watchlist(None, "nobody_here", WatchlistSort::Added, false, 1)
+            .await,
         Err(AppError::NotFound)
     ));
 }
@@ -146,7 +151,9 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             Err(AppError::NotFound)
         ));
         assert!(matches!(
-            service.visible_watchlist(viewer, &name, 1).await,
+            service
+                .visible_watchlist(viewer, &name, WatchlistSort::Added, false, 1)
+                .await,
             Err(AppError::NotFound)
         ));
     }
@@ -159,7 +166,7 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             .unwrap();
         assert_eq!(diary.items.len(), 1);
         let watchlist = service
-            .visible_watchlist(Some(&viewer), &name, 1)
+            .visible_watchlist(Some(&viewer), &name, WatchlistSort::Added, false, 1)
             .await
             .unwrap();
         assert_eq!(watchlist.items, vec![card(DUNE)]);
@@ -256,7 +263,9 @@ async fn lists_come_in_pages_of_thirty(db: PgPool) {
             Err(AppError::Validation(_))
         ));
         assert!(matches!(
-            service.visible_watchlist(None, &name, page).await,
+            service
+                .visible_watchlist(None, &name, WatchlistSort::Added, false, page)
+                .await,
             Err(AppError::Validation(_))
         ));
     }
@@ -271,7 +280,10 @@ async fn a_visited_watchlist_is_newest_first(db: PgPool) {
         service.add_to_watchlist(owner, film).await.unwrap();
     }
 
-    let page = service.visible_watchlist(None, &name, 1).await.unwrap();
+    let page = service
+        .visible_watchlist(None, &name, WatchlistSort::Added, false, 1)
+        .await
+        .unwrap();
 
     assert_eq!(page.items, vec![card(ARRIVAL), card(STALKER), card(DUNE)]);
     assert!(!page.has_more);
