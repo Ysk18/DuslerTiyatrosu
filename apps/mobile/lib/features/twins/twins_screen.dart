@@ -6,8 +6,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/live_updates.dart';
 import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import 'relation_button.dart';
@@ -32,7 +34,8 @@ enum TwinsTab {
 }
 
 /// Film twins (M-TWINS-02, WBS-9.3): the Twins, Requests and Matches tabs. Same lists, texts and
-/// rules as the web page (#94); hidden users never come from the API (SEC-REC-04).
+/// rules as the web page (#94); hidden users never come from the API (SEC-REC-04). While it is
+/// open, match notices read the requests and matches again (UI-182).
 class TwinsScreen extends StatefulWidget {
   const TwinsScreen({super.key, this.initialTab = TwinsTab.twins});
 
@@ -43,7 +46,7 @@ class TwinsScreen extends StatefulWidget {
   State<TwinsScreen> createState() => _TwinsScreenState();
 }
 
-class _TwinsScreenState extends State<TwinsScreen> {
+class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
   TwinList? _twins;
   MatchRequests? _requests;
   MatchList? _matches;
@@ -121,6 +124,18 @@ class _TwinsScreenState extends State<TwinsScreen> {
       entry.user.id: Relation.requestReceived,
     for (final entry in matches.matches) entry.user.id: Relation.matched,
   };
+
+  /// A match request, its withdrawal or a match reached this user (`match_*` notices, and
+  /// `notification.deleted`, which a withdrawn request's notice sends): read the lists again.
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    if (_requests != null && isMatchFrame(frame)) _reloadRelations();
+  }
+
+  @override
+  void onLiveResync() {
+    if (_requests != null) _reloadRelations();
+  }
 
   void _relationChanged(UserCard user, Relation relation) {
     setState(() => _changed[user.id] = relation);
@@ -477,3 +492,15 @@ class FilmTwinsButton extends StatelessWidget {
     ),
   );
 }
+
+/// Whether [frame] can change a request or a match of this user: a `match_*` notice arriving,
+/// or notices deleted (a withdrawn request's notice is; the frame does not say which kind, and
+/// reading the lists again is cheap).
+bool isMatchFrame(LiveFrame frame) => switch (frame.type) {
+  'notification.created' || 'notification.updated' => switch (frame.object) {
+    {'notification': {'kind': final String kind}} => kind.startsWith('match_'),
+    _ => false,
+  },
+  'notification.deleted' => true,
+  _ => false,
+};
