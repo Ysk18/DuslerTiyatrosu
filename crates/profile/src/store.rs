@@ -249,6 +249,18 @@ pub async fn newer_rated_viewing_exists(
 /// Deletes the user's diary entry; returns whether there was one.
 pub async fn delete_entry(db: &PgPool, user: UserId, id: Uuid) -> Result<bool, sqlx::Error> {
     let mut tx = db.begin().await?;
+    // The review's lock first: a moderator's removal running now ends before the copy below,
+    // or waits and then marks the trash row (`remove_review`).
+    sqlx::query(
+        "SELECT r.id FROM profile.reviews r
+         JOIN profile.diary_entries e ON e.id = r.entry_id
+         WHERE e.id = $1 AND e.user_id = $2
+         FOR UPDATE OF r",
+    )
+    .bind(id)
+    .bind(user)
+    .execute(&mut *tx)
+    .await?;
     // The entry and its review (removed or not) go to the Undo trash first (BG-PROF-14).
     sqlx::query(
         "INSERT INTO profile.deleted_diary_entries
@@ -512,15 +524,23 @@ pub async fn review_snapshot(
     .await
 }
 
-/// Marks a review removed by a moderator (FR-15.6); a second call or an unknown id changes
-/// nothing.
+/// Marks a review removed by a moderator (FR-15.6), also while its entry waits in the Undo
+/// trash, so a restore brings it back removed (BG-PROF-14, SEC-PROF-12); a second call or an
+/// unknown id changes nothing.
 pub async fn remove_review(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "UPDATE profile.reviews SET removed_at = now() WHERE id = $1 AND removed_at IS NULL",
-    )
-    .bind(id)
-    .execute(db)
-    .await?;
+    const LIVE: &str =
+        "UPDATE profile.reviews SET removed_at = now() WHERE id = $1 AND removed_at IS NULL";
+    const TRASH: &str = "UPDATE profile.deleted_diary_entries SET review_removed_at = now()
+                         WHERE review_id = $1 AND review_removed_at IS NULL";
+    let mut tx = db.begin().await?;
+    // Each statement sees the rows committed before it starts (READ COMMITTED). The first
+    // waits for a `delete_entry` that holds the review's lock, so the second then finds its
+    // trash row; the second waits for a `restore_entry` that holds the trash row's lock, so the
+    // third then finds the restored review.
+    for statement in [LIVE, TRASH, LIVE] {
+        sqlx::query(statement).bind(id).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
