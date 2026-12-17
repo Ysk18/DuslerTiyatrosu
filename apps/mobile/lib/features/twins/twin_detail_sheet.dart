@@ -1,10 +1,14 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/matches/models/film_card.dart';
 import '../../api/generated/matches/models/relation.dart';
 import '../../api/generated/matches/models/twin_detail.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
@@ -69,6 +73,13 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
     }
   }
 
+  /// Closes the sheet and opens the cinema in its place.
+  void _visitCinema(String username) {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    unawaited(router.push(Routes.cinema(username)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
@@ -94,13 +105,26 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
             ],
           ),
           const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: RelationButton(
-              user: detail.user,
-              relation: detail.relation,
-              onChanged: widget.onChanged,
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              RelationButton(
+                user: detail.user,
+                relation: detail.relation,
+                onChanged: widget.onChanged,
+              ),
+              // UI-029: the twin's cinema (M-PROFILE-01), not only after a match.
+              TestId(
+                '${ScreenIds.twinDetail}.visit-cinema',
+                child: TextButton.icon(
+                  onPressed: () => _visitCinema(detail.user.username),
+                  icon: const Icon(Icons.theaters_outlined),
+                  label: const Text('Visit cinema'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           if (detail.filmsHidden)

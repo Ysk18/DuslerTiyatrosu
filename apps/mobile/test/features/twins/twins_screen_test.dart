@@ -461,6 +461,49 @@ void main() {
     );
   });
 
+  // UI-029: every person leads to their cinema (screen map: M-TWINS-01/02 go to M-PROFILE-01).
+
+  testWidgets('a person on Requests or Matches opens their cinema', (
+    tester,
+  ) async {
+    for (final (tab, name, lists_) in [
+      ('requests', 'ada', lists(requestLists: requests(received: ['ada']))),
+      ('requests', 'cem', lists(requestLists: requests(sent: ['cem']))),
+      ('matches', 'deniz', lists(matches: matchList(['deniz']))),
+    ]) {
+      final api = FakeMatchesApi(lists_);
+      await api.pumpRouted(tester, const TwinsScreen());
+      await openTab(tester, tab);
+
+      await tester.tap(byId('${ScreenIds.twins}.person.u-$name'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('cinema $name'), findsOneWidget, reason: '$tab $name');
+      await tester.pumpWidget(const SizedBox());
+    }
+  });
+
+  testWidgets("the twin detail opens the twin's cinema", (tester) async {
+    final routes = lists(twins: twinList([twin('deniz')]));
+    routes['GET /api/matches/twins/u-deniz'] = (_) => {
+      'user': user('deniz'),
+      'match_percent': 87,
+      'relation': 'none',
+      'shared_favorites': <Object?>[],
+      'loved_unseen': <Object?>[],
+      'films_hidden': false,
+    };
+    final api = FakeMatchesApi(routes);
+    await api.pumpRouted(tester, const TwinsScreen());
+
+    await tester.tap(find.text('deniz'));
+    await tester.pumpAndSettle();
+    await tester.tap(byId('${ScreenIds.twinDetail}.visit-cinema'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('cinema deniz'), findsOneWidget);
+  });
+
   testWidgets('a film in the twin detail opens its film page (UI-030)', (
     tester,
   ) async {

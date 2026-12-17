@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -266,6 +268,10 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
     );
   }
 
+  /// Opens [user]'s cinema (UI-029: every person leads there, M-PROFILE-01).
+  void _openCinema(UserCard user) =>
+      unawaited(context.push(Routes.cinema(user.username)));
+
   /// M-TWINS-02.requests and M-TWINS-02.no-requests.
   Widget _requestsTab(MatchRequests requests) {
     if (requests.received.isEmpty && requests.sent.isEmpty) {
@@ -286,6 +292,8 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
             user: entry.user,
             relation: Relation.requestReceived,
             onChanged: (next) => _relationChanged(entry.user, next),
+            id: '${ScreenIds.twins}.person.${entry.user.id}',
+            onTap: () => _openCinema(entry.user),
           ),
         const _Section('Sent'),
         if (requests.sent.isEmpty)
@@ -296,6 +304,8 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
             user: entry.user,
             relation: Relation.requestSent,
             onChanged: (next) => _relationChanged(entry.user, next),
+            id: '${ScreenIds.twins}.person.${entry.user.id}',
+            onTap: () => _openCinema(entry.user),
           ),
       ],
     );
@@ -315,6 +325,8 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
             user: entry.user,
             relation: Relation.matched,
             onChanged: (next) => _relationChanged(entry.user, next),
+            id: '${ScreenIds.twins}.person.${entry.user.id}',
+            onTap: () => _openCinema(entry.user),
           ),
       ],
     );

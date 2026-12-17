@@ -52,10 +52,12 @@ pub fn for_you_scored(
 
 /// "People who liked this also liked" (FR-10.2, D5): for each film X, the films Y ≠ X most often
 /// rated at least `HIGH_RATING` by the users who rated X at least `HIGH_RATING`. Y needs at least
-/// `MIN_FILM_RATERS` such users, so no list shows what a single user rated. At most `len` films
-/// per list, ties by film id; a film nobody liked with others has no list.
+/// `MIN_FILM_RATERS` such users. At most `len` films per list, ties by film id; a film nobody
+/// liked with others has no list.
 ///
-/// Every rating counts, private users' too (agreed on #49): a list shows counts, never users.
+/// The caller decides whose ratings count: the service passes only users whose diary anyone may
+/// see (choice 78, SR-39). The minimum alone does not hide one user, because two accounts of one
+/// person can supply the other likers. A list shows counts, never users.
 /// Cost: Σ (films each user liked)², computed at each refit, off the request path.
 pub fn also_liked(ratings: &HashMap<UserId, Ratings>, len: usize) -> AlsoLiked {
     let mut together: HashMap<FilmId, HashMap<FilmId, u32>> = HashMap::new();

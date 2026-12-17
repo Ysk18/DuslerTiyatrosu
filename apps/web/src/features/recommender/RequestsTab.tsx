@@ -1,6 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import RelationButton from './RelationButton.tsx';
-import { Avatar, UserName } from './parts.tsx';
+import { UserLink } from './parts.tsx';
 
 type Entry = Schemas['RequestEntry'];
 
@@ -19,10 +19,9 @@ function Row({
 }) {
   return (
     <li className="flex flex-wrap items-center gap-3 rounded-lg bg-neutral-900 p-4">
-      <Avatar user={entry.user} />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <UserName user={entry.user} />
-        <span className="text-sm text-neutral-400">Sent {sentOn(entry.sent_at)}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <UserLink user={entry.user} />
+        <span className="pl-14 text-sm text-neutral-400">Sent {sentOn(entry.sent_at)}</span>
       </div>
       <RelationButton user={entry.user} relation={relation} onChange={onChange} />
     </li>

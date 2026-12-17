@@ -1,6 +1,37 @@
 import type { Schemas } from '@solaris/api-types';
 import { Link } from 'react-router';
+import { linkClass } from '../../design/styles.ts';
 import { posterUrl } from './posters.ts';
+
+/** Where a user's cinema is (W-PROFILE-01, `/u/{username}`). */
+function cinemaPath(user: Schemas['UserCard']): string {
+  return `/u/${encodeURIComponent(user.username)}`;
+}
+
+/**
+ * A user's avatar and name as one link to their cinema (UI-029): every person in Requests and
+ * Matches leads to their cinema, as the screen map's "Goes to M-PROFILE-01" says.
+ */
+export function UserLink({ user }: { user: Schemas['UserCard'] }) {
+  return (
+    <Link
+      to={cinemaPath(user)}
+      className="flex min-w-0 items-center gap-3 rounded-lg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+    >
+      <Avatar user={user} />
+      <UserName user={user} />
+    </Link>
+  );
+}
+
+/** "Visit cinema" for a user (the twin detail, W-TWINS-02). */
+export function VisitCinema({ user }: { user: Schemas['UserCard'] }) {
+  return (
+    <Link to={cinemaPath(user)} className={`${linkClass} self-center text-sm`}>
+      Visit cinema
+    </Link>
+  );
+}
 
 /** A user's name with the blue tick when verified (`C-USER-CHIP`, FR-03.4). */
 export function UserName({ user }: { user: Schemas['UserCard'] }) {
