@@ -852,3 +852,41 @@ async fn twin_list_cards_have_display_names(db: PgPool) {
         "{twins}"
     );
 }
+
+/// BG-SOC-03 (UI-093; W-TWINS-01, M-TWINS-01, W-TWINS-02): the detail counts the films both
+/// users rated and those they rated at most 1 star apart.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn twin_detail_counts_films_rated_by_both(db: PgPool) {
+    let mut deniz = taste(true, 0.5);
+    // Film 1: ada 5, deniz 3: 2 stars apart. Film 13: only deniz rated it.
+    deniz.insert(FilmId(1), 3.0);
+    deniz.insert(FilmId(13), 4.0);
+    let rated = vec![
+        ("ada", taste(true, 0.0)),
+        ("deniz", deniz),
+        ("cem", taste(false, 0.0)),
+    ];
+    let app = TestApp::new(db, &rated, &[]).await;
+
+    let (status, detail) = app
+        .get(&format!("/api/matches/twins/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["both_rated"], 12, "{detail}");
+    assert_eq!(detail["agreed"], 11, "{detail}");
+}
+
+/// BG-SOC-03, SEC-REC-06: the counts are diary data; a diary hidden from the caller hides them.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn twin_detail_hides_the_counts_when_the_diary_is_hidden(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.set_privacy("deniz", json!({"diary": "private"})).await;
+
+    let (status, detail) = app
+        .get(&format!("/api/matches/twins/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["films_hidden"], true);
+    assert_eq!(detail["both_rated"], Value::Null, "{detail}");
+    assert_eq!(detail["agreed"], Value::Null, "{detail}");
+}

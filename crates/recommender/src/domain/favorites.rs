@@ -27,6 +27,14 @@ pub fn their_loved_unseen(viewer_watched: &HashSet<FilmId>, other: &Ratings) -> 
     best_first(scored)
 }
 
+/// `(both, agreed)`: the films both users rated, and those of them whose two ratings are at most
+/// `AGREE_WITHIN_STARS` apart (BG-SOC-03, choice 79). Twin detail's "You both rated 23 films;
+/// you agree on most of them".
+pub fn agreement(mine: &Ratings, theirs: &Ratings) -> (u32, u32) {
+    let _ = (mine, theirs);
+    (0, 0)
+}
+
 /// Highest score first; equal scores by film id, so the order does not depend on hashing.
 fn best_first(scored: impl Iterator<Item = (FilmId, f32)>) -> Vec<FilmId> {
     let mut scored: Vec<_> = scored.collect();
@@ -68,6 +76,17 @@ mod tests {
         let watched: HashSet<_> = films(&[1, 4]).into_iter().collect();
         let other = ratings(&[(1, 5.0), (2, 4.5), (3, 3.5), (4, 5.0), (5, 5.0), (6, 4.0)]);
         assert_eq!(their_loved_unseen(&watched, &other), films(&[5, 2, 6]));
+    }
+
+    #[test]
+    fn agreement_counts_films_within_one_star() {
+        let mine = ratings(&[(1, 5.0), (2, 4.0), (3, 1.0), (4, 3.5), (5, 2.0)]);
+        let theirs = ratings(&[(1, 4.0), (2, 2.5), (3, 1.5), (4, 4.5), (9, 5.0)]);
+        // Film 1: 1 star apart (agrees), 2: 1.5 (no), 3: 0.5 (agrees), 4: 1 (agrees); 5 and 9
+        // are rated by one user only.
+        assert_eq!(agreement(&mine, &theirs), (4, 3));
+        assert_eq!(agreement(&theirs, &mine), (4, 3), "symmetric");
+        assert_eq!(agreement(&mine, &Ratings::new()), (0, 0));
     }
 
     #[test]
