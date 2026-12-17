@@ -1450,7 +1450,8 @@ erDiagram
         citext email
     }
     identity_role_changes {
-        uuid user_id FK "planned"
+        uuid id PK "planned"
+        uuid user_id FK
         enum old_role
         enum new_role
         uuid changed_by FK "null = operator"
@@ -1485,13 +1486,17 @@ erDiagram
     identity_sessions ||--|{ identity_refresh_tokens : "rotates"
     identity_users ||--o{ identity_email_tokens : "receives"
     identity_users ||--o{ identity_suspensions : "is suspended in"
-    identity_users |o--o{ identity_suspensions : "suspends or lifts"
+    identity_users |o--o{ identity_suspensions : "suspends (suspended_by)"
+    identity_users |o--o{ identity_suspensions : "lifts (lifted_by)"
     identity_users ||--o{ identity_verification_requests : "applies with"
-    identity_users |o--o{ identity_verification_requests : "decides or revokes"
+    identity_users |o--o{ identity_verification_requests : "decides (decided_by)"
+    identity_users |o--o{ identity_verification_requests : "revokes (revoked_by)"
     identity_users ||--o| identity_privacy_settings : "sets"
-    identity_users ||--o{ identity_blocks : "blocks or is blocked in"
+    identity_users ||--o{ identity_blocks : "blocks (blocker)"
+    identity_users ||--o{ identity_blocks : "is blocked (blocked)"
     identity_users ||--o{ identity_oauth_identities : "signs in with"
-    identity_users ||--o{ identity_role_changes : "has role history"
+    identity_users ||--o{ identity_role_changes : "has role history (user_id)"
+    identity_users |o--o{ identity_role_changes : "changes roles (changed_by)"
     identity_users |o--o{ moderation_queue_items : "is author of"
     moderation_queue_items ||--o{ moderation_reports : "collects"
     moderation_queue_items ||--o{ moderation_flags : "collects"
@@ -1654,14 +1659,14 @@ erDiagram
         int byte_size "max 5 MB"
     }
     recommender_match_requests {
-        uuid requester_id PK
-        uuid target_id PK
+        uuid requester_id PK, FK
+        uuid target_id PK, FK
         timestamptz created_at
         timestamptz declined_at
     }
     recommender_matches {
-        uuid user_a PK "user_a < user_b"
-        uuid user_b PK
+        uuid user_a PK, FK "user_a < user_b"
+        uuid user_b PK, FK
         timestamptz matched_at
     }
     recommender_models {
@@ -1670,7 +1675,7 @@ erDiagram
         float mean
     }
     recommender_user_vectors {
-        uuid user_id PK
+        uuid user_id PK, FK
         bigint model_version FK
         float_array vector "taste vector"
     }
@@ -1703,8 +1708,10 @@ erDiagram
     catalog_films ||--o{ profile_list_films : "is in"
     identity_users ||--o| profile_photos : "has"
     identity_users ||--o| profile_about : "describes itself in"
-    identity_users ||..o{ recommender_match_requests : "sends or receives"
-    identity_users ||..o{ recommender_matches : "is matched in"
+    identity_users ||..o{ recommender_match_requests : "sends (requester_id)"
+    identity_users ||..o{ recommender_match_requests : "receives (target_id)"
+    identity_users ||..o{ recommender_matches : "is matched as user_a"
+    identity_users ||..o{ recommender_matches : "is matched as user_b"
     identity_users ||..o| recommender_user_vectors : "is described by"
     recommender_models ||--o{ recommender_user_vectors : "fits"
     recommender_models ||--|{ recommender_film_vectors : "fits"
@@ -1821,13 +1828,18 @@ erDiagram
     chat_rooms ||--o{ chat_members : "has"
     identity_users ||--o{ chat_members : "joins as"
     chat_rooms ||--o| chat_conversations : "is the room of"
-    identity_users ||--o{ chat_conversations : "talks in"
+    identity_users ||--o{ chat_conversations : "talks in as user_low"
+    identity_users ||--o{ chat_conversations : "talks in as user_high"
     chat_rooms ||--o{ chat_messages : "contains"
     identity_users |o--o{ chat_messages : "writes"
     catalog_films |o--o{ chat_messages : "is spoiled in"
     chat_rooms ||--o{ chat_invites : "is joined with"
     chat_rooms ||--o{ chat_removals : "removed"
+    identity_users ||--o{ chat_removals : "is removed (user_id)"
+    identity_users |o--o{ chat_removals : "removes (removed_by)"
     chat_rooms ||--o{ chat_read_marks : "is read up to"
+    identity_users |o--o{ chat_invites : "creates (created_by)"
+    identity_users ||--o{ chat_read_marks : "reads up to"
     chat_rooms ||..o{ screenings_movie_nights : "hosts"
     chat_rooms ||..o{ screenings_film_events : "hosts"
     identity_users |o--o{ screenings_movie_nights : "creates"
