@@ -722,3 +722,169 @@ async fn ticket_cards_skip_rooms_the_actor_can_no_longer_see(db: PgPool) {
 
     assert!(screenings.tickets(&r.ada).await.unwrap().is_empty());
 }
+
+// BG-SCR-05: the start before the latest move (UI-082; W-EVENT-02, M-EVENT-02)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn moving_an_event_keeps_its_previous_start(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let input = new_event(r.room);
+    let event = screenings
+        .create_event(&r.bob, input.clone())
+        .await
+        .unwrap();
+    assert_eq!(event.previous_starts_at, None, "never moved");
+
+    let changed = screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                ..change_of(&input)
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(changed.previous_starts_at, Some(NOW + Duration::days(3)));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn changing_only_the_venue_keeps_no_previous_start(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let input = new_event(r.room);
+    let event = screenings
+        .create_event(&r.bob, input.clone())
+        .await
+        .unwrap();
+    let venue = FilmEventChange {
+        venue_name: "Kadıköy Sineması".into(),
+        ..change_of(&input)
+    };
+
+    let changed = screenings
+        .change_event(&r.bob, event.id, venue.clone())
+        .await
+        .unwrap();
+    assert!(changed.changed);
+    assert_eq!(changed.previous_starts_at, None, "the start never moved");
+
+    // Positive control: after a move, a venue-only change keeps that earlier start.
+    screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                ..venue.clone()
+            },
+        )
+        .await
+        .unwrap();
+    let again = screenings
+        .change_event(
+            &r.bob,
+            event.id,
+            FilmEventChange {
+                starts_at: NOW + Duration::days(4),
+                venue_name: "Atlas 1948".into(),
+                ..venue
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(again.previous_starts_at, Some(NOW + Duration::days(3)));
+}
+
+// BG-SCR-06: who cancelled, and the creator's note (W-EVENT-02, M-EVENT-03)
+
+const NOTE: &str = "The print did not arrive, sorry!";
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_cancelled_event_names_its_canceller_and_note(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+
+    let cancelled = screenings
+        .cancel_event(&r.bob, event.id, Some(NOTE))
+        .await
+        .unwrap();
+
+    let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
+    for view in [cancelled, seen] {
+        assert_eq!(view.cancelled_by.map(|u| u.id), Some(r.bob.id));
+        assert_eq!(view.cancelled_by_name.as_deref(), Some("bob"));
+        assert_eq!(view.cancel_note.as_deref(), Some(NOTE));
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_moderators_event_note_is_refused(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+
+    let message = validation(screenings.cancel_event(&r.ada, event.id, Some(NOTE)).await);
+
+    assert_eq!(message, "Only the creator can add a note.");
+    let seen = screenings.film_event(&r.ada, event.id).await.unwrap();
+    assert_eq!(seen.cancelled, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_room_moderator_event_canceller_is_hidden(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+    screenings
+        .cancel_event(&r.ada, event.id, None)
+        .await
+        .unwrap();
+
+    identity::testing::block(&r.world.db, r.cem.id, r.ada.id).await;
+    let hidden = screenings.film_event(&r.cem, event.id).await.unwrap();
+    assert_eq!(
+        (
+            hidden.cancelled_by.map(|u| u.id),
+            hidden.cancelled_by_name,
+            hidden.cancel_note
+        ),
+        (None, None, None)
+    );
+    let shown = screenings.film_event(&r.bob, event.id).await.unwrap();
+    assert_eq!(shown.cancelled_by.map(|u| u.id), Some(r.ada.id));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_creators_event_cancel_note_is_hidden_but_named(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(&r.bob, new_event(r.room))
+        .await
+        .unwrap();
+    screenings
+        .cancel_event(&r.bob, event.id, Some(NOTE))
+        .await
+        .unwrap();
+
+    identity::testing::block(&r.world.db, r.cem.id, r.bob.id).await;
+    let blocked = screenings.film_event(&r.cem, event.id).await.unwrap();
+    assert_eq!(blocked.cancelled_by_name.as_deref(), Some("bob"));
+    assert_eq!(blocked.cancel_note, None);
+    let shown = screenings.film_event(&r.ada, event.id).await.unwrap();
+    assert_eq!(shown.cancel_note.as_deref(), Some(NOTE));
+}

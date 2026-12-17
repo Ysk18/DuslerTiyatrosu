@@ -21,10 +21,27 @@ pub struct NightRow {
     pub ends_at: Option<OffsetDateTime>,
     pub time_changed_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
+    /// The winner's "yes" votes and how it was decided (BG-SCR-04); set with the winner.
+    pub winner_yes: Option<i32>,
+    pub decision: Option<String>,
+    /// The start before the latest move (BG-SCR-05).
+    pub previous_starts_at: Option<OffsetDateTime>,
+    /// Who cancelled it and their note (BG-SCR-06).
+    pub cancelled_by: Option<Uuid>,
+    pub cancelled_by_name: Option<String>,
+    pub cancel_note: Option<String>,
 }
 
 const COLUMNS: &str = "id, room_id, created_by, created_by_name, title, starts_at, \
-     voting_deadline, state, winner_film_id, ends_at, time_changed_at, cancel_reason";
+     voting_deadline, state, winner_film_id, ends_at, time_changed_at, cancel_reason, \
+     winner_yes, decision, previous_starts_at, cancelled_by, cancelled_by_name, cancel_note";
+
+/// Who cancelled a night or an event by hand, and the creator's note (BG-SCR-06).
+pub struct Canceller<'a> {
+    pub user: Uuid,
+    pub name: &'a str,
+    pub note: Option<&'a str>,
+}
 
 pub struct NewNightRow<'a> {
     pub id: Uuid,
@@ -90,6 +107,33 @@ pub async fn of_room(
           LIMIT $2 OFFSET $3"
     )))
     .bind(room)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
+/// The open nights `user` takes part in, in `rooms`, not removed: live first, then by the
+/// voting deadline (voting) or the start (otherwise), soonest first (BG-SCR-01).
+pub async fn mine(
+    db: &PgPool,
+    user: Uuid,
+    rooms: &[Uuid],
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<NightRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.movie_nights n
+           JOIN screenings.night_participants p ON p.night_id = n.id AND p.user_id = $1
+          WHERE n.room_id = ANY($2) AND n.removed_at IS NULL
+            AND n.state IN ('voting', 'awaiting_pick', 'scheduled', 'live')
+          ORDER BY (n.state = 'live') DESC,
+                   CASE WHEN n.state = 'voting' THEN n.voting_deadline ELSE n.starts_at END,
+                   n.id
+          LIMIT $3 OFFSET $4"
+    )))
+    .bind(user)
+    .bind(rooms)
     .bind(limit)
     .bind(offset)
     .fetch_all(db)
@@ -263,7 +307,9 @@ pub async fn set_times(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE screenings.movie_nights
-            SET starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5,
+            SET previous_starts_at = CASE WHEN starts_at <> $2 THEN starts_at
+                                          ELSE previous_starts_at END,
+                starts_at = $2, voting_deadline = $3, ends_at = $4, time_changed_at = $5,
                 vote_reminder_at = CASE WHEN $3 > voting_deadline THEN NULL
                                         ELSE vote_reminder_at END
           WHERE id = $1",
@@ -279,13 +325,23 @@ pub async fn set_times(
 }
 
 /// Cancels a night that is still changeable (D3). False when another step got there first.
-pub async fn cancel(conn: &mut PgConnection, id: Uuid, reason: &str) -> sqlx::Result<bool> {
+pub async fn cancel(
+    conn: &mut PgConnection,
+    id: Uuid,
+    reason: &str,
+    by: Option<&Canceller<'_>>,
+) -> sqlx::Result<bool> {
     let done = sqlx::query(
-        "UPDATE screenings.movie_nights SET state = 'cancelled', cancel_reason = $2
+        "UPDATE screenings.movie_nights
+            SET state = 'cancelled', cancel_reason = $2, cancelled_by = $3,
+                cancelled_by_name = $4, cancel_note = $5
           WHERE id = $1 AND state IN ('voting', 'awaiting_pick', 'scheduled')",
     )
     .bind(id)
     .bind(reason)
+    .bind(by.map(|by| by.user))
+    .bind(by.map(|by| by.name))
+    .bind(by.and_then(|by| by.note))
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -339,16 +395,21 @@ pub async fn decide(
     from: &str,
     winner: i64,
     ends_at: OffsetDateTime,
+    yes: i32,
+    decision: &str,
 ) -> sqlx::Result<bool> {
     let done = sqlx::query(
         "UPDATE screenings.movie_nights
-            SET state = 'scheduled', winner_film_id = $3, ends_at = $4
+            SET state = 'scheduled', winner_film_id = $3, ends_at = $4, winner_yes = $5,
+                decision = $6
           WHERE id = $1 AND state = $2",
     )
     .bind(id)
     .bind(from)
     .bind(winner)
     .bind(ends_at)
+    .bind(yes)
+    .bind(decision)
     .execute(conn)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -404,9 +465,9 @@ pub async fn open_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
 pub async fn snapshot(
     db: &PgPool,
     id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>)>> {
+) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>, Option<String>)>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, title FROM screenings.movie_nights
+        "SELECT room_id, created_by, title, cancel_note FROM screenings.movie_nights
           WHERE id = $1 AND removed_at IS NULL",
     )
     .bind(id)

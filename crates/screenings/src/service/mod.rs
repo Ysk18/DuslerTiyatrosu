@@ -99,6 +99,18 @@ impl ScreeningsService {
         self.chat.ensure_member(actor.id, room).await
     }
 
+    /// A1 across rooms: the open rooms the actor is a member of and can open now, without the
+    /// private conversations a block hides (chat's `rooms_of`, BG-CHAT-15).
+    pub(crate) async fn my_rooms(&self, actor: &Actor) -> Result<Vec<uuid::Uuid>, AppError> {
+        Ok(self
+            .chat
+            .rooms_of(actor.id)
+            .await?
+            .into_iter()
+            .map(|room| room.0)
+            .collect())
+    }
+
     /// The actor's username, kept next to what they create (ADR 0020).
     pub(crate) async fn username(&self, actor: &Actor) -> Result<String, AppError> {
         Ok(self.identity.me(actor).await?.username)
@@ -128,6 +140,41 @@ impl ScreeningsService {
             }
         }
         Ok(visible)
+    }
+}
+
+/// BG-SCR-06: who cancelled a night or an event and the note, as the viewer may see them (A2).
+/// A creator who cancelled stays named, like on every card, but their note is hidden from a
+/// viewer they are hidden from; a room moderator who cancelled is hidden entirely from such a
+/// viewer. A deleted account keeps its name and note.
+pub(crate) struct CancelView {
+    pub(crate) by: Option<people::ScreeningUser>,
+    pub(crate) name: Option<String>,
+    pub(crate) note: Option<String>,
+}
+
+impl CancelView {
+    pub(crate) fn of(
+        by_creator: bool,
+        by: Option<uuid::Uuid>,
+        name: Option<String>,
+        note: Option<String>,
+        visible: &std::collections::HashSet<UserId>,
+        people: &people::People,
+    ) -> Self {
+        let hidden = by.is_some_and(|user| !visible.contains(&UserId(user)));
+        if hidden && !by_creator {
+            return Self {
+                by: None,
+                name: None,
+                note: None,
+            };
+        }
+        Self {
+            by: by.and_then(|user| people.get(UserId(user))),
+            name,
+            note: if hidden { None } else { note },
+        }
     }
 }
 

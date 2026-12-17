@@ -24,7 +24,9 @@ jobs, routes).
   schema guarantees is tested in `tests/schema.rs`. `build.rs` reruns the build when a migration
   is added.
 - Routes: `/api/movie-nights/*`, `/api/film-events/*`, `/api/rooms/{room}/movie-nights`,
-  `/api/rooms/{room}/film-events` (both `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`)
+  `/api/rooms/{room}/film-events`, `/api/movie-nights/mine`, `/api/film-events/mine` (all
+  `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`). The cancel routes take a required
+  body `CancelInput { note }` (BG-SCR-06).
 - Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
   `jobs::every_minute` (`run_due(now)`: the voting reminder, closing the vote and the winner,
   cancelling an unpicked night, live, end, the Film Event reminder; design J1 steps 1–5).
@@ -45,13 +47,28 @@ jobs, routes).
   event's room, title, winner, film and venue in any state, for notification's subjects. No actor
   check: it must never back an HTTP answer.
 - Movie Nights (`service/nights.rs`): `create_night`, `movie_night`, `room_nights`,
-  `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`, `cancel_night`;
-  DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`, `CandidateSource`,
-  `NightState`, `NightCancelReason`, `MyNightPart`.
+  `my_nights`, `join_night`, `leave_night`, `add_candidate`, `vote`, `change_night_time`,
+  `cancel_night`; DTOs `NewMovieNight`, `NightTimeChange`, `MovieNight`, `Candidate`,
+  `CandidateSource`, `NightState`, `NightCancelReason`, `NightDecision` (`votes`,
+  `tie_break`, `pick`), `CancelInput`, `MyNightPart`. `MovieNight` also carries
+  `finished_voter_ids` (shown participants who voted on every candidate, BG-SCR-03),
+  `winner_yes` and `decision` (stored when the winner is set, BG-SCR-04),
+  `previous_starts_at` (BG-SCR-05) and `cancelled_by`, `cancelled_by_name`, `cancel_note`
+  (BG-SCR-06: only the creator may add a note, screened by moderation; a hidden room
+  moderator canceller shows nothing, a hidden creator stays named without the note).
+- "Mine" (BG-SCR-01, BG-SCR-02, SEC-SCR-08): `my_nights` (open nights the actor takes part
+  in: live first, then the voting deadline or the start) and `my_events` (events the actor
+  goes to, up to 36 hours after the start, soonest first), only in the rooms chat's
+  `rooms_of` gives, asked before a connection is taken; tests in `tests/mine.rs`.
 - Film Events (`service/events.rs`): `create_event`, `film_event`, `room_events`,
-  `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`, `tickets` (asks
-  each card's room, A1); DTOs
-  `NewFilmEvent`, `FilmEventChange`, `FilmEvent`, `EventCancelReason`, `MyAttendance`.
+  `my_events`, `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`,
+  `tickets` (asks each card's room, A1); DTOs `NewFilmEvent`, `FilmEventChange`, `FilmEvent`,
+  `EventCancelReason`, `MyAttendance`. `FilmEvent` also carries `previous_starts_at` and the
+  canceller fields, as `MovieNight`.
+- Films (`service/films.rs`): every `ScreeningFilm` carries `directors` (`ScreeningPerson`)
+  and `platforms` (`ScreeningPlatform`, the viewer's "Where to watch" country; catalog's
+  `platform_links`, BG-SCR-07, asked outside any transaction; `Me.country` read once per answer).
+  Empty until catalog's real `platform_links` (BG-CAT-13) lands on `feat/backend-gaps`.
 - HTTP (`http.rs`): every route of design section 12; tests in `services/api/tests/screenings_http.rs`. Bodies `CandidateInput`, `VoteInput`.
 - Minute job (`service/due.rs`): `run_due(now) -> DueReport` (also `vote_reminders`,
   `event_reminders`: each claimed once with a conditional update, NFR-33, and claimed again
