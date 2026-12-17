@@ -21,7 +21,7 @@
   <span style="font:500 11px/14px 'IBM Plex Mono',monospace;letter-spacing:.08em;color:#FF6A63">SOLARIS · VERIFIED ACCOUNTS · 360×800 · DARK</span>
   <h1 style="margin:0;font-family:'Big Shoulders Display','Big Shoulders',sans-serif;font-weight:800;font-size:80px;line-height:.9;text-transform:uppercase">Press pass</h1>
   <p style="margin:0;font-size:16px;line-height:24px;color:#C5B7AF;text-wrap:pretty">The blue tick is treated as a festival credential: the familiar rosette with a check, plus a type label on the profile (Film club, Independent cinema, Festival, Critic). Flows read left to right; red arrows are user actions. Built from the <a href="design-system.dc.html">Solaris design system</a>.</p>
-  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84;text-wrap:pretty">Parts of the brief arrived cut off. I assumed: the description is limited to 600 characters, there's no way to withdraw a pending application, and existing public rooms stay open after a revoke, but no new ones can be created. Please confirm that last one.</p>
+  <p style="margin:0;font-size:14px;line-height:21px;color:#9A8B84;text-wrap:pretty">Parts of the brief arrived cut off. I assumed: the description is limited to 500 characters, there's no way to withdraw a pending application, and existing public rooms stay open after a revoke, but no new ones can be created. Please confirm that last one.</p>
 </header>
 
 <section style="display:flex;flex-direction:column;gap:20px">
@@ -215,7 +215,7 @@ const lab = (st) => st==='error'?'#FF8A5C':st==='focus'?'#FF6A63':'#C5B7AF';
 const brd = (st) => st==='error'?'2px solid #FF8A5C':st==='focus'?'2px solid #FF6A63':st==='readonly'?'1px solid #3D302E':'1px solid #75645E';
 const typesF = (sel,st,help) => ({isTypes:true,label:'Account type',labelColor:lab(st),helpers:helpers(help),options:TYPES.map(([icon,label],i) => { const on = i===sel; return {icon,label,on,checked:on?'true':'false',border:on?'1.5px solid #FF6A63':(st==='error'?'1.5px solid #FF8A5C':'1px solid #3D302E'),bg:on?'#3A1417':'#161110',iconColor:on?'#F5EDE7':'#9CCBFF'}; })});
 const DESC = 'Moda Film Club has screened films every Thursday in Kadıköy since 2011, with a talk after each screening. We run a public room for our programme and discussions.';
-const areaF = (text,st,help,h) => ({isArea:true,label:'Description',labelColor:lab(st),border:brd(st),text:text||'Who you are and what you do for film',valueColor:text?(st==='readonly'?'#9A8B84':'#F5EDE7'):'#9A8B84',caret:st==='focus',count:`${(text||'').length} / 600`,areaH:h||'112px',helpers:helpers(help)});
+const areaF = (text,st,help,h) => ({isArea:true,label:'Description',labelColor:lab(st),border:brd(st),text:text||'Who you are and what you do for film',valueColor:text?(st==='readonly'?'#9A8B84':'#F5EDE7'):'#9A8B84',caret:st==='focus',count:`${(text||'').length} / 500`,areaH:h||'112px',helpers:helpers(help)});
 const urlF = (value,st,help,trail) => ({isText:true,label:'Supporting link',labelColor:lab(st),border:brd(st),bg:st==='readonly'?'#1F1817':'#161110',pad:(st==='error'||st==='focus')?'0 2px 0 13px':'0 3px 0 14px',hasLead:true,lead:'link',text:value||'https://',valueColor:value?(st==='readonly'?'#9A8B84':'#F5EDE7'):'#9A8B84',caret:st==='focus',hasTrail:!!trail,trail:trail||'',trailColor:trail==='check_circle'?'#5CC98F':'#FF8A5C',helpers:helpers(help)});
 const nameF = value => ({isText:true,label:'Room name',labelColor:'#C5B7AF',border:brd(),bg:'#161110',pad:'0 3px 0 14px',hasLead:false,text:value,valueColor:'#F5EDE7',caret:false,hasTrail:false,helpers:[]});
 const accessF = verified => ({isAccess:true,label:'Who can join',labelColor:'#C5B7AF',helpers:helpers([['info','Rooms hold up to 100 members.']]),options:[
@@ -268,7 +268,7 @@ class Component extends DCLogic {
         ar('Verified account'),
         intro('A2','M-VERIFIED-02.intro-full-length · Intro (full length)',{h:'1180px',notes:['The press pass is static; under normal motion a soft light sweeps it once on open (400 ms)','Reduced motion: no sweep']}),
         ar('Apply'),
-        formBase('A3','M-VERIFIED-03.application-form · Application form',{fields:[typesF(0),areaF(DESC),urlF('https://modafilm.org','default',[['ok','Looks good']],'check_circle')],notes:['Type: a radio group of 4 cards, required','Description: multi-line, required, 600 max, counter announced at 50 left','Link: keyboardType url, autofillHints [url], checked when leaving the field']}),
+        formBase('A3','M-VERIFIED-03.application-form · Application form',{fields:[typesF(0),areaF(DESC),urlF('https://modafilm.org','default',[['ok','Looks good']],'check_circle')],notes:['Type: a radio group of 4 cards, required','Description: multi-line, required, 500 max, counter announced at 50 left','Link: keyboardType url, autofillHints [url], checked when leaving the field']}),
         ar('Send application'),
         status('A4','M-VERIFIED-04.pending · Pending','Status',{st:ST.pending,dock:[BTN('Back to settings',{v:'secondary'})],notes:['A summary of what was sent, as a ticket stub "In review"','Only one pending application: Verified account opens this screen, never the form','No withdraw action (not in the rules)']}),
       ]},

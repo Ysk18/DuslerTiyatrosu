@@ -1,6 +1,9 @@
 import type { RouteObject } from 'react-router';
-import Placeholder from '../../app/Placeholder.tsx';
 import RequireLogin from '../../auth/RequireLogin.tsx';
+import NotificationsScreen from './notifications/NotificationsScreen.tsx';
+import MessageRoute from './twins/MessageRoute.tsx';
+import TwinsScreen from './twins/TwinsScreen.tsx';
+import VerifiedScreen from './verified/VerifiedScreen.tsx';
 
 /**
  * Social area (recommender T-09/T-10 @Ysk18, notifications T-12 @tahacali): TWINS, VERIFIED,
@@ -11,13 +14,15 @@ export const routes: RouteObject[] = [
   {
     element: <RequireLogin />,
     children: [
-      { path: 'twins', element: <Placeholder id="W-TWINS-02" /> },
-      { path: 'twins/:userId', element: <Placeholder id="W-TWINS-02" /> },
-      { path: 'notifications', element: <Placeholder id="W-NOTIF-02" /> },
+      { path: 'twins', element: <TwinsScreen /> },
+      { path: 'twins/:userId', element: <TwinsScreen /> },
+      { path: 'twins/:userId/message', element: <MessageRoute /> },
+      { path: 'notifications', element: <NotificationsScreen /> },
     ],
   },
 ];
 
 export const settingsRoutes: RouteObject[] = [
-  { path: 'verified', element: <Placeholder id="W-VERIFIED-01" /> },
+  { path: 'verified', element: <VerifiedScreen key="status" mode="status" /> },
+  { path: 'verified/apply', element: <VerifiedScreen key="apply" mode="apply" /> },
 ];
