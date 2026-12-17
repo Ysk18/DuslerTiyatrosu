@@ -141,6 +141,29 @@ describe('W-ACCOUNT-01 · Account', () => {
       );
       expect(screen.getByRole('dialog')).toBeInTheDocument();
     });
+
+    test('a verified account is told why it keeps its username', async () => {
+      // SR-34 (#287): the API's own reason, not "taken".
+      fakeApi({
+        ...meRoute(),
+        'PATCH /api/users/me/username': failure(
+          409,
+          'conflict',
+          'A verified account keeps its username. Ask an admin if it needs to change.',
+        ),
+      });
+      renderAccount();
+
+      await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.change-username'));
+      const field = screen.getByLabelText('New username');
+      await userEvent.clear(field);
+      await userEvent.type(field, 'festival');
+      await userEvent.click(screen.getByTestId('W-ACCOUNT-01.save-username'));
+
+      expect(await screen.findByTestId('W-ACCOUNT-01.new-username-error')).toHaveTextContent(
+        'A verified account keeps its username. Ask an admin if it needs to change.',
+      );
+    });
   });
 
   describe('W-ACCOUNT-02 · Change password', () => {
