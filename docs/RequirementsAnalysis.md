@@ -439,7 +439,7 @@ One story per user-facing WBS activity of the Project Plan (Section 2), with its
 | US-01.2 | SC-01.1 | WBS-1.1 | As a user, I want Google sign-in. | FR-01.8, FR-01.15 |
 | US-01.3 | SC-01.1 | WBS-1.1 | As a user, I want to stay logged in safely. | FR-01.7, FR-01.9, FR-01.10 |
 | US-01.4 | SC-01.2 | WBS-1.1 | As a user, I want password reset and global logout. | FR-01.11–FR-01.13 |
-| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want clear sign-in pages. | FR-01.14, FR-01.16, FR-01.17 |
+| US-01.5 | SC-01.1 | WBS-1.2 | As a web user, I want sign-in pages with passkeys and username changes. | FR-01.14, FR-01.16, FR-01.17 |
 | US-01.6 | SC-01.1 | WBS-1.3 | As a mobile user, I want secure persistent login. | FR-01.17, FR-01.18, FR-01.20 |
 | US-01.7 | SC-01.3 | WBS-1.1 | As a user, I want to delete my account. | FR-01.19 |
 | US-02.1 | SC-02.1 | WBS-2.1 | As a user, I want privacy enforced everywhere. | FR-02.1–FR-02.7, FR-02.10 |
