@@ -242,6 +242,23 @@ pub async fn film_summaries(db: &PgPool, ids: &[i64]) -> sqlx::Result<Vec<Summar
     .await
 }
 
+/// `(film, Turkish release date, TMDB's primary date)` of the films in `ids` that have either,
+/// in one query.
+pub async fn release_dates(
+    db: &PgPool,
+    ids: &[i64],
+) -> sqlx::Result<Vec<(i64, Option<time::Date>, Option<time::Date>)>> {
+    sqlx::query_as(
+        "SELECT f.id, r.release_date, f.release_date
+         FROM catalog.films f
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE f.id = ANY($1) AND coalesce(r.release_date, f.release_date) IS NOT NULL",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await
+}
+
 /// Writes a film's details, credits, providers and Turkish release date in one transaction,
 /// replacing what was stored before. A film already marked permanent stays permanent.
 /// Returns the number of people rows written.

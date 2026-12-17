@@ -220,9 +220,17 @@ impl CatalogService {
         &self,
         films: &[FilmId],
     ) -> Result<HashMap<FilmId, ReleaseDate>, AppError> {
-        // Contract placeholder (BG-CAT-12): the query comes with the logic.
-        let _ = films;
-        Ok(HashMap::new())
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(store::release_dates(&self.db, &ids)
+            .await?
+            .into_iter()
+            .filter_map(|(id, turkish, primary)| {
+                Some((FilmId(id), domain::release_date(turkish, primary)?))
+            })
+            .collect())
     }
 
     /// "Where to watch" of many films in one country, as the film page shows it (BG-CAT-13;

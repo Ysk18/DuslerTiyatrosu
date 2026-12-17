@@ -36,6 +36,25 @@ pub struct ReleaseDate {
     pub turkish: bool,
 }
 
+/// The release date to show for a film: the Turkish one when known, else TMDB's primary date,
+/// `None` without either. The one rule behind every release date catalog gives (BG-CAT-12).
+pub fn release_date(
+    turkish: Option<time::Date>,
+    primary: Option<time::Date>,
+) -> Option<ReleaseDate> {
+    match (turkish, primary) {
+        (Some(date), _) => Some(ReleaseDate {
+            date,
+            turkish: true,
+        }),
+        (None, Some(date)) => Some(ReleaseDate {
+            date,
+            turkish: false,
+        }),
+        (None, None) => None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Director {
     pub id: PersonId,
@@ -119,6 +138,23 @@ pub fn upcoming_cleanup_action(
         _ if (today - last_listed).whole_days() >= UPCOMING_DROP_DAYS => CleanupAction::Delete,
         _ => CleanupAction::Wait,
     }
+}
+
+/// Most film ids one batch lookup for another area takes (`release_dates`, `platform_links`).
+pub const BATCH_MAX_FILMS: usize = 1000;
+
+/// The distinct ids of a batch lookup; more than [`BATCH_MAX_FILMS`] ids, repeated ones
+/// included, are refused.
+pub fn batch_ids(films: &[FilmId]) -> Result<Vec<i64>, AppError> {
+    if films.len() > BATCH_MAX_FILMS {
+        return Err(invalid(format!(
+            "at most {BATCH_MAX_FILMS} films can be looked up at once"
+        )));
+    }
+    let mut ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].

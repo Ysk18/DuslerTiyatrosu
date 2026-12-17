@@ -44,6 +44,11 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   names for every known film; runtime and directors only while the film's details are stored
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
+- `release_dates(&[FilmId])` → `HashMap<FilmId, ReleaseDate>` (BG-CAT-12, for profile's film
+  cards and watchlist): the Turkish date when known, else TMDB's primary date, by
+  `domain::release_date`, the one rule for it. Films with neither date and unknown ids are left
+  out. At most 1000 ids per call (`domain::BATCH_MAX_FILMS`, `Validation` above). Whether a film
+  is unreleased is the caller's comparison with `today_in_istanbul()`.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
   `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
   `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
