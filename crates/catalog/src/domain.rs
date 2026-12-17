@@ -1072,7 +1072,7 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_providers_map_to_the_five_platforms() {
+    fn tmdb_providers_map_to_the_platforms() {
         let cases = [
             ("Netflix", Some(Platform::Netflix)),
             ("Netflix basic with Ads", Some(Platform::Netflix)),
@@ -1087,7 +1087,7 @@ mod tests {
             ("Max", Some(Platform::HboMax)),
             ("HBO Max Amazon Channel", None),
             ("Apple TV Plus Amazon Channel", None),
-            ("MUBI", None),
+            ("MUBI", Some(Platform::Mubi)),
             ("BluTV", None),
             ("Maxdome", None),
         ];
@@ -1096,23 +1096,144 @@ mod tests {
         }
     }
 
+    fn offer(
+        name: &str,
+        kind: ProviderKind,
+        logo_path: Option<&str>,
+        display_priority: i32,
+        provider_id: i32,
+    ) -> ProviderOffer {
+        ProviderOffer {
+            name: name.to_owned(),
+            kind,
+            logo_path: logo_path.map(str::to_owned),
+            display_priority,
+            provider_id,
+        }
+    }
+
     #[test]
     fn platform_links_are_unique_ordered_and_encode_the_title() {
-        let names = [
-            "Apple TV".to_owned(),
-            "MUBI".to_owned(),
-            "Netflix basic with Ads".to_owned(),
-            "Apple TV Plus".to_owned(),
-            "Netflix".to_owned(),
+        let offers = [
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("MUBI", ProviderKind::Stream, None, 9, 11),
+            offer("BluTV", ProviderKind::Stream, None, 5, 341),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
         ];
-        let links = platform_links(&names, "Kış Uykusu & 2");
+        let links = platform_links(&offers, "Kış Uykusu & 2");
         let keys: Vec<&str> = links.iter().map(|l| l.platform.key()).collect();
-        assert_eq!(keys, ["netflix", "apple_tv"]);
+        assert_eq!(keys, ["netflix", "apple_tv", "mubi"]);
         assert_eq!(
             links[1].search_url,
             "https://tv.apple.com/search?term=K%C4%B1%C5%9F%20Uykusu%20%26%202"
         );
         assert!(platform_links(&[], "x").is_empty());
+    }
+
+    #[test]
+    fn platform_links_collect_kinds_in_order() {
+        let offers = [
+            offer("Apple TV", ProviderKind::Buy, None, 4, 2),
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Amazon Video", ProviderKind::Buy, None, 6, 10),
+        ];
+        let kinds: Vec<(Platform, Vec<WatchKind>)> = platform_links(&offers, "x")
+            .into_iter()
+            .map(|link| (link.platform, link.kinds))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (Platform::Netflix, vec![WatchKind::Stream]),
+                (Platform::PrimeVideo, vec![WatchKind::Buy]),
+                (
+                    Platform::AppleTv,
+                    vec![WatchKind::Stream, WatchKind::Rent, WatchKind::Buy]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn logo_from_lowest_display_priority() {
+        let logo = |offers: &[ProviderOffer]| platform_links(offers, "x")[0].logo_path.clone();
+
+        let ads = offer(
+            "Netflix basic with Ads",
+            ProviderKind::Stream,
+            Some("/ads.png"),
+            7,
+            1796,
+        );
+        let main = offer("Netflix", ProviderKind::Stream, Some("/netflix.png"), 1, 8);
+        assert_eq!(
+            logo(&[ads.clone(), main.clone()]).as_deref(),
+            Some("/netflix.png")
+        );
+        assert_eq!(logo(&[main, ads]).as_deref(), Some("/netflix.png"));
+
+        // The same priority: the lowest provider id.
+        let plus = offer(
+            "Apple TV Plus",
+            ProviderKind::Stream,
+            Some("/plus.png"),
+            3,
+            350,
+        );
+        let store = offer("Apple TV", ProviderKind::Rent, Some("/store.png"), 3, 2);
+        assert_eq!(logo(&[plus, store]).as_deref(), Some("/store.png"));
+
+        // Another service's logo is never used, even with a lower priority.
+        let channel = offer(
+            "HBO Max Amazon Channel",
+            ProviderKind::Stream,
+            Some("/ch.png"),
+            0,
+            1825,
+        );
+        let hbo = offer("HBO Max", ProviderKind::Stream, None, 5, 1899);
+        assert_eq!(logo(&[channel, hbo]), None);
+    }
+
+    #[test]
+    fn mubi_maps_and_its_channel_does_not() {
+        assert_eq!(Platform::from_provider_name("MUBI"), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name(" mubi "), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name("MUBI Amazon Channel"), None);
+        assert_eq!(Platform::ALL.last(), Some(&Platform::Mubi));
+    }
+
+    #[test]
+    fn mubi_search_url_encodes_the_title() {
+        assert_eq!(
+            Platform::Mubi.search_url("Kış Uykusu & 2"),
+            "https://mubi.com/search/films?query=K%C4%B1%C5%9F%20Uykusu%20%26%202"
+        );
+    }
+
+    #[test]
+    fn stored_provider_kinds_are_read_back() {
+        for kind in [ProviderKind::Stream, ProviderKind::Rent, ProviderKind::Buy] {
+            assert_eq!(ProviderKind::from_stored(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ProviderKind::from_stored("flatrate"), None);
     }
 
     fn day(year: i32, month: time::Month, day: u8) -> time::Date {
