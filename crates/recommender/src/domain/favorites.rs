@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use kernel::FilmId;
 
 use super::Ratings;
-use super::thresholds::HIGH_RATING;
+use super::thresholds::{AGREE_WITHIN_STARS, HIGH_RATING};
 
 /// Films both users rated at least `HIGH_RATING`, highest combined rating first, then by film id.
 pub fn shared_favorites(a: &Ratings, b: &Ratings) -> Vec<FilmId> {
@@ -31,8 +31,17 @@ pub fn their_loved_unseen(viewer_watched: &HashSet<FilmId>, other: &Ratings) -> 
 /// `AGREE_WITHIN_STARS` apart (BG-SOC-03, choice 79). Twin detail's "You both rated 23 films;
 /// you agree on most of them".
 pub fn agreement(mine: &Ratings, theirs: &Ratings) -> (u32, u32) {
-    let _ = (mine, theirs);
-    (0, 0)
+    let mut both = 0u32;
+    let mut agreed = 0u32;
+    for (film, &a) in mine {
+        if let Some(&b) = theirs.get(film) {
+            both += 1;
+            if (a - b).abs() <= AGREE_WITHIN_STARS {
+                agreed += 1;
+            }
+        }
+    }
+    (both, agreed)
 }
 
 /// Highest score first; equal scores by film id, so the order does not depend on hashing.

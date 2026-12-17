@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{People, RecommenderService};
 use crate::Ratings;
-use crate::domain::favorites::{shared_favorites, their_loved_unseen};
+use crate::domain::favorites::{agreement, shared_favorites, their_loved_unseen};
 use crate::domain::relation::Relation;
 use crate::domain::visibility::Listing;
 use crate::store;
@@ -240,8 +240,8 @@ impl RecommenderService {
             .unwrap_or(Relation::None);
 
         let films_hidden = !diary_visible(people, actor, &[user]).await?.contains(&user);
-        let (shared, unseen) = if films_hidden {
-            (Vec::new(), Vec::new())
+        let (shared, unseen, counts) = if films_hidden {
+            (Vec::new(), Vec::new(), None)
         } else {
             let ratings = self.ratings.ratings_of(&[actor.id, user]).await?;
             let mine = ratings.get(&actor.id).cloned().unwrap_or_default();
@@ -256,7 +256,7 @@ impl RecommenderService {
             unseen.truncate(DETAIL_FILMS);
             let mut shared = shared_favorites(&mine, &theirs);
             shared.truncate(DETAIL_FILMS);
-            (shared, unseen)
+            (shared, unseen, Some(agreement(&mine, &theirs)))
         };
         let all: Vec<FilmId> = shared.iter().chain(&unseen).copied().collect();
         let films = self.film_cards(&all).await?;
@@ -267,9 +267,9 @@ impl RecommenderService {
             shared_favorites: pick(&films, &shared, DETAIL_FILMS),
             loved_unseen: pick(&films, &unseen, DETAIL_FILMS),
             films_hidden,
-            // Contract placeholder (BG-SOC-03): the counts come with the logic.
-            both_rated: None,
-            agreed: None,
+            // Diary data, like the films (SEC-REC-06): none while the diary is hidden.
+            both_rated: counts.map(|(both, _)| both),
+            agreed: counts.map(|(_, agreed)| agreed),
         })
     }
 
