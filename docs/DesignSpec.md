@@ -1278,7 +1278,7 @@ sequenceDiagram
         S->>DB: BEGIN, users::lock_for_update
         S->>C: before_delete(tx, user)
         C->>DB: leave rooms (hand over owned ones), close private conversations
-        S->>DB: DELETE identity.users (ON DELETE CASCADE in every schema)
+        S->>DB: DELETE identity.users (CASCADE or SET NULL in every schema)
         alt a step or the delete fails
             S->>DB: ROLLBACK
             S-->>UI: 500, the account stays
@@ -1290,7 +1290,7 @@ sequenceDiagram
     end
 ```
 
-One transaction deletes the account everywhere or nowhere (NFR-39): every area's foreign keys to `identity.users` cascade, and chat's `AccountDeletionStep` hands over rooms first. Profile's hourly sweep removes the photo file.
+One transaction deletes the account everywhere or nowhere (NFR-39): every area's foreign keys to `identity.users` cascade, or are set to null where another record outlives the account (moderation items, staff decisions), and chat's `AccountDeletionStep` hands over rooms first. Profile's hourly sweep removes the photo file.
 
 #### 3.2.3 UC-02.1 — Set privacy levels
 
@@ -2198,7 +2198,7 @@ flowchart LR
     U -->|"deletion confirmation"| S14
     S14 -->|"account removed"| D11
     S14 -->|"ended sessions"| D12
-    S14 -->|"the account's rows (cascade)"| D13 & D14 & D15 & D16
+    S14 -->|"the account's rows (cascade or set null)"| D13 & D14 & D15 & D16
     S14 ==>|"account deletion, chat's deletion step"| OP
     S14 -.->|"sessions revoked"| OP
 
@@ -2242,7 +2242,7 @@ flowchart LR
 
 | Diagram / process affected | Change from Requirements Specification | Reason for change | Related requirement or design component |
 |---|---|---|---|
-| Level 1: 1.0 → 3.0–8.0; Level 2: 1.4 | "Deletion steps" to 5.0 became "account deletion" to every area and to D1.3–D1.6 | review (NFR-39); one transaction deletes the user, every area's rows cascade | NFR-39, UC-01.6, CMP-05, CMP-13 |
+| Level 1: 1.0 → 3.0–8.0; Level 2: 1.4 | "Deletion steps" to 5.0 became "account deletion" to every area and to D1.3–D1.6 | review (NFR-39); one transaction deletes the user, every area's rows cascade or are set to null | NFR-39, UC-01.6, CMP-05, CMP-13 |
 | Level 2: D1.1 → 1.2 | Reversed; Google sign-up writes separately | review; `login` only reads | FR-01.7, FR-01.8 |
 | Level 1: 4.0 → 1.0; Level 2: → 1.6 | Added "mutual matches" | `matches_only` asks recommender's `RelationshipLookup` | FR-02.4, CMP-05, CMP-11 |
 | Level 1: 3.0, 5.0–7.0 → 1.0; Level 2: → 1.7 | Added "platform counts" | each area's `StatsSource` | FR-04.7 |
