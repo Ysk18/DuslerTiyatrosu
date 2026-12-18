@@ -684,7 +684,8 @@ async fn only_withdrawing_a_pending_request_publishes_match_request_withdrawn(db
     assert!(service.withdraw_request(&actor(ada), deniz).await.is_err());
     assert_eq!(withdrawals(&mut events), vec![]);
 
-    // A decline publishes nothing, and neither does withdrawing the declined request.
+    // A decline publishes no withdrawal (it has its own event, BG-SOC-05), and neither does
+    // withdrawing the declined request.
     service.request_match(&actor(baran), deniz).await.unwrap();
     service.decline(&actor(deniz), baran).await.unwrap();
     service
@@ -692,4 +693,55 @@ async fn only_withdrawing_a_pending_request_publishes_match_request_withdrawn(db
         .await
         .unwrap();
     assert_eq!(withdrawals(&mut events), vec![]);
+}
+
+/// The `MatchRequestDeclined` events published so far (the others are skipped).
+fn declines(events: &mut Receiver<DomainEvent>) -> Vec<DomainEvent> {
+    std::iter::from_fn(|| events.try_recv().ok())
+        .filter(|e| matches!(e, DomainEvent::MatchRequestDeclined { .. }))
+        .collect()
+}
+
+/// BG-SOC-05 (UI-157): declining a pending request tells notification once, so the target's own
+/// "Match request" notice is marked read. The event stays in the process: the requester is
+/// never told (SEC-REC-03).
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn declining_publishes_match_request_declined(db: PgPool) {
+    let (service, mut events) = service(db);
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+
+    service.decline(&actor(deniz), ada).await.unwrap();
+
+    assert_eq!(
+        declines(&mut events),
+        vec![DomainEvent::MatchRequestDeclined {
+            requester: ada,
+            target: deniz
+        }]
+    );
+}
+
+/// BG-SOC-05: no pending request, no event: nothing to decline, or declined already.
+#[sqlx::test(
+    migrations = "../../db/migrations",
+    fixtures(path = "fixtures", scripts("users"))
+)]
+async fn declining_nothing_publishes_nothing(db: PgPool) {
+    let (service, mut events) = service(db);
+    let (ada, deniz) = (user(ADA), user(DENIZ));
+
+    assert!(matches!(
+        service.decline(&actor(deniz), ada).await,
+        Err(AppError::NotFound)
+    ));
+    service.request_match(&actor(ada), deniz).await.unwrap();
+    service.decline(&actor(deniz), ada).await.unwrap();
+    declines(&mut events);
+    assert!(service.decline(&actor(deniz), ada).await.is_err());
+
+    assert_eq!(declines(&mut events), vec![]);
 }
