@@ -3,7 +3,9 @@
 use kernel::AppError;
 use zxcvbn::Score;
 
-use crate::{PasswordStrength, UsernameProblem};
+use crate::{
+    PasswordStrength, PreviewViewer, PrivacyPreview, PrivacySettings, Scope, UsernameProblem,
+};
 
 /// A syntactically valid e-mail address, trimmed and stored as entered (identity auth spec §6).
 /// The database compares it case-insensitively (citext); [`Email::key`] is the lowercase form
@@ -299,6 +301,29 @@ pub fn access(
         Public => Access::Visible,
         MatchesOnly if !is_guest => Access::IfMatched,
         MatchesOnly | Private => Access::Hidden,
+    }
+}
+
+/// What a kind of viewer would see of an owner with `settings` (BG-ID-06): [`access`] for a
+/// viewer who is not the owner, with no block and an owner who is not suspended. `IfMatched` is
+/// shown only to `Match`; a visitor is a guest.
+pub fn preview(settings: &PrivacySettings, viewer: PreviewViewer) -> PrivacyPreview {
+    let shown = |scope: Scope| {
+        let level = effective_level(settings.level(scope), settings.profile);
+        match access(false, false, false, level, viewer == PreviewViewer::Visitor) {
+            Access::Visible => true,
+            Access::Hidden => false,
+            Access::IfMatched => viewer == PreviewViewer::Match,
+        }
+    };
+    PrivacyPreview {
+        viewer,
+        profile: shown(Scope::Profile),
+        diary: shown(Scope::Diary),
+        reviews: shown(Scope::Reviews),
+        lists: shown(Scope::Lists),
+        watchlist: shown(Scope::Watchlist),
+        stats: shown(Scope::Stats),
     }
 }
 

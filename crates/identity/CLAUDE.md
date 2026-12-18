@@ -77,6 +77,11 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   route. One deliberate exception: moderation's sources take their snapshot when a report is
   filed, so staff may report content hidden from them while browsing (decision 6 counts these
   snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+- Privacy preview (BG-ID-06, W-PRIVACY-01): `GET /api/users/me/privacy/preview?viewer=visitor|logged_in|match`
+  (`privacy_preview`) answers which parts of the caller's own cinema that kind of viewer would see,
+  from `domain::preview`, which applies `domain::access` (no block, owner not suspended). It reads
+  only the caller's settings; `tests/privacy.rs::preview_agrees_with_access_policy` keeps it equal
+  to `AccessPolicy`. No limit (reads only the caller's own row).
 - Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
   `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
   Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
