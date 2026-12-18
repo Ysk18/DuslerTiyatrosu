@@ -1279,6 +1279,21 @@ mod tests {
     }
 
     #[test]
+    fn is_upcoming_only_after_today() {
+        let today = time::macros::date!(2026 - 12 - 18);
+        assert!(is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 19)),
+            today
+        ));
+        assert!(!is_upcoming(Some(today), today), "a release today is out");
+        assert!(!is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 17)),
+            today
+        ));
+        assert!(!is_upcoming(None, today));
+    }
+
+    #[test]
     fn release_date_prefers_turkish() {
         let turkish = day(2010, time::Month::July, 30);
         let primary = day(2010, time::Month::July, 15);

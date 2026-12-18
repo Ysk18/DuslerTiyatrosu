@@ -156,3 +156,33 @@ async fn the_upcoming_list_answers_without_a_token(db: PgPool) {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "validation");
 }
+
+// --- `upcoming` on the film page (BG-CAT-01, W-FILM-01, UI-044) ----------------------------
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn upcoming_is_false_on_release_day_and_after(db: PgPool) {
+    let today = catalog::today_in_istanbul();
+    for (id, date, upcoming) in [
+        (1, Some(today + time::Duration::days(30)), true),
+        (2, Some(today), false),
+        (3, Some(today - time::Duration::days(1)), false),
+        (4, None, false),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.films (id, title, original_title, release_date)
+             VALUES ($1, 'Film', 'Film', $2)",
+        )
+        .bind(id)
+        .bind(date)
+        .execute(&db)
+        .await
+        .unwrap();
+        let (status, body) = get(&db, &format!("/api/films/{id}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["film"]["upcoming"], upcoming, "{date:?}");
+        assert_eq!(
+            body["film"]["release_date"],
+            date.map_or(Value::Null, |date| Value::String(date.to_string()))
+        );
+    }
+}

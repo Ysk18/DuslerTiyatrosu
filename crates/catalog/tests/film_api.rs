@@ -578,3 +578,78 @@ async fn the_person_page_fetches_the_biography_once_and_lists_the_filmography(db
         .collect();
     assert_eq!(acted, [("Interstellar", Some("Mann")), ("Inception", None)]);
 }
+
+// --- release date on the film page (BG-CAT-01, W-FILM-01, M-FILM-01, UI-044) -----------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn film_page_uses_turkish_date_when_known(db: PgPool) {
+    seed(&db).await;
+    sqlx::query(
+        "INSERT INTO catalog.releases_tr (film_id, release_date, release_type)
+         VALUES (27205, '2010-07-30', 3)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+
+    let film = service.film_page(FilmId(27205), None).await.unwrap().film;
+    assert_eq!(film.release_date, Some(time::macros::date!(2010 - 07 - 30)));
+    assert!(film.turkish_date);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn film_page_falls_back_to_primary_date(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+
+    let film = service.film_page(FilmId(27205), None).await.unwrap().film;
+    assert_eq!(film.release_date, Some(time::macros::date!(2010 - 07 - 15)));
+    assert!(!film.turkish_date);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn no_date_is_null_and_not_turkish(db: PgPool) {
+    seed(&db).await;
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title) VALUES (77, 'Tarihsiz', 'Dateless')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+
+    let film = service.film_page(FilmId(77), None).await.unwrap().film;
+    assert_eq!(film.release_date, None);
+    assert!(!film.turkish_date);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn summaries_carry_the_release_date(db: PgPool) {
+    seed(&db).await;
+    sqlx::query(
+        "INSERT INTO catalog.releases_tr (film_id, release_date, release_type)
+         VALUES (155, '2008-07-25', 3)",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+
+    let summaries = service
+        .summaries(&[FilmId(155), FilmId(27205)])
+        .await
+        .unwrap();
+    let dark_knight = &summaries[&FilmId(155)];
+    assert_eq!(
+        dark_knight.release_date,
+        Some(time::macros::date!(2008 - 07 - 25))
+    );
+    assert!(dark_knight.turkish_date);
+    let inception = &summaries[&FilmId(27205)];
+    assert_eq!(
+        inception.release_date,
+        Some(time::macros::date!(2010 - 07 - 15))
+    );
+    assert!(!inception.turkish_date);
+}
