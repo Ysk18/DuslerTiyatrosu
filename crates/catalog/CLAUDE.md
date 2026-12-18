@@ -56,7 +56,7 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   `None` is `TR`; the caller passes the viewer's country. Films with nothing to show there are left
   out. At most 1000 films per call. Never fetches from TMDB.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
+  `search_films(query pairs)`, `search_people(text, role)`, `genres()`, `film_page(id, country)`,
   `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV, HBO Max and MUBI, in that order (`domain::Platform`): one entry per
@@ -64,6 +64,12 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   count as stream) and the logo of its main provider (`logo_path`, the lowest display priority;
   BG-CAT-08). The clients group by `kinds`. The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
+  Film cards carry their directors from the stored credits (empty without details; BG-CAT-02).
+  `GET /api/films` takes `sort` (`relevance` default, `newest`, `rating` = TMDB's average; the
+  `ORDER BY` is picked from the closed `FilmSort`, `store::film_order`) and `genre_match` (`all`
+  default, `any`), and answers `total`, a `count(*)` with the same `WHERE` run beside the page
+  (BG-CAT-03, -04). `GET /api/people?role=director|actor` keeps people with such a credit
+  (BG-CAT-05). The person page has TMDB's `known_for_department` (BG-CAT-06).
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary

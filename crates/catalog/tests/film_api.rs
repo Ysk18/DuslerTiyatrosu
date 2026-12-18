@@ -745,10 +745,10 @@ async fn rating_orders_by_vote_average(db: PgPool) {
             "Little Known"
         ]
     );
-    // The text filter still applies.
+    // The text filter still applies ("Az Bilinen" contains "in" too).
     assert_eq!(
         titles(&service, &[("sort", "rating"), ("q", "in")]).await,
-        ["Inception", "Interstellar"]
+        ["Inception", "Interstellar", "Little Known"]
     );
 }
 
