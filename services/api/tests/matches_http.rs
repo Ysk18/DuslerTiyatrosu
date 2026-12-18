@@ -733,12 +733,12 @@ async fn the_relation_route_answers_for_users_who_are_not_twins(db: PgPool) {
     assert_eq!(body["relation"], "request_received");
 }
 
-/// SEC-REC-04, FR-09.6: a blocked user (either way), an unknown id and a malformed id are all
-/// `404`, so the route does not tell a hidden user from a missing one; the caller's own id is
-/// `422`, as for a request.
+/// SEC-REC-04, FR-09.6: a blocked user (either way), a suspended user, an unknown id and a
+/// malformed id are all `404`, so the route does not tell a hidden user from a missing one; the
+/// caller's own id is `422`, as for a request.
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn the_relation_route_hides_blocked_and_unknown_users(db: PgPool) {
-    let app = TestApp::new(db, &club(), &[]).await;
+    let app = TestApp::new(db.clone(), &club(), &[]).await;
     app.ask("ada", &app.id("deniz")).await;
     app.block("deniz", "ada").await;
 
@@ -748,6 +748,11 @@ async fn the_relation_route_hides_blocked_and_unknown_users(db: PgPool) {
             .await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{who}");
     }
+    // A suspended user's pending request does not show them (review of #374).
+    app.ask("cem", &app.id("ada")).await;
+    testing::suspend(&db, app.users["cem"]).await;
+    let (status, _) = app.relation("ada", "cem").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "suspended");
     let unknown = Uuid::now_v7();
     for id in [unknown.to_string(), "not-a-uuid".to_owned()] {
         let (status, _) = app.get(&format!("/api/matches/relation/{id}"), "ada").await;
