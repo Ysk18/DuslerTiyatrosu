@@ -18,6 +18,8 @@ pub(crate) struct UserRow {
     pub(crate) country: String,
     /// The linked Google account's address (`oauth_identities`), `None` when none is linked.
     pub(crate) google_email: Option<String>,
+    /// When the password was last set (BG-ID-05); `None` without a password or before 2026-12.
+    pub(crate) password_changed_at: Option<OffsetDateTime>,
 }
 
 impl UserRow {
@@ -40,6 +42,7 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
                        role::text AS role, email_verified_at, created_at, country, \
+                       password_changed_at, \
                        (SELECT o.email::text FROM identity.oauth_identities o \
                          WHERE o.user_id = users.id AND o.provider = 'google') AS google_email";
 
@@ -110,8 +113,9 @@ pub(crate) async fn insert(
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO identity.users (id, email, username, password_hash, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $5)",
+        "INSERT INTO identity.users
+             (id, email, username, password_hash, created_at, updated_at, password_changed_at)
+         VALUES ($1, $2, $3, $4, $5, $5, $5)",
     )
     .bind(id)
     .bind(email)
@@ -258,7 +262,8 @@ pub(crate) async fn set_demo_password_hash(
     now: OffsetDateTime,
 ) -> Result<u64, sqlx::Error> {
     let done = sqlx::query(
-        "UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = ANY($1)",
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3, password_changed_at = $3
+          WHERE id = ANY($1)",
     )
     .bind(users)
     .bind(password_hash)
@@ -288,12 +293,15 @@ pub(crate) async fn set_password_hash(
     password_hash: &str,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = $1")
-        .bind(id)
-        .bind(password_hash)
-        .bind(now)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3, password_changed_at = $3
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 

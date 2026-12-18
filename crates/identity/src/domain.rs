@@ -3,6 +3,10 @@
 use kernel::AppError;
 use zxcvbn::Score;
 
+use crate::{
+    PasswordStrength, PreviewViewer, PrivacyPreview, PrivacySettings, Scope, UsernameProblem,
+};
+
 /// A syntactically valid e-mail address, trimmed and stored as entered (identity auth spec §6).
 /// The database compares it case-insensitively (citext); [`Email::key`] is the lowercase form
 /// for rate-limit keys.
@@ -75,16 +79,27 @@ pub fn parse_email(raw: &str) -> Result<Email, AppError> {
 
 /// Lowercases, then requires 3–30 characters of `[a-z0-9_]` and a name that is not reserved.
 pub fn parse_username(raw: &str) -> Result<Username, AppError> {
+    check_username(raw).map_err(|problem| match problem {
+        UsernameProblem::Reserved => invalid("that username is not available"),
+        UsernameProblem::InvalidFormat | UsernameProblem::Taken => {
+            invalid("use 3–30 lowercase letters, numbers or _")
+        }
+    })
+}
+
+/// [`parse_username`] with the reason instead of a message (BG-ID-01): `InvalidFormat` or
+/// `Reserved`; never `Taken` (that needs the database).
+pub fn check_username(raw: &str) -> Result<Username, UsernameProblem> {
     let username = raw.to_ascii_lowercase();
     let valid = (3..=30).contains(&username.len())
         && username
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if !valid {
-        return Err(invalid("use 3–30 lowercase letters, numbers or _"));
+        return Err(UsernameProblem::InvalidFormat);
     }
     if RESERVED_USERNAMES.contains(&username.as_str()) {
-        return Err(invalid("that username is not available"));
+        return Err(UsernameProblem::Reserved);
     }
     Ok(Username(username))
 }
@@ -128,20 +143,44 @@ pub fn username_candidate(base: &str, n: u32) -> String {
 }
 
 /// 10–128 characters (not bytes), then a `zxcvbn` score of at least 3 with the e-mail and
-/// username as user inputs. The message carries zxcvbn's warning and first suggestion.
+/// username as user inputs. The message carries zxcvbn's warning and first suggestion. The same
+/// judgement as [`password_strength`], so the preview and the submit never disagree.
 pub fn check_password(password: &str, email: &Email, username: &Username) -> Result<(), AppError> {
+    let strength = password_strength(password, &[email.as_str(), username.as_str()]);
+    match strength.reason {
+        None if strength.ok => Ok(()),
+        reason => Err(AppError::Validation(
+            reason.unwrap_or_else(|| "password is too weak".to_owned()),
+        )),
+    }
+}
+
+/// How register, reset and change judge `password` (BG-ID-02): zxcvbn's score with `hints` as
+/// user inputs, and whether it passes (10–128 characters, score at least 3) with the message the
+/// submit's `422` gives. Over 128 characters zxcvbn does not run (cost bound): score 0.
+pub fn password_strength(password: &str, hints: &[&str]) -> PasswordStrength {
+    let refused = |score: u8, reason: &str| PasswordStrength {
+        score,
+        ok: false,
+        reason: Some(reason.to_owned()),
+    };
     let chars = password.chars().count();
-    if chars < PASSWORD_MIN_CHARS {
-        return Err(invalid("use at least 10 characters"));
-    }
     if chars > PASSWORD_MAX_CHARS {
-        return Err(invalid("use at most 128 characters"));
+        return refused(0, "use at most 128 characters");
     }
-    let estimate = zxcvbn::zxcvbn(password, &[email.as_str(), username.as_str()]);
+    let estimate = zxcvbn::zxcvbn(password, hints);
+    let score = u8::from(estimate.score());
+    if chars < PASSWORD_MIN_CHARS {
+        return refused(score, "use at least 10 characters");
+    }
     if estimate.score() >= Score::Three {
-        return Ok(());
+        return PasswordStrength {
+            score,
+            ok: true,
+            reason: None,
+        };
     }
-    let hints: Vec<String> = estimate
+    let words: Vec<String> = estimate
         .feedback()
         .map(|feedback| {
             feedback
@@ -152,10 +191,10 @@ pub fn check_password(password: &str, email: &Email, username: &Username) -> Res
                 .collect()
         })
         .unwrap_or_default();
-    if hints.is_empty() {
-        Err(invalid("password is too weak"))
+    if words.is_empty() {
+        refused(score, "password is too weak")
     } else {
-        Err(AppError::Validation(hints.join(" ")))
+        refused(score, &words.join(" "))
     }
 }
 
@@ -265,6 +304,29 @@ pub fn access(
     }
 }
 
+/// What a kind of viewer would see of an owner with `settings` (BG-ID-06): [`access`] for a
+/// viewer who is not the owner, with no block and an owner who is not suspended. `IfMatched` is
+/// shown only to `Match`; a visitor is a guest.
+pub fn preview(settings: &PrivacySettings, viewer: PreviewViewer) -> PrivacyPreview {
+    let shown = |scope: Scope| {
+        let level = effective_level(settings.level(scope), settings.profile);
+        match access(false, false, false, level, viewer == PreviewViewer::Visitor) {
+            Access::Visible => true,
+            Access::Hidden => false,
+            Access::IfMatched => viewer == PreviewViewer::Match,
+        }
+    };
+    PrivacyPreview {
+        viewer,
+        profile: shown(Scope::Profile),
+        diary: shown(Scope::Diary),
+        reviews: shown(Scope::Reviews),
+        lists: shown(Scope::Lists),
+        watchlist: shown(Scope::Watchlist),
+        stats: shown(Scope::Stats),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -281,6 +343,148 @@ mod tests {
         match result {
             Err(AppError::Validation(message)) => message,
             other => panic!("expected Validation, got {other:?}"),
+        }
+    }
+
+    // --- BG-ID-01: username availability ------------------------------------------------
+
+    #[test]
+    fn check_username_reports_invalid_format() {
+        let long = "a".repeat(31);
+        for bad in ["ab", "a-b", long.as_str()] {
+            assert_eq!(
+                check_username(bad),
+                Err(crate::UsernameProblem::InvalidFormat),
+                "{bad}"
+            );
+        }
+        assert_eq!(check_username("Ada_1").unwrap().as_str(), "ada_1");
+    }
+
+    #[test]
+    fn check_username_reports_reserved() {
+        assert_eq!(
+            check_username("Admin"),
+            Err(crate::UsernameProblem::Reserved)
+        );
+    }
+
+    #[test]
+    fn parse_username_messages_unchanged() {
+        let message = |raw: &str| match parse_username(raw) {
+            Err(AppError::Validation(message)) => message,
+            other => panic!("expected Validation, got {other:?}"),
+        };
+        assert_eq!(message("a-b"), "use 3–30 lowercase letters, numbers or _");
+        assert_eq!(message("admin"), "that username is not available");
+    }
+
+    // --- BG-ID-02: password strength -----------------------------------------------------
+
+    #[test]
+    fn strength_matches_check_password_on_a_table() {
+        let ada = email("ada.lovelace@solaris.test");
+        let name = username("ada");
+        let long = "x".repeat(129);
+        for password in [
+            "short",
+            "123456789",
+            "password1234",
+            "qwertyuiopasdf",
+            "ada.lovelace@solaris.test",
+            "correct horse battery staple",
+            "purple elephant dances quietly",
+            "Tr0ub4dor&3xyz",
+            long.as_str(),
+            "aaaaaaaaaaaaaaaa",
+        ] {
+            let strength = password_strength(password, &[ada.as_str(), name.as_str()]);
+            let checked = check_password(password, &ada, &name);
+            assert_eq!(strength.ok, checked.is_ok(), "{password}");
+            match checked {
+                Ok(()) => assert_eq!(strength.reason, None, "{password}"),
+                Err(AppError::Validation(message)) => {
+                    assert_eq!(
+                        strength.reason.as_deref(),
+                        Some(message.as_str()),
+                        "{password}"
+                    )
+                }
+                Err(other) => panic!("unexpected {other:?}"),
+            }
+            assert!(strength.score <= 4);
+        }
+    }
+
+    #[test]
+    fn over_128_chars_skips_scoring() {
+        let strength = password_strength(&"correct horse ".repeat(10), &[]);
+        assert_eq!(strength.score, 0);
+        assert!(!strength.ok);
+        assert_eq!(
+            strength.reason.as_deref(),
+            Some("use at most 128 characters")
+        );
+    }
+
+    #[test]
+    fn hints_lower_the_score() {
+        let password = "ada.lovelace@x.io";
+        let without = password_strength(password, &[]);
+        let with = password_strength(password, &["ada.lovelace@x.io"]);
+        assert!(with.score < without.score, "{without:?} {with:?}");
+        assert!(!with.ok);
+    }
+
+    // --- BG-ID-06: privacy preview --------------------------------------------------------
+
+    #[test]
+    fn preview_table() {
+        use crate::{PreviewViewer, PrivacyLevel, PrivacySettings};
+        let levels = [
+            PrivacyLevel::Public,
+            PrivacyLevel::MatchesOnly,
+            PrivacyLevel::Private,
+        ];
+        let viewers = [
+            PreviewViewer::Visitor,
+            PreviewViewer::LoggedIn,
+            PreviewViewer::Match,
+        ];
+        // The oracle: who may see a level, written out by hand.
+        let sees = |level: PrivacyLevel, viewer: PreviewViewer| match level {
+            PrivacyLevel::Public => true,
+            PrivacyLevel::MatchesOnly => viewer == PreviewViewer::Match,
+            PrivacyLevel::Private => false,
+        };
+        for profile in levels {
+            for section in levels {
+                for viewer in viewers {
+                    let settings = PrivacySettings {
+                        profile,
+                        diary: section,
+                        reviews: section,
+                        lists: section,
+                        watchlist: section,
+                        stats: section,
+                        use_ratings_for_twins: true,
+                    };
+                    let shown = preview(&settings, viewer);
+                    let row = format!("{profile:?} {section:?} {viewer:?}");
+                    assert_eq!(shown.viewer, viewer, "{row}");
+                    assert_eq!(shown.profile, sees(profile, viewer), "{row}");
+                    let section_shown = sees(profile, viewer) && sees(section, viewer);
+                    for (name, value) in [
+                        ("diary", shown.diary),
+                        ("reviews", shown.reviews),
+                        ("lists", shown.lists),
+                        ("watchlist", shown.watchlist),
+                        ("stats", shown.stats),
+                    ] {
+                        assert_eq!(value, section_shown, "{row} {name}");
+                    }
+                }
+            }
         }
     }
 

@@ -5,6 +5,16 @@
 use std::net::IpAddr;
 
 use kernel::{Actor, AppError};
+
+use crate::{
+    Rule,
+    domain::{check_username, password_strength},
+    store::{
+        email_tokens::{self, Kind},
+        users,
+    },
+    tokens::hash_opaque,
+};
 use serde::Serialize;
 use utoipa::ToSchema;
 
@@ -53,6 +63,11 @@ pub struct PasswordStrengthInput {
     pub username: Option<String>,
 }
 
+/// The longest e-mail hint the strength preview takes (RFC 5321's path limit).
+const EMAIL_HINT_MAX_CHARS: usize = 254;
+/// The longest username hint: a username's own maximum.
+const USERNAME_HINT_MAX_CHARS: usize = 30;
+
 impl IdentityService {
     /// Whether `raw` could be registered or taken by a username change now (BG-ID-01). A
     /// logged-in caller's own current name is available. Format and reserved problems answer
@@ -63,8 +78,22 @@ impl IdentityService {
         raw: &str,
         ip: IpAddr,
     ) -> Result<UsernameAvailability, AppError> {
-        // Contract placeholder (BG-ID-01): the check comes with the logic.
-        let _ = (actor, raw, ip);
+        self.inner
+            .limits
+            .check(Rule::UsernameCheckPerIp, &ip.to_string())?;
+        let not = |reason| UsernameAvailability {
+            available: false,
+            reason: Some(reason),
+        };
+        let username = match check_username(raw) {
+            Ok(username) => username,
+            Err(problem) => return Ok(not(problem)),
+        };
+        let mut conn = self.inner.db.acquire().await?;
+        let except = actor.map(|actor| actor.id.0);
+        if users::username_taken(&mut conn, username.as_str(), except).await? {
+            return Ok(not(UsernameProblem::Taken));
+        }
         Ok(UsernameAvailability {
             available: true,
             reason: None,
@@ -78,21 +107,48 @@ impl IdentityService {
         input: PasswordStrengthInput,
         ip: IpAddr,
     ) -> Result<PasswordStrength, AppError> {
-        // Contract placeholder (BG-ID-02): the scoring comes with the logic.
-        let _ = (input, ip);
-        Ok(PasswordStrength {
-            score: 0,
-            ok: false,
-            reason: None,
-        })
+        self.inner
+            .limits
+            .check(Rule::PasswordStrengthPerIp, &ip.to_string())?;
+        // Hints only: no format check, just the caps register would apply.
+        let email = input.email.as_deref().map(str::trim).unwrap_or_default();
+        if email.chars().count() > EMAIL_HINT_MAX_CHARS {
+            return Err(AppError::Validation(
+                "use an e-mail of at most 254 characters".to_owned(),
+            ));
+        }
+        let username = input
+            .username
+            .as_deref()
+            .map(str::to_ascii_lowercase)
+            .unwrap_or_default();
+        if username.chars().count() > USERNAME_HINT_MAX_CHARS {
+            return Err(AppError::Validation(
+                "use a username of at most 30 characters".to_owned(),
+            ));
+        }
+        let hints: Vec<&str> = [email, username.as_str()]
+            .into_iter()
+            .filter(|hint| !hint.is_empty())
+            .collect();
+        Ok(password_strength(&input.password, &hints))
     }
 
     /// `Ok` when the reset link's token can still be used (unused, not expired, newest of its
     /// kind); the same `Validation` as `reset_password` otherwise (BG-ID-03). It never consumes,
     /// extends or invalidates the token, and shares the reset limit (30 a minute per IP).
     pub async fn check_reset_link(&self, token: &str, ip: IpAddr) -> Result<(), AppError> {
-        // Contract placeholder (BG-ID-03): the token lookup comes with the logic.
-        let _ = (token, ip);
-        Ok(())
+        self.inner.limits.check(Rule::ResetPerIp, &ip.to_string())?;
+        let mut conn = self.inner.db.acquire().await?;
+        // Read only: `reset_password` alone uses the link up.
+        email_tokens::find_valid(
+            &mut conn,
+            Kind::ResetPassword,
+            &hash_opaque(token),
+            self.now(),
+        )
+        .await?
+        .map(|_| ())
+        .ok_or_else(super::recovery::invalid_link)
     }
 }
