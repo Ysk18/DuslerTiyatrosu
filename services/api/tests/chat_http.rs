@@ -758,6 +758,44 @@ async fn opening_a_conversation_clears_its_message_notice(db: PgPool) {
     assert_eq!(unread["unread"], 0, "{unread}");
 }
 
+/// The membership check comes before notification is called (SEC-NOTIF-01): someone outside the
+/// conversation gets `404`, and the reader's notice stays unread.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reading_someone_elses_conversation_leaves_its_notice_unread(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, deniz, cem) = (
+        app.user("ada").await,
+        app.user("deniz").await,
+        app.user("cem").await,
+    );
+    app.matched(&ada, &deniz).await;
+    let (_, opened) = app
+        .post("/api/conversations", &deniz, json!({"user_id": ada.id}))
+        .await;
+    let room = opened["room"].as_str().unwrap();
+    let mut events = app.state.events.subscribe();
+    let (status, sent) = app
+        .post(
+            &format!("/api/rooms/{room}/messages"),
+            &deniz,
+            json!({"text": "hi"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{sent}");
+    while let Ok(event) = events.try_recv() {
+        app.state.notification.handle_event(&event).await.unwrap();
+    }
+
+    let (status, body) = app
+        .post(&format!("/api/rooms/{room}/read"), &cem, json!({}))
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["error"]["code"], "not_found");
+    let (_, unread) = app.get("/api/notifications/unread", &ada).await;
+    assert_eq!(unread["unread"], 1, "{unread}");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_conversation_needs_a_match_and_another_user(db: PgPool) {
     let app = TestApp::new(db);
