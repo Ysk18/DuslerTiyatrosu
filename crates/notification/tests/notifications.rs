@@ -5,6 +5,7 @@
 mod common;
 
 use common::*;
+use identity::AccountType;
 use kernel::{
     Actor, AppError, DomainEvent, FilmEventId, MessageId, MovieNightId, VerificationDecision,
 };
@@ -48,6 +49,41 @@ async fn a_match_request_notifies_only_its_target(db: PgPool) {
     assert!(!item.read);
     assert!(h.list(&ada).await.is_empty());
     assert!(h.list(&cem).await.is_empty());
+}
+
+/// BG-SOC-09: the actor's blue tick names its account type; an actor without the tick has none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_verified_actor_carries_the_account_type(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    h.verify(&ada, AccountType::Critic).await;
+
+    for requester in [&ada, &bob] {
+        h.handle(DomainEvent::MatchRequested {
+            requester: requester.id,
+            target: cem.id,
+        })
+        .await;
+    }
+
+    let actors: Vec<_> = h
+        .list(&cem)
+        .await
+        .into_iter()
+        .map(|item| item.actor.unwrap())
+        .map(|actor| (actor.username, actor.verified, actor.account_type))
+        .collect();
+    assert_eq!(
+        actors,
+        vec![
+            ("bob".to_owned(), false, None),
+            ("ada".to_owned(), true, Some(AccountType::Critic)),
+        ]
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

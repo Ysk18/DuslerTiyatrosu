@@ -8,8 +8,10 @@
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
-use identity::{IdentityService, VerificationService, mail::MemoryMailer, testing};
-use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, RoomId, UserId};
+use identity::{
+    AccountType, ApplicationForm, IdentityService, VerificationService, mail::MemoryMailer, testing,
+};
+use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, Role, RoomId, SessionId, UserId};
 use notification::{
     NoticeSubjects, NotificationKind, NotificationService, NotificationView, Subject, SubjectFilm,
     SubjectOf,
@@ -105,6 +107,24 @@ impl Harness {
         let email = format!("{name}@solaris.test");
         testing::register_and_verify(&self.identity, &self.mailer, &email, name, PASSWORD).await;
         testing::log_in(&self.identity, &email, PASSWORD).await
+    }
+
+    /// Gives `actor` the blue tick as `account_type`: an application an Admin approves.
+    pub async fn verify(&self, actor: &Actor, account_type: AccountType) {
+        let verification = VerificationService::new(self.db.clone());
+        let admin = Actor {
+            id: testing::user(&self.db).await,
+            role: Role::Admin,
+            session: SessionId(Uuid::now_v7()),
+        };
+        testing::set_role(&self.db, admin.id, Role::Admin).await;
+        let form = ApplicationForm {
+            account_type,
+            description: "Weekly screenings and reviews since 2019.".into(),
+            link: "https://solaris.test".into(),
+        };
+        let application = verification.apply(actor, form).await.unwrap();
+        verification.approve(&admin, application.id).await.unwrap();
     }
 
     pub async fn handle(&self, event: DomainEvent) {
