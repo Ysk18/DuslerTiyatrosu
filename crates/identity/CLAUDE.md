@@ -117,6 +117,15 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   (pool only, no cycle) is bound in `services/api/src/state.rs` with
   `IdentityService::bind_relationships` (once; every clone sees it). Unbound, `matches_only`
   behaves like `private` (fails closed).
+- Anonymous form checks (`service/checks.rs`; they tell nothing the form's own submit would
+  not): `GET /api/users/username-available?username=` (`username_available`, BG-ID-01;
+  `Rule::UsernameCheckPerIp`, 60 a minute; `available` + `reason` `invalid_format` / `reserved` /
+  `taken`; a caller's own current name is available; an unverified account's name is taken;
+  format problems answer without a query; a missing parameter is `422`) and
+  `POST /api/auth/password-strength` (`password_strength`, BG-ID-02; `Rule::PasswordStrengthPerIp`,
+  60 a minute; `domain::password_strength` is the one judgement, `check_password` wraps it, so the
+  preview and register/reset/change never disagree; the e-mail and username are hints only, capped
+  at 254 and 30 characters; nothing stored).
 - `Me.password_changed_at` (BG-ID-05, W-ACCOUNT-01): when the password was last set, the
   `identity.users.password_changed_at` column. Written in the same statement as the hash by
   `users::insert` (register), `set_password_hash` (change and reset) and `set_demo_password_hash`
@@ -226,7 +235,8 @@ input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
   per e-mail and 10/hour per IP (silent `202`), reset 30/minute per IP (spec §12, §22).
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
-- Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.
+- Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies,
+  including the password-strength preview's body (BG-ID-02).
 - Google (auth-google, spec §8.3 and §27): ID tokens are checked by `GoogleVerifier`
   (`src/google.rs`) against Google's JWKS behind the `GoogleKeys` trait (`HttpGoogleKeys` in
   production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service

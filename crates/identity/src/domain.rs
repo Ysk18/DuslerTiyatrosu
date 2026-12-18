@@ -3,6 +3,8 @@
 use kernel::AppError;
 use zxcvbn::Score;
 
+use crate::{PasswordStrength, UsernameProblem};
+
 /// A syntactically valid e-mail address, trimmed and stored as entered (identity auth spec §6).
 /// The database compares it case-insensitively (citext); [`Email::key`] is the lowercase form
 /// for rate-limit keys.
@@ -75,16 +77,27 @@ pub fn parse_email(raw: &str) -> Result<Email, AppError> {
 
 /// Lowercases, then requires 3–30 characters of `[a-z0-9_]` and a name that is not reserved.
 pub fn parse_username(raw: &str) -> Result<Username, AppError> {
+    check_username(raw).map_err(|problem| match problem {
+        UsernameProblem::Reserved => invalid("that username is not available"),
+        UsernameProblem::InvalidFormat | UsernameProblem::Taken => {
+            invalid("use 3–30 lowercase letters, numbers or _")
+        }
+    })
+}
+
+/// [`parse_username`] with the reason instead of a message (BG-ID-01): `InvalidFormat` or
+/// `Reserved`; never `Taken` (that needs the database).
+pub fn check_username(raw: &str) -> Result<Username, UsernameProblem> {
     let username = raw.to_ascii_lowercase();
     let valid = (3..=30).contains(&username.len())
         && username
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
     if !valid {
-        return Err(invalid("use 3–30 lowercase letters, numbers or _"));
+        return Err(UsernameProblem::InvalidFormat);
     }
     if RESERVED_USERNAMES.contains(&username.as_str()) {
-        return Err(invalid("that username is not available"));
+        return Err(UsernameProblem::Reserved);
     }
     Ok(Username(username))
 }
@@ -128,20 +141,44 @@ pub fn username_candidate(base: &str, n: u32) -> String {
 }
 
 /// 10–128 characters (not bytes), then a `zxcvbn` score of at least 3 with the e-mail and
-/// username as user inputs. The message carries zxcvbn's warning and first suggestion.
+/// username as user inputs. The message carries zxcvbn's warning and first suggestion. The same
+/// judgement as [`password_strength`], so the preview and the submit never disagree.
 pub fn check_password(password: &str, email: &Email, username: &Username) -> Result<(), AppError> {
+    let strength = password_strength(password, &[email.as_str(), username.as_str()]);
+    match strength.reason {
+        None if strength.ok => Ok(()),
+        reason => Err(AppError::Validation(
+            reason.unwrap_or_else(|| "password is too weak".to_owned()),
+        )),
+    }
+}
+
+/// How register, reset and change judge `password` (BG-ID-02): zxcvbn's score with `hints` as
+/// user inputs, and whether it passes (10–128 characters, score at least 3) with the message the
+/// submit's `422` gives. Over 128 characters zxcvbn does not run (cost bound): score 0.
+pub fn password_strength(password: &str, hints: &[&str]) -> PasswordStrength {
+    let refused = |score: u8, reason: &str| PasswordStrength {
+        score,
+        ok: false,
+        reason: Some(reason.to_owned()),
+    };
     let chars = password.chars().count();
-    if chars < PASSWORD_MIN_CHARS {
-        return Err(invalid("use at least 10 characters"));
-    }
     if chars > PASSWORD_MAX_CHARS {
-        return Err(invalid("use at most 128 characters"));
+        return refused(0, "use at most 128 characters");
     }
-    let estimate = zxcvbn::zxcvbn(password, &[email.as_str(), username.as_str()]);
+    let estimate = zxcvbn::zxcvbn(password, hints);
+    let score = u8::from(estimate.score());
+    if chars < PASSWORD_MIN_CHARS {
+        return refused(score, "use at least 10 characters");
+    }
     if estimate.score() >= Score::Three {
-        return Ok(());
+        return PasswordStrength {
+            score,
+            ok: true,
+            reason: None,
+        };
     }
-    let hints: Vec<String> = estimate
+    let words: Vec<String> = estimate
         .feedback()
         .map(|feedback| {
             feedback
@@ -152,10 +189,10 @@ pub fn check_password(password: &str, email: &Email, username: &Username) -> Res
                 .collect()
         })
         .unwrap_or_default();
-    if hints.is_empty() {
-        Err(invalid("password is too weak"))
+    if words.is_empty() {
+        refused(score, "password is too weak")
     } else {
-        Err(AppError::Validation(hints.join(" ")))
+        refused(score, &words.join(" "))
     }
 }
 
