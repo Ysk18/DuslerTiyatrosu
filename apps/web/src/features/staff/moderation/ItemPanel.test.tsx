@@ -1,0 +1,298 @@
+import type { Schemas } from '@solaris/api-types';
+import { screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, test } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { signOutLocally } from '../../../api/session.ts';
+import { admin, fakeApi, json, moderator } from '../../../test/api.ts';
+import { renderApp } from '../../../test/render.tsx';
+import { ITEM_ID, itemDetail, MERT_ID, moderatedUser, queueItem, staffShell } from '../testing.ts';
+
+afterEach(() => signOutLocally());
+
+const QUEUE = 'GET /api/moderation/queue';
+const ITEM = `GET /api/moderation/queue/${ITEM_ID}`;
+const ROOM_ID = '01900000-0000-7000-8000-0000000000d7';
+const MESSAGE = queueItem({
+  target: { kind: 'message', id: '01900000-0000-7000-8000-0000000000e3' },
+  text: 'a rude word here',
+  report_count: 1,
+  flag_count: 1,
+  report_reasons: ['harassment'],
+  filter_reasons: ['flagged_word'],
+});
+const REVIEW = queueItem({
+  target: { kind: 'review', id: '01900000-0000-7000-8000-0000000000e4' },
+  author_name: 'spoilerking',
+  text: 'He was dead all along.',
+  report_reasons: ['spoiler'],
+});
+
+function message(
+  overrides: Partial<Schemas['ContextMessage']> & { id: string },
+): Schemas['ContextMessage'] {
+  return {
+    author_id: '01900000-0000-7000-8000-0000000000a5',
+    author_name: 'selin',
+    sent_at: '2026-11-12T22:14:00Z',
+    text: 'Cure next week?',
+    deleted: false,
+    removed: false,
+    target: false,
+    ...overrides,
+  };
+}
+
+async function openItem(
+  item: Schemas['QueueItem'],
+  detail: Schemas['QueueItemDetail'],
+  as = moderator(),
+) {
+  const api = fakeApi({
+    ...staffShell(),
+    [QUEUE]: json({ items: [item], next: null }),
+    [ITEM]: json(detail),
+  });
+  renderApp('/moderation', { as });
+  await userEvent.click(await screen.findByTestId(`W-MOD-01.open-${ITEM_ID}`));
+  return { api, panel: await screen.findByTestId('W-MOD-01.panel') };
+}
+
+describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
+  test('shows the display name over @username, the role, member since and earlier decisions', async () => {
+    const author = moderatedUser({
+      display_name: 'Mert Kaya',
+      photo_version: 'p1',
+      removals: 1,
+      suspensions: 1,
+    });
+    const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }));
+
+    const card = await within(panel).findByTestId('W-MOD-01.author');
+    expect(within(card).getByRole('link', { name: 'Mert Kaya' })).toHaveAttribute(
+      'href',
+      '/u/mertkaya',
+    );
+    expect(card).toHaveTextContent('@mertkaya');
+    expect(card).toHaveTextContent('User');
+    expect(card).toHaveTextContent(
+      'Member since Jun 2025 · 1 earlier removal · 1 earlier suspension',
+    );
+    expect(card.querySelector('img')).toHaveAttribute('src', '/api/profiles/mertkaya/photo?v=p1');
+    expect(within(card).getByRole('link', { name: 'Moderation history' })).toHaveAttribute(
+      'href',
+      `/moderation/users/${MERT_ID}`,
+    );
+  });
+
+  test('a profile hidden from staff shows the username only; no earlier decisions says so', async () => {
+    const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author: moderatedUser() }));
+
+    const card = await within(panel).findByTestId('W-MOD-01.author');
+    expect(within(card).getByRole('link', { name: 'mertkaya' })).toHaveAttribute(
+      'href',
+      '/u/mertkaya',
+    );
+    expect(card).not.toHaveTextContent('@mertkaya');
+    expect(card).toHaveTextContent('Member since Jun 2025 · no earlier decisions');
+    expect(card.querySelector('img')).toBeNull();
+  });
+
+  test('an author under a suspension now says so', async () => {
+    const author = moderatedUser({ suspensions: 2, suspended_now: true });
+    const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }));
+
+    expect(await within(panel).findByTestId('W-MOD-01.author')).toHaveTextContent(
+      '2 earlier suspensions · suspended now',
+    );
+  });
+
+  test('for a Moderator a staff author cannot be suspended, from the card alone', async () => {
+    const author = moderatedUser({ username: 'can_ozturk', role: 'moderator' });
+    const { api } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('W-MOD-01.suspend-author')).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+    expect(
+      screen.getByText("Moderators and Admins can't be suspended from the queue. Ask an Admin."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('W-MOD-01.author')).toHaveTextContent('Moderator');
+    expect(api.count(`GET /api/admin/users/${MERT_ID}`)).toBe(0);
+  });
+
+  test('an Admin reads the role from the card, not from the admin user page', async () => {
+    const { api } = await openItem(
+      MESSAGE,
+      itemDetail(MESSAGE, { author: moderatedUser() }),
+      admin(),
+    );
+
+    await screen.findByTestId('W-MOD-01.author');
+    expect(screen.getByTestId('W-MOD-01.suspend-author')).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('link', { name: 'Admin user page' })).toHaveAttribute(
+      'href',
+      `/admin/users/${MERT_ID}`,
+    );
+    expect(api.count(`GET /api/admin/users/${MERT_ID}`)).toBe(0);
+  });
+});
+
+describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
+  test('a message shows its room and the messages around it, the reported one veiled', async () => {
+    const detail = itemDetail(MESSAGE, {
+      context: {
+        room: { id: ROOM_ID, kind: 'private', name: 'Horror Thursdays' },
+        around: [
+          message({ id: 'm-1' }),
+          message({
+            id: 'm-2',
+            author_id: MERT_ID,
+            author_name: 'mertkaya',
+            sent_at: '2026-11-12T22:16:00Z',
+            text: 'a rude word here',
+            target: true,
+          }),
+          message({ id: 'm-3', author_name: null, author_id: null, text: null, deleted: true }),
+          message({
+            id: 'm-4',
+            author_name: 'zeynep',
+            sent_at: '2026-11-12T22:19:00Z',
+            text: 'Can we keep it about the films, please.',
+            removed: true,
+          }),
+        ],
+        review: null,
+      },
+    });
+    const { panel } = await openItem(MESSAGE, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Message in Horror Thursdays',
+    );
+    expect(context).toHaveTextContent('Horror Thursdays');
+    expect(context).toHaveTextContent('Private room · staff view');
+    expect(context).toHaveTextContent('Cure next week?');
+    expect(context).toHaveTextContent('Message deleted');
+    expect(context).toHaveTextContent('Can we keep it about the films, please.');
+    expect(context).toHaveTextContent('Removed');
+    const reported = within(context).getByTestId('W-MOD-01.context-target');
+    expect(reported).toHaveTextContent('mertkaya');
+    expect(reported).toHaveTextContent('Reported');
+    expect(reported).not.toHaveTextContent('a rude word here');
+    await userEvent.click(within(reported).getByRole('button', { name: /Reveal/ }));
+    expect(reported).toHaveTextContent('a rude word here');
+    // Staff cannot browse a private room: no link to it.
+    expect(within(panel).queryByRole('link', { name: /Open the room/ })).not.toBeInTheDocument();
+  });
+
+  test('a message in a public room links to the room', async () => {
+    const inPublic = itemDetail(MESSAGE, {
+      context: {
+        room: { id: ROOM_ID, kind: 'public', name: 'Horror Thursdays' },
+        around: [message({ id: 'm-2', target: true, text: 'a rude word here' })],
+        review: null,
+      },
+    });
+    const { panel } = await openItem(MESSAGE, inPublic);
+
+    await within(panel).findByTestId('W-MOD-01.context');
+    expect(panel).toHaveTextContent('Public room · staff view');
+    expect(within(panel).getByRole('link', { name: /Open the room/ })).toHaveAttribute(
+      'href',
+      `/rooms/${ROOM_ID}`,
+    );
+  });
+
+  test('a private conversation shows the reported message only', async () => {
+    const direct = itemDetail(MESSAGE, {
+      context: {
+        room: { id: ROOM_ID, kind: 'direct', name: null },
+        around: [message({ id: 'm-2', target: true, text: 'a rude word here' })],
+        review: null,
+      },
+    });
+    const { panel } = await openItem(MESSAGE, direct);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(context).toHaveTextContent('Private conversation · staff view');
+    expect(within(panel).queryByRole('link', { name: /Open the room/ })).not.toBeInTheDocument();
+  });
+
+  test('a review shows the film, the rating and that the author did not mark a spoiler', async () => {
+    const detail = itemDetail(REVIEW, {
+      context: {
+        room: null,
+        around: [],
+        review: {
+          diary_entry_id: '01900000-0000-7000-8000-0000000000f4',
+          film_id: 666277,
+          film_title: 'Past Lives',
+          release_year: 2023,
+          rating: 3.5,
+          spoiler: false,
+          watched_on: '2026-11-11',
+        },
+      },
+    });
+    const { panel } = await openItem(REVIEW, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Review of Past Lives',
+    );
+    expect(within(context).getByRole('link', { name: /Past Lives/ })).toHaveAttribute(
+      'href',
+      '/film/666277',
+    );
+    expect(context).toHaveTextContent('(2023)');
+    expect(within(context).getByRole('img', { name: '3.5 stars' })).toBeInTheDocument();
+    expect(context).toHaveTextContent('Spoiler, not marked by the author');
+    expect(context).not.toHaveTextContent('He was dead all along.');
+    expect(
+      within(panel).getByRole('link', { name: /Open the diary entry of @spoilerking/ }),
+    ).toHaveAttribute(
+      'href',
+      '/u/spoilerking?tab=diary&entry=01900000-0000-7000-8000-0000000000f4',
+    );
+  });
+
+  test('a review the author marked as a spoiler says so', async () => {
+    const detail = itemDetail(REVIEW, {
+      context: {
+        room: null,
+        around: [],
+        review: {
+          diary_entry_id: '01900000-0000-7000-8000-0000000000f4',
+          film_id: 666277,
+          film_title: 'Past Lives',
+          release_year: null,
+          rating: null,
+          spoiler: true,
+          watched_on: '2026-11-11',
+        },
+      },
+    });
+    const { panel } = await openItem(REVIEW, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(context).toHaveTextContent('Spoiler, marked by the author');
+    expect(context).toHaveTextContent('Not rated');
+  });
+
+  test('without a context (closed item or the contract placeholder) the stored text is shown', async () => {
+    const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE));
+
+    await within(panel).findByText('zeynep');
+    expect(within(panel).queryByTestId('W-MOD-01.context')).not.toBeInTheDocument();
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Message by @mertkaya',
+    );
+    expect(within(panel).queryByTestId('W-MOD-01.author')).toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('button', { name: /Reveal/ }));
+    expect(panel).toHaveTextContent('a rude word here');
+  });
+});
