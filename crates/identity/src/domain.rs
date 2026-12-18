@@ -411,6 +411,58 @@ mod tests {
         assert!(!with.ok);
     }
 
+    // --- BG-ID-06: privacy preview --------------------------------------------------------
+
+    #[test]
+    fn preview_table() {
+        use crate::{PreviewViewer, PrivacyLevel, PrivacySettings};
+        let levels = [
+            PrivacyLevel::Public,
+            PrivacyLevel::MatchesOnly,
+            PrivacyLevel::Private,
+        ];
+        let viewers = [
+            PreviewViewer::Visitor,
+            PreviewViewer::LoggedIn,
+            PreviewViewer::Match,
+        ];
+        // The oracle: who may see a level, written out by hand.
+        let sees = |level: PrivacyLevel, viewer: PreviewViewer| match level {
+            PrivacyLevel::Public => true,
+            PrivacyLevel::MatchesOnly => viewer == PreviewViewer::Match,
+            PrivacyLevel::Private => false,
+        };
+        for profile in levels {
+            for section in levels {
+                for viewer in viewers {
+                    let settings = PrivacySettings {
+                        profile,
+                        diary: section,
+                        reviews: section,
+                        lists: section,
+                        watchlist: section,
+                        stats: section,
+                        use_ratings_for_twins: true,
+                    };
+                    let shown = preview(&settings, viewer);
+                    let row = format!("{profile:?} {section:?} {viewer:?}");
+                    assert_eq!(shown.viewer, viewer, "{row}");
+                    assert_eq!(shown.profile, sees(profile, viewer), "{row}");
+                    let section_shown = sees(profile, viewer) && sees(section, viewer);
+                    for (name, value) in [
+                        ("diary", shown.diary),
+                        ("reviews", shown.reviews),
+                        ("lists", shown.lists),
+                        ("watchlist", shown.watchlist),
+                        ("stats", shown.stats),
+                    ] {
+                        assert_eq!(value, section_shown, "{row} {name}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn email_is_trimmed() {
         assert_eq!(email(" Ada@Solaris.TEST ").as_str(), "Ada@Solaris.TEST");
