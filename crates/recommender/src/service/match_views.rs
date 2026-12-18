@@ -398,6 +398,13 @@ pub(super) fn pick(
 #[cfg(test)]
 mod tests {
     use super::match_percent;
+    use crate::domain::thresholds::MIN_TWIN_SCORE;
+
+    /// The lowest listed score shows as 10 %, never 9 % (choice 83, review of #373).
+    #[test]
+    fn the_floor_shows_as_ten_percent() {
+        assert_eq!(match_percent(MIN_TWIN_SCORE), 10);
+    }
 
     #[test]
     fn match_percent_is_a_whole_number_from_1_to_100() {

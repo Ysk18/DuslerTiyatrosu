@@ -25,6 +25,10 @@ pub const TWIN_LIST_LEN: usize = 20;
 ///
 /// Provisional (choice 83): 10 % keeps a twin for every demo user (the lowest kept demo pair is
 /// 29 %); raise or lower it when real lists are seen.
+///
+/// As an `f32`, 0.095 is 0.0949999988: a score exactly at the floor still shows as 10 % because
+/// `score * 100.0` rounds to 9.5 in `f32` before `.round()`. A switch to `f64` would show it as
+/// 9 %; `match_views::tests::the_floor_shows_as_ten_percent` fails then (review of #373).
 pub const MIN_TWIN_SCORE: f32 = 0.095;
 
 /// Lowest rating (0.5–5 stars) that counts as "rated highly" (FR-09.3).
