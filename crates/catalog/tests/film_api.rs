@@ -867,3 +867,46 @@ async fn person_page_has_known_for_department(db: PgPool) {
     let nolan = service.person_page(PersonId(525)).await.unwrap();
     assert_eq!(nolan.known_for_department.as_deref(), Some("Directing"));
 }
+
+// --- filters reading person_films (BG-CAT-05, BG-CAT-07, UI-047, UI-113) ---------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn director_filter_finds_films_known_only_from_person_films(db: PgPool) {
+    seed(&db).await;
+    sqlx::query(
+        "INSERT INTO catalog.person_films (person_id, film_id, role) VALUES (525, 265177, 'director')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+    let found = service
+        .search_films(&pairs(&[("director", "525")]))
+        .await
+        .unwrap();
+    assert_eq!(
+        found
+            .films
+            .iter()
+            .map(|f| f.original_title.as_str())
+            .collect::<Vec<_>>(),
+        ["Interstellar", "Inception", "The Dark Knight", "Kış Uykusu"]
+    );
+    assert_eq!(found.total, 4);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn role_filter_finds_people_known_only_from_person_films(db: PgPool) {
+    seed(&db).await;
+    // Bale directs a list-only film in TMDB's credits; no stored credit says so.
+    sqlx::query(
+        "INSERT INTO catalog.person_films (person_id, film_id, role) VALUES (3894, 1001, 'director')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+    let mut directors = people(&service, Some(catalog::PersonRole::Director)).await;
+    directors.sort();
+    assert_eq!(directors, ["Christian Bale", "Christopher Nolan"]);
+}
