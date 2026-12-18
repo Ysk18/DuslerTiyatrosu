@@ -284,6 +284,96 @@ mod tests {
         }
     }
 
+    // --- BG-ID-01: username availability ------------------------------------------------
+
+    #[test]
+    fn check_username_reports_invalid_format() {
+        let long = "a".repeat(31);
+        for bad in ["ab", "a-b", long.as_str()] {
+            assert_eq!(
+                check_username(bad),
+                Err(crate::UsernameProblem::InvalidFormat),
+                "{bad}"
+            );
+        }
+        assert_eq!(check_username("Ada_1").unwrap().as_str(), "ada_1");
+    }
+
+    #[test]
+    fn check_username_reports_reserved() {
+        assert_eq!(
+            check_username("Admin"),
+            Err(crate::UsernameProblem::Reserved)
+        );
+    }
+
+    #[test]
+    fn parse_username_messages_unchanged() {
+        let message = |raw: &str| match parse_username(raw) {
+            Err(AppError::Validation(message)) => message,
+            other => panic!("expected Validation, got {other:?}"),
+        };
+        assert_eq!(message("a-b"), "use 3–30 lowercase letters, numbers or _");
+        assert_eq!(message("admin"), "that username is not available");
+    }
+
+    // --- BG-ID-02: password strength -----------------------------------------------------
+
+    #[test]
+    fn strength_matches_check_password_on_a_table() {
+        let ada = email("ada.lovelace@solaris.test");
+        let name = username("ada");
+        let long = "x".repeat(129);
+        for password in [
+            "short",
+            "123456789",
+            "password1234",
+            "qwertyuiopasdf",
+            "ada.lovelace@solaris.test",
+            "correct horse battery staple",
+            "purple elephant dances quietly",
+            "Tr0ub4dor&3xyz",
+            long.as_str(),
+            "aaaaaaaaaaaaaaaa",
+        ] {
+            let strength = password_strength(password, &[ada.as_str(), name.as_str()]);
+            let checked = check_password(password, &ada, &name);
+            assert_eq!(strength.ok, checked.is_ok(), "{password}");
+            match checked {
+                Ok(()) => assert_eq!(strength.reason, None, "{password}"),
+                Err(AppError::Validation(message)) => {
+                    assert_eq!(
+                        strength.reason.as_deref(),
+                        Some(message.as_str()),
+                        "{password}"
+                    )
+                }
+                Err(other) => panic!("unexpected {other:?}"),
+            }
+            assert!(strength.score <= 4);
+        }
+    }
+
+    #[test]
+    fn over_128_chars_skips_scoring() {
+        let strength = password_strength(&"correct horse ".repeat(10), &[]);
+        assert_eq!(strength.score, 0);
+        assert!(!strength.ok);
+        assert_eq!(
+            strength.reason.as_deref(),
+            Some("use at most 128 characters")
+        );
+    }
+
+    #[test]
+    fn hints_lower_the_score() {
+        let password = "ada.lovelace@x.io";
+        let without = password_strength(password, &[]);
+        let with = password_strength(password, &["ada.lovelace@x.io"]);
+        assert!(with.score < without.score, "{without:?} {with:?}");
+        assert!(!with.ok);
+    }
+
     #[test]
     fn email_is_trimmed() {
         assert_eq!(email(" Ada@Solaris.TEST ").as_str(), "Ada@Solaris.TEST");

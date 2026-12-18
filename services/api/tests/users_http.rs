@@ -157,3 +157,48 @@ async fn me_has_password_changed_at(db: PgPool) {
     time::OffsetDateTime::parse(set_at, &time::format_description::well_known::Rfc3339)
         .expect("an RFC 3339 time");
 }
+
+// --- username availability (BG-ID-01, W-AUTH-03, SEC-ID-26) --------------------------------
+
+fn username_check(query: &str) -> Request<Body> {
+    Request::get(format!("/api/users/username-available{query}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn username_available_is_anonymous(db: PgPool) {
+    let (app, _) = app_with_ada(db).await;
+
+    let (status, body) = send(&app, username_check("?username=ADA")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"available": false, "reason": "taken"}));
+
+    let (status, body) = send(&app, username_check("?username=grace")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({"available": true, "reason": null}));
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn missing_username_is_422_json(db: PgPool) {
+    let (app, _) = app_with_ada(db).await;
+    let (status, body) = send(&app, username_check("")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn rate_limited_check_has_retry_after(db: PgPool) {
+    let (app, _) = app_with_ada(db).await;
+    for _ in 0..60 {
+        let (status, _) = send(&app, username_check("?username=a-b")).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let response = app
+        .clone()
+        .oneshot(username_check("?username=a-b"))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert!(response.headers().contains_key(header::RETRY_AFTER));
+}
