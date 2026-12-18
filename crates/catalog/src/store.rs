@@ -698,8 +698,9 @@ pub async fn stop_tracking(db: &PgPool, film: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// Deletes a film the upcoming sync added, with its details, credits, providers, Turkish date
-/// and tracking row (`CASCADE`), and the people left without credits, in one transaction.
+/// Deletes a film the upcoming sync added, with its details, credits, providers, Turkish date,
+/// `person_films` rows and tracking row (`CASCADE`), and the people left without credits and
+/// without `person_films` rows (BG-CAT-07), in one transaction.
 /// Returns `false` and changes nothing when another area uses the film: every key from another
 /// area to `catalog.films` is `ON DELETE RESTRICT` (SEC-CAT-04).
 pub async fn delete_unused_film(db: &PgPool, film: i64) -> sqlx::Result<bool> {
@@ -730,7 +731,8 @@ pub async fn delete_unused_film(db: &PgPool, film: i64) -> sqlx::Result<bool> {
     sqlx::query(
         "DELETE FROM catalog.people p
          WHERE p.id = ANY($1)
-           AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)",
+           AND NOT EXISTS (SELECT 1 FROM catalog.credits c WHERE c.person_id = p.id)
+           AND NOT EXISTS (SELECT 1 FROM catalog.person_films pf WHERE pf.person_id = p.id)",
     )
     .bind(&people)
     .execute(&mut *tx)
@@ -865,10 +867,16 @@ const FILM_SEARCH_WHERE: &str = "($1::text IS NULL
            AND ($6::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM catalog.credits c
                 WHERE c.film_id = f.id AND c.person_id = $6
-                  AND c.kind = 'crew' AND c.job = 'Director'))
+                  AND c.kind = 'crew' AND c.job = 'Director')
+                OR EXISTS (
+                SELECT 1 FROM catalog.person_films pf
+                WHERE pf.film_id = f.id AND pf.person_id = $6 AND pf.role = 'director'))
            AND ($7::bigint IS NULL OR EXISTS (
                 SELECT 1 FROM catalog.credits c
-                WHERE c.film_id = f.id AND c.person_id = $7 AND c.kind = 'cast'))";
+                WHERE c.film_id = f.id AND c.person_id = $7 AND c.kind = 'cast')
+                OR EXISTS (
+                SELECT 1 FROM catalog.person_films pf
+                WHERE pf.film_id = f.id AND pf.person_id = $7 AND pf.role = 'cast'))";
 
 /// The `ORDER BY` of a sort (BG-CAT-03): chosen from the closed enum, never from input text.
 fn film_order(sort: FilmSort) -> &'static str {
@@ -950,11 +958,16 @@ pub async fn search_people(
         "SELECT p.id, p.name, p.profile_path, p.known_for_department
          FROM catalog.people p
          WHERE (p.name ILIKE $2 OR p.name % $1)
-           AND ($4::text IS NULL OR EXISTS (
-                SELECT 1 FROM catalog.credits c
-                WHERE c.person_id = p.id
-                  AND CASE WHEN $4 = 'director' THEN c.kind = 'crew' AND c.job = 'Director'
-                           ELSE c.kind = 'cast' END))
+           AND ($4::text IS NULL
+                OR EXISTS (
+                    SELECT 1 FROM catalog.credits c
+                    WHERE c.person_id = p.id
+                      AND CASE WHEN $4 = 'director' THEN c.kind = 'crew' AND c.job = 'Director'
+                               ELSE c.kind = 'cast' END)
+                OR EXISTS (
+                    SELECT 1 FROM catalog.person_films pf
+                    WHERE pf.person_id = p.id
+                      AND pf.role = CASE WHEN $4 = 'director' THEN 'director' ELSE 'cast' END))
          ORDER BY (p.name ILIKE $2) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
          LIMIT $3",
     )
@@ -1104,6 +1117,8 @@ pub struct PersonPageRow {
     /// TMDB's department (BG-CAT-06).
     pub known_for_department: Option<String>,
     pub details_fetched: bool,
+    /// The filmography was fetched within 30 days (BG-CAT-07).
+    pub filmography_fresh: bool,
 }
 
 pub async fn person(db: &PgPool, id: i64) -> sqlx::Result<Option<PersonPageRow>> {
@@ -1112,7 +1127,9 @@ pub async fn person(db: &PgPool, id: i64) -> sqlx::Result<Option<PersonPageRow>>
                 to_char(birthday, 'YYYY-MM-DD') AS birthday,
                 to_char(deathday, 'YYYY-MM-DD') AS deathday,
                 known_for_department,
-                details_fetched_at IS NOT NULL AS details_fetched
+                details_fetched_at IS NOT NULL AS details_fetched,
+                coalesce(filmography_fetched_at > now() - interval '30 days', false)
+                    AS filmography_fresh
          FROM catalog.people WHERE id = $1",
     )
     .bind(id)
@@ -1120,39 +1137,88 @@ pub async fn person(db: &PgPool, id: i64) -> sqlx::Result<Option<PersonPageRow>>
     .await
 }
 
-/// Stores what the person page fetched from TMDB; dates are `YYYY-MM-DD` or `None`.
-pub async fn save_person_details(
+/// One film of a person's TMDB credits: `role` is `director` or `cast`; `character` only for
+/// cast.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PersonFilm {
+    pub film_id: i64,
+    pub role: &'static str,
+    pub character: Option<String>,
+}
+
+/// Most `person_films` rows kept for one person (TMDB's order).
+pub const PERSON_FILMS_MAX: usize = 1000;
+
+/// Stores what the person page fetched from TMDB in one transaction (BG-CAT-07): biography and
+/// dates (`YYYY-MM-DD` or `None`), and the person's films replaced by those of `films` that are in
+/// the film list. Lock order as the upcoming clean-up's (film, then `person_films`, then people):
+/// the films first (`FOR KEY SHARE`, id order), then the person's rows, then the person.
+pub async fn save_person_page(
     db: &PgPool,
     id: i64,
     biography: &str,
     birthday: Option<&str>,
     deathday: Option<&str>,
+    films: &[PersonFilm],
 ) -> sqlx::Result<()> {
+    let films = &films[..films.len().min(PERSON_FILMS_MAX)];
+    let film_ids: Vec<i64> = films.iter().map(|film| film.film_id).collect();
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT id FROM catalog.films WHERE id = ANY($1) ORDER BY id FOR KEY SHARE")
+        .bind(&film_ids)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM catalog.person_films WHERE person_id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO catalog.person_films (person_id, film_id, role, character)
+         SELECT $1, t.film_id, t.role, t.character
+         FROM UNNEST($2::bigint[], $3::text[], $4::text[]) AS t(film_id, role, character)
+         JOIN catalog.films f ON f.id = t.film_id
+         ON CONFLICT DO NOTHING",
+    )
+    .bind(id)
+    .bind(&film_ids)
+    .bind(films.iter().map(|film| film.role).collect::<Vec<_>>())
+    .bind(
+        films
+            .iter()
+            .map(|film| film.character.clone())
+            .collect::<Vec<_>>(),
+    )
+    .execute(&mut *tx)
+    .await?;
     sqlx::query(
         "UPDATE catalog.people
-         SET biography = $2, birthday = $3::date, deathday = $4::date, details_fetched_at = now()
+         SET biography = $2, birthday = $3::date, deathday = $4::date,
+             details_fetched_at = now(), filmography_fetched_at = now()
          WHERE id = $1",
     )
     .bind(id)
     .bind(biography)
     .bind(birthday)
     .bind(deathday)
-    .execute(db)
+    .execute(&mut *tx)
     .await?;
-    Ok(())
+    tx.commit().await
 }
 
 /// Most films one filmography group lists.
 const FILMOGRAPHY_LIMIT: i64 = 300;
 
-/// Films the person directed, newest release first.
+/// Films the person directed, newest release first: a stored credit or TMDB's
+/// `movie_credits` (`person_films`, BG-CAT-07) says so.
 pub async fn person_directed(db: &PgPool, person: i64) -> sqlx::Result<Vec<CardRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {CARD_COLUMNS}
          FROM catalog.films f
-         WHERE EXISTS (SELECT 1 FROM catalog.credits c
-                       WHERE c.film_id = f.id AND c.person_id = $1
-                         AND c.kind = 'crew' AND c.job = 'Director')
+         WHERE f.id IN (SELECT c.film_id FROM catalog.credits c
+                        WHERE c.person_id = $1 AND c.kind = 'crew' AND c.job = 'Director'
+                        UNION
+                        SELECT pf.film_id FROM catalog.person_films pf
+                        WHERE pf.person_id = $1 AND pf.role = 'director')
          ORDER BY f.release_date DESC NULLS LAST, f.id
          LIMIT {FILMOGRAPHY_LIMIT}"
     )))
@@ -1161,16 +1227,24 @@ pub async fn person_directed(db: &PgPool, person: i64) -> sqlx::Result<Vec<CardR
     .await
 }
 
-/// Films the person acted in, newest release first, with their first-billed character.
+/// Films the person acted in, newest release first, with their first-billed character from the
+/// stored credits, else from TMDB's `movie_credits` (`person_films`, BG-CAT-07).
 pub async fn person_acted(db: &PgPool, person: i64) -> sqlx::Result<Vec<ActedRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {CARD_COLUMNS},
-                (SELECT c.character FROM catalog.credits c
-                 WHERE c.film_id = f.id AND c.person_id = $1 AND c.kind = 'cast'
-                 ORDER BY c.position LIMIT 1) AS character
+                coalesce(
+                    (SELECT c.character FROM catalog.credits c
+                     WHERE c.film_id = f.id AND c.person_id = $1 AND c.kind = 'cast'
+                     ORDER BY c.position LIMIT 1),
+                    (SELECT pf.character FROM catalog.person_films pf
+                     WHERE pf.film_id = f.id AND pf.person_id = $1 AND pf.role = 'cast'))
+                    AS character
          FROM catalog.films f
-         WHERE EXISTS (SELECT 1 FROM catalog.credits c
-                       WHERE c.film_id = f.id AND c.person_id = $1 AND c.kind = 'cast')
+         WHERE f.id IN (SELECT c.film_id FROM catalog.credits c
+                        WHERE c.person_id = $1 AND c.kind = 'cast'
+                        UNION
+                        SELECT pf.film_id FROM catalog.person_films pf
+                        WHERE pf.person_id = $1 AND pf.role = 'cast')
          ORDER BY f.release_date DESC NULLS LAST, f.id
          LIMIT {FILMOGRAPHY_LIMIT}"
     )))

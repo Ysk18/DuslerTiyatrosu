@@ -378,7 +378,10 @@ impl CatalogService {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        if !row.details_fetched && self.fetch_person_details(person).await {
+        // Biography and filmography together; the filmography is refetched after 30 days.
+        if !(row.details_fetched && row.filmography_fresh)
+            && self.fetch_person_details(person).await
+        {
             row = store::person(&self.db, person.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
@@ -453,12 +456,34 @@ impl CatalogService {
             let details = tmdb.person(person.0).await?;
             let birthday = details.birthday.as_deref().and_then(domain::date_part);
             let deathday = details.deathday.as_deref().and_then(domain::date_part);
-            store::save_person_details(
+            let credits = details.movie_credits;
+            let films: Vec<store::PersonFilm> = credits
+                .cast
+                .into_iter()
+                .map(|cast| store::PersonFilm {
+                    film_id: cast.id,
+                    role: "cast",
+                    character: cast.character,
+                })
+                .chain(
+                    credits
+                        .crew
+                        .into_iter()
+                        .filter(|crew| crew.job == "Director")
+                        .map(|crew| store::PersonFilm {
+                            film_id: crew.id,
+                            role: "director",
+                            character: None,
+                        }),
+                )
+                .collect();
+            store::save_person_page(
                 &self.db,
                 person.0,
                 details.biography.as_deref().unwrap_or_default(),
                 birthday.as_deref(),
                 deathday.as_deref(),
+                &films,
             )
             .await?;
             Ok::<(), jobs::ImportError>(())
