@@ -2585,6 +2585,51 @@
         ]
       }
     },
+    "/api/matches/relation/{user_id}": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "Where the caller stands with one user (FR-09.4): the relation button on a profile\n(W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the\nrequest and match lists.",
+        "operationId": "relation",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Any other user",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The relation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or hidden from the caller"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/matches/requests": {
       "get": {
         "tags": ["matches"],
@@ -10024,6 +10069,16 @@
         "type": "string",
         "description": "One user's view of their relation to another user.",
         "enum": ["none", "request_sent", "request_received", "matched"]
+      },
+      "RelationView": {
+        "type": "object",
+        "description": "Answer of `GET /api/matches/relation/{user_id}`.",
+        "required": ["relation"],
+        "properties": {
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        }
       },
       "ReportReason": {
         "type": "string",

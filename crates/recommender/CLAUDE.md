@@ -56,7 +56,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   counts, never another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
   `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
-  `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
+  `GET /api/matches/relation/{user_id}` → `RelationView` (the caller's `Relation` to any visible
+  user, for a profile's button), `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
   `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
@@ -68,7 +69,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
-  (what each listed user's button shows, `Relation`), `matches(actor)`,
+  (what each listed user's button shows, `Relation`), `relation(actor, other)` (one user, checked
+  visible: `NotFound` when hidden, `Validation` for the actor's own id), `matches(actor)`,
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
