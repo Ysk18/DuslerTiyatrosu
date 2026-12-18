@@ -141,3 +141,19 @@ fn the_contract_lists_the_country_route_and_me_country() {
     );
     assert_eq!(me["properties"]["country"]["type"], "string");
 }
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn me_has_password_changed_at(db: PgPool) {
+    let (app, token) = app_with_ada(db).await;
+    let me = Request::get("/api/auth/me")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, body) = send(&app, me).await;
+    assert_eq!(status, StatusCode::OK);
+    let set_at = body["password_changed_at"]
+        .as_str()
+        .expect("set at registration");
+    time::OffsetDateTime::parse(set_at, &time::format_description::well_known::Rfc3339)
+        .expect("an RFC 3339 time");
+}
