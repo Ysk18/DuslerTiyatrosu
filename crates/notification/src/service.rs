@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use identity::{IdentityService, VerificationService};
+use identity::{AccountType, IdentityService, VerificationService};
 use kernel::{
     Actor, AppError, DomainEvent, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId,
     VerificationDecision,
@@ -669,7 +669,8 @@ impl NotificationService {
         Ok(hidden.into_iter().map(|u| u.0).collect())
     }
 
-    /// The views of `rows`, with the actors' names and blue ticks read once.
+    /// The views of `rows`, with the actors' names and blue ticks (with their account types) read
+    /// once.
     async fn views(&self, rows: Vec<Row>) -> Result<Vec<NotificationView>, AppError> {
         let actors: Vec<UserId> = rows
             .iter()
@@ -677,26 +678,30 @@ impl NotificationService {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let (names, verified): (HashMap<UserId, String>, HashSet<UserId>) = if actors.is_empty() {
-            Default::default()
-        } else {
-            (
-                self.identity.usernames(&actors).await?,
-                self.verification.is_verified(&actors).await?,
-            )
-        };
+        // One page holds at most 20 rows, so both lookups stay small (BG-SOC-09).
+        let (names, account_types): (HashMap<UserId, String>, HashMap<UserId, AccountType>) =
+            if actors.is_empty() {
+                Default::default()
+            } else {
+                (
+                    self.identity.usernames(&actors).await?,
+                    self.verification.account_types(&actors).await?,
+                )
+            };
         rows.into_iter()
             .map(|row| {
                 let kind = NotificationKind::parse(&row.kind).ok_or_else(|| {
                     AppError::Internal(format!("unknown notification kind {}", row.kind).into())
                 })?;
                 let actor = row.actor_id.map(UserId).and_then(|id| {
-                    names.get(&id).map(|username| NotificationUser {
-                        id,
-                        username: username.clone(),
-                        verified: verified.contains(&id),
-                        // Contract placeholder (BG-SOC-09): the type comes with the logic.
-                        account_type: None,
+                    names.get(&id).map(|username| {
+                        let account_type = account_types.get(&id).copied();
+                        NotificationUser {
+                            id,
+                            username: username.clone(),
+                            verified: account_type.is_some(),
+                            account_type,
+                        }
                     })
                 });
                 let parts = domain::parts(
