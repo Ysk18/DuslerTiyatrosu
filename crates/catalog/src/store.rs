@@ -200,36 +200,43 @@ pub async fn popular_film_ids(
     .await
 }
 
-/// One row per known film of `ids`: `(id, title, original_title, release_year, poster_path,
-/// genre names, runtime, director ids, director names)`. Unknown ids are left out.
-pub type SummaryRow = (
-    i64,
-    String,
-    String,
-    Option<i32>,
-    Option<String>,
-    Vec<String>,
-    Option<i32>,
-    Option<Vec<i64>>,
-    Option<Vec<String>>,
-);
+/// One row per known film of `ids`; unknown ids are left out.
+#[derive(Debug, sqlx::FromRow)]
+pub struct SummaryRow {
+    pub id: i64,
+    pub title: String,
+    pub original_title: String,
+    pub release_year: Option<i32>,
+    pub poster_path: Option<String>,
+    pub genres: Vec<String>,
+    pub runtime_minutes: Option<i32>,
+    pub director_ids: Option<Vec<i64>>,
+    pub director_names: Option<Vec<String>>,
+    /// `catalog.releases_tr`'s date (BG-CAT-01).
+    pub turkish_date: Option<time::Date>,
+    /// TMDB's primary date.
+    pub primary_date: Option<time::Date>,
+}
 
 /// Summaries of the films in `ids` in one query. Reading them is not a page view, so
 /// `last_viewed_at` is not touched.
 pub async fn film_summaries(db: &PgPool, ids: &[i64]) -> sqlx::Result<Vec<SummaryRow>> {
     sqlx::query_as(
         "SELECT f.id, f.title, f.original_title,
-                extract(year FROM f.release_date)::integer,
+                extract(year FROM f.release_date)::integer AS release_year,
                 f.poster_path,
                 ARRAY(SELECT g.name
                       FROM unnest(f.genre_ids) WITH ORDINALITY AS u(genre_id, ord)
                       JOIN catalog.genres g ON g.id = u.genre_id
-                      ORDER BY u.ord),
+                      ORDER BY u.ord) AS genres,
                 d.runtime_minutes,
-                directors.ids,
-                directors.names
+                directors.ids AS director_ids,
+                directors.names AS director_names,
+                r.release_date AS turkish_date,
+                f.release_date AS primary_date
          FROM catalog.films f
          LEFT JOIN catalog.film_details d ON d.film_id = f.id
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
          LEFT JOIN LATERAL (
              SELECT array_agg(p.id ORDER BY c.position, p.id) AS ids,
                     array_agg(p.name ORDER BY c.position, p.id) AS names

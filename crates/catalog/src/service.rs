@@ -172,43 +172,33 @@ impl CatalogService {
         let rows = store::film_summaries(&self.db, &ids).await?;
         Ok(rows
             .into_iter()
-            .map(
-                |(
-                    id,
-                    title,
-                    original_title,
-                    release_year,
-                    poster_path,
-                    genres,
-                    runtime,
-                    ids,
-                    names,
-                )| {
-                    let directors = ids
-                        .unwrap_or_default()
-                        .into_iter()
-                        .zip(names.unwrap_or_default())
-                        .map(|(id, name)| Director {
-                            id: PersonId(id),
-                            name,
-                        })
-                        .collect();
-                    let summary = FilmSummary {
-                        id: FilmId(id),
-                        title,
-                        original_title,
-                        release_year,
-                        poster_path,
-                        genres,
-                        runtime_minutes: runtime,
-                        directors,
-                        // Contract placeholder (BG-CAT-01): the date comes with the logic.
-                        release_date: None,
-                        turkish_date: false,
-                    };
-                    (FilmId(id), summary)
-                },
-            )
+            .map(|row| {
+                let directors = row
+                    .director_ids
+                    .unwrap_or_default()
+                    .into_iter()
+                    .zip(row.director_names.unwrap_or_default())
+                    .map(|(id, name)| Director {
+                        id: PersonId(id),
+                        name,
+                    })
+                    .collect();
+                // The one release-date rule of Coming Soon and profile (BG-CAT-01, BG-CAT-12).
+                let release = domain::release_date(row.turkish_date, row.primary_date);
+                let summary = FilmSummary {
+                    id: FilmId(row.id),
+                    title: row.title,
+                    original_title: row.original_title,
+                    release_year: row.release_year,
+                    poster_path: row.poster_path,
+                    genres: row.genres,
+                    runtime_minutes: row.runtime_minutes,
+                    directors,
+                    release_date: release.map(|release| release.date),
+                    turkish_date: release.is_some_and(|release| release.turkish),
+                };
+                (FilmId(row.id), summary)
+            })
             .collect())
     }
 

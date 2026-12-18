@@ -42,8 +42,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - `summaries(&[FilmId])` → `HashMap<FilmId, FilmSummary>`: the batch lookup other areas use
   instead of joining `catalog` tables (FR-05.12). Title, original title, year, poster and genre
   names for every known film; runtime and directors only while the film's details are stored
-  (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
-  touch `last_viewed_at`.
+  (`None` / empty otherwise); `release_date` and `turkish_date` by `domain::release_date` (BG-CAT-01).
+  Unknown ids are left out. It is not a page view: it does not touch `last_viewed_at`. The film
+  page's `upcoming` (BG-CAT-01) is `domain::is_upcoming(release_date, today_in_istanbul())`,
+  computed in `http.rs` only: a release today is not upcoming.
 - `release_dates(&[FilmId])` → `HashMap<FilmId, ReleaseDate>` (BG-CAT-12, for profile's film
   cards and watchlist): the Turkish date when known, else TMDB's primary date, by
   `domain::release_date`, the one rule for it. Films with neither date and unknown ids are left

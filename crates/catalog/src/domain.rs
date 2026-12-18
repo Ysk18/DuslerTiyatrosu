@@ -40,6 +40,12 @@ pub struct ReleaseDate {
 
 /// The release date to show for a film: the Turkish one when known, else TMDB's primary date,
 /// `None` without either. The one rule behind every release date catalog gives (BG-CAT-12).
+/// Whether a film dated `date` is still to come on `today` (Istanbul): a release today is out
+/// (BG-CAT-01's "Releases in Turkey on …" banner); no date is not upcoming.
+pub fn is_upcoming(date: Option<time::Date>, today: time::Date) -> bool {
+    date.is_some_and(|date| date > today)
+}
+
 pub fn release_date(
     turkish: Option<time::Date>,
     primary: Option<time::Date>,
