@@ -269,12 +269,12 @@ String shownLink(String link) => link
     .replaceFirst(RegExp(r'^https?://'), '')
     .replaceFirst(RegExp(r'/$'), '');
 
-/// The description's length in characters after trimming, as the server, the web and the app
-/// agree (BG-SOC-06, UI-151): 20–500.
+/// The description's length in code points after trimming (`runes`, as the server's
+/// `chars().count()` and the web's `[...text]`), so the three agree (BG-SOC-06, UI-151): 20–500.
 const descriptionMin = 20;
 const descriptionLimit = 500;
 
 /// Whether [description] is longer than the server takes: a text kept from an application sent
 /// before the 500 limit. A short one is the server's to refuse.
 bool descriptionTooLong(String description) =>
-    description.trim().characters.length > descriptionLimit;
+    description.trim().runes.length > descriptionLimit;
