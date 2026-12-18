@@ -158,7 +158,11 @@ impl NotificationService {
                 let mut notice = Notice::new(*a, NotificationKind::MatchApproved, "user", b.0);
                 notice.actor = Some(*b);
                 let notified = self.notify(notice).await;
-                self.read_match_request(*b, *a).await?;
+                // A failed read must not hide a failed notice: it is logged, and the notice's
+                // result is what the caller sees.
+                if let Err(error) = self.read_match_request(*b, *a).await {
+                    tracing::error!(%error, "an answered match request stayed unread");
+                }
                 notified
             }
             // Only the target's own notice: the requester never learns of a decline (FR-09.4).
