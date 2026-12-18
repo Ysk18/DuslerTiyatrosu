@@ -229,7 +229,7 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
 
     state
         .profile
-        .set_about(user, "Ada", Some("Night films."))
+        .set_about(user, Some("Ada"), Some("Night films."))
         .await
         .unwrap();
     state

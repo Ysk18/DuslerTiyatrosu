@@ -41,7 +41,8 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
     The snapshot is needed only when the name is shown on a screen or kept as evidence (admin
     and moderation decisions). A column that the app only writes and never shows takes
     `SET NULL` without it, and the migration that adds a screen showing the name adds the
-    snapshot. Example: chat's `removed_by`, `created_by` and `deleted_by` (#78).
+    snapshot. Example: chat's `created_by` and `deleted_by` (#78); chat's `removed_by` began the
+    same way and got `removed_by_name` with the removed users list that shows it (BG-CHAT-07).
   - `ON DELETE SET NULL` also for a row shared with others that must outlive its creator (a
     chat room, FR-11.7): `CASCADE` would delete it for everyone.
 - **Index every user column that gets a foreign key**, in the same migration, unless it is the

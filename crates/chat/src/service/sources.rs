@@ -3,7 +3,9 @@
 
 use async_trait::async_trait;
 use kernel::{Actor, AppError, DomainEvent, EventBus, MessageId, Role, RoomId, UserId};
-use moderation::{ContentSnapshot, ContentSource};
+use moderation::{
+    ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextRoom, ContextRoomKind,
+};
 use realtime::Hub;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -52,6 +54,21 @@ impl RoomSource {
     }
 }
 
+/// At most this many items before and after a message (moderation contract, BG-STAFF-05).
+const CONTEXT_MAX: u8 = 10;
+
+async fn context_room(db: &PgPool, id: Uuid) -> Result<Option<ContextRoom>, AppError> {
+    let Some((kind, name)) = store::room_kind_and_name(db, id).await? else {
+        return Ok(None);
+    };
+    let kind = match parse_kind(&kind)? {
+        RoomKind::Public => ContextRoomKind::Public,
+        RoomKind::Private => ContextRoomKind::Private,
+        RoomKind::Direct => ContextRoomKind::Direct,
+    };
+    Ok(Some(ContextRoom { id, kind, name }))
+}
+
 #[async_trait]
 impl ContentSource for MessageSource {
     /// Members of the room, and staff, see a message that is neither deleted nor removed.
@@ -66,6 +83,46 @@ impl ContentSource for MessageSource {
             author: UserId(author),
             text,
         })
+    }
+
+    /// The message's room, also when it is closed or removed, and the items around the message,
+    /// deleted and removed ones included (W-MOD-01, FR-15.6). `around` 0 gives only the room.
+    ///
+    /// A private conversation never shows more than the message itself: nobody reported the
+    /// others, and staff cannot read conversations (SEC-MOD-08).
+    async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
+        let Some(room) = store::room_of_message(&self.0.db, id).await? else {
+            return Ok(None);
+        };
+        let Some(room) = context_room(&self.0.db, room).await? else {
+            return Ok(None);
+        };
+        let rows = match (around, room.kind) {
+            (0, _) => Vec::new(),
+            (_, ContextRoomKind::Direct) => {
+                store::messages_around(&self.0.db, room.id, id, 0).await?
+            }
+            (_, ContextRoomKind::Public | ContextRoomKind::Private) => {
+                let around = i64::from(around.min(CONTEXT_MAX));
+                store::messages_around(&self.0.db, room.id, id, around).await?
+            }
+        };
+        Ok(Some(ContentContext {
+            room: Some(room),
+            around: rows
+                .into_iter()
+                .map(|row| ContextItem {
+                    id: row.id,
+                    author: row.author_id.map(UserId),
+                    created_at: row.created_at,
+                    text: row.text,
+                    deleted: row.deleted,
+                    removed: row.removed,
+                    target: row.id == id,
+                })
+                .collect(),
+            review: None,
+        }))
     }
 
     /// Hides the message from the members; staff still see it in the history.
@@ -111,6 +168,17 @@ impl ContentSource for RoomSource {
             author: UserId(owner),
             text,
         })
+    }
+
+    /// The room itself, also when it is closed or removed.
+    async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
+        Ok(context_room(&self.0.db, id)
+            .await?
+            .map(|room| ContentContext {
+                room: Some(room),
+                around: Vec::new(),
+                review: None,
+            }))
     }
 
     /// Removes and closes the room: it is shown nowhere and its members lose it (FR-15.6). The

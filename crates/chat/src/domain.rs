@@ -22,6 +22,8 @@ pub const ROOM_NAME_MAX: usize = 50;
 pub const ROOM_DESCRIPTION_MAX: usize = 300;
 /// Messages have 1 to 2,000 characters (FR-11.8).
 pub const MESSAGE_MAX: usize = 2_000;
+/// A preview of a message has at most this many characters (BG-CHAT-10).
+pub const PREVIEW_MAX: usize = 140;
 /// One history page (FR-11.9).
 pub const HISTORY_PAGE: i64 = 50;
 /// One page of the public room list (FR-11.2).
@@ -30,6 +32,10 @@ pub const PUBLIC_ROOMS_PAGE: i64 = 20;
 pub const SEARCH_MAX: usize = 100;
 /// Invite codes are valid for 7 days (FR-11.3).
 pub const INVITE_VALID_DAYS: i32 = 7;
+/// Earlier invite codes are listed for this many days after they ended (BG-CHAT-08).
+pub const EARLIER_INVITE_DAYS: i32 = 30;
+/// The list of a room's earlier invite codes holds at most this many (design D13).
+pub const EARLIER_INVITES_MAX: i64 = 20;
 /// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes
 /// `0`, `O`, `1` and `I`. 32 characters, so 5 random bits each (D4).
 pub const INVITE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -217,6 +223,10 @@ pub struct MyRoom {
     pub role: RoomRole,
     pub members: i64,
     pub unread: i64,
+    /// The user muted this room's counters (BG-CHAT-12).
+    pub muted: bool,
+    /// The newest item of the room the user can see (BG-CHAT-10).
+    pub last: Option<TimelineItem>,
 }
 
 /// A user as the chat routes show them: the current username and the blue tick, which shows
@@ -311,8 +321,33 @@ pub struct TimelineItem {
     pub created_at: String,
     #[serde(flatten)]
     pub content: ItemContent,
+    /// The message this one answers (BG-CHAT-11); `None` also after the quoted message was deleted
+    /// with its author's account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<Reply>,
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+}
+
+impl TimelineItem {
+    /// Everyone an answer names for this item: its author and the author it quotes.
+    pub(crate) fn people(&self) -> impl Iterator<Item = UserId> + use<> {
+        let quoted = self.reply.as_ref().and_then(|reply| reply.author);
+        self.author.into_iter().chain(quoted)
+    }
+}
+
+/// The message a reply quotes, as stored. Nothing is hidden here: what a reader may see of it is
+/// decided when the answer is built (`ReplyView`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reply {
+    pub id: MessageId,
+    pub author: Option<UserId>,
+    pub body: Option<String>,
+    /// The author's tag or a room moderator's mark.
+    pub spoiler: bool,
+    pub deleted: bool,
     pub removed: bool,
 }
 
@@ -334,6 +369,20 @@ pub enum ItemContent {
     Card {
         card: RoomCard,
     },
+}
+
+impl ItemContent {
+    /// What a list row shows of the text (BG-CHAT-10): nothing of a spoiler, whoever tagged it.
+    pub(crate) fn preview(&self) -> Option<String> {
+        match self {
+            Self::Text {
+                body,
+                spoiler: None,
+                marked: false,
+            } => Some(preview(body)),
+            Self::Text { .. } | Self::Deleted | Self::Card { .. } => None,
+        }
+    }
 }
 
 /// The room name, trimmed, if it has 3 to 50 characters (FR-11.1).
@@ -362,18 +411,27 @@ pub(crate) fn room_description(raw: Option<&str>) -> Result<Option<String>, AppE
     Ok(Some(description.to_owned()))
 }
 
-/// The message text as written, if it is 1 to 2,000 characters and not only white space
-/// (FR-11.8).
+/// The message text without the white space at its end (BG-CHAT-03), if that is 1 to 2,000
+/// characters and not only white space (FR-11.8). Leading white space and line breaks inside the
+/// text stay, so indented text keeps its shape.
 pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
-    if raw.trim().is_empty() {
+    let text = raw.trim_end();
+    if text.is_empty() {
         return Err(AppError::Validation("A message cannot be empty.".into()));
     }
-    if raw.chars().count() > MESSAGE_MAX {
+    if text.chars().count() > MESSAGE_MAX {
         return Err(AppError::Validation(format!(
             "Messages can be up to {MESSAGE_MAX} characters."
         )));
     }
-    Ok(raw)
+    Ok(text)
+}
+
+/// The first [`PREVIEW_MAX`] characters of a message on one line, for a list row or a quote
+/// (BG-CHAT-10): every run of white space, line breaks included, is one space.
+pub(crate) fn preview(body: &str) -> String {
+    let line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(PREVIEW_MAX).collect()
 }
 
 /// An invite code made from `random` bytes: 5 bits of each byte pick one character.
@@ -523,12 +581,43 @@ mod tests {
     }
 
     #[test]
-    fn messages_have_1_to_2000_characters_and_keep_their_spacing() {
-        assert_eq!(message_text("  hi\n").unwrap(), "  hi\n");
+    fn messages_have_1_to_2000_characters_and_lose_trailing_space() {
+        assert_eq!(message_text("  hi\n").unwrap(), "  hi");
+        assert_eq!(message_text("a \n b \n\n").unwrap(), "a \n b");
+        assert!(message_text(&("ğ".repeat(2_000) + "   ")).is_ok());
         assert!(message_text("").is_err());
         assert!(message_text(" \n\t").is_err());
         assert!(message_text(&"ğ".repeat(2_000)).is_ok());
         assert!(message_text(&"ğ".repeat(2_001)).is_err());
+    }
+
+    #[test]
+    fn previews_cut_at_140_characters_and_flatten_lines() {
+        assert_eq!(
+            preview("Doors at nine\nBring snacks"),
+            "Doors at nine Bring snacks"
+        );
+        assert_eq!(preview("a \r\n\t b"), "a b");
+        assert_eq!(preview(&"ğ".repeat(140)), "ğ".repeat(140));
+    }
+
+    #[test]
+    fn a_spoiler_has_no_preview() {
+        let text = |spoiler, marked| ItemContent::Text {
+            body: "He was dead all along".into(),
+            spoiler,
+            marked,
+        };
+        let shown = text(None, false).preview();
+        assert_eq!(shown.as_deref(), Some("He was dead all along"));
+        assert_eq!(text(Some(Spoiler { film: None }), false).preview(), None);
+        assert_eq!(text(None, true).preview(), None, "a room moderator's mark");
+    }
+
+    #[test]
+    fn a_long_message_is_cut_to_140_characters() {
+        let cut = preview(&"ş".repeat(141));
+        assert_eq!(cut, "ş".repeat(140));
     }
 
     #[test]
@@ -602,6 +691,7 @@ mod tests {
                 }),
                 marked: false,
             },
+            reply: None,
             removed: false,
         };
         let json = serde_json::to_value(&item).unwrap();

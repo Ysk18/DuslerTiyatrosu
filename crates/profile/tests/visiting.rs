@@ -5,9 +5,14 @@
 mod common;
 
 use common::new_user;
-use identity::testing::suspend;
+use identity::{
+    PrivacyLevel, Scope,
+    testing::{set_privacy, suspend},
+};
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
-use profile::{EntryChange, FilmCard, FilmState, LogFilm, ProfileService};
+use profile::{
+    EntryChange, FilmCard, FilmState, LobbySections, LogFilm, ProfileService, WatchlistSort,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -52,17 +57,18 @@ fn actor(user: UserId, role: Role) -> Actor {
 }
 
 fn card(film: FilmId) -> FilmCard {
-    let (title, year) = match film {
-        DUNE => ("Dune", Some(2021)),
-        ARRIVAL => ("Arrival", Some(2016)),
-        _ => ("Stalker", None),
+    // The worldwide date from `setup`: these films have no Turkish date (BG-PROF-04).
+    let (title, year, date) = match film {
+        DUNE => ("Dune", Some(2021), Some("2021-09-15")),
+        ARRIVAL => ("Arrival", Some(2016), Some("2016-11-10")),
+        _ => ("Stalker", None, None),
     };
     FilmCard {
         id: film,
         title: title.to_owned(),
         release_year: year,
         poster_path: Some(format!("/{}.jpg", film.0)),
-        release_date: None,
+        release_date: date.map(str::to_owned),
         turkish_date: false,
         directors: Vec::new(),
     }
@@ -109,7 +115,9 @@ async fn an_unknown_username_is_not_found_in_every_section(db: PgPool) {
         Err(AppError::NotFound)
     ));
     assert!(matches!(
-        service.visible_watchlist(None, "nobody_here", 1).await,
+        service
+            .visible_watchlist(None, "nobody_here", WatchlistSort::Added, false, 1)
+            .await,
         Err(AppError::NotFound)
     ));
 }
@@ -143,7 +151,9 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             Err(AppError::NotFound)
         ));
         assert!(matches!(
-            service.visible_watchlist(viewer, &name, 1).await,
+            service
+                .visible_watchlist(viewer, &name, WatchlistSort::Added, false, 1)
+                .await,
             Err(AppError::NotFound)
         ));
     }
@@ -156,7 +166,7 @@ async fn a_hidden_owner_is_not_found_except_by_themselves(db: PgPool) {
             .unwrap();
         assert_eq!(diary.items.len(), 1);
         let watchlist = service
-            .visible_watchlist(Some(&viewer), &name, 1)
+            .visible_watchlist(Some(&viewer), &name, WatchlistSort::Added, false, 1)
             .await
             .unwrap();
         assert_eq!(watchlist.items, vec![card(DUNE)]);
@@ -253,7 +263,9 @@ async fn lists_come_in_pages_of_thirty(db: PgPool) {
             Err(AppError::Validation(_))
         ));
         assert!(matches!(
-            service.visible_watchlist(None, &name, page).await,
+            service
+                .visible_watchlist(None, &name, WatchlistSort::Added, false, page)
+                .await,
             Err(AppError::Validation(_))
         ));
     }
@@ -268,7 +280,10 @@ async fn a_visited_watchlist_is_newest_first(db: PgPool) {
         service.add_to_watchlist(owner, film).await.unwrap();
     }
 
-    let page = service.visible_watchlist(None, &name, 1).await.unwrap();
+    let page = service
+        .visible_watchlist(None, &name, WatchlistSort::Added, false, 1)
+        .await
+        .unwrap();
 
     assert_eq!(page.items, vec![card(ARRIVAL), card(STALKER), card(DUNE)]);
     assert!(!page.has_more);
@@ -335,6 +350,231 @@ async fn writes_are_limited_per_user(db: PgPool) {
         Err(AppError::RateLimited { .. })
     ));
     service.check_write_limit(other).unwrap();
+}
+
+/// BG-PROF-01: each lobby flag follows its own section's level for the viewer; the owner sees
+/// every section.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lobby_sections_follow_each_privacy_level(db: PgPool) {
+    setup(&db).await;
+    let (service, matches) = common::profile_service_with_matches(&db, EventBus::default());
+    let owner = new_user(&db).await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    let twin = actor(new_user(&db).await, Role::User);
+    let name = username(&db, owner).await;
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    set_privacy(&db, owner, Scope::Lists, PrivacyLevel::MatchesOnly).await;
+    matches.add(owner, twin.id);
+
+    let sections = service
+        .lobby(Some(&stranger), &name)
+        .await
+        .unwrap()
+        .sections;
+    assert_eq!(
+        sections,
+        LobbySections {
+            diary: false,
+            reviews: true,
+            lists: false,
+            watchlist: true,
+            stats: true,
+        }
+    );
+    let sections = service.lobby(Some(&twin), &name).await.unwrap().sections;
+    assert!(!sections.diary);
+    assert!(sections.lists);
+    let sections = service
+        .lobby(Some(&actor(owner, Role::User)), &name)
+        .await
+        .unwrap()
+        .sections;
+    assert_eq!(
+        sections,
+        LobbySections {
+            diary: true,
+            reviews: true,
+            lists: true,
+            watchlist: true,
+            stats: true,
+        }
+    );
+}
+
+/// Hiding test (BG-PROF-01, SEC-PROF-02): a hidden section's count is `None`, never a number.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lobby_counts_are_null_for_hidden_sections(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let entry = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service
+        .write_review(owner, entry, "Sand.", false)
+        .await
+        .unwrap();
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    set_privacy(&db, owner, Scope::Lists, PrivacyLevel::Private).await;
+
+    let lobby = service.lobby(None, &name).await.unwrap();
+
+    assert_eq!(lobby.film_count, None);
+    assert_eq!(lobby.list_count, None);
+    assert_eq!(lobby.review_count, Some(1));
+    let own = service
+        .lobby(Some(&actor(owner, Role::User)), &name)
+        .await
+        .unwrap();
+    assert_eq!(
+        (own.film_count, own.review_count, own.list_count),
+        (Some(1), Some(1), Some(0))
+    );
+}
+
+/// BG-PROF-01: a rewatch counts one film; removed reviews and lists are not counted.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lobby_counts_count_distinct_films_and_skip_removed(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let first = service
+        .log_film(owner, log(DUNE, "2026-10-01"))
+        .await
+        .unwrap();
+    service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    let other = service
+        .log_film(owner, log(ARRIVAL, "2026-11-02"))
+        .await
+        .unwrap();
+    service
+        .write_review(owner, first, "Sand.", false)
+        .await
+        .unwrap();
+    service
+        .write_review(owner, other, "Heptapods.", false)
+        .await
+        .unwrap();
+    let removed: Uuid = sqlx::query_scalar("SELECT id FROM profile.reviews WHERE entry_id = $1")
+        .bind(other)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    service.review_source().remove(removed).await.unwrap();
+    let kept = profile::ListTexts {
+        title: "Kept".to_owned(),
+        description: None,
+    };
+    let gone = profile::ListTexts {
+        title: "Gone".to_owned(),
+        description: None,
+    };
+    service.create_list(owner, kept).await.unwrap();
+    let list = service.create_list(owner, gone).await.unwrap();
+    service.list_source().remove(list).await.unwrap();
+
+    let lobby = service.lobby(None, &name).await.unwrap();
+
+    assert_eq!(
+        (lobby.film_count, lobby.review_count, lobby.list_count),
+        (Some(2), Some(1), Some(1))
+    );
+}
+
+/// Hiding test (BG-PROF-15, SEC-PROF-02): an entry of a private diary is `NotFound`, like an
+/// unknown id; its owner opens it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_of_a_private_diary_is_not_found(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let name = username(&db, owner).await;
+    let stranger = actor(new_user(&db).await, Role::User);
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+
+    let view = service.visible_entry(None, id).await.unwrap();
+    assert_eq!((view.owner, view.username.as_str()), (owner, name.as_str()));
+    assert_eq!(view.item.entry.id, id);
+    assert_eq!(view.item.film, card(DUNE));
+
+    set_privacy(&db, owner, Scope::Diary, PrivacyLevel::Private).await;
+    for viewer in [None, Some(&stranger), Some(&moderator)] {
+        assert!(matches!(
+            service.visible_entry(viewer, id).await,
+            Err(AppError::NotFound)
+        ));
+    }
+    assert!(matches!(
+        service.visible_entry(None, Uuid::now_v7()).await,
+        Err(AppError::NotFound)
+    ));
+    let own = service
+        .visible_entry(Some(&actor(owner, Role::User)), id)
+        .await
+        .unwrap();
+    assert_eq!(own.item.entry.id, id);
+}
+
+/// Hiding test (BG-PROF-15): reviews are their own section, so a visible entry can hide its
+/// review.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_entry_hides_its_review_when_reviews_are_private(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    service
+        .write_review(owner, id, "Sand.", true)
+        .await
+        .unwrap();
+    let shown = service.visible_entry(None, id).await.unwrap();
+    assert_eq!(
+        shown.item.entry.review.map(|review| review.text),
+        Some("Sand.".to_owned())
+    );
+
+    set_privacy(&db, owner, Scope::Reviews, PrivacyLevel::Private).await;
+
+    let hidden = service.visible_entry(None, id).await.unwrap();
+    assert_eq!(hidden.item.entry.review, None);
+    let own = service
+        .visible_entry(Some(&actor(owner, Role::User)), id)
+        .await
+        .unwrap();
+    assert!(own.item.entry.review.is_some());
+}
+
+/// Hiding test (BG-PROF-15): a block hides the entry in both directions.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_viewer_cannot_open_an_entry(db: PgPool) {
+    let service = setup(&db).await;
+    let owner = new_user(&db).await;
+    let blocked = new_user(&db).await;
+    let blocker = new_user(&db).await;
+    let id = service
+        .log_film(owner, log(DUNE, "2026-11-01"))
+        .await
+        .unwrap();
+    identity::testing::block(&db, owner, blocked).await;
+    identity::testing::block(&db, blocker, owner).await;
+
+    for viewer in [blocked, blocker] {
+        assert!(matches!(
+            service
+                .visible_entry(Some(&actor(viewer, Role::User)), id)
+                .await,
+            Err(AppError::NotFound)
+        ));
+    }
 }
 
 /// Sets a display name by SQL (the `set_about` use case is not under test here).
