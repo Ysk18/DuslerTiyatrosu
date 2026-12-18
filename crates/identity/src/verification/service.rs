@@ -303,6 +303,8 @@ impl VerificationService {
 
     /// The account type of each verified user among `users` (approved, not revoked); others are
     /// absent (BG-SOC-01). The same rule as [`Self::is_verified`]. Public like the tick.
+    /// Unbounded here: callers pass the users of one page at most (twin list, a notification page
+    /// of 20), so the `ANY($1)` query stays small (review of #361).
     pub async fn account_types(
         &self,
         users: &[UserId],
@@ -324,7 +326,8 @@ impl VerificationService {
     }
 
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
-    /// The tick is public, so no actor is needed.
+    /// The tick is public, so no actor is needed. Like [`Self::account_types`], callers pass the
+    /// users of one page at most.
     pub async fn is_verified(&self, users: &[UserId]) -> Result<HashSet<UserId>, AppError> {
         if users.is_empty() {
             return Ok(HashSet::new());
