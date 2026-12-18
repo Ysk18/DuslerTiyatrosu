@@ -117,6 +117,12 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   (pool only, no cycle) is bound in `services/api/src/state.rs` with
   `IdentityService::bind_relationships` (once; every clone sees it). Unbound, `matches_only`
   behaves like `private` (fails closed).
+- `Me.password_changed_at` (BG-ID-05, W-ACCOUNT-01): when the password was last set, the
+  `identity.users.password_changed_at` column. Written in the same statement as the hash by
+  `users::insert` (register), `set_password_hash` (change and reset) and `set_demo_password_hash`
+  (staging demo); never by `replace_password_hash` (the login rehash: the password did not change).
+  `null` for an account without a password and for passwords set before 2026-12 (no backfill: no
+  record tells when they were set).
 - `Me.country` (FR-05.10, #75): ISO 3166-1 alpha-2, `TR` for every new account, also in
   `TokenResponse.user`. Changed only with `PATCH /api/users/me/country` (`{ "country": "DE" }`
   → `200 Me`; `422` for anything but `SUPPORTED_COUNTRIES` in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; no rate limit). Register and Google
