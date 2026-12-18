@@ -9,7 +9,11 @@ use kernel::{Actor, AppError};
 use crate::{
     Rule,
     domain::{check_username, password_strength},
-    store::users,
+    store::{
+        email_tokens::{self, Kind},
+        users,
+    },
+    tokens::hash_opaque,
 };
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -134,8 +138,17 @@ impl IdentityService {
     /// kind); the same `Validation` as `reset_password` otherwise (BG-ID-03). It never consumes,
     /// extends or invalidates the token, and shares the reset limit (30 a minute per IP).
     pub async fn check_reset_link(&self, token: &str, ip: IpAddr) -> Result<(), AppError> {
-        // Contract placeholder (BG-ID-03): the token lookup comes with the logic.
-        let _ = (token, ip);
-        Ok(())
+        self.inner.limits.check(Rule::ResetPerIp, &ip.to_string())?;
+        let mut conn = self.inner.db.acquire().await?;
+        // Read only: `reset_password` alone uses the link up.
+        email_tokens::find_valid(
+            &mut conn,
+            Kind::ResetPassword,
+            &hash_opaque(token),
+            self.now(),
+        )
+        .await?
+        .map(|_| ())
+        .ok_or_else(super::recovery::invalid_link)
     }
 }

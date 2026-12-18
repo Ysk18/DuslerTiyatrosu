@@ -125,7 +125,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `POST /api/auth/password-strength` (`password_strength`, BG-ID-02; `Rule::PasswordStrengthPerIp`,
   60 a minute; `domain::password_strength` is the one judgement, `check_password` wraps it, so the
   preview and register/reset/change never disagree; the e-mail and username are hints only, capped
-  at 254 and 30 characters; nothing stored).
+  at 254 and 30 characters; nothing stored) and `POST /api/auth/password/reset/check`
+  (`check_reset_link`, BG-ID-03; the token in the body, never the URL; `204` or reset's `422`; it
+  never uses up or extends the link and shares `Rule::ResetPerIp`, 30 a minute).
 - `Me.password_changed_at` (BG-ID-05, W-ACCOUNT-01): when the password was last set, the
   `identity.users.password_changed_at` column. Written in the same statement as the hash by
   `users::insert` (register), `set_password_hash` (change and reset) and `set_demo_password_hash`
