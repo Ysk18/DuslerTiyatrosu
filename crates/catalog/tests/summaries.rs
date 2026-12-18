@@ -54,7 +54,8 @@ async fn returns_list_data_and_the_stored_details(db: PgPool) {
                     name: "Second Director".to_owned()
                 },
             ],
-            release_date: None,
+            // No Turkish date stored: TMDB's primary date (BG-CAT-01).
+            release_date: Some(time::macros::date!(2010 - 07 - 15)),
             turkish_date: false,
         }
     );
