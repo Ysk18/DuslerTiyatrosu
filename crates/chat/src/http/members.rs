@@ -51,7 +51,7 @@ pub(crate) async fn members(
 ) -> Result<Json<Vec<MemberView>>, AppError> {
     let members = service.member_list(&actor, path(room)?).await?;
     let people = service
-        .people(members.iter().map(|member| member.user))
+        .people(Some(&actor), members.iter().map(|member| member.user))
         .await?;
     Ok(Json(
         members
@@ -153,6 +153,7 @@ pub(crate) async fn removals(
         .await?;
     let people = service
         .people(
+            Some(&actor),
             removals
                 .iter()
                 .flat_map(|removal| std::iter::once(removal.user).chain(removal.removed_by)),

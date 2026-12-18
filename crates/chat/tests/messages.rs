@@ -129,6 +129,25 @@ async fn empty_and_too_long_messages_are_refused(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_sent_message_is_stored_without_trailing_space(db: PgPool) {
+    let h = harness(&db);
+    let ada = user(&db).await;
+    let room = private_room(&h.chat, &ada, &[]).await;
+
+    h.chat.send(&ada, room, text("hello  \n")).await.unwrap();
+
+    let history = h.chat.history(&ada, room, None).await.unwrap();
+    assert_eq!(
+        history[0].content,
+        ItemContent::Text {
+            body: "hello".into(),
+            spoiler: None,
+            marked: false,
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_blocked_text_is_refused_and_nothing_is_stored_or_announced(db: PgPool) {
     let mut h = harness(&db);
     let ada = user(&db).await;
