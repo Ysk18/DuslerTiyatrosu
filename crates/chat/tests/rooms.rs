@@ -3,9 +3,12 @@
 
 mod common;
 
-use chat::{NewRoom, RoomKind, RoomRole, testing};
+use chat::{NewRoom, RoomKind, RoomRole, RoomSource, testing};
 use common::*;
+use kernel::{Actor, DomainEvent, RoomId, UserId};
+use moderation::ContentSource;
 use sqlx::PgPool;
+use uuid::Uuid;
 
 // Creating and editing (FR-11.1, FR-11.6)
 
@@ -211,6 +214,48 @@ async fn a_search_has_at_most_100_characters(db: PgPool) {
 
 // Joining (FR-11.2, FR-11.4)
 
+// The preview of one public room (BG-CHAT-09, SEC-CHAT-12)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn anyone_can_preview_an_open_public_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    public_room(&h.chat, &member, &[]).await;
+
+    let preview = h.chat.public_room(room).await.unwrap();
+
+    assert_eq!((preview.id, preview.owner), (room, owner.id));
+    assert_eq!(preview.members, 2);
+    let listed = h.chat.public_rooms(None, 0).await.unwrap();
+    assert!(listed.contains(&preview), "the same as its Discover row");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_room_has_no_preview(db: PgPool) {
+    let h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    assert_not_found(h.chat.public_room(room).await);
+    assert!(h.chat.room(&owner, room).await.is_ok(), "members read it");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_and_a_closed_room_have_no_preview(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let closed = public_room(&h.chat, &ada, &[]).await;
+    testing::close(&h.chat, closed).await;
+    let removed = public_room(&h.chat, &ada, &[]).await;
+    RoomSource::new(&h.chat).remove(removed.0).await.unwrap();
+
+    for room in [conversation, closed, removed, RoomId(Uuid::now_v7())] {
+        assert_not_found(h.chat.public_room(room).await);
+    }
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn anyone_joins_a_public_room_and_joining_again_changes_nothing(db: PgPool) {
     let h = harness(&db);
@@ -332,6 +377,58 @@ async fn without_room_moderators_the_longest_standing_member_takes_over(db: PgPo
         h.chat.ensure_member(first.id, room).await.unwrap().role,
         RoomRole::Owner
     );
+}
+
+/// Whom `actor` is shown as the next owner, if any (BG-CHAT-05).
+async fn successor(h: &Harness, actor: &Actor, room: RoomId) -> Option<UserId> {
+    let details = h.chat.room(actor, room).await.unwrap();
+    details.successor.map(|user| user.id)
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_owner_sees_the_longest_standing_room_moderator_as_successor(db: PgPool) {
+    let h = harness(&db);
+    let people = users(&db, 4).await;
+    let (owner, member, first, second) = (&people[0], &people[1], &people[2], &people[3]);
+    let room = private_room(&h.chat, owner, &[member, first, second]).await;
+    testing::set_role(&h.chat, room, second.id, RoomRole::Moderator).await;
+    testing::set_role(&h.chat, room, first.id, RoomRole::Moderator).await;
+
+    assert_eq!(successor(&h, owner, room).await, Some(first.id));
+
+    // The confirmation names exactly who gets the room.
+    h.chat.leave_room(owner, room).await.unwrap();
+    let details = h.chat.room(first, room).await.unwrap();
+    assert_eq!(details.role, RoomRole::Owner);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn without_room_moderators_the_successor_is_the_longest_standing_member(db: PgPool) {
+    let h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+
+    assert_eq!(successor(&h, &owner, room).await, Some(first.id));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_the_owner_sees_a_successor(db: PgPool) {
+    let h = harness(&db);
+    let (owner, moderator, member) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&moderator, &member]).await;
+    testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
+
+    assert_eq!(successor(&h, &moderator, room).await, None);
+    assert_eq!(successor(&h, &member, room).await, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_lone_owner_has_no_successor(db: PgPool) {
+    let h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    assert_eq!(successor(&h, &owner, room).await, None);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -517,6 +614,86 @@ async fn leaving_is_announced_and_the_last_leave_closes_the_room(db: PgPool) {
 }
 
 // The database refuses what the rules refuse (FR-11.1, FR-11.8)
+
+/// The read mark is stored: a bell that cannot be updated must not fail the request, the next
+/// read repairs it (BG-CHAT-14).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_is_read_even_if_its_notice_cannot_be(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let closed = PgPool::connect_lazy_with((*db.connect_options()).clone());
+    closed.close().await;
+    let notifications = notification::NotificationService::new(
+        closed,
+        h.identity.clone(),
+        identity::VerificationService::new(db.clone()),
+        h.hub.clone(),
+    );
+    let chat = h.chat.clone().with_notifications(notifications);
+    let room = testing::conversation(&chat, ada.id, deniz.id).await;
+    chat.send(&deniz, room, text("hello")).await.unwrap();
+    assert_eq!(chat.my_rooms(&ada).await.unwrap()[0].unread, 1);
+
+    chat.mark_read(&ada, room).await.unwrap();
+
+    assert_eq!(chat.my_rooms(&ada).await.unwrap()[0].unread, 0);
+}
+
+// The new owner (BG-CHAT-13, FR-11.7)
+
+/// The new owners announced so far.
+fn new_owners(h: &mut Harness) -> Vec<(RoomId, UserId)> {
+    let events = h.published().into_iter();
+    events
+        .filter_map(|event| match event {
+            DomainEvent::RoomOwnerChanged { room, owner } => Some((room, owner)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_owner_leaving_announces_the_new_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+    let mut phone = h.connect(&second);
+    h.hub.join_room(second.id, room);
+
+    h.chat.leave_room(&owner, room).await.unwrap();
+
+    let received = frames(&mut phone);
+    assert_eq!(kinds(&received), ["chat.member_left"]);
+    assert_eq!(received[0].data["user"], serde_json::json!(owner.id));
+    assert_eq!(received[0].data["owner"], serde_json::json!(first.id));
+    assert_eq!(new_owners(&mut h), [(room, first.id)]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_member_leaving_announces_no_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&member]).await;
+    let mut phone = h.connect(&owner);
+    h.hub.join_room(owner.id, room);
+
+    h.chat.leave_room(&member, room).await.unwrap();
+
+    let received = frames(&mut phone);
+    assert_eq!(received[0].data["owner"], serde_json::Value::Null);
+    assert_eq!(new_owners(&mut h), []);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_last_member_leaving_announces_no_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let owner = user(&db).await;
+    let room = private_room(&h.chat, &owner, &[]).await;
+
+    h.chat.leave_room(&owner, room).await.unwrap();
+
+    assert_eq!(new_owners(&mut h), []);
+}
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_database_refuses_names_and_messages_of_the_wrong_length(db: PgPool) {

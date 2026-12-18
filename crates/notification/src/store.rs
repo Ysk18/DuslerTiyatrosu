@@ -160,6 +160,29 @@ pub async fn mark_all_read(db: &PgPool, recipient: Uuid) -> sqlx::Result<()> {
     Ok(())
 }
 
+/// Marks `recipient`'s unread message notices of the private conversation `room` read, without
+/// those caused by `hidden` (as `mark_read`); returns their ids (normally one: unread messages
+/// combine into one notice).
+pub async fn mark_read_of_room(
+    db: &PgPool,
+    recipient: Uuid,
+    room: Uuid,
+    hidden: &[Uuid],
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE notification.notifications SET read_at = now()
+          WHERE recipient_id = $1 AND room_id = $2
+            AND kind = 'direct_message' AND read_at IS NULL
+            AND (actor_id IS NULL OR actor_id <> ALL($3))
+      RETURNING id",
+    )
+    .bind(recipient)
+    .bind(room)
+    .bind(hidden)
+    .fetch_all(db)
+    .await
+}
+
 /// A deleted notification: its id and who it was for, so their open clients can be told.
 #[derive(Debug, sqlx::FromRow)]
 pub struct Deleted {

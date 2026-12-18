@@ -79,15 +79,15 @@ impl AccountDeletion {
                 store::close_room(&mut *conn, room.0).await?;
                 conversations.push(room);
             } else {
-                let closed = leave_locked(conn, room, user, parse_role(&role)?).await?;
-                left.push((room, closed));
+                let outcome = leave_locked(conn, room, user, parse_role(&role)?).await?;
+                left.push((room, outcome));
             }
         }
 
         let (events, hub) = (self.events.clone(), self.hub.clone());
         Ok(AfterCommit::new(async move {
-            for (room, closed) in left {
-                announce_left(&hub, &events, room, user, closed);
+            for (room, outcome) in left {
+                announce_left(&hub, &events, room, user, outcome);
             }
             for room in conversations {
                 hub.leave_room(user, room);

@@ -154,3 +154,36 @@ async fn removing_a_room_deletes_notices_with_its_name(db: PgPool) {
         "Your room Offending name was removed because it broke the community rules. Offensive name."
     );
 }
+
+/// Reading a conversation (BG-CHAT-14) treats a hidden message notice as `mark_read` does: it is
+/// left alone and its id is not pushed, so it comes back unread when the suspension ends.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reading_a_conversation_leaves_a_hidden_message_notice_unread(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let conversation = room();
+    h.message(conversation, &bob, &ada).await;
+    let from_bob = h.list(&ada).await[0].id;
+    identity::testing::suspend(&db, bob.id).await;
+    let mut laptop = h.connect(&ada);
+
+    h.notifications
+        .mark_conversation_read(&ada, conversation)
+        .await
+        .unwrap();
+
+    assert!(frames(&mut laptop).is_empty());
+    let admin = Actor {
+        id: identity::testing::user(&db).await,
+        role: Role::Admin,
+        session: SessionId(Uuid::now_v7()),
+    };
+    identity::testing::set_role(&db, admin.id, Role::Admin).await;
+    AdminService::new(h.identity.clone(), VerificationService::new(db.clone()))
+        .lift_suspension(&admin, bob.id, "Appeal accepted")
+        .await
+        .unwrap();
+    let back = &h.list(&ada).await[0];
+    assert_eq!((back.id, back.read), (from_bob, false));
+    assert_eq!(h.unread(&ada).await, 1);
+}

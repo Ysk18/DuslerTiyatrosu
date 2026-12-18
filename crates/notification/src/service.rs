@@ -458,14 +458,29 @@ impl NotificationService {
     /// Called by chat when `actor` reads private conversation `room` (BG-CHAT-14): their unread
     /// `direct_message` notice of it is marked read, and their other connections get
     /// `notification.read` with its id and the new counter. Nothing to mark is `Ok`.
+    /// A hidden notice (blocked or suspended author) stays unread, as with `mark_read`.
     /// The caller has checked the membership.
     pub async fn mark_conversation_read(
         &self,
         actor: &Actor,
         room: kernel::RoomId,
     ) -> Result<(), AppError> {
-        // Contract placeholder (BG-CHAT-14): the update comes with the logic.
-        let _ = (actor, room, &self.subjects);
+        let hidden = self.hidden(actor.id).await?;
+        let read = store::mark_read_of_room(&self.db, actor.id.0, room.0, &hidden).await?;
+        if read.is_empty() {
+            return Ok(());
+        }
+        let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
+        for id in read {
+            self.push(
+                actor.id,
+                "notification.read",
+                &NotificationReadFrame {
+                    id: Some(id),
+                    unread,
+                },
+            );
+        }
         Ok(())
     }
 

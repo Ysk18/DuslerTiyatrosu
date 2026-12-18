@@ -60,7 +60,10 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped) and
   `with_subjects(NoticeSubjects)` (the names a notice shows, BG-SOC-07; `NoticeSubjectsAdapter`
   in `services/api/src/adapters.rs`).
-- `mark_conversation_read(actor, room)` (BG-CHAT-14): chat calls it when a conversation is read.
+- `mark_conversation_read(actor, room)` (BG-CHAT-14): chat calls it when a conversation is read,
+  after its membership check. Marks the actor's own unread `direct_message` notice of that room
+  and sends `notification.read` to their connections; other notices of the room stay, and so
+  does a hidden one (blocked or suspended author), as with `mark_read`.
 - `handle_event(&DomainEvent)`: the only way notifications are created; other events are ignored.
 - `list(actor, page)`, `list_unread(actor, page)`, `unread(actor)`, `mark_read(actor, id)`,
   `mark_all_read(actor)`, `delete_older_than(now)`.

@@ -4,12 +4,14 @@
 //! service never looks at the session, so the actor's session id is just a fresh one.
 
 use identity::{
-    AccountType, ApplicationForm, ApplicationId, VerificationService, VerificationStatus,
+    AccountType, ApplicationForm, ApplicationId, ProfileCard, ProfileCards, VerificationService,
+    VerificationStatus,
 };
 use kernel::{
     Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId, VerificationDecision,
 };
 use sqlx::PgPool;
+use std::collections::HashMap;
 use uuid::Uuid;
 
 /// A stored user with `role`, as the actor of a request.
@@ -751,4 +753,249 @@ async fn a_refused_or_lost_decision_publishes_nothing(db: PgPool) {
             .is_err()
     );
     assert_eq!(published(&mut events), vec![]);
+}
+
+/// BG-SOC-01: only users with an approved, unrevoked application have an account type.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn account_types_name_only_verified_users(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    let [approved, pending, rejected, revoked, never] = [
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+    ];
+    let app = service.apply(&approved, form()).await.unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+    service.apply(&pending, form()).await.unwrap();
+    let app = service.apply(&rejected, form()).await.unwrap();
+    service.reject(&admin, app.id, None).await.unwrap();
+    let app = service.apply(&revoked, form()).await.unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+    service
+        .revoke(&admin, revoked.id, "No longer a club")
+        .await
+        .unwrap();
+
+    let ids = [approved.id, pending.id, rejected.id, revoked.id, never.id];
+    let types = service.account_types(&ids).await.unwrap();
+    assert_eq!(
+        types,
+        HashMap::from([(approved.id, AccountType::FilmClub)]),
+        "{types:?}"
+    );
+    assert!(service.account_types(&[]).await.unwrap().is_empty());
+}
+
+/// BG-SOC-01: `account_types` and `is_verified` follow the same rule.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn account_types_agree_with_is_verified(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    let mut ids = Vec::new();
+    for n in 0..4 {
+        let user = actor(&db, Role::User).await;
+        let mut form = form();
+        form.account_type = [
+            AccountType::FilmClub,
+            AccountType::IndependentCinema,
+            AccountType::Festival,
+            AccountType::Critic,
+        ][n];
+        let app = service.apply(&user, form).await.unwrap();
+        if n % 2 == 0 {
+            service.approve(&admin, app.id).await.unwrap();
+        }
+        ids.push(user.id);
+    }
+
+    let types = service.account_types(&ids).await.unwrap();
+    let verified = service.is_verified(&ids).await.unwrap();
+    assert_eq!(types.len(), 2, "{types:?}");
+    for id in &ids {
+        assert_eq!(types.contains_key(id), verified.contains(id), "{id:?}");
+    }
+    assert_eq!(types[&ids[2]], AccountType::Festival);
+}
+
+/// BG-STAFF-01: the total counts pending applications only, across all pages.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_count_counts_only_pending(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let admin = actor(&db, Role::Admin).await;
+    assert_eq!(service.pending_count(&admin).await.unwrap(), 0);
+    let mut apps = Vec::new();
+    for _ in 0..4 {
+        let user = actor(&db, Role::User).await;
+        apps.push(service.apply(&user, form()).await.unwrap());
+    }
+    service.approve(&admin, apps[0].id).await.unwrap();
+    service.reject(&admin, apps[1].id, None).await.unwrap();
+
+    assert_eq!(service.pending_count(&admin).await.unwrap(), 2);
+}
+
+/// BG-STAFF-01: like the pending list, the total is for Admins only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_count_is_admin_only(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    for role in [Role::User, Role::Moderator] {
+        let staff = actor(&db, role).await;
+        assert!(matches!(
+            service.pending_count(&staff).await,
+            Err(AppError::Forbidden)
+        ));
+    }
+}
+
+/// A `ProfileCards` that knows one card and remembers who asked.
+struct FakeCards {
+    user: UserId,
+    viewers: std::sync::Mutex<Vec<UserId>>,
+}
+
+#[async_trait::async_trait]
+impl ProfileCards for FakeCards {
+    async fn cards(
+        &self,
+        viewer: &Actor,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, ProfileCard>, AppError> {
+        self.viewers.lock().unwrap().push(viewer.id);
+        Ok(users
+            .iter()
+            .filter(|&&u| u == self.user)
+            .map(|&u| {
+                (
+                    u,
+                    ProfileCard {
+                        display_name: Some("Moda Film Club".into()),
+                        photo_version: Some("v1".into()),
+                    },
+                )
+            })
+            .collect())
+    }
+}
+
+/// BG-STAFF-02 (W-ADMIN-08): the Admin's answers carry the applicant's card, asked for as that
+/// Admin; the applicant's own answers do not.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn pending_applications_carry_profile_cards(db: PgPool) {
+    let (user, other, admin) = (
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::Admin).await,
+    );
+    let cards = std::sync::Arc::new(FakeCards {
+        user: user.id,
+        viewers: Default::default(),
+    });
+    let service = VerificationService::new(db.clone()).with_profile_cards(cards.clone());
+    let card = |app: &identity::Application| (app.display_name.clone(), app.photo_version.clone());
+    let filled = (Some("Moda Film Club".to_owned()), Some("v1".to_owned()));
+    let empty = (None, None);
+
+    let mine = service.apply(&user, form()).await.unwrap();
+    assert_eq!(card(&mine), empty);
+    let theirs = service.apply(&other, form()).await.unwrap();
+
+    let page = service.pending(&admin, 0).await.unwrap();
+    let by_user: HashMap<UserId, _> = page.iter().map(|a| (a.user, card(a))).collect();
+    assert_eq!(by_user[&user.id], filled);
+    assert_eq!(by_user[&other.id], empty, "no card for this applicant");
+    assert_eq!(
+        card(&service.application(&admin, mine.id).await.unwrap()),
+        filled
+    );
+    assert_eq!(
+        card(&service.approve(&admin, mine.id).await.unwrap()),
+        filled
+    );
+    assert_eq!(
+        card(&service.reject(&admin, theirs.id, None).await.unwrap()),
+        empty
+    );
+    let status = service.my_status(&user).await.unwrap().unwrap();
+    assert_eq!(card(&status), empty);
+    let viewers = cards.viewers.lock().unwrap().clone();
+    assert!(!viewers.is_empty());
+    assert!(viewers.iter().all(|&v| v == admin.id), "{viewers:?}");
+}
+
+/// BG-STAFF-02: without a bound lookup (crate tests) the fields stay `null`.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unbound_cards_give_null(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    service.apply(&user, form()).await.unwrap();
+
+    let page = service.pending(&admin, 0).await.unwrap();
+    assert_eq!(page.len(), 1);
+    assert_eq!(
+        (page[0].display_name.clone(), page[0].photo_version.clone()),
+        (None, None)
+    );
+}
+
+/// BG-SOC-06 (UI-151, W-VERIFIED-02, M-VERIFIED-03): descriptions are 20–500 characters
+/// everywhere; a longer one is `422` and stores nothing.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_501_character_description_is_refused(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let user = actor(&db, Role::User).await;
+    let mut long = form();
+    long.description = "a".repeat(501);
+
+    let refused = service.apply(&user, long).await;
+    assert!(
+        matches!(&refused, Err(AppError::Validation(m)) if m == "description must be 20–500 characters"),
+        "{refused:?}"
+    );
+    assert!(service.my_status(&user).await.unwrap().is_none());
+
+    let mut longest = form();
+    longest.description = "a".repeat(500);
+    service.apply(&user, longest).await.unwrap();
+}
+
+/// A card lookup that always fails, as a database error would.
+struct BrokenCards;
+
+#[async_trait::async_trait]
+impl ProfileCards for BrokenCards {
+    async fn cards(
+        &self,
+        _viewer: &Actor,
+        _users: &[UserId],
+    ) -> Result<HashMap<UserId, ProfileCard>, AppError> {
+        Err(AppError::Internal("profile cards unavailable".into()))
+    }
+}
+
+/// Review of #361: the decision is stored and announced before the card is looked up, so a
+/// failed lookup must not answer an error for it (a retry would then get a conflict). The
+/// answer comes without the card.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_card_lookup_still_answers_the_stored_decision(db: PgPool) {
+    let service =
+        VerificationService::new(db.clone()).with_profile_cards(std::sync::Arc::new(BrokenCards));
+    let (admin, user, other) = (
+        actor(&db, Role::Admin).await,
+        actor(&db, Role::User).await,
+        actor(&db, Role::User).await,
+    );
+
+    let app = service.apply(&user, form()).await.unwrap();
+    let approved = service.approve(&admin, app.id).await.unwrap();
+    assert_eq!(approved.status, VerificationStatus::Approved);
+    assert_eq!(approved.display_name, None);
+    assert!(verified(&service, user.id).await);
+
+    let app = service.apply(&other, form()).await.unwrap();
+    let rejected = service.reject(&admin, app.id, None).await.unwrap();
+    assert_eq!(rejected.status, VerificationStatus::Rejected);
+    assert_eq!(rejected.photo_version, None);
 }
