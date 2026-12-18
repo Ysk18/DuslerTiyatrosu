@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use catalog::{CatalogService, OnDemandFetch, Platform, TmdbClient, TmdbConfig};
+use catalog::{CatalogService, OnDemandFetch, Platform, TmdbClient, TmdbConfig, WatchKind};
 use kernel::{AppError, FilmId, PersonId};
 use serde_json::json;
 use sqlx::PgPool;
@@ -273,9 +273,12 @@ async fn stored_details_are_shown_without_calling_tmdb(db: PgPool) {
         [("Leonardo DiCaprio", Some("Cobb")), ("Matt Damon", None)]
     );
 
-    // Five platforms at most, each once, no MUBI and no Amazon channel.
+    // Each platform once, MUBI last, no Amazon channel.
     let platforms: Vec<Platform> = details.platforms.iter().map(|p| p.platform).collect();
-    assert_eq!(platforms, [Platform::Netflix, Platform::AppleTv]);
+    assert_eq!(
+        platforms,
+        [Platform::Netflix, Platform::AppleTv, Platform::Mubi]
+    );
     assert_eq!(
         details.platforms[0].search_url,
         "https://www.netflix.com/search?q=Ba%C5%9Flang%C4%B1%C3%A7"
@@ -306,6 +309,47 @@ async fn platforms_follow_the_country_and_are_hidden_without_data(db: PgPool) {
             Err(AppError::Validation(_))
         ));
     }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn prime_video_offered_as_stream_and_rent_has_both_kinds(db: PgPool) {
+    seed(&db).await;
+    sqlx::raw_sql(
+        "INSERT INTO catalog.providers (id, name, logo_path, display_priority) VALUES
+             (9, 'Amazon Prime Video', '/prime.png', 2), (10, 'Amazon Video', '/video.png', 6);
+         INSERT INTO catalog.film_providers (film_id, country, kind, provider_id) VALUES
+             (155, 'TR', 'rent', 10), (155, 'TR', 'stream', 9), (155, 'DE', 'buy', 10);",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let page = CatalogService::new(db)
+        .film_page(FilmId(155), None)
+        .await
+        .unwrap();
+    let platforms = page.details.unwrap().platforms;
+    assert_eq!(platforms.len(), 1);
+    assert_eq!(platforms[0].platform, Platform::PrimeVideo);
+    assert_eq!(platforms[0].kinds, [WatchKind::Stream, WatchKind::Rent]);
+    assert_eq!(platforms[0].logo_path.as_deref(), Some("/prime.png"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn mubi_shows_last(db: PgPool) {
+    seed(&db).await;
+    let page = CatalogService::new(db)
+        .film_page(FilmId(27205), None)
+        .await
+        .unwrap();
+    let platforms = page.details.unwrap().platforms;
+    let last = platforms.last().unwrap();
+    assert_eq!(last.platform, Platform::Mubi);
+    assert_eq!(last.kinds, [WatchKind::Stream]);
+    assert_eq!(
+        last.search_url,
+        "https://mubi.com/search/films?query=Ba%C5%9Flang%C4%B1%C3%A7"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

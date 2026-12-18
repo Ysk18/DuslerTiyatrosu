@@ -426,7 +426,7 @@ async fn a_reported_user_reaches_the_queue_with_their_profile(db: PgPool) {
     let (_, moderator) = app.user("deniz", Role::Moderator).await;
     app.state
         .profile
-        .set_about(ada, "Ada", Some("Buy followers."))
+        .set_about(ada, Some("Ada"), Some("Buy followers."))
         .await
         .unwrap();
     let target = |id: Uuid| json!({"target": {"kind": "user", "id": id}, "reason": "spam"});
@@ -519,7 +519,7 @@ async fn removing_a_reported_review_and_profile_hides_them_in_profile(db: PgPool
     let review = film["reviews"][0]["id"].as_str().unwrap().to_owned();
     app.state
         .profile
-        .set_about(ada, "Ada", Some("Buy followers."))
+        .set_about(ada, Some("Ada"), Some("Buy followers."))
         .await
         .unwrap();
     let request = Request::put("/api/profiles/me/photo")
