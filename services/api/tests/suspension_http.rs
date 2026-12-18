@@ -204,6 +204,24 @@ async fn notice_route_never_sets_a_cookie(db: PgPool) {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refresh_refused_for_suspension_keeps_the_cookie_for_the_notice(db: PgPool) {
+    // The web's path: a refresh answers `account_suspended`, then the same cookie is the proof.
+    let (app, cookie) = suspended_ada(db).await;
+    let refresh = Request::post("/api/auth/refresh")
+        .header("cookie", &cookie)
+        .header("origin", ORIGIN)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(refresh).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert!(response.headers().get(header::SET_COOKIE).is_none());
+
+    let (status, _, body) = notice(&app, &[("cookie", &cookie), ("origin", ORIGIN)], None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["reason"], "Spam.");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
 async fn two_proofs_or_none_is_422(db: PgPool) {
     let (app, _) = suspended_ada(db).await;
     for body in [
@@ -233,6 +251,8 @@ async fn notice_body_is_never_logged(db: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // The request itself is logged (method and path), so the capture works.
+    assert!(logs_contain("/api/auth/suspension"));
     assert!(!logs_contain(secret));
     assert!(!logs_contain("ada@solaris.test"));
 }

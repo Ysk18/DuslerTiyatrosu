@@ -717,6 +717,8 @@ async fn password_strength_body_is_not_logged(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
+    // The request itself is logged (method and path), so the capture works.
+    assert!(logs_contain("/api/auth/password-strength"));
     assert!(!logs_contain(secret));
     assert!(!logs_contain("hint@solaris.test"));
 }
