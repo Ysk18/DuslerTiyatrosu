@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/features/social/data.dart';
 
 import '../../support/app.dart';
 import 'fixtures.dart';
@@ -17,6 +18,15 @@ void main() {
     );
     await app.go(tester, Paths.verified);
     expect(byId(ScreenIds.welcome), findsOneWidget);
+  });
+
+  test('the description limit counts code points, as the server and the web do', () {
+    // One thumbs-up with a skin tone: one character on screen, two code points.
+    final thumbs = '\u{1F44D}\u{1F3FD}';
+    expect(descriptionTooLong(thumbs * 250), isFalse);
+    expect(descriptionTooLong(thumbs * 251), isTrue);
+    expect(descriptionTooLong('a' * 500), isFalse);
+    expect(descriptionTooLong('  ${'a' * 500}  '), isFalse);
   });
 
   group('M-VERIFIED-02 intro', () {
