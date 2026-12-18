@@ -107,6 +107,10 @@ async fn bad_ids_are_not_found_and_bad_parameters_are_validation_errors(db: PgPo
         "/api/films/27205?country=tr",
         "/api/people",
         "/api/people?q=",
+        // BG-CAT-03/04/05: closed values only.
+        "/api/films?sort=random",
+        "/api/films?genre_match=some",
+        "/api/people?q=nolan&role=writer",
     ] {
         let (status, body) = get(&db, uri).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");

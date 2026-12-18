@@ -653,3 +653,217 @@ async fn summaries_carry_the_release_date(db: PgPool) {
     );
     assert!(!inception.turkish_date);
 }
+
+// --- directors on film cards (BG-CAT-02, W-SEARCH-02, M-SEARCH-02) ---------------------------
+
+fn director_names(card: &catalog::FilmCard) -> Vec<&str> {
+    card.directors.iter().map(|d| d.name.as_str()).collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn search_cards_carry_directors_when_details_stored(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let cards = service
+        .search_films(&pairs(&[("q", "Inception")]))
+        .await
+        .unwrap();
+    assert_eq!(director_names(&cards.films[0]), ["Christopher Nolan"]);
+    assert_eq!(cards.films[0].directors[0].id, PersonId(525));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn search_cards_have_empty_directors_without_details(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let cards = service
+        .search_films(&pairs(&[("q", "Kış Uykusu")]))
+        .await
+        .unwrap();
+    assert_eq!(cards.films[0].original_title, "Kış Uykusu");
+    assert!(cards.films[0].directors.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn person_page_cards_carry_directors(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let nolan = service.person_page(PersonId(525)).await.unwrap();
+    assert!(
+        nolan
+            .directed
+            .iter()
+            .all(|card| director_names(card) == ["Christopher Nolan"])
+    );
+    let damon = service.person_page(PersonId(1892)).await.unwrap();
+    assert_eq!(director_names(&damon.acted[0].film), ["Christopher Nolan"]);
+}
+
+// --- sort and total (BG-CAT-03, W-SEARCH-02, M-SEARCH-01) ------------------------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn newest_orders_by_release_date(db: PgPool) {
+    seed(&db).await;
+    sqlx::query("INSERT INTO catalog.films (id, title, original_title, popularity) VALUES (77, 'Tarihsiz', 'Dateless', 999)")
+        .execute(&db)
+        .await
+        .unwrap();
+    let service = CatalogService::new(db);
+    assert_eq!(
+        titles(&service, &[("sort", "newest")]).await,
+        [
+            "Interstellar",
+            "Kış Uykusu",
+            "Inception",
+            "The Dark Knight",
+            "Little Known",
+            "Dateless"
+        ]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn rating_orders_by_vote_average(db: PgPool) {
+    seed(&db).await;
+    sqlx::raw_sql(
+        "UPDATE catalog.films SET vote_average = 8.4, vote_count = 100 WHERE id = 155;
+         UPDATE catalog.films SET vote_average = 8.4, vote_count = 900 WHERE id = 157336;
+         UPDATE catalog.films SET vote_average = 8.8, vote_count = 10 WHERE id = 27205;
+         UPDATE catalog.films SET vote_average = 7.0, vote_count = 50 WHERE id = 265177;",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+    assert_eq!(
+        titles(&service, &[("sort", "rating")]).await,
+        [
+            "Inception",
+            "Interstellar",
+            "The Dark Knight",
+            "Kış Uykusu",
+            "Little Known"
+        ]
+    );
+    // The text filter still applies.
+    assert_eq!(
+        titles(&service, &[("sort", "rating"), ("q", "in")]).await,
+        ["Inception", "Interstellar"]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn total_counts_all_pages(db: PgPool) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title, popularity)
+         SELECT n, 'Film ' || n, 'Film ' || n, n FROM generate_series(1, 25) AS n",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+    let first = service.search_films(&pairs(&[])).await.unwrap();
+    assert_eq!(first.films.len(), 20);
+    assert_eq!(first.total, 25);
+    let second = service
+        .search_films(&pairs(&[("page", "2")]))
+        .await
+        .unwrap();
+    assert_eq!(second.total, 25);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn total_respects_filters(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let dramas = service
+        .search_films(&pairs(&[("genre", "18")]))
+        .await
+        .unwrap();
+    assert_eq!(dramas.total, 4);
+    let nolan_2010s = service
+        .search_films(&pairs(&[("director", "525"), ("year_from", "2010")]))
+        .await
+        .unwrap();
+    assert_eq!(nolan_2010s.total, 2);
+}
+
+// --- genre filter "any of" (BG-CAT-04, W-SEARCH-02, M-SEARCH-01, UI-117) ---------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn any_returns_films_with_either_genre(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    assert_eq!(
+        titles(&service, &[("genre", "878,80"), ("genre_match", "any")]).await,
+        ["Interstellar", "Inception", "The Dark Knight"]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn all_returns_films_with_both(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    assert_eq!(
+        titles(&service, &[("genre", "28,80"), ("genre_match", "all")]).await,
+        ["The Dark Knight"]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn no_genre_means_no_filter_for_any(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    assert_eq!(titles(&service, &[("genre_match", "any")]).await.len(), 5);
+}
+
+// --- role filter on people (BG-CAT-05, M-SEARCH-01, W-SEARCH-02, UI-047) ---------------------
+
+async fn people(service: &CatalogService, role: Option<catalog::PersonRole>) -> Vec<String> {
+    service
+        .search_people("Chris", role)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|person| person.name)
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn director_role_leaves_out_actors(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    assert_eq!(
+        people(&service, Some(catalog::PersonRole::Director)).await,
+        ["Christopher Nolan"]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn actor_role_leaves_out_directors(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    assert_eq!(
+        people(&service, Some(catalog::PersonRole::Actor)).await,
+        ["Christian Bale"]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn no_role_lists_everyone(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let mut everyone = people(&service, None).await;
+    everyone.sort();
+    assert_eq!(everyone, ["Christian Bale", "Christopher Nolan"]);
+}
+
+// --- known-for department (BG-CAT-06, W-PERSON-01, M-PERSON-01, UI-112) ----------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn person_page_has_known_for_department(db: PgPool) {
+    seed(&db).await;
+    let service = CatalogService::new(db);
+    let nolan = service.person_page(PersonId(525)).await.unwrap();
+    assert_eq!(nolan.known_for_department.as_deref(), Some("Directing"));
+}
