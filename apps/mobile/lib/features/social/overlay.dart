@@ -40,14 +40,27 @@ class SocialOverlay extends StatelessWidget {
       arrival: center.arrival,
       onOpen: (shown, path) {
         center.dismissBanner(shown);
-        unawaited(center.markRead(shown.notification));
-        open(path);
+        unawaited(
+          openFromBanner(center.markRead(shown.notification), path, open),
+        );
       },
       onDismiss: center.dismissBanner,
       location: location,
       child: child,
     );
   }
+}
+
+/// Opens [path] once [markedRead] answers. A notification that is gone (`false`: a block, a
+/// left room or removed content hid it) opens the notification center instead, which no
+/// longer lists it, as a tap on its row there does (M-NOTIF-01).
+@visibleForTesting
+Future<void> openFromBanner(
+  Future<bool> markedRead,
+  String path,
+  void Function(String path) open,
+) async {
+  open(await markedRead ? path : Paths.notifications);
 }
 
 /// M-NOTIF-02 · the newest arrival over [child]: who or what, the text, "Now · tap to open".
