@@ -405,10 +405,13 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         _spoiler = spoiler;
         if (!replyRefused) _replying ??= pending.replyTo;
       });
-      _text.value = TextEditingValue(
-        text: pending.text,
-        selection: TextSelection.collapsed(offset: pending.text.length),
-      );
+      // Only into an empty composer: a draft typed since stays, as on the web.
+      if (_text.text.isEmpty) {
+        _text.value = TextEditingValue(
+          text: pending.text,
+          selection: TextSelection.collapsed(offset: pending.text.length),
+        );
+      }
     }
   }
 
