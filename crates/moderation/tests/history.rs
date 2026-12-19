@@ -294,3 +294,59 @@ async fn a_reporter_sees_only_their_own_reports(db: PgPool) {
         1
     );
 }
+
+// BG-STAFF-07: the user on a user's decision history (W-MOD-04). Needs identity's real
+// `staff_user_cards` (--identity-providers): red until it lands.
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn history_page_names_the_user_with_no_decisions(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    world.cards.put(ada.id, "Ada Lovelace", "v1");
+
+    let page = world
+        .moderation
+        .user_history(&staff, ada.id, None)
+        .await
+        .unwrap();
+
+    assert!(page.decisions.is_empty());
+    assert_eq!(page.user.id, ada.id.0);
+    assert_eq!(page.user.username, "ada");
+    assert_eq!(page.user.display_name.as_deref(), Some("Ada Lovelace"));
+    assert_eq!(page.user.role, identity::UserRole::User);
+    assert_eq!(
+        (
+            page.user.removals,
+            page.user.suspensions,
+            page.user.suspended_now
+        ),
+        (0, 0, false)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn history_user_counts_all_removals(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let bob = world.user("bob", Role::User).await;
+    let staff = world.user("deniz", Role::Moderator).await;
+    for input in [
+        remove(ReportReason::Spam),
+        dismiss(),
+        remove(ReportReason::Other),
+    ] {
+        let target = world.message(&ada, "buy now");
+        decide(&world, &bob, &staff, target, input).await;
+    }
+
+    let page = world
+        .moderation
+        .user_history(&staff, ada.id, None)
+        .await
+        .unwrap();
+
+    assert_eq!(page.decisions.len(), 3);
+    assert_eq!(page.user.removals, 2, "every removal, the dismissal not");
+}
