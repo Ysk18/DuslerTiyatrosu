@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
@@ -42,6 +44,28 @@ Future<(ValueNotifier<Arrival?>, List<String>, List<Arrival>)> _pump(
     ),
   );
   return (arrival, opened, dismissed);
+}
+
+/// A page that clears the arrival while it is being built, as the notification center does
+/// with `NotificationCenter.centerShown` in `didChangeDependencies`.
+class _ClearsArrival extends StatefulWidget {
+  const _ClearsArrival(this.arrival);
+
+  final ValueNotifier<Arrival?> arrival;
+
+  @override
+  State<_ClearsArrival> createState() => _ClearsArrivalState();
+}
+
+class _ClearsArrivalState extends State<_ClearsArrival> {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    widget.arrival.value = null;
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('center'));
 }
 
 void main() {
@@ -92,4 +116,40 @@ void main() {
     expect(dismissed.single.serial, 4);
     expect(opened, isEmpty);
   });
+
+  testWidgets(
+    'opening the center while a banner shows hides it without an error',
+    (tester) async {
+      final arrival = ValueNotifier<Arrival?>(null);
+      final navigator = GlobalKey<NavigatorState>();
+      // As in the app: the banner sits above the navigator (`MaterialApp.builder`).
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: SolarisTheme.dark(),
+          navigatorKey: navigator,
+          builder: (context, child) => NotificationBanner(
+            arrival: arrival,
+            onOpen: (_, _) {},
+            onDismiss: (_) {},
+            child: child!,
+          ),
+          home: const Scaffold(body: SizedBox.expand()),
+        ),
+      );
+      arrival.value = _arrival(5);
+      await tester.pumpAndSettle();
+      expect(byId(id), findsOneWidget);
+
+      unawaited(
+        navigator.currentState!.push(
+          MaterialPageRoute<void>(builder: (_) => _ClearsArrival(arrival)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(findText('center'), findsOneWidget);
+      expect(byId(id), findsNothing);
+    },
+  );
 }
