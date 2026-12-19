@@ -53,6 +53,21 @@ export function useTypedSearch<T>(
   return result?.query === query ? result.state : { status: 'loading' };
 }
 
+/** `GET /api/people?q=&role=director`: only people with a directing credit (BG-CAT-05). */
+export function searchDirectors(text: string, signal: AbortSignal) {
+  return api<Schemas['PersonCardDto'][]>(
+    `/api/people?q=${encodeURIComponent(text)}&role=director`,
+    { signal },
+  );
+}
+
+/** `GET /api/people?q=&role=actor`: only people with an acting credit (BG-CAT-05). */
+export function searchActors(text: string, signal: AbortSignal) {
+  return api<Schemas['PersonCardDto'][]>(`/api/people?q=${encodeURIComponent(text)}&role=actor`, {
+    signal,
+  });
+}
+
 /** `GET /api/people?q=` (at most 20, best match first). */
 export function searchPeople(text: string, signal: AbortSignal) {
   return api<Schemas['PersonCardDto'][]>(`/api/people?q=${encodeURIComponent(text)}`, { signal });
