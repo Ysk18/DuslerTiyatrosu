@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import type { LiveFrame } from '../../api/live.ts';
+import { paths } from '../../app/paths.ts';
 
 export type MyRoom = Schemas['MyRoomView'];
 export type RoomDetails = Schemas['RoomDetails'];
@@ -11,6 +12,7 @@ export type RoomRole = Schemas['RoomRole'];
 export type ChatUser = Schemas['ChatUser'];
 export type Message = Schemas['MessageView'];
 export type PublicRoom = Schemas['PublicRoomView'];
+export type Reply = Schemas['ReplyView'];
 
 /** Limits of the chat backend (`crates/chat/src/domain.rs`), so forms stop where the API does. */
 export const MESSAGE_MAX = 2000;
@@ -112,6 +114,15 @@ export function kindLabel(kind: RoomKind): string {
   }
 }
 
+/**
+ * The address of a chat user's profile photo, or `null` to show initials (BG-CHAT-01): the
+ * server leaves `photo_version` out when there is none or the viewer may not see it.
+ */
+export function photoOf(user: { username: string; photo_version?: string | null } | null) {
+  if (!user?.photo_version) return null;
+  return `/api/profiles/${encodeURIComponent(user.username)}/photo?v=${encodeURIComponent(user.photo_version)}`;
+}
+
 /** A room's name, or the other user's for a private conversation. */
 export function roomName(room: { name?: string | null; other?: ChatUser | null }): string {
   return room.name ?? room.other?.username ?? 'Private conversation';
@@ -134,11 +145,11 @@ export function errorText(error: unknown): string {
  * one, the same room from either side. Resolves to the page that shows it.
  */
 export async function openConversation(userId: string): Promise<string> {
-  const membership = await api<Schemas['Membership']>('/api/conversations', {
+  const opened = await api<Schemas['OpenedConversationView']>('/api/conversations', {
     method: 'POST',
     body: { user_id: userId } satisfies Schemas['OpenConversationRequest'],
   });
-  return `/rooms/${encodeURIComponent(membership.room)}`;
+  return paths.room(opened.room);
 }
 
 /** The text when "Message" fails: the match is gone or hidden, or one of you is in 100 rooms. */
@@ -151,9 +162,192 @@ export function conversationErrorText(error: unknown): string {
 }
 
 /** The text when joining a room fails with `409` (full room, 100-room limit) or else. */
-export function joinErrorText(error: ApiError): string {
-  if (error.status === 409 && error.message === 'room is full') {
-    return 'This room is full (100 / 100).';
+export function joinErrorText(error: unknown): string {
+  if (error instanceof ApiError && error.status === 409 && error.message === 'room is full') {
+    return ROOM_FULL;
   }
   return errorText(error);
+}
+
+/** The member limit of a room (FR-11.4). */
+export const ROOM_LIMIT = 100;
+export const ROOM_FULL = 'This room is full (100 / 100).';
+export const INVALID_CODE = 'Invalid invite code. Check it with the person who sent it.';
+/** Composer counter from here on (frame W-CHAT-07.spoiler-tag-and-near-the-limit). */
+export const COUNTER_FROM = 1800;
+export const INVITE_CODE_LENGTH = 8;
+
+export type Me = Schemas['Me'];
+export type Invite = Schemas['Invite'];
+export type Member = Schemas['MemberView'];
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+/** "22:02": 24-hour time in the device's zone (UI-095). */
+export function clockTime(iso: string): string {
+  const date = new Date(iso);
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function sameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+/** The day separator of the timeline: "Today", "Yesterday" or "Sat 14 Nov" (shown in capitals). */
+export function dayLabel(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (sameDay(date, now)) return 'Today';
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  const day = DAYS[date.getDay()];
+  return `${day.charAt(0)}${day.slice(1).toLowerCase()} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+}
+
+/** The local calendar day of `iso`, to group messages under one separator. */
+export function dayKey(iso: string): string {
+  const date = new Date(iso);
+  return `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+}
+
+/** "3 Nov" (and the year when it is not this year). */
+export function shortDate(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  const base = `${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return date.getFullYear() === now.getFullYear() ? base : `${base} ${date.getFullYear()}`;
+}
+
+/**
+ * The time of a room's last message in the list (frames W-CHAT-07, M-CHAT-01): "21:02" today,
+ * "Yesterday", the day within the week ("Mon"), else "3 Nov".
+ */
+export function listTime(iso: string, now = new Date()): string {
+  const date = new Date(iso);
+  if (sameDay(date, now)) return clockTime(iso);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (sameDay(date, yesterday)) return 'Yesterday';
+  const weekAgo = new Date(now);
+  weekAgo.setDate(now.getDate() - 6);
+  weekAgo.setHours(0, 0, 0, 0);
+  if (date >= weekAgo && date <= now) {
+    const day = DAYS[date.getDay()];
+    return `${day.charAt(0)}${day.slice(1).toLowerCase()}`;
+  }
+  return shortDate(iso, now);
+}
+
+/** The unread messages of `rooms` that count in a total: muted rooms stay out (BG-CHAT-12). */
+export function countedUnread(rooms: { unread: number; muted?: boolean }[]): number {
+  return rooms.reduce((sum, room) => sum + (room.muted ? 0 : room.unread), 0);
+}
+
+/** Mutes or unmutes the caller's counters of a room (BG-CHAT-12). */
+export function setRoomMuted(roomId: string, muted: boolean): Promise<unknown> {
+  return api(roomPath(roomId, '/mute'), { method: muted ? 'PUT' : 'DELETE' });
+}
+
+/** "Fri 20 Nov, 22:10": an invite's end, with the day name (copy.md dates for events). */
+export function longDate(iso: string): string {
+  const date = new Date(iso);
+  const day = DAYS[date.getDay()];
+  return `${day.charAt(0)}${day.slice(1).toLowerCase()} ${date.getDate()} ${MONTHS[date.getMonth()]}, ${clockTime(iso)}`;
+}
+
+/** Whole days an invite is still valid, rounded up ("Codes last 7 days": a new one says 7; UI-152). */
+export function daysLeft(expiresAt: string, now = Date.now()): number {
+  const left = new Date(expiresAt).getTime() - now;
+  return Math.max(0, Math.ceil(left / 86_400_000));
+}
+
+/** "Valid for 7 more days" / "Valid for 1 more day" / "Valid until today". */
+export function validFor(expiresAt: string, now = Date.now()): string {
+  const days = daysLeft(expiresAt, now);
+  if (days <= 0) return 'Expires today';
+  return `Valid for ${days} more ${days === 1 ? 'day' : 'days'}`;
+}
+
+/** The text to share an invite (open question 10: the code and where to type it, no link yet). */
+export function inviteText(roomName: string, invite: Invite): string {
+  const until = new Date(invite.expires_at);
+  return `Join ${roomName} on Solaris with code ${invite.code}: Rooms → Join with code. Valid until ${until.getDate()} ${MONTHS[until.getMonth()]}.`;
+}
+
+/** An invite code as people type it: letters and digits, upper case, at most 8. */
+export function cleanCode(raw: string): string {
+  return raw
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, '')
+    .slice(0, INVITE_CODE_LENGTH);
+}
+
+/**
+ * Why a message was refused (`422`), in copy.md's words: "This message can't be sent:
+ * {reason}. Your text is still here." The server's reasons come from the content filter.
+ */
+export function refusalText(error: ApiError): string {
+  if (/characters/.test(error.message)) return 'Messages can be up to 2,000 characters.';
+  return `This message can't be sent: ${refusalReason(error.message)}. Your text is still here.`;
+}
+
+/** The content filter's reason in the words of copy.md ("use a secure https:// link"). */
+export function refusalReason(message: string): string {
+  if (/https/i.test(message)) return 'use a secure https:// link';
+  if (/blocked site/i.test(message)) return 'this site is blocked';
+  if (/not allowed/i.test(message)) return 'it contains a word that is not allowed';
+  return message.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase());
+}
+
+/** The name of a room's role as its badge shows it. */
+export function roleBadge(role: RoomRole): string | null {
+  if (role === 'owner') return 'Owner';
+  if (role === 'moderator') return 'Room mod';
+  return null;
+}
+
+export const canModerate = (role: RoomRole) => role === 'owner' || role === 'moderator';
+
+/** "Private · 24 / 100": a room's kind and size, as its header shows it. */
+export function roomMeta(room: { kind: RoomKind; members: number }): string {
+  return `${room.kind === 'public' ? 'Public' : 'Private'} · ${room.members} / ${ROOM_LIMIT}`;
+}
+
+/** The start of a message as a quote shows it: one line, at most 140 characters (BG-CHAT-11). */
+export function quoteText(message: Message): string {
+  if (message.spoiler || message.spoiler_marked) return 'Spoiler';
+  const flat = (message.body ?? '').replace(/\s+/g, ' ').trim();
+  return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
+}
+
+/** The newest page first from the API, the timeline oldest first. */
+export function oldestFirst(page: Message[]): Message[] {
+  return [...page].reverse();
+}
+
+/** `existing` with `incoming` added (by id, the newer copy wins), oldest first. */
+export function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
+  const byId = new Map(existing.map((message) => [message.id, message]));
+  for (const message of incoming) byId.set(message.id, message);
+  return [...byId.values()].sort((a, b) =>
+    a.created_at === b.created_at
+      ? a.id.localeCompare(b.id)
+      : a.created_at.localeCompare(b.created_at),
+  );
+}
+
+/** "SC" for Slow Cinema Club: the first letters of the first two words (the room tiles). */
+export function roomInitials(name: string): string {
+  const words = name
+    .split(/\s+/)
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, ''))
+    .filter(Boolean);
+  const letters = words.slice(0, 2).map((word) => word.charAt(0));
+  return (letters.join('') || '?').toLocaleUpperCase('tr');
 }

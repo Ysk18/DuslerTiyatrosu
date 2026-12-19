@@ -1,17 +1,27 @@
 import type { RouteObject } from 'react-router';
-import Placeholder from '../../app/Placeholder.tsx';
 import RequireLogin from '../../auth/RequireLogin.tsx';
+import CreateRoomRoute from './CreateRoom.tsx';
+import Discover from './Discover.tsx';
+import JoinCodeRoute from './JoinCode.tsx';
+import RoomsPage, { PickRoom } from './RoomsPage.tsx';
+import RoomRoute from './RoomView.tsx';
 
 /** Chat area (T-11, @tahacali): the rooms page, private conversations, discover, join, create. */
 export const routes: RouteObject[] = [
   {
     element: <RequireLogin />,
     children: [
-      { path: 'rooms', element: <Placeholder id="W-CHAT-07" /> },
-      { path: 'rooms/discover', element: <Placeholder id="W-CHAT-02" /> },
-      { path: 'rooms/new', element: <Placeholder id="W-CHAT-01" /> },
-      { path: 'rooms/join', element: <Placeholder id="W-CHAT-03" /> },
-      { path: 'rooms/:roomId', element: <Placeholder id="W-CHAT-07" /> },
+      {
+        path: 'rooms',
+        element: <RoomsPage />,
+        children: [
+          { index: true, element: <PickRoom /> },
+          { path: 'discover', element: <Discover /> },
+          { path: 'new', element: <CreateRoomRoute /> },
+          { path: 'join', element: <JoinCodeRoute /> },
+          { path: ':roomId', element: <RoomRoute /> },
+        ],
+      },
     ],
   },
 ];
