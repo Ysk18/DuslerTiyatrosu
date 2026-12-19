@@ -36,11 +36,16 @@ test("shows the viewer's ticket cards, soonest first, until the end of the event
 
   renderCards();
 
-  const list = await screen.findByRole('list', { name: 'Your tickets' });
+  expect(await screen.findByRole('heading', { name: 'Your tickets' })).toBeInTheDocument();
+  const list = screen.getByRole('list', { name: 'Your tickets' });
   const cards = within(list).getAllByTestId('C-TICKET-CARD');
   expect(cards).toHaveLength(1);
   expect(within(cards[0]).getByText('Winter Sleep')).toBeInTheDocument();
-  expect(within(cards[0]).getByText('Today')).toBeInTheDocument();
+  expect(within(cards[0]).getByText('Today · Film event')).toBeInTheDocument();
+  // The stub of the ticket: weekday, day and time.
+  expect(within(cards[0]).getByText('Sat')).toBeInTheDocument();
+  expect(within(cards[0]).getByText('12')).toBeInTheDocument();
+  expect(within(cards[0]).getByText('20:30')).toBeInTheDocument();
   expect(within(cards[0]).getByRole('link', { name: 'Winter Sleep' })).toHaveAttribute(
     'href',
     '/film-events/e-today',

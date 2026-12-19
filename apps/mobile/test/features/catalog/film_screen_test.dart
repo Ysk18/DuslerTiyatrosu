@@ -75,6 +75,7 @@ Future<FakeAdapter> pumpFilm(
   required String id,
   required Handler handler,
   List<Uri>? opened,
+  SessionController? session,
 }) async {
   // The diary parts of the page (film_screen_diary_test.dart) call their own routes; here
   // they get no reviews and no viewer.
@@ -88,6 +89,11 @@ Future<FakeAdapter> pumpFilm(
         'page': 1,
         'has_more': false,
       }),
+      '/api/profiles/me/films/666277' => json(200, {
+        'on_watchlist': false,
+        'rating': null,
+        'logged': false,
+      }),
       _ => handler(request),
     },
   );
@@ -95,7 +101,7 @@ Future<FakeAdapter> pumpFilm(
     ..httpClientAdapter = adapter;
   await tester.pumpWidget(
     AppScope(
-      session: SessionController(MemoryTokenStore()),
+      session: session ?? SessionController(MemoryTokenStore()),
       api: SolarisApi(dio),
       child: MaterialApp(
         theme: SolarisTheme.dark(),
@@ -181,6 +187,56 @@ void main() {
       expect(opened, [
         Uri.parse('https://www.netflix.com/search?q=Past%20Lives'),
       ]);
+    },
+  );
+
+  testWidgets(
+    "Where to watch follows the account's country, also after it changes (FR-05.10)",
+    (tester) async {
+      Map<String, Object?> me(String country) => {
+        'id': '0190e6c0-0000-7000-8000-000000000001',
+        'email': 'ada@solaris.test',
+        'username': 'ada',
+        'role': 'user',
+        'country': country,
+        'created_at': '2026-11-01T00:00:00Z',
+        'google_linked': false,
+        'has_password': true,
+        'passkey_count': 0,
+      };
+      final session = SessionController(
+        MemoryTokenStore(const Tokens(accessToken: 'a', refreshToken: 'r')),
+      );
+      await session.restore();
+      session.updateMe(Me.fromJson(me('DE')));
+      final adapter = await pumpFilm(
+        tester,
+        id: '666277',
+        session: session,
+        handler: (_) => json(200, _pastLives),
+      );
+      Iterable<Object?> countries() => adapter.requests
+          .where((request) => request.path == '/api/films/666277')
+          .map((request) => request.queryParameters['country']);
+
+      expect(countries(), ['DE']);
+      await tester.scrollUntilVisible(
+        byId('${ScreenIds.film}.change-country'),
+        200,
+        scrollable: _page,
+      );
+      expect(find.text('Germany'), findsOneWidget);
+
+      session.updateMe(Me.fromJson(me('FR')));
+      await tester.pumpAndSettle();
+
+      expect(countries(), ['DE', 'FR']);
+      await tester.scrollUntilVisible(
+        byId('${ScreenIds.film}.change-country'),
+        200,
+        scrollable: _page,
+      );
+      expect(find.text('France'), findsOneWidget);
     },
   );
 

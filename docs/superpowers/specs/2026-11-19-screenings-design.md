@@ -166,6 +166,9 @@ night or event, a winner and `ends_at` together (V6), text lengths and `https://
   2. ask `group_suggestions(participants, exclude = films still on the night, limit)` with
      `limit = min(5 − remaining suggested, 10 − remaining candidates)`;
   3. add the answers in order as `suggested`.
+     Steps 1–3 are skipped while only one participant is left and that participant did not
+     create the night (`domain::may_refresh`): the list stays, so a match who leaves never shows
+     the room the other user's personal list (amended 2026-12-16 for SR-15, #268).
 
   The participants passed are the current ones without suspended users and are already checked
   for membership (the recommender does no access check). With no model or no counted

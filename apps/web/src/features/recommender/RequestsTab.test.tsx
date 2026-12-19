@@ -102,6 +102,24 @@ test('received and sent requests are listed, and accepting one moves it to match
   expect(within(matches).getByText('ada')).toBeInTheDocument();
 });
 
+test('every person on Requests and Matches links to their cinema (UI-029)', async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(emptyList),
+    'GET /api/matches/requests': json(requests),
+    'GET /api/matches': json({ matches: [{ user: cem, matched_at: '2026-11-26T09:00:00Z' }] }),
+  });
+  renderAt('/twins?tab=requests');
+
+  const received = await screen.findByRole('list', { name: 'Received' });
+  expect(within(received).getByRole('link', { name: /ada/ })).toHaveAttribute('href', '/u/ada');
+  const sent = screen.getByRole('list', { name: 'Sent' });
+  expect(within(sent).getByRole('link', { name: /cem/ })).toHaveAttribute('href', '/u/cem');
+
+  await userEvent.click(screen.getByRole('tab', { name: 'Matches' }));
+  const matches = await screen.findByRole('list', { name: 'Your matches' });
+  expect(within(matches).getByRole('link', { name: /cem/ })).toHaveAttribute('href', '/u/cem');
+});
+
 test('the requests tab shows how many requests wait for an answer', async () => {
   fakeApi({
     'GET /api/matches/twins': json(emptyList),

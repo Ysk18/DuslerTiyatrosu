@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
+import '../../app/routes.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
 import '../../theme/tokens.g.dart';
@@ -40,8 +42,8 @@ class ShelfFilm {
 }
 
 /// A titled row of poster tiles (M-HOME-01): the title in capitals, an optional [chip] next to
-/// it, [hint] between the title and the row. Swiped sideways; no arrows on phones. With
-/// [onOpen] every tile is a button that opens its film (the film page's "also liked").
+/// it, [hint] between the title and the row. Swiped sideways; no arrows on phones.
+/// Every tile opens its film page; so does the title when it names one ([titleFilm]).
 class Shelf extends StatelessWidget {
   const Shelf({
     super.key,
@@ -50,7 +52,7 @@ class Shelf extends StatelessWidget {
     required this.films,
     this.chip,
     this.hint,
-    this.onOpen,
+    this.titleFilm,
   });
 
   /// The shelf's test id (`M-HOME-01.for-you`).
@@ -59,7 +61,9 @@ class Shelf extends StatelessWidget {
   final List<ShelfFilm> films;
   final String? chip;
   final Widget? hint;
-  final void Function(ShelfFilm film)? onOpen;
+
+  /// The TMDB id of the film the title names.
+  final int? titleFilm;
 
   @override
   Widget build(BuildContext context) {
@@ -78,12 +82,7 @@ class Shelf extends StatelessWidget {
               spacing: SolarisSpacing.s3,
               runSpacing: SolarisSpacing.s1,
               children: [
-                Semantics(
-                  header: true,
-                  label: title,
-                  excludeSemantics: true,
-                  child: Text(title.toUpperCase(), style: text.headlineMedium),
-                ),
+                _Title(title, film: titleFilm),
                 if (chip != null)
                   Container(
                     padding: const EdgeInsets.symmetric(
@@ -127,12 +126,8 @@ class Shelf extends StatelessWidget {
                   const SizedBox(width: SolarisSpacing.s3),
               itemBuilder: (context, index) {
                 final film = films[index];
-                if (onOpen == null) return _FilmTile(film);
-                // An open-able tile carries the film's id (`M-FILM-01.also-liked.<id>`).
-                return TestId(
-                  '$id.${film.id}',
-                  child: _FilmTile(film, onOpen: () => onOpen!(film)),
-                );
+                // The tile carries the film's id (`M-FILM-01.also-liked.<id>`).
+                return TestId('$id.${film.id}', child: _FilmTile(film));
               },
             ),
           ),
@@ -142,13 +137,41 @@ class Shelf extends StatelessWidget {
   }
 }
 
-/// A poster with the title under it. Its label is the title, year and, on For you, the
+class _Title extends StatelessWidget {
+  const _Title(this.title, {this.film});
+
+  final String title;
+  final int? film;
+
+  @override
+  Widget build(BuildContext context) {
+    final film = this.film;
+    final open = film == null
+        ? null
+        : () => context.push<void>(Routes.filmOf(film));
+    return Semantics(
+      header: true,
+      button: open == null ? null : true,
+      label: title,
+      onTap: open,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: open,
+        child: Text(
+          title.toUpperCase(),
+          style: Theme.of(context).textTheme.headlineMedium,
+        ),
+      ),
+    );
+  }
+}
+
+/// A poster with the title under it, opening the film page. Its label is the title, year and, on For you, the
 /// prediction in words; "FOR YOU 4.6★" on the poster is for the eye only.
 class _FilmTile extends StatelessWidget {
-  const _FilmTile(this.film, {this.onOpen});
+  const _FilmTile(this.film);
 
   final ShelfFilm film;
-  final VoidCallback? onOpen;
 
   @override
   Widget build(BuildContext context) {
@@ -194,11 +217,10 @@ class _FilmTile extends StatelessWidget {
         ],
       ),
     );
-    if (onOpen == null) return tile;
     return Semantics(
       button: true,
       child: InkWell(
-        onTap: onOpen,
+        onTap: () => context.push<void>(Routes.filmOf(film.id)),
         borderRadius: BorderRadius.circular(SolarisRadius.poster),
         child: tile,
       ),

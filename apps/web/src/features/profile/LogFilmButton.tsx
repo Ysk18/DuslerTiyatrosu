@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import Icon from '../../design/Icon.tsx';
 import { useSession } from '../../api/session.ts';
 import { useToast } from './data.ts';
+import { primaryAction } from './filmActionStyles.ts';
 import type { FilmResult } from './FilmSearch.tsx';
 import { LogDialog } from './OwnerDialogs.tsx';
 import { Toast } from './parts.tsx';
-import { buttonStyles } from './styles.ts';
 
 /**
  * "Log this film" on the film page (W-FILM-01, FR-08.1): for a signed-in viewer, it opens the
@@ -21,10 +22,12 @@ export function LogFilmButton({ film, onLogged }: { film: FilmResult; onLogged?:
       <button
         type="button"
         data-testid="W-FILM-01.log-film"
+        aria-label="Log this film"
         onClick={() => setLogging(true)}
-        className={buttonStyles.primary}
+        className={primaryAction}
       >
-        Log this film
+        <Icon name="add_circle" className="size-5" />
+        Log
       </button>
       {logging && (
         <LogDialog

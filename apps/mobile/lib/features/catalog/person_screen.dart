@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -34,7 +36,8 @@ String? formatDate(String? value) {
 enum _Status { loading, ok, notFound, error }
 
 /// M-PERSON-01: the person page (FR-05.4, UC-05.1 A1). Photo, roles, dates, biography and the
-/// filmography grouped as Directed and Acted in, newest first; a film opens its page.
+/// filmography grouped as Directed and Acted in, newest first; a film opens its page. The films
+/// the user watched are marked; when that does not load, none are.
 class PersonScreen extends StatefulWidget {
   const PersonScreen({super.key, required this.id});
 
@@ -49,6 +52,7 @@ class _PersonScreenState extends State<PersonScreen> {
   _Status _status = _Status.loading;
   PersonPageDto? _person;
   int? _personId;
+  Set<int> _watched = const {};
 
   @override
   void initState() {
@@ -75,12 +79,25 @@ class _PersonScreenState extends State<PersonScreen> {
         _person = person;
         _status = _Status.ok;
       });
+      unawaited(_loadWatched(person));
     } on DioException catch (error) {
       if (!mounted) return;
       final status = ApiError.from(error).status;
       setState(
         () => _status = status == 404 ? _Status.notFound : _Status.error,
       );
+    }
+  }
+
+  Future<void> _loadWatched(PersonPageDto person) async {
+    final films = _filmIds(person);
+    if (films.isEmpty) return;
+    try {
+      final answer = await AppScope.of(context).api.profile
+          .watchedFilms(films: films.join(','));
+      if (mounted) setState(() => _watched = answer.films.toSet());
+    } on DioException {
+      // The filmography still works without the marks.
     }
   }
 
@@ -101,14 +118,24 @@ class _PersonScreenState extends State<PersonScreen> {
         body: LoadFailed(screenId: ScreenIds.person, retry: _load),
       ),
     ),
-    _Status.ok => TestId(ScreenIds.person, child: _Person(person: _person!)),
+    _Status.ok => TestId(
+      ScreenIds.person,
+      child: _Person(person: _person!, watched: _watched),
+    ),
   };
 }
 
+/// The films of [person], each once: they may have directed and acted in the same one.
+Set<int> _filmIds(PersonPageDto person) => {
+  for (final film in person.directed) film.id,
+  for (final credit in person.acted) credit.film.id,
+};
+
 class _Person extends StatelessWidget {
-  const _Person({required this.person});
+  const _Person({required this.person, required this.watched});
 
   final PersonPageDto person;
+  final Set<int> watched;
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +151,7 @@ class _Person extends StatelessWidget {
         : died != null
         ? 'Died $died'
         : null;
+    final films = _filmIds(person).length;
     final roles = [
       if (person.directed.isNotEmpty) 'DIRECTOR',
       if (person.acted.isNotEmpty) 'ACTOR',
@@ -211,11 +239,34 @@ class _Person extends StatelessWidget {
             const SizedBox(height: SolarisSpacing.s4),
             _Biography(text: person.biography),
           ],
+          if (watched.isNotEmpty) ...[
+            const SizedBox(height: SolarisSpacing.s4),
+            TestId(
+              '${ScreenIds.person}.watched',
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.check_circle,
+                    size: SolarisSpacing.s5,
+                    color: palette.successText,
+                  ),
+                  const SizedBox(width: SolarisSpacing.s2),
+                  Expanded(
+                    child: Text(
+                      "You've watched ${watched.length} of their $films ${films == 1 ? 'film' : 'films'}",
+                      style: text.bodyMedium,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (person.directed.isNotEmpty) ...[
             const SizedBox(height: SolarisSpacing.s6),
             _Credits(
               id: 'directed',
               title: 'DIRECTED',
+              watched: watched,
               rows: [
                 for (final film in person.directed)
                   (film: film, role: 'Director'),
@@ -227,19 +278,20 @@ class _Person extends StatelessWidget {
             _Credits(
               id: 'acted',
               title: 'ACTED IN',
+              watched: watched,
               rows: [
                 for (final credit in person.acted)
                   (film: credit.film, role: credit.character ?? 'Actor'),
               ],
             ),
           ],
-          if (person.directed.isEmpty && person.acted.isEmpty) ...[
-            const SizedBox(height: SolarisSpacing.s6),
-            Text(
-              'No films are listed for ${person.name} yet. Their films appear here once one of them has been opened.',
-              style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-            ),
-          ],
+          const SizedBox(height: SolarisSpacing.s6),
+          Text(
+            films == 0
+                ? 'No films listed for ${person.name} yet.'
+                : 'Some of their films may not be listed yet.',
+            style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+          ),
           const SizedBox(height: SolarisSpacing.s8),
           const TmdbAttribution(screenId: ScreenIds.person),
         ],
@@ -286,11 +338,17 @@ class _BiographyState extends State<_Biography> {
 }
 
 class _Credits extends StatelessWidget {
-  const _Credits({required this.id, required this.title, required this.rows});
+  const _Credits({
+    required this.id,
+    required this.title,
+    required this.watched,
+    required this.rows,
+  });
 
   /// `directed` or `acted`: a row is `M-PERSON-01.<id>.<film id>`.
   final String id;
   final String title;
+  final Set<int> watched;
   final List<({FilmCardDto film, String role})> rows;
 
   @override
@@ -330,7 +388,25 @@ class _Credits extends StatelessWidget {
                   role,
                 ].join(' · '),
               ),
-              trailing: Icon(Icons.chevron_right, color: palette.textTertiary),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (watched.contains(film.id)) ...[
+                    Icon(
+                      Icons.check,
+                      size: SolarisSpacing.s4,
+                      color: palette.successText,
+                    ),
+                    const SizedBox(width: SolarisSpacing.s1),
+                    Text(
+                      'Watched',
+                      style: Theme.of(context).textTheme.labelMedium
+                          ?.copyWith(color: palette.successText),
+                    ),
+                  ],
+                  Icon(Icons.chevron_right, color: palette.textTertiary),
+                ],
+              ),
             ),
           ),
       ],

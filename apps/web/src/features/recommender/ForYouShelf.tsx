@@ -1,4 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
+import Icon from '../../design/Icon.tsx';
 import { useSession } from '../../api/session.ts';
 import { Shelf } from './Shelf.tsx';
 import { useApiData } from './useApiData.ts';
@@ -20,7 +21,9 @@ export default function ForYouShelf() {
   const [state] = useApiData<Schemas['RecommendedFilms']>('/api/recommendations/for-you', signedIn);
   if (!signedIn || state.status === 'loading') return null;
   if (state.status === 'failed') {
-    return <p className="text-neutral-400">Something went wrong. Please try again in a moment.</p>;
+    return (
+      <p className="text-sm text-secondary">Something went wrong. Please try again in a moment.</p>
+    );
   }
   const list = state.data;
   if (list.films.length === 0) return null;
@@ -28,6 +31,7 @@ export default function ForYouShelf() {
     return (
       <Shelf
         title="For you"
+        headingClass="lg:text-[28px]"
         testId={SHELF}
         chip={`Based on ${plural(list.ratings, 'rating', 'ratings')}`}
         films={list.films}
@@ -35,15 +39,18 @@ export default function ForYouShelf() {
     );
   }
   return (
-    <Shelf title="Popular on Solaris" testId={SHELF} films={list.films}>
+    <Shelf
+      title="Popular on Solaris"
+      headingClass="lg:text-[28px]"
+      testId={SHELF}
+      films={list.films}
+    >
       {list.reason === 'too_few_ratings' && (
         <p
           data-testid={`${SHELF}.hint`}
-          className="flex items-center gap-3 rounded-xl bg-neutral-900 px-4 py-3 text-sm text-neutral-300"
+          className="flex items-center gap-2.5 rounded-m bg-surface-2 px-3 py-2.5 text-[13px] leading-[18px] text-secondary"
         >
-          <span aria-hidden="true" className="text-lg text-amber-400">
-            ✦
-          </span>
+          <Icon name="stars_2" className="size-6 text-warning-text" />
           {list.ratings_needed > 0
             ? `Rate ${plural(list.ratings_needed, 'more film', 'more films')} and this becomes For you.`
             : 'Rate a few more films and this becomes For you.'}

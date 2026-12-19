@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import BecauseYouLikedShelf from './BecauseYouLikedShelf.tsx';
@@ -27,7 +28,7 @@ function answer(body: Schemas['BecauseYouLiked'] | 'fail') {
       : Response.json(body);
   });
   vi.stubGlobal('fetch', fetch);
-  render(<BecauseYouLikedShelf />);
+  render(<BecauseYouLikedShelf />, { wrapper: MemoryRouter });
   return fetch;
 }
 
@@ -44,6 +45,12 @@ test('names the film the user liked and shows what its fans also liked (W-HOME-0
     await screen.findByRole('heading', { name: 'People who liked Past Lives also liked' }),
   ).toBeInTheDocument();
   expect(screen.getByRole('img', { name: 'Aftersun (2022)' })).toBeInTheDocument();
+  // Every film opens its page, the liked one from the title (UI-002).
+  expect(screen.getByRole('link', { name: 'Aftersun (2022)' })).toHaveAttribute(
+    'href',
+    '/film/965150',
+  );
+  expect(screen.getByRole('link', { name: 'Past Lives' })).toHaveAttribute('href', '/film/666277');
   // The liked film itself is not a tile of the shelf.
   expect(screen.queryByRole('img', { name: 'Past Lives (2023)' })).not.toBeInTheDocument();
 });

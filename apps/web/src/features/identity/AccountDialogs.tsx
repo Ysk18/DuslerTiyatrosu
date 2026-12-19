@@ -57,8 +57,11 @@ export function UsernameDialog({
         await api<Me>('/api/users/me/username', { method: 'PATCH', body: { username: name } }),
       );
     } catch (failure) {
-      if (failure instanceof ApiError && failure.code === 'conflict') setError(copy.usernameTaken);
-      else if (failure instanceof ApiError && failure.code === 'validation') {
+      // `409`: the name is taken, or the account is verified and keeps its name (SR-34); the
+      // API's message says which.
+      if (failure instanceof ApiError && failure.code === 'conflict') {
+        setError(failure.message ? sentence(failure.message) : copy.usernameTaken);
+      } else if (failure instanceof ApiError && failure.code === 'validation') {
         setError(sentence(failure.message));
       } else if (failure instanceof ApiError && failure.code === 'rate_limited') {
         setError(`Too many changes. Try again in ${formatWait(failure.retryAfterSeconds ?? 60)}.`);

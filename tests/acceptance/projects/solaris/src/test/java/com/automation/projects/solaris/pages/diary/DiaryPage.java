@@ -61,7 +61,7 @@ public class DiaryPage {
     public static final Locator SHOW_SPOILER = Locator.androidUiAutomator(
                     "new UiSelector().resourceIdMatches(\"M-DIARY-04.entry-.+.show-spoiler\")")
             .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-04.entry-' AND name ENDSWITH '.show-spoiler'"))
-            .web(Locator.xpath("//*[@id='panel-diary']//button[normalize-space()='Show spoiler']"));
+            .web(Locator.xpath("//*[@id='panel-diary']//button[@aria-label='Contains spoilers · show']"));
 
     /**
      * The text of an entry's review, once shown ({@code M-DIARY-04.entry-<id>.text},

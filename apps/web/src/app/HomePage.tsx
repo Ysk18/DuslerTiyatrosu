@@ -1,54 +1,51 @@
-import type { Schemas } from '@solaris/api-types';
-import { motion } from 'motion/react';
-import { useEffect, useState } from 'react';
+import { useCurrentUser } from '../api/session.ts';
 import BecauseYouLikedShelf from '../features/recommender/BecauseYouLikedShelf.tsx';
 import ForYouShelf from '../features/recommender/ForYouShelf.tsx';
 import TicketCards from '../features/screenings/TicketCards.tsx';
 
-type HealthResponse = Schemas['HealthResponse'];
+function greeting(hour: number): string {
+  if (hour >= 5 && hour < 12) return 'Good morning';
+  if (hour >= 12 && hour < 18) return 'Good afternoon';
+  return 'Good evening';
+}
 
-type State = { kind: 'loading' } | { kind: 'ok'; health: HealthResponse } | { kind: 'error' };
+/** "Tue 15 Dec", the same in every browser language. */
+function shortDate(date: Date): string {
+  const part = (options: Intl.DateTimeFormatOptions) => date.toLocaleDateString('en-GB', options);
+  return `${part({ weekday: 'short' })} ${date.getDate()} ${part({ month: 'short' })}`;
+}
 
 /**
- * The lobby of Solaris. For now it shows whether the API and its database are reachable, the
- * signed-in user's tickets for upcoming Film Events, and their For you and "People who liked X
- * also liked" shelves (W-HOME-01).
+ * The lobby of Solaris (W-HOME-01): the date and a greeting, the signed-in user's tickets for
+ * upcoming Film Events, and their For you and "People who liked X also liked" shelves.
  */
 export default function HomePage() {
-  const [state, setState] = useState<State>({ kind: 'loading' });
-
-  useEffect(() => {
-    fetch('/api/health')
-      .then((response) => response.json() as Promise<HealthResponse>)
-      .then((health) => setState({ kind: 'ok', health }))
-      .catch(() => setState({ kind: 'error' }));
-  }, []);
+  const user = useCurrentUser();
+  const now = new Date();
+  const hello = greeting(now.getHours());
 
   return (
     <section
       data-testid="W-HOME-01"
-      className="flex flex-1 flex-col items-center justify-center gap-6 py-16"
+      className="flex flex-1 flex-col gap-6 py-4 lg:grid lg:grid-cols-[minmax(0,1fr)_auto] lg:grid-rows-[auto_1fr] lg:gap-x-0 lg:py-0"
     >
-      <motion.h1
-        className="text-5xl font-bold tracking-tight"
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6 }}
-      >
-        Solaris
-      </motion.h1>
-      <p data-testid="W-HOME-01.api-status" className="text-neutral-400">
-        API: {state.kind === 'loading' && 'checking...'}
-        {state.kind === 'error' && <span className="text-red-400">unreachable</span>}
-        {state.kind === 'ok' && (
-          <span className={state.health.status === 'ok' ? 'text-emerald-400' : 'text-amber-400'}>
-            {state.health.status} (database: {state.health.database})
-          </span>
-        )}
-      </p>
-      <TicketCards />
-      <ForYouShelf />
-      <BecauseYouLikedShelf />
+      <div className="flex flex-col gap-0.5 lg:pt-7">
+        <p className="font-mono text-[11px] font-medium tracking-[.08em] text-tertiary uppercase">
+          {shortDate(now)}
+        </p>
+        <h1
+          data-testid="W-HOME-01.greeting"
+          className="text-4xl leading-none [overflow-wrap:anywhere] lg:text-[44px]"
+        >
+          {user ? `${hello}, ${user.username}` : hello}
+        </h1>
+      </div>
+      {/* Under the greeting on phones; from 1024 px the rail, which is not there without tickets. */}
+      <TicketCards className="lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:-mr-3 lg:ml-8 lg:w-[320px] lg:border-l lg:border-surface-2 lg:py-6 lg:pl-5" />
+      <div className="flex min-w-0 flex-col gap-7 lg:col-start-1 lg:pb-8">
+        <ForYouShelf />
+        <BecauseYouLikedShelf />
+      </div>
     </section>
   );
 }

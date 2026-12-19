@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { onSessionChange } from '../../api/session.ts';
+import { getSession, onSessionChange } from '../../api/session.ts';
 
 /**
  * The unread counter, shared by the bell, its toast and the notifications page, so a read on
@@ -24,8 +24,14 @@ export function useUnread(): number | null {
   return useSyncExternalStore(subscribe, () => unread);
 }
 
-// Another user signing in on this tab starts from nothing.
+// Another user signing in on this tab starts from nothing. The session also changes when the access
+// token is refreshed or the account is edited: the same user keeps the counter.
+let owner: string | null = null;
 onSessionChange(() => {
+  const session = getSession();
+  const user = session.status === 'authenticated' ? (session.user?.id ?? '') : null;
+  if (user === owner) return;
+  owner = user;
   unread = null;
   for (const listener of listeners) listener();
 });

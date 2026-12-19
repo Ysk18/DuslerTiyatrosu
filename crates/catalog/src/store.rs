@@ -9,6 +9,8 @@ use std::collections::HashSet;
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+use crate::domain::CreditRole;
+
 /// A row of the film list (`catalog.films`).
 #[derive(Debug, Clone)]
 pub struct FilmRow {
@@ -589,7 +591,8 @@ pub type UpcomingRow = (
 );
 
 /// Tonight's "Coming Soon" films whose date (Turkish, else primary) is `today` or later,
-/// nearest first, then the most popular (design §7). Reads only the database (NFR-21).
+/// month by month: in a month the films with a Turkish date first, then nearest first, then the
+/// most popular (design §7). Reads only the database (NFR-21).
 pub async fn upcoming_films(
     db: &PgPool,
     today: time::Date,
@@ -611,7 +614,8 @@ pub async fn upcoming_films(
          WHERE u.listed
            AND coalesce(r.release_date, f.release_date) >= $1
            AND ($2::integer IS NULL OR $2 = ANY (f.genre_ids))
-         ORDER BY day, f.popularity DESC, f.id
+         ORDER BY date_trunc('month', coalesce(r.release_date, f.release_date)::timestamp),
+                  r.release_date IS NULL, day, f.popularity DESC, f.id
          LIMIT $3 OFFSET $4",
     )
     .bind(today)
@@ -826,7 +830,7 @@ pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Res
          WHERE ($1::text IS NULL
                 OR f.title ILIKE $2 OR f.original_title ILIKE $2
                 OR f.title % $1 OR f.original_title % $1)
-           AND f.genre_ids @> $3::integer[]
+           AND (cardinality($3::integer[]) = 0 OR f.genre_ids && $3)
            AND ($4::integer IS NULL OR f.release_date >= make_date($4, 1, 1))
            AND ($5::integer IS NULL OR f.release_date < make_date($5 + 1, 1, 1))
            AND ($6::bigint IS NULL OR EXISTS (
@@ -866,18 +870,44 @@ pub async fn search_people(
     text: &str,
     pattern: &str,
     limit: i64,
+    role: Option<CreditRole>,
 ) -> sqlx::Result<Vec<PersonCardRow>> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.profile_path, p.known_for_department
          FROM catalog.people p
-         WHERE p.name ILIKE $2 OR p.name % $1
+         WHERE (p.name ILIKE $2 OR p.name % $1)
+           AND ($4::text IS NULL OR EXISTS (
+                SELECT 1 FROM catalog.credits c
+                WHERE c.person_id = p.id
+                  AND c.kind = $4
+                  AND (c.kind = 'cast' OR c.job = 'Director')))
          ORDER BY (p.name ILIKE $2) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
          LIMIT $3",
     )
     .bind(text)
     .bind(pattern)
     .bind(limit)
+    .bind(role.map(|role| match role {
+        CreditRole::Director => "crew",
+        CreditRole::Actor => "cast",
+    }))
     .fetch_all(db)
+    .await
+}
+
+/// `(Turkish date, primary date)` of a film; `None` when it is not in the catalogue.
+pub async fn release_dates(
+    db: &PgPool,
+    film: i64,
+) -> sqlx::Result<Option<(Option<time::Date>, Option<time::Date>)>> {
+    sqlx::query_as(
+        "SELECT r.release_date, f.release_date
+         FROM catalog.films f
+         LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+         WHERE f.id = $1",
+    )
+    .bind(film)
+    .fetch_optional(db)
     .await
 }
 
@@ -885,6 +915,24 @@ pub async fn genres(db: &PgPool) -> sqlx::Result<Vec<(i32, String)>> {
     sqlx::query_as("SELECT id, name FROM catalog.genres ORDER BY name, id")
         .fetch_all(db)
         .await
+}
+
+/// The genres of tonight's "Coming Soon" films dated `today` or later, by name.
+pub async fn upcoming_genres(db: &PgPool, today: time::Date) -> sqlx::Result<Vec<(i32, String)>> {
+    sqlx::query_as(
+        "SELECT g.id, g.name
+         FROM catalog.genres g
+         WHERE g.id IN (
+             SELECT unnest(f.genre_ids)
+             FROM catalog.upcoming_films u
+             JOIN catalog.films f ON f.id = u.film_id
+             LEFT JOIN catalog.releases_tr r ON r.film_id = f.id
+             WHERE u.listed AND coalesce(r.release_date, f.release_date) >= $1)
+         ORDER BY g.name, g.id",
+    )
+    .bind(today)
+    .fetch_all(db)
+    .await
 }
 
 /// `(the film is in the catalogue, its details are stored)`

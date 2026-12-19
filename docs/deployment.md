@@ -34,7 +34,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
   `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
 - **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
   rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server.
-- **Pull requests** that change the images or the workflow build them without pushing.
+- **Only `develop` pushes images and deploys.** Pull requests that change the images or the
+  workflow, and the workflow started by hand on another branch, build and scan without pushing.
 
 ## Setting up the server (once)
 
@@ -87,9 +88,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 7. **First catalogue:** as the admin. The admin is not in the `docker` group and
    `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
    and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
-   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server. If
-   `solaris-api-1` is not running, `tag` is empty and the command stops instead of falling back
-   to `develop`.
+   `sha-<commit>` and logs out of GHCR, so no other tag is on the server, and every
+   `docker compose` command stops when `IMAGE_TAG` is missing.
 
    ```sh
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)

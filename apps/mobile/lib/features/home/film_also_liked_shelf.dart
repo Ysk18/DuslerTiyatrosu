@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
-import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../theme/tokens.g.dart';
 import 'shelf.dart';
@@ -65,7 +63,6 @@ class _FilmAlsoLikedShelfState extends State<FilmAlsoLikedShelf> {
         id: '${ScreenIds.film}.also-liked',
         title: 'People who liked this also liked',
         films: _films.map(ShelfFilm.card).toList(),
-        onOpen: (film) => context.push(Routes.filmOf(film.id)),
       ),
     );
   }

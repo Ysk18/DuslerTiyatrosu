@@ -57,3 +57,14 @@ export function useTypedSearch<T>(
 export function searchPeople(text: string, signal: AbortSignal) {
   return api<Schemas['PersonCardDto'][]>(`/api/people?q=${encodeURIComponent(text)}`, { signal });
 }
+
+const searchCredited = (role: 'director' | 'actor') => (text: string, signal: AbortSignal) =>
+  api<Schemas['PersonCardDto'][]>(`/api/people?q=${encodeURIComponent(text)}&role=${role}`, {
+    signal,
+  });
+
+/** People search for a film filter: only those credited as that, so each one has films. */
+export const searchByRole = {
+  director: searchCredited('director'),
+  actor: searchCredited('actor'),
+};

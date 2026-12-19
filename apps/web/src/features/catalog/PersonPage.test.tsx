@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { expect, test, vi } from 'vitest';
+import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
+import { me } from '../profile/testing.ts';
 import { card, requested, stubApi } from './testing.ts';
 
 const CEYLAN: Schemas['PersonPageDto'] = {
@@ -58,6 +60,7 @@ test('W-PERSON-01: the person, their dates, biography and filmography (FR-05.4)'
     '/film/2',
   );
   expect(within(directed).getByText('2014')).toBeInTheDocument();
+  expect(within(directed).getAllByText('Director')).toHaveLength(3);
 
   const acted = screen.getByRole('region', { name: 'Acted in 1' });
   expect(within(acted).getByText('Isa')).toBeInTheDocument();
@@ -112,7 +115,9 @@ test('without a biography or credits in a role, those parts are left out', async
   open('/person/1203');
 
   expect(await screen.findByRole('region', { name: 'Directed 3' })).toBeInTheDocument();
-  expect(screen.getByText('Director')).toBeInTheDocument();
+  // Once in the header (no Actor) and once per directed film.
+  expect(screen.getAllByText('Director')).toHaveLength(4);
+  expect(screen.queryByText(/Actor/)).not.toBeInTheDocument();
   expect(screen.queryByRole('region', { name: /Acted in/ })).not.toBeInTheDocument();
   expect(screen.queryByText(/Born/)).not.toBeInTheDocument();
 });
@@ -172,4 +177,42 @@ test('people in the search results link to their page', async () => {
   expect(
     await screen.findByRole('heading', { level: 1, name: 'Nuri Bilge Ceylan' }),
   ).toBeInTheDocument();
+});
+
+test('a person without a photo shows their initials', async () => {
+  stubApi({
+    '/api/people/1203': {
+      ...CEYLAN,
+      name: 'Maria del Carmen Dominguez-Echeverría',
+      profile_path: null,
+    },
+  });
+
+  open('/person/1203');
+
+  await screen.findByRole('heading', { level: 1, name: /Maria del Carmen/ });
+  expect(screen.getByText('MC').closest('[aria-hidden="true"]')).not.toBeNull();
+});
+
+test('a signed-in viewer sees which of the films they watched', async () => {
+  signIn('token', me('deniz'));
+  const fetchMock = stubApi({
+    '/api/people/1203': CEYLAN,
+    '/api/profiles/me/watched?films=1,2,3': { films: [2, 3] },
+  });
+
+  open('/person/1203');
+
+  expect(await screen.findByText("You've watched 2 of their 3 films")).toBeInTheDocument();
+  const row = (id: number) => screen.getByTestId(`W-PERSON-01.directed.${id}`).closest('li')!;
+  expect(within(row(2)).getByText('Watched')).toBeInTheDocument();
+  expect(within(row(1)).queryByText('Watched')).not.toBeInTheDocument();
+  expect(requested(fetchMock)).toContain('/api/profiles/me/watched?films=1,2,3');
+  signOutLocally();
+});
+
+test('the filmography says that it may not be complete', async () => {
+  stubApi({ '/api/people/1203': CEYLAN });
+  open('/person/1203');
+  expect(await screen.findByText('Some of their films may not be listed yet.')).toBeInTheDocument();
 });
