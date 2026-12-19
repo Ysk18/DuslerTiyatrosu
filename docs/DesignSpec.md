@@ -513,7 +513,7 @@ classDiagram
     jobs ..> AppState : subscribes to events
 ```
 
-`main` reads `Config`, runs the migrations, builds `AppState`, gives catalog a `TmdbClient` when `TMDB_ACCESS_TOKEN` is set, starts the jobs and serves `app`. `AppState` is the only place where areas meet: it builds every service once, in layer order, and wires the adapters, each implementing a lower area's trait with a higher area's service (five more serve moderation, chat and notification). `app` mounts every area's router under `/api`, the WebSocket at `/ws`, answers unknown paths `404` and wraps all of it in `RequestLimits`: 1200 requests a minute per client IP, 64 KiB bodies, 30 s per request. `jobs` hands `EventBus` events to recommender, screenings, notification and the hub, and schedules the timed jobs, whose work stays in each crate.
+`main` reads `Config`, runs the migrations, builds `AppState`, gives catalog a `TmdbClient` when `TMDB_ACCESS_TOKEN` is set, starts the jobs and serves `app`. `AppState` is the only place where areas meet: it builds every service once, in layer order, and wires the adapters, each implementing the trait one area declares with another area's service (five more serve moderation, chat and notification). `app` mounts every area's router under `/api`, the WebSocket at `/ws`, answers unknown paths `404` and wraps all of it in `RequestLimits`: 1200 requests a minute per client IP, 64 KiB bodies, 30 s per request. `jobs` hands `EventBus` events to recommender, screenings, notification and the hub, and schedules the timed jobs, whose work stays in each crate.
 
 #### 3.1.4 CMP-04 — Kernel
 
@@ -868,7 +868,7 @@ classDiagram
     ScreeningsService --> CatalogService : summaries, platform links
 ```
 
-Operations return `Result<T, AppError>`; the diagram shows `T`, and `Pairs` are the raw query pairs. `CatalogService` is the only door to the `catalog` schema: other areas call `summaries`, `release_dates`, `platform_links` and `popular` instead of joining its tables (FR-05.12, FR-05.15). `domain` validates each query and holds the rules, `store` runs the SQL, `http` maps routes to DTOs. Search reads only `films`, matching a substring or a close title (trigram), so typos still find the film (FR-05.5). `film_page` fetches missing details from TMDB within `OnDemandFetch` (5 s, 30 a minute, NFR-41); a failed fetch still returns the stored page (NFR-21). Only `TmdbClient` calls TMDB, at most 20 requests a second, with the server's token (NFR-27).
+Operations return `Result<T, AppError>`; the diagram shows `T`, and `Pairs` are the raw query pairs. `CatalogService` is the only door to the `catalog` schema: other areas call `summaries`, `release_dates`, `platform_links` and `popular` instead of joining its tables (FR-05.12, FR-05.15). `domain` validates each query and holds the rules, `store` runs the SQL, `http` maps routes to DTOs. Text, genre and year filters read only `films`, matching a substring or a close title (trigram), so typos still find the film (FR-05.5). `film_page` fetches missing details from TMDB within `OnDemandFetch` (5 s, 30 a minute, NFR-41); a failed fetch still returns the stored page (NFR-21). Only `TmdbClient` calls TMDB, at most 20 requests a second, with the server's token (NFR-27).
 
 #### 3.1.8 CMP-08 — Realtime
 
@@ -2050,7 +2050,7 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:** `search_films` validates the query and reads only `films`, by substring or trigram similarity (FR-05.5), with genre, year, director and actor filters (FR-05.6). `film_page` checks the film exists, fetches missing details once and returns summary, overview, cast and "Where to watch" for the country, `TR` by default (FR-05.10). Each platform carries a search link (FR-05.8, FR-05.9); profile supplies the reviews (FR-08.7).
+**Main success flow:** `search_films` validates the query, then matches titles by substring or trigram similarity, so a typo still finds the film (FR-05.5); genre and year filters read `films`, director and actor filters the stored credits (FR-05.6). Results come 20 a page with the total, by relevance, newest or rating. `film_page` checks the film exists, fetches missing details once and returns summary, overview, main cast and "Where to watch" for the country, `TR` by default (FR-05.10): one entry per platform, in a fixed order of six, with how it is offered (stream, rent, buy). Each entry carries a search link (FR-05.8, FR-05.9); profile supplies the reviews the viewer may see (FR-08.7). A cast or director name opens the person page with the filmography (FR-05.4).
 
 **Alternative / exception flows:** A1: a country without platforms hides the section (FR-05.11). E1: TMDB down, slow or over budget is only logged; the page shows stored data (NFR-21). An invalid filter answers `422`, an unknown film `404`.
 
@@ -2103,13 +2103,13 @@ sequenceDiagram
     C->>DB: claim_release_reminders(today), ON CONFLICT (film_id) DO NOTHING
     C--)N: ReleaseUpcoming(film), once per film
     N->>P: released(film) through WatchlistReleaseWatchers
-    P-->>N: watchers and title
+    P-->>N: watchers (title from catalog's summaries)
     N--)U: one release notice per watcher
 ```
 
 **Main success flow:** Every hour the API host asks catalog to sync, which runs once a day: the 50 most popular Turkish theatrical releases and the world's 50 most popular films of the next 30 days (FR-06.1), each refreshed with its Turkish date. `upcoming` lists them from today in Istanbul, by the Turkish date, else the primary one (FR-06.2–FR-06.5). The bookmark adds the film to profile's watchlist (FR-06.6). On the release day one `ReleaseUpcoming` lets notification remind each watcher (FR-06.7).
 
-**Alternative / exception flows:** A1: a moved date replaces the stored one, so the reminder comes on the new day; `release_reminders` is keyed by film, so it comes once (FR-06.8). E1: a guest's bookmark opens Log in. A film only the sync added and nobody uses is deleted 7 days after it leaves the list, or 30 days after its release when it has under 20 votes (FR-06.9).
+**Alternative / exception flows:** A1: a moved date replaces the stored one, so the reminder comes on the new day; `release_reminders` is keyed by film, so it comes once (FR-06.8). E1: on the web a guest's bookmark opens Log in and comes back (the mobile app is used logged in). A film only the sync added and nobody uses is deleted 7 days after it leaves the list, or 30 days after its release when it has under 20 votes (FR-06.9).
 
 #### 3.2.8 UC-07.1 — Build my cinema profile
 
