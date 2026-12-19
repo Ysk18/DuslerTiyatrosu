@@ -368,6 +368,39 @@ describe('W-FILM-01 · backend gaps contract', () => {
     expect(screen.getByTestId('W-FILM-01.platform.apple_tv.buy')).toBeInTheDocument();
   });
 
+  test('a platform opens only an https address, as on mobile', async () => {
+    film({
+      [FILM]: json(
+        inception(
+          {},
+          {
+            platforms: [
+              {
+                key: 'mubi',
+                name: 'MUBI',
+                kinds: ['stream'],
+                logo_path: null,
+                search_url: 'https://mubi.com/search?q=Inception',
+              },
+              {
+                key: 'odd',
+                name: 'Odd',
+                kinds: ['stream'],
+                logo_path: null,
+                search_url: 'javascript:alert(1)',
+              },
+            ],
+          },
+        ),
+      ),
+    });
+    renderApp('/film/27205');
+
+    const mubi = await screen.findByTestId('W-FILM-01.platform.mubi');
+    expect(mubi).toHaveAttribute('href', 'https://mubi.com/search?q=Inception');
+    expect(screen.getByTestId('W-FILM-01.platform.odd')).not.toHaveAttribute('href');
+  });
+
   test('the rating distribution draws bars next to the average; none without it (BG-PROF-17)', async () => {
     film({
       [REVIEWS]: json(
