@@ -654,6 +654,10 @@ fn lower_case_forms(word: &str) -> Vec<String> {
 /// Items per queue page.
 pub const QUEUE_PAGE: usize = 50;
 
+/// The messages before and after a reported one that the item panel shows (BG-STAFF-05,
+/// SEC-MOD-08). A private conversation shows none: its source gives the target only.
+pub const PANEL_AROUND: u8 = 3;
+
 /// Reports one user may send per hour (SEC-MOD-01).
 pub const REPORTS_PER_HOUR: u32 = 20;
 
