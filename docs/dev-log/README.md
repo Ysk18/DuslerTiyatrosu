@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-18 | [Several worktrees with one cargo target dir: a red test passed](2026-12-18-worktree-target-dir.md)                     |
 | 2026-12-16 | [Backend gaps: one round to give the design what the API lacks](2026-12-16-backend-gaps.md)                             |
 | 2026-12-09 | [The first staging catalogue import: deadlocks and a full pooler](2026-12-09-staging-catalog-import.md)                 |
 | 2026-12-06 | [Editing the design pages by hand](2026-12-06-design-hand-edits.md)                                                     |

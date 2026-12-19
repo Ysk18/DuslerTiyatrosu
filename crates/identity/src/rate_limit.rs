@@ -175,10 +175,14 @@ pub enum Rule {
     GooglePerIp,
     /// Linking and unlinking Google per user (auth-google).
     GoogleLinkPerUser,
+    /// Username availability checks per IP (BG-ID-01).
+    UsernameCheckPerIp,
+    /// Password strength previews per IP (BG-ID-02).
+    PasswordStrengthPerIp,
 }
 
 impl Rule {
-    const ALL: [Rule; 19] = [
+    const ALL: [Rule; 21] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
@@ -198,6 +202,8 @@ impl Rule {
         Rule::PrivacyChangePerUser,
         Rule::GooglePerIp,
         Rule::GoogleLinkPerUser,
+        Rule::UsernameCheckPerIp,
+        Rule::PasswordStrengthPerIp,
     ];
 
     fn spec(self) -> (&'static str, Quota) {
@@ -230,6 +236,8 @@ impl Rule {
             Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
             Rule::GooglePerIp => ("google_per_ip", Quota::per_minute(30)),
             Rule::GoogleLinkPerUser => ("google_link_per_user", Quota::per_hour(10)),
+            Rule::UsernameCheckPerIp => ("username_check_per_ip", Quota::per_minute(60)),
+            Rule::PasswordStrengthPerIp => ("password_strength_per_ip", Quota::per_minute(60)),
         }
     }
 }

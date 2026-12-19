@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested`, `MatchRequestWithdrawn` (a pending request withdrawn; nothing for a declined one) and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
+- Events: publishes `MatchRequested`, `MatchRequestWithdrawn` (a pending request withdrawn; nothing for a declined one), `MatchRequestDeclined` (a pending request declined; only the target's notification handles it, the requester is never told, BG-SOC-05) and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
 
 ## Public API
 
@@ -30,7 +30,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
   users in from it after a restart;
   `twin_index::TwinIndex` answers twin lists at request time (`twins(user, skip)`, `upsert`,
-  `remove`).
+  `remove`) and one pair's score by the same rule (`pair_score(a, b)`, the percent on request and
+  match rows, BG-SOC-04).
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
   `examples/scale_check.rs` (time and memory); `examples/surprise_compare.py` runs the Surprise
   library's algorithms on the folds `quality_check` writes (rating prediction on the same folds). Run both before and after an engine change and
@@ -59,8 +60,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
-  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
-  (blocked, suspended) are never listed and are `404` (`visible_users`); users who opted out of
+  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`; then
+  `.with_display_names(profile)` (after `with_people`; before it does nothing) puts each user's
+  display name on `UserCard` as profile shows it to the caller (`display_name`, BG-SOC-02);
+  `UserCard.account_type` and `verified` come from one `account_types` call (BG-SOC-01). Hidden users
+  (blocked, suspended, or whose profile the caller may not see: `visible_owners` with
+  `Scope::Profile`, choice 68) are never listed and are `404` (`visible_users`); users who opted out of
   film twins leave twin lists, twin details and new requests only, and keep their requests and
   matches (`domain::visibility::Listing`). Tests:
   `services/api/tests/matches_http.rs`.

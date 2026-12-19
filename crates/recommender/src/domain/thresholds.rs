@@ -30,6 +30,10 @@ pub const MIN_TWIN_SCORE: f32 = 0.005;
 /// Provisional — to be reconsidered later.
 pub const HIGH_RATING: f32 = 4.0;
 
+/// Two ratings of a film "agree" when they are at most this many stars apart (BG-SOC-03, decided
+/// by the backend-gaps plan; choice 79).
+pub const AGREE_WITHIN_STARS: f32 = 1.0;
+
 /// Number of SVD dimensions kept; the engine uses `min(SVD_K, users, films)`.
 ///
 /// Provisional — to be reconsidered later.

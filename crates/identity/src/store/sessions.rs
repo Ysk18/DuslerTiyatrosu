@@ -222,6 +222,26 @@ pub(crate) async fn session_of_refresh(
     .await
 }
 
+/// The user whose current refresh token `hash` is: not used (rotated) or expired, and its session
+/// alive (not revoked, before its absolute end). Reads only: no lock, no rotation, no reuse
+/// revocation (the suspension notice, BG-ID-04).
+pub(crate) async fn user_of_refresh_token(
+    conn: &mut PgConnection,
+    hash: &[u8; 32],
+    now: OffsetDateTime,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT s.user_id FROM identity.refresh_tokens r
+           JOIN identity.sessions s ON s.id = r.session_id
+          WHERE r.token_hash = $1 AND r.used_at IS NULL AND r.expires_at > $2
+            AND s.revoked_at IS NULL AND s.expires_at > $2",
+    )
+    .bind(hash.as_slice())
+    .bind(now)
+    .fetch_optional(conn)
+    .await
+}
+
 /// The user's sessions that are not revoked (their sockets must close).
 pub(crate) async fn live_sessions(
     conn: &mut PgConnection,
