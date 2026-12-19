@@ -10,8 +10,7 @@ import { staffRouteFakes } from '../features/staff/testing.ts';
 import { renderApp } from '../test/render.tsx';
 
 // Every address of the old web app still opens a screen (links in e-mails, bookmarks, the
-// acceptance tests), now as the area's placeholder for its design screen. Area builders replace
-// the placeholders; the paths stay.
+// acceptance tests): the rebuilt screen of its design ID. The paths stay.
 
 afterEach(() => signOutLocally());
 
@@ -218,7 +217,7 @@ describe('guards', () => {
     expect(await screen.findByTestId('W-SYSTEM-01')).toBeInTheDocument();
   });
 
-  test('an unknown path and an unknown admin path are not found', async () => {
+  test('an unknown path is not found', async () => {
     quiet();
     renderApp('/no/such/page', { as: admin() });
     expect(await screen.findByTestId('W-SYSTEM-01')).toBeInTheDocument();

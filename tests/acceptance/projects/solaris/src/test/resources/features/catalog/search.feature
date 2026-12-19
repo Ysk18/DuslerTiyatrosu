@@ -7,7 +7,7 @@ Feature: Search
 
   @web @smoke @FR-05.5
   Scenario: Typing part of a title suggests the film, and choosing it opens its page
-    Given I open "/soon"
+    Given I open "/coming-soon"
     When I send "${catalog.partialTitle}" to "SearchBox.FIELD"
     And I tap on "SearchBox.FILM_INCEPTION"
     Then I should be on "FilmPage" page
@@ -16,7 +16,7 @@ Feature: Search
 
   @web @FR-05.5
   Scenario: Typing a person's name suggests them, and choosing them opens their page
-    Given I open "/soon"
+    Given I open "/coming-soon"
     When I send "${catalog.personName}" to "SearchBox.FIELD"
     And I tap on "SearchBox.PERSON_NOLAN"
     Then I should be on "PersonPage" page
@@ -32,7 +32,7 @@ Feature: Search
 
   @web @FR-05.5
   Scenario: "See all results" opens the results page with films and people
-    Given I open "/soon"
+    Given I open "/coming-soon"
     When I send "${catalog.personName}" to "SearchBox.FIELD"
     And I tap on "SearchBox.SEE_ALL"
     Then I should be on "SearchPage" page

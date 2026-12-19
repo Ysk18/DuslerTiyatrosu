@@ -29,6 +29,16 @@ public class AppShell {
     public static final Locator SIDEBAR_SEARCH =
             Locator.css("[data-testid='W-SYSTEM-05.sidebar'] a[href='/search']");
 
+    /**
+     * A guest's phone header has no search field: Search and Coming soon are icon links there
+     * (RR-003, {@code GuestTopBar} in Shell.tsx), found by their accessible names.
+     */
+    public static final Locator PHONE_SEARCH =
+            Locator.css("[data-testid='W-SYSTEM-05.header'] a[aria-label='Search']");
+
+    public static final Locator PHONE_COMING_SOON =
+            Locator.css("[data-testid='W-SYSTEM-05.header'] a[aria-label='Coming soon']");
+
     /** Guest account corner: "Log in" and "Create account" (AccountMenu.tsx). */
     public static final Locator LOG_IN = Locator.testId("W-SYSTEM-05.log-in");
 
