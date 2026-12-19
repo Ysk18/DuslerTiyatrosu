@@ -58,5 +58,5 @@ private room of `deniz` with three messages written after they joined. `demo_see
 
 `096_notification_demo_acceptance.sql` is written by hand for the notification acceptance
 scenarios (`tests/acceptance`, `features/notification`): `firat` moderates the lounge and `baran`
-the club, and each has two unread notices, "You are now a moderator of a room" and a removed
+the club, and each has two unread notices, "You're now a room moderator in a room" and a removed
 review. The scenarios mark them read. `demo_seed.rs` checks both accounts.

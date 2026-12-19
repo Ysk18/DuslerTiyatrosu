@@ -26,12 +26,15 @@ impl ReleaseWatchers for FakeWatchers {
     }
 }
 
-fn with_watchers(h: &Harness, watchers: &[&Actor]) -> NotificationService {
+/// The service with `watchers` waiting for a film; Inception is in the catalogue, as a released
+/// film always is.
+async fn with_watchers(h: &Harness, watchers: &[&Actor]) -> NotificationService {
+    film(&h.db, INCEPTION.0, "Inception").await;
     h.notifications
         .clone()
         .with_release_watchers(Arc::new(FakeWatchers(Some(ReleasedFilm {
             title: "Inception".into(),
-            poster_path: None,
+            poster_path: Some("/inception.jpg".into()),
             watchers: watchers.iter().map(|actor| actor.id).collect(),
         }))))
 }
@@ -47,7 +50,7 @@ async fn release(service: &NotificationService, film: FilmId) {
 async fn every_watcher_gets_one_reminder_that_opens_the_film(db: PgPool) {
     let h = harness(&db);
     let (ada, bob) = (h.account("ada").await, h.account("bob").await);
-    let service = with_watchers(&h, &[&ada, &bob]);
+    let service = with_watchers(&h, &[&ada, &bob]).await;
 
     release(&service, INCEPTION).await;
 
@@ -68,7 +71,7 @@ async fn every_watcher_gets_one_reminder_that_opens_the_film(db: PgPool) {
 async fn a_user_without_the_film_on_their_watchlist_gets_nothing(db: PgPool) {
     let h = harness(&db);
     let (ada, cem) = (h.account("ada").await, h.account("cem").await);
-    let service = with_watchers(&h, &[&ada]);
+    let service = with_watchers(&h, &[&ada]).await;
 
     release(&service, INCEPTION).await;
 
@@ -81,7 +84,7 @@ async fn a_user_without_the_film_on_their_watchlist_gets_nothing(db: PgPool) {
 async fn the_same_event_twice_leaves_one_reminder_even_after_it_was_read(db: PgPool) {
     let h = harness(&db);
     let ada = h.account("ada").await;
-    let service = with_watchers(&h, &[&ada, &ada]);
+    let service = with_watchers(&h, &[&ada, &ada]).await;
 
     // A retry, or a second run of the hourly job: one notice (FR-12.6).
     release(&service, INCEPTION).await;
@@ -101,10 +104,11 @@ async fn the_same_event_twice_leaves_one_reminder_even_after_it_was_read(db: PgP
 async fn two_films_released_on_the_same_day_are_two_reminders(db: PgPool) {
     let h = harness(&db);
     let ada = h.account("ada").await;
-    let service = with_watchers(&h, &[&ada]);
+    let service = with_watchers(&h, &[&ada]).await;
 
+    let second = film(&db, 157_336, "Interstellar").await;
     release(&service, INCEPTION).await;
-    release(&service, FilmId(157336)).await;
+    release(&service, second).await;
 
     let films: Vec<Option<i64>> = h.list(&ada).await.iter().map(|item| item.film).collect();
     assert_eq!(films, vec![Some(157336), Some(INCEPTION.0)]);
@@ -114,7 +118,7 @@ async fn two_films_released_on_the_same_day_are_two_reminders(db: PgPool) {
 async fn the_reminder_arrives_live_with_the_film_id(db: PgPool) {
     let h = harness(&db);
     let ada = h.account("ada").await;
-    let service = with_watchers(&h, &[&ada]);
+    let service = with_watchers(&h, &[&ada]).await;
     let mut phone = h.connect(&ada);
 
     release(&service, INCEPTION).await;
@@ -158,7 +162,7 @@ async fn a_film_missing_from_the_catalogue_or_without_watchers_reminds_nobody(db
         .clone()
         .with_release_watchers(Arc::new(FakeWatchers(None)));
     release(&missing, INCEPTION).await;
-    release(&with_watchers(&h, &[]), INCEPTION).await;
+    release(&with_watchers(&h, &[]).await, INCEPTION).await;
     // Without the port (as in a test service), the event is dropped.
     h.handle(DomainEvent::ReleaseUpcoming { film: INCEPTION })
         .await;
@@ -174,10 +178,29 @@ async fn a_deleted_watcher_does_not_stop_the_others(db: PgPool) {
         id: UserId(uuid::Uuid::now_v7()),
         ..ada
     };
-    let service = with_watchers(&h, &[&gone, &bob]);
+    let service = with_watchers(&h, &[&gone, &bob]).await;
 
     release(&service, INCEPTION).await;
 
     assert_eq!(h.list(&bob).await.len(), 1);
     assert!(h.list(&ada).await.is_empty());
+}
+
+/// BG-SOC-08: the row's leading image.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_reminder_carries_the_poster(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let service = with_watchers(&h, &[&ada]).await;
+    let mut phone = h.connect(&ada);
+
+    release(&service, INCEPTION).await;
+
+    let item = &h.list(&ada).await[0];
+    assert_eq!(item.film, Some(INCEPTION.0));
+    assert_eq!(item.poster_path.as_deref(), Some("/inception.jpg"));
+    assert_eq!(
+        frames(&mut phone)[0].data["notification"]["poster_path"],
+        json!("/inception.jpg")
+    );
 }

@@ -11,7 +11,9 @@ use moderation::{
     ContentContext, ContentKind, ContentRef, ContentSnapshot, ContentSource, ContextReview,
     ModerationService,
 };
-use notification::{NoticeSubjects, ReleaseWatchers, ReleasedFilm, Subject, SubjectOf};
+use notification::{
+    NoticeSubjects, ReleaseWatchers, ReleasedFilm, Subject, SubjectFilm, SubjectOf,
+};
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
 use screenings::ScreeningSubjects;
@@ -266,19 +268,57 @@ impl NoticeSubjectsAdapter {
             catalog,
         }
     }
+
+    /// `film`'s title and poster from the catalogue.
+    async fn film(&self, film: Option<FilmId>) -> Result<Option<SubjectFilm>, AppError> {
+        let Some(id) = film else { return Ok(None) };
+        let summary = self.catalog.summaries(&[id]).await?.remove(&id);
+        Ok(summary.map(|film| SubjectFilm {
+            id,
+            title: film.title,
+            poster_path: film.poster_path,
+        }))
+    }
 }
 
 #[async_trait]
 impl NoticeSubjects for NoticeSubjectsAdapter {
     async fn subject(&self, of: SubjectOf) -> Result<Subject, AppError> {
-        // Contract placeholder (BG-SOC-07): the lookups are forwarded with the logic.
-        let _ = (
-            of,
-            &self.rooms,
-            &self.screenings,
-            &self.profile,
-            &self.catalog,
-        );
-        Ok(Subject::default())
+        Ok(match of {
+            SubjectOf::Room(room) => Subject {
+                room: self.rooms.room_name(room).await?,
+                ..Subject::default()
+            },
+            SubjectOf::MovieNight(night) => {
+                let Some(night) = self.screenings.night_subject(night).await? else {
+                    return Ok(Subject::default());
+                };
+                Subject {
+                    room: self.rooms.room_name(night.room).await?,
+                    night_title: night.title,
+                    film: self.film(night.winner).await?,
+                    ..Subject::default()
+                }
+            }
+            SubjectOf::FilmEvent(event) => {
+                let Some(event) = self.screenings.event_subject(event).await? else {
+                    return Ok(Subject::default());
+                };
+                Subject {
+                    room: self.rooms.room_name(event.room).await?,
+                    film: self.film(Some(event.film)).await?,
+                    venue: Some(event.venue_name),
+                    ..Subject::default()
+                }
+            }
+            SubjectOf::Review(review) => Subject {
+                film: self.film(self.profile.review_film(review).await?).await?,
+                ..Subject::default()
+            },
+            SubjectOf::List(list) => Subject {
+                list_title: self.profile.list_title(list).await?,
+                ..Subject::default()
+            },
+        })
     }
 }
