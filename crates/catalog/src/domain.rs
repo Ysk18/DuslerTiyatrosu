@@ -40,6 +40,12 @@ pub struct ReleaseDate {
 
 /// The release date to show for a film: the Turkish one when known, else TMDB's primary date,
 /// `None` without either. The one rule behind every release date catalog gives (BG-CAT-12).
+/// Whether a film dated `date` is still to come on `today` (Istanbul): a release today is out
+/// (BG-CAT-01's "Releases in Turkey on …" banner); no date is not upcoming.
+pub fn is_upcoming(date: Option<time::Date>, today: time::Date) -> bool {
+    date.is_some_and(|date| date > today)
+}
+
 pub fn release_date(
     turkish: Option<time::Date>,
     primary: Option<time::Date>,
@@ -1276,6 +1282,81 @@ mod tests {
 
     fn day(year: i32, month: time::Month, day: u8) -> time::Date {
         time::Date::from_calendar_date(year, month, day).unwrap()
+    }
+
+    fn search(query: &[(&str, &str)]) -> Result<FilmSearch, AppError> {
+        let pairs: Vec<(String, String)> = query
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        film_search(&pairs)
+    }
+
+    #[test]
+    fn film_search_reads_sort() {
+        assert_eq!(search(&[]).unwrap().sort, FilmSort::Relevance);
+        assert_eq!(
+            search(&[("sort", "newest")]).unwrap().sort,
+            FilmSort::Newest
+        );
+        assert_eq!(
+            search(&[("sort", "rating")]).unwrap().sort,
+            FilmSort::Rating
+        );
+    }
+
+    #[test]
+    fn unknown_sort_is_422() {
+        assert!(matches!(
+            search(&[("sort", "random")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn genre_match_defaults_to_all() {
+        assert_eq!(search(&[]).unwrap().genre_match, GenreMatch::All);
+        assert_eq!(
+            search(&[("genre_match", "any")]).unwrap().genre_match,
+            GenreMatch::Any
+        );
+    }
+
+    #[test]
+    fn unknown_genre_match_is_422() {
+        assert!(matches!(
+            search(&[("genre_match", "some")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn person_role_reads_director_and_actor() {
+        assert_eq!(person_role(None).unwrap(), None);
+        assert_eq!(
+            person_role(Some("director")).unwrap(),
+            Some(PersonRole::Director)
+        );
+        assert_eq!(person_role(Some("actor")).unwrap(), Some(PersonRole::Actor));
+        assert!(matches!(
+            person_role(Some("writer")),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn is_upcoming_only_after_today() {
+        let today = time::macros::date!(2026 - 12 - 18);
+        assert!(is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 19)),
+            today
+        ));
+        assert!(!is_upcoming(Some(today), today), "a release today is out");
+        assert!(!is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 17)),
+            today
+        ));
+        assert!(!is_upcoming(None, today));
     }
 
     #[test]
