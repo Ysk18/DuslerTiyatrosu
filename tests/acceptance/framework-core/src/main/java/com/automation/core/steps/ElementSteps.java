@@ -28,6 +28,16 @@ public class ElementSteps {
     }
 
     /**
+     * {@code When I scroll to "SAVE_BUTTON"}: scrolls until the element is on screen. On a phone,
+     * rows below the screen are not visible (a Flutter app leaves them out of what Appium sees):
+     * scroll to them before tapping or checking them.
+     */
+    @When("I scroll to {string}")
+    public void iScrollTo(String element) {
+        ElementActions.scrollTo(ElementRef.resolve(element));
+    }
+
+    /**
      * {@code When I send "${valid.username}" to "USERNAME_FIELD"}. {@code ${...}} placeholders come
      * from test data; the log shows the placeholder, never the resolved (possibly secret) value.
      */

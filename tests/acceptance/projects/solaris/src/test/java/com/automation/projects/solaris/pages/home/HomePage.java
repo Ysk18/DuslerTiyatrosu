@@ -9,8 +9,11 @@ public class HomePage {
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("M-HOME-01").web(Locator.testId("W-HOME-01"));
 
-    /** Web only: "Good evening, ada" with the date above it. */
-    public static final Locator GREETING = Locator.testId("W-HOME-01.greeting");
+    /**
+     * Web only: that the API and its database answer. Home no longer shows a health line (UI-009);
+     * the For you shelf, read from the database through the API, stands for it.
+     */
+    public static final Locator API_STATUS = Locator.testId("W-HOME-01.for-you");
 
     /** Mobile only: the Profile tab of the bottom navigation (C-BOTTOM-NAV). */
     public static final Locator PROFILE_TAB = Locator.testId("C-BOTTOM-NAV.profile");

@@ -18,7 +18,7 @@ public class ChangeUsernamePage {
 
     /** The rule that was broken ("3–30 characters: a–z, 0–9 and _") or "That username is taken." */
     public static final Locator USERNAME_ERROR =
-            Locator.testId("M-ACCOUNT-02.username-error").web(Locator.testId("W-ACCOUNT-01.new-username-error"));
+            Locator.testId("M-ACCOUNT-02.username.error").web(Locator.testId("W-ACCOUNT-01.new-username-error"));
 
     public static final Locator SAVE = Locator.testId("M-ACCOUNT-02.save").web(Locator.testId("W-ACCOUNT-01.save-username"));
 }

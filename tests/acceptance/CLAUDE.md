@@ -123,7 +123,8 @@ Non-obvious rules (covered by `FrameworkConfigTest`):
 - Flutter on Android (first live run 2026-12-10): `Semantics(identifier:)` (Solaris `TestId`) → Android
   `resource-id` → `Locator.testId` works. A Flutter text field ignores text sent while it has no focus,
   and widgets under the keyboard are not in the accessibility tree: on mobile `ElementActions.type` taps
-  the field first and hides the keyboard after typing. iOS is still unchecked. appium-flutter-driver is
+  the field first and hides the keyboard after typing. On Android that is Back, not Appium's hideKeyboard:
+  it sends Escape first, which closes a Flutter bottom sheet or dialog (2026-12-16). iOS is still unchecked. appium-flutter-driver is
   not supported.
 - `${key}` reads environment variables before `testdata.properties`: `${user}` became `$USER`. Solaris test
   data keys are always prefixed (`login.email`).

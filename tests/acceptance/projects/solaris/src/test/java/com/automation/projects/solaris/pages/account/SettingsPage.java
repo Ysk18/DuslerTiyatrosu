@@ -15,4 +15,7 @@ public class SettingsPage {
     public static final Locator PRIVACY = Locator.testId("M-SETTINGS-01.privacy");
 
     public static final Locator BLOCKED_USERS = Locator.testId("M-SETTINGS-01.blocked-users");
+
+    /** Mobile only: the Verified account row, which opens the blue tick screen (M-VERIFIED-01). */
+    public static final Locator VERIFIED_ACCOUNT = Locator.testId("M-SETTINGS-01.verified-account");
 }

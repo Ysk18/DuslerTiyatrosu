@@ -50,7 +50,7 @@ The answers above that change frames. Since ADR 0029 the repository's copy of th
 source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
 and move the entry to "Drawn" below.
 
-- `accent.fill` → #C0242F (11).
+- `accent.fill` → #C0242F (11): the token file has it (frontend rebuild, 2026-12-15); frames still show the old red.
 - E-01 to E-04: sender "Solaris Team", no `{{support_text}}` line (16, 17).
 - M-ACCOUNT-01, W-ACCOUNT-01: the "Delete account" flow with the texts in `copy.md` (24).
 - M-PRIVACY-01, W-PRIVACY-01: the "Use my ratings for film twins" switch (25).

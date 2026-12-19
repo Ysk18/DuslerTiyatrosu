@@ -2,11 +2,12 @@ Feature: Search
   Films are found by title, also with a typo or part of it, and people by name (FR-05.5); the
   results can be filtered (FR-05.6). On the web the top bar suggests while typing (W-SEARCH-01) and
   "See all results" opens the results page (W-SEARCH-02); the app searches on its Search tab
-  (M-SEARCH-02). Needs yarn dev and the seeded catalogue (yarn db:reset).
+  (M-SEARCH-02). The landing page (W-AUTH-01) has no search field, so a guest starts from Coming
+  soon. Needs yarn dev and the seeded catalogue (yarn db:reset).
 
   @web @smoke @FR-05.5
   Scenario: Typing part of a title suggests the film, and choosing it opens its page
-    Given I open "/"
+    Given I open "/soon"
     When I send "${catalog.partialTitle}" to "SearchBox.FIELD"
     And I tap on "SearchBox.FILM_INCEPTION"
     Then I should be on "FilmPage" page
@@ -15,7 +16,7 @@ Feature: Search
 
   @web @FR-05.5
   Scenario: Typing a person's name suggests them, and choosing them opens their page
-    Given I open "/"
+    Given I open "/soon"
     When I send "${catalog.personName}" to "SearchBox.FIELD"
     And I tap on "SearchBox.PERSON_NOLAN"
     Then I should be on "PersonPage" page
@@ -31,7 +32,7 @@ Feature: Search
 
   @web @FR-05.5
   Scenario: "See all results" opens the results page with films and people
-    Given I open "/"
+    Given I open "/soon"
     When I send "${catalog.personName}" to "SearchBox.FIELD"
     And I tap on "SearchBox.SEE_ALL"
     Then I should be on "SearchPage" page

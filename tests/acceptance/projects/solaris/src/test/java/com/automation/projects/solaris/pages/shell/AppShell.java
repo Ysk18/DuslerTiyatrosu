@@ -6,13 +6,12 @@ import com.automation.core.pages.annotations.PageAnchor;
 /**
  * The web app shell (design W-SYSTEM-05, WBS-16.3; {@code apps/web/src/app/Layout.tsx}): the skip
  * link, the header (logo, search box, account corner) and the main area around every page except
- * the suspended screen. Below 1024 px it is the app's: the logo is on Home only, the search box on
- * the search page and the user menu on the member's own cinema. Web only: the app has its own navigation. Scenarios usually reach these
+ * the suspended screen. Web only: the app has its own navigation. Scenarios usually reach these
  * elements as {@code "AppShell.LOGO"} while another page is current.
  */
 public class AppShell {
 
-    /** The {@code <header>} at the top of the page. */
+    /** The header's main navigation ({@code <nav aria-label="Main">}). */
     @PageAnchor
     public static final Locator HEADER = Locator.testId("W-SYSTEM-05.header");
 
@@ -23,12 +22,19 @@ public class AppShell {
     // TODO(locator): no test id in SearchBox.tsx; ask for data-testid="W-SEARCH-01.field" on the <input>.
     public static final Locator SEARCH = Locator.css("header input[aria-label='Search films and people']");
 
+    /**
+     * The sidebar's Search link: the way to search on the pages the design draws without the top bar
+     * and its search field (the settings, W-ACCOUNT-01).
+     */
+    public static final Locator SIDEBAR_SEARCH =
+            Locator.css("[data-testid='W-SYSTEM-05.sidebar'] a[href='/search']");
+
     /** Guest account corner: "Log in" and "Create account" (AccountMenu.tsx). */
     public static final Locator LOG_IN = Locator.testId("W-SYSTEM-05.log-in");
 
     public static final Locator CREATE_ACCOUNT = Locator.testId("W-SYSTEM-05.create-account");
 
-    /** Member account corner: the avatar (a gear below 1024 px) that opens the user menu (AccountMenu.tsx). */
+    /** Member account corner: the "@username" button that opens the user menu (AccountMenu.tsx). */
     public static final Locator USER_MENU = Locator.testId("W-SYSTEM-05.user-menu");
 
     /** "Log out" in the open user menu. */

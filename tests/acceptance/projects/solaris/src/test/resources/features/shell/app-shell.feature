@@ -91,8 +91,26 @@ Feature: The web app shell
       | screen           | page              | address                |
       | film page        | ShellFilmPage     | ${shell.filmPath}      |
       | own cinema       | ShellMyCinemaPage | ${shell.ownCinemaPath} |
-      | account settings | AccountPage       | /settings/account      |
       | search results   | ShellSearchPage   | ${shell.searchPath}    |
+
+  # The settings have no top bar in the design (W-ACCOUNT-01: the collapsed sidebar instead); its
+  # Search link stands for the header's search field there.
+  @WBS-16.3
+  Scenario: The account settings keep the logo, the way to search and the account menu
+    Given I open "/login"
+    Then I should be on "LogInPage" page
+    When I send "${login.email}" to "EMAIL"
+    And I send "${login.password}" to "PASSWORD"
+    And I tap on "LOG_IN"
+    Then I should be on "HomePage" page
+    When I open "/settings/account"
+    Then I should be on "AccountPage" page
+    And I verify page for following items
+      | AppShell.LOGO           |
+      | AppShell.SIDEBAR_SEARCH |
+      | AppShell.USER_MENU      |
+    When I tap on "AppShell.SIDEBAR_SEARCH"
+    Then I should be on "ShellSearchPage" page
 
   # ---- 7. Guest and member header ----
 

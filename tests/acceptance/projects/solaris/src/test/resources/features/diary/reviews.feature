@@ -1,13 +1,14 @@
 Feature: Reviews
   A user writes a review of a diary entry and may mark it as a spoiler; a spoiler review stays
-  hidden until the reader chooses "Show spoiler" (FR-08.3). Each film's page shows the Solaris
+  hidden from other readers until they choose "Show spoiler" (FR-08.3), while its author reads it
+  open in their own diary with a Spoiler label. Each film's page shows the Solaris
   average and the reviews the viewer may see, newest first, to guests too (FR-08.7): on the web
   with #161, in the app with #163. Uses the seeded demo user baran and the seeded film Arrival
   (yarn db:reset); each scenario deletes the entries it logged. In the app each scenario needs a
   fresh app (logged out).
 
   @web @FR-08.3
-  Scenario: A spoiler review in the diary stays hidden until it is shown
+  Scenario: The author reads their own spoiler review open in the diary, with a Spoiler label
     Given I open "/login"
     Then I should be on "LogInPage" page
     When I send "${diary.email}" to "EMAIL"
@@ -33,12 +34,10 @@ Feature: Reviews
     And I tap on "SAVE"
     Then I should be on "DiaryPage" page
     And I verify page for following items
-      | SHOW_SPOILER |
-      | EDIT_REVIEW  |
-    And "REVIEW_TEXT" should not be visible
-    When I tap on "SHOW_SPOILER"
-    Then I verify page for following items
-      | REVIEW_TEXT |
+      | REVIEW_TEXT   |
+      | SPOILER_LABEL |
+      | EDIT_REVIEW   |
+    And "SHOW_SPOILER" should not be visible
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

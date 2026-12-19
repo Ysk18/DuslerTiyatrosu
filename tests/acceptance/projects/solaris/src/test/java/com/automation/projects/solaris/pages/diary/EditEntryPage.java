@@ -18,10 +18,11 @@ public class EditEntryPage {
 
     /** Web: the choice of the "Rating" list, with the app's id. */
     public static final Locator RATING_4 =
-            Locator.testId("M-DIARY-03.rating.stars-4").web(Locator.testId(WEB + ".rating.stars-4"));
+            Locator.testId("M-DIARY-03.rating.star-4").web(Locator.css("[data-testid='" + WEB + ".rating'] button[aria-label='4 stars']"));
 
     public static final Locator RATING_3_5 =
-            Locator.testId("M-DIARY-03.rating.stars-3-5").web(Locator.testId(WEB + ".rating.stars-3-5"));
+            Locator.testId("M-DIARY-03.rating.star-4")// Tapping the chosen 4th star again makes it half (foundation RatingInput), in the app too.
+            .web(Locator.css("[data-testid='" + WEB + ".rating'] button[aria-label='4 stars']"));
 
     /** Remove the entry's rating: the app's "clear" button, the web's "Not rated" choice. */
     public static final Locator NO_RATING =
