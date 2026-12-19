@@ -200,6 +200,12 @@ impl TestApp {
             .await
     }
 
+    /// `who`'s relation to `other` (`GET /api/matches/relation/{id}`).
+    async fn relation(&self, who: &str, other: &str) -> (StatusCode, Value) {
+        let uri = format!("/api/matches/relation/{}", self.id(other));
+        self.get(&uri, who).await
+    }
+
     fn twin_names(list: &Value) -> Vec<String> {
         list["twins"]
             .as_array()
@@ -682,4 +688,95 @@ async fn an_approved_tick_shows_on_the_twin_and_a_revocation_removes_it(db: PgPo
         .await;
     assert_eq!(status, StatusCode::OK, "{mine}");
     assert_eq!(mine["application"]["status"], "revoked");
+}
+
+/// The relation route answers where the caller stands with one user (the profile's relation
+/// button, #369 review): exact for anyone visible, not only for users on the bounded lists.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_relation_route_follows_a_request_to_a_match(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    let (status, body) = app.relation("ada", "deniz").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body, json!({ "relation": "none" }));
+
+    app.ask("ada", &app.id("deniz")).await;
+    assert_eq!(
+        app.relation("ada", "deniz").await.1["relation"],
+        "request_sent"
+    );
+    assert_eq!(
+        app.relation("deniz", "ada").await.1["relation"],
+        "request_received"
+    );
+
+    let uri = format!("/api/matches/requests/{}/approve", app.id("ada"));
+    app.call("POST", &uri, "deniz", None).await;
+    assert_eq!(app.relation("ada", "deniz").await.1["relation"], "matched");
+    assert_eq!(app.relation("deniz", "ada").await.1["relation"], "matched");
+}
+
+/// cem's taste is the opposite of ada's, so he is no twin of hers and his twin detail is `404`;
+/// the relation route still tells ada that he asked her.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_relation_route_answers_for_users_who_are_not_twins(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("cem", &app.id("ada")).await;
+
+    let (status, _) = app
+        .get(&format!("/api/matches/twins/{}", app.id("cem")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "cem is no twin of ada");
+    let (status, body) = app
+        .get(&format!("/api/matches/relation/{}", app.id("cem")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["relation"], "request_received");
+}
+
+/// SEC-REC-04, FR-09.6: a blocked user (either way), a suspended user, an unknown id and a
+/// malformed id are all `404`, so the route does not tell a hidden user from a missing one; the
+/// caller's own id is `422`, as for a request.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_relation_route_hides_blocked_and_unknown_users(db: PgPool) {
+    let app = TestApp::new(db.clone(), &club(), &[]).await;
+    app.ask("ada", &app.id("deniz")).await;
+    app.block("deniz", "ada").await;
+
+    for (who, other) in [("ada", app.id("deniz")), ("deniz", app.id("ada"))] {
+        let (status, _) = app
+            .get(&format!("/api/matches/relation/{other}"), who)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{who}");
+    }
+    // A suspended user's pending request does not show them (review of #374).
+    app.ask("cem", &app.id("ada")).await;
+    testing::suspend(&db, app.users["cem"]).await;
+    let (status, _) = app.relation("ada", "cem").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "suspended");
+    let unknown = Uuid::now_v7();
+    for id in [unknown.to_string(), "not-a-uuid".to_owned()] {
+        let (status, _) = app.get(&format!("/api/matches/relation/{id}"), "ada").await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{id}");
+    }
+    let (status, _) = app
+        .get(&format!("/api/matches/relation/{}", app.id("ada")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// FR-02.12: an opt-out keeps existing matches (choice 68), so the relation still says matched.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_relation_route_keeps_a_match_after_an_opt_out(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("ada", &app.id("deniz")).await;
+    let uri = format!("/api/matches/requests/{}/approve", app.id("ada"));
+    app.call("POST", &uri, "deniz", None).await;
+    app.set_privacy("deniz", json!({"use_ratings_for_twins": false}))
+        .await;
+
+    let (status, body) = app
+        .get(&format!("/api/matches/relation/{}", app.id("deniz")), "ada")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["relation"], "matched");
 }

@@ -78,7 +78,7 @@ export default function RoomPane({
       <section aria-label={`Timeline of ${name}`} className="flex min-w-0 flex-col">
         <header className="flex items-center gap-2 border-b border-neutral-800 p-3">
           <h1
-            className="flex flex-1 items-center gap-1 truncate text-lg font-bold"
+            className="flex flex-1 items-center gap-1 truncate font-sans text-base font-bold"
             data-testid="W-CHAT-07.room-name"
           >
             {name}

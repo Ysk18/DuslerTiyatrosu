@@ -278,16 +278,28 @@ impl ProfileService {
     /// Sets `user`'s current rating of `film`, replacing an older one (FR-08.2), and publishes
     /// `RatingLogged`.
     ///
-    /// - `Validation`: not 0.5–5 stars in half-star steps; an older rating is kept.
+    /// - `Validation`: not 0.5–5 stars in half-star steps, or a film that is not released yet; an
+    ///   older rating is kept.
     /// - `NotFound`: the film is not in the catalogue.
     pub async fn rate(&self, user: UserId, film: FilmId, stars: f32) -> Result<(), AppError> {
         let stars = Stars::new(stars)?;
+        self.check_released(film).await?;
         store::upsert_rating(&self.db, user, film, stars.half_stars())
             .await
             .map_err(unknown_film_is_not_found)?;
         self.events
             .publish(DomainEvent::RatingLogged { user, film });
         Ok(())
+    }
+
+    /// Refuses a film that is not out anywhere yet: nobody has seen it. An unknown film passes
+    /// and is refused where it is stored.
+    async fn check_released(&self, film: FilmId) -> Result<(), AppError> {
+        let today = catalog::today_in_istanbul();
+        match self.catalog.upcoming_release(film, today).await? {
+            Some(release) if !release.released => Err(domain::not_released()),
+            _ => Ok(()),
+        }
     }
 
     /// Removes `user`'s rating of `film`. Removing a rating that does not exist is not an
@@ -359,6 +371,26 @@ impl ProfileService {
         Ok(watched)
     }
 
+    /// Those of `films` that `user` watched (rated or logged), for the marks on a person's
+    /// filmography. The user's own data, so no privacy check applies.
+    ///
+    /// - `Validation`: more than [`domain::MAX_WATCHED_FILMS`] films.
+    pub async fn watched_among(
+        &self,
+        user: UserId,
+        films: &[FilmId],
+    ) -> Result<Vec<FilmId>, AppError> {
+        if films.len() > domain::MAX_WATCHED_FILMS {
+            return Err(AppError::Validation(format!(
+                "Ask about at most {} films.",
+                domain::MAX_WATCHED_FILMS
+            )));
+        }
+        store::watched_among(&self.db, user, films)
+            .await
+            .map_err(AppError::internal)
+    }
+
     /// Adds `film` to `user`'s watchlist (FR-08.6). A film that is already on it keeps its
     /// place.
     ///
@@ -411,11 +443,12 @@ impl ProfileService {
     /// the rating of the newer viewing. The film leaves the watchlist (FR-08.6). All or
     /// nothing.
     ///
-    /// - `Validation`: a bad rating, or a watch date that is malformed, does not exist or is
-    ///   later than tomorrow in UTC.
+    /// - `Validation`: a bad rating, a film that is not released yet, or a watch date that is
+    ///   malformed, does not exist or is later than tomorrow in UTC.
     /// - `NotFound`: the film is not in the catalogue.
     pub async fn log_film(&self, user: UserId, entry: LogFilm) -> Result<Uuid, AppError> {
         let stars = entry.rating.map(Stars::new).transpose()?;
+        self.check_released(entry.film).await?;
         let half_stars = stars.map(Stars::half_stars);
         let mut tx = self.db.begin().await.map_err(AppError::internal)?;
         check_watch_date(&mut tx, &entry.watched_on).await?;

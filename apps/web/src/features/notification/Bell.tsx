@@ -3,6 +3,8 @@ import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useLive } from '../../api/live.ts';
 import { useSession } from '../../api/session.ts';
+import Icon from '../../design/Icon.tsx';
+import { iconButtonClass, linkClass } from '../../design/styles.ts';
 import {
   LATEST,
   linkOf,
@@ -23,14 +25,15 @@ const BASE_TITLE = 'Solaris';
 
 /**
  * W-NOTIF-01, the bell in the header (C-BELL, FR-12.9): the unread counter, a dropdown with the
- * latest five, and a toast when one arrives live. Only for a signed-in user.
+ * latest five, and a toast when one arrives live. Only for a signed-in user. Below 1024 px only the
+ * top-level pages show the bell (C-APP-BAR); the toast comes on every page.
  */
-export default function Bell() {
+export default function Bell({ onPhones = true }: { onPhones?: boolean }) {
   const session = useSession();
-  return session.status === 'authenticated' ? <SignedInBell /> : null;
+  return session.status === 'authenticated' ? <SignedInBell onPhones={onPhones} /> : null;
 }
 
-function SignedInBell() {
+function SignedInBell({ onPhones }: { onPhones: boolean }) {
   const unread = useUnread();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Notification[] | null>(null);
@@ -154,15 +157,15 @@ function SignedInBell() {
         aria-label={label}
         aria-expanded={open}
         aria-controls={panelId}
-        className="relative rounded-full p-2 text-neutral-200 hover:bg-neutral-800 focus-visible:outline-2 focus-visible:outline-rose-400"
+        className={`${iconButtonClass} relative aria-expanded:bg-surface-3 ${onPhones ? '' : 'max-lg:hidden'}`}
         onClick={() => setOpen((current) => !current)}
       >
-        <span aria-hidden="true">🔔</span>
+        <Icon name="notifications" />
         {unread ? (
           <span
             aria-hidden="true"
             data-testid="W-NOTIF-01.count"
-            className="absolute -top-0.5 -right-0.5 min-w-5 rounded-full bg-rose-600 px-1 text-center text-xs font-bold text-white"
+            className="absolute top-1.5 right-1 h-4 min-w-4 rounded-full bg-accent-fill px-1 text-center font-mono text-[10px] leading-4 font-semibold text-accent-on-fill"
           >
             {unread > 99 ? '99+' : unread}
           </span>
@@ -173,15 +176,15 @@ function SignedInBell() {
           id={panelId}
           data-testid="W-NOTIF-01.panel"
           aria-label="Latest notifications"
-          className="absolute right-0 z-20 mt-2 flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2 rounded-xl border border-neutral-800 bg-neutral-950 p-3 shadow-xl"
+          className="absolute right-0 z-20 mt-2 flex w-[380px] flex-col rounded-[14px] bg-surface-3 pt-2 shadow-[0_16px_40px_rgb(0_0_0/60%)] max-lg:fixed max-lg:inset-x-4 max-lg:top-12 max-lg:w-auto sm:max-lg:left-auto sm:max-lg:w-[380px]"
         >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-bold">Notifications</h2>
+          <div className="flex items-center justify-between gap-2 px-4 py-1.5">
+            <h2 className="text-xl">Notifications</h2>
             {unread ? (
               <button
                 type="button"
                 data-testid="W-NOTIF-01.mark-all-read"
-                className="text-sm text-rose-300 hover:underline"
+                className={`${linkClass} cursor-pointer text-[13px]`}
                 onClick={markAllRead}
               >
                 Mark all as read
@@ -189,11 +192,11 @@ function SignedInBell() {
             ) : null}
           </div>
           {rows === null ? (
-            <p className="p-2 text-sm text-neutral-400">Loading…</p>
+            <p className="px-4 py-2 text-sm text-tertiary">Loading…</p>
           ) : rows.length === 0 ? (
-            <p className="p-2 text-sm text-neutral-400">You're all caught up</p>
+            <p className="px-4 py-2 text-sm text-tertiary">You're all caught up</p>
           ) : (
-            <ul className="flex flex-col gap-1">
+            <ul className="flex flex-col gap-1 px-2">
               {rows.map((notification) => (
                 <NotificationRow
                   key={notification.id}
@@ -208,7 +211,7 @@ function SignedInBell() {
           <Link
             to="/notifications"
             data-testid="W-NOTIF-01.see-all"
-            className="self-center text-sm text-rose-300 hover:underline"
+            className={`${linkClass} mt-1.5 flex h-11 items-center justify-center border-t border-outline-subtle text-sm`}
             onClick={() => close(false)}
           >
             See all
@@ -257,7 +260,7 @@ function Toast({
       role="status"
       aria-live="polite"
       aria-label="New notification"
-      className="fixed right-4 bottom-4 z-30 flex w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-sm shadow-xl"
+      className="fixed right-4 bottom-4 z-30 flex max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))] w-[min(22rem,calc(100vw-2rem))] items-start gap-2 rounded-xl border border-neutral-700 bg-neutral-900 p-3 text-sm shadow-xl"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -276,7 +279,7 @@ function Toast({
         className="text-neutral-400 hover:text-neutral-100"
         onClick={onClose}
       >
-        ✕
+        <Icon name="close" className="size-5" />
       </button>
     </div>
   );

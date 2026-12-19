@@ -19,7 +19,8 @@ One folder per area, mirroring the backend crates and their owners (`/CLAUDE.md`
 
 3. Add them to `featureRoutes` in `src/app/router.tsx`. Every page then appears inside the
    shared layout, and a page that fails shows the error page instead of a blank screen.
-4. If the area needs a top-level link, add it to the header in `src/app/Layout.tsx`.
+4. The shell has the four top-level sections of the design (W-SYSTEM-05, `src/app/sections.ts`). Any
+   other page is linked from the screen its frame shows the link on, not from the header.
 
 Paths are relative (no leading `/`): they are children of the layout route.
 

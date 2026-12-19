@@ -341,14 +341,30 @@ mod tests {
         );
     }
 
+    /// UI-168: a 1–9 % match is listed as prominently as a real twin. Under 10 % shared taste
+    /// is no twin.
     #[test]
-    fn every_listed_score_shows_as_at_least_one_percent() {
+    fn a_match_under_ten_percent_is_not_a_twin() {
+        let mut index = TwinIndex::new(2).with_confidence_shrink(0.0);
+        for v in [
+            vector(1, [1.0, 0.0]),
+            vector(2, [0.05, 1.0]), // cosine 0.05: shown as 5 %
+            vector(3, [0.12, 1.0]), // cosine 0.12: shown as 12 %
+        ] {
+            index.upsert(&v);
+        }
+
+        assert_eq!(ids(&index.twins(user(1), |_| false)), vec![user(3)]);
+    }
+
+    #[test]
+    fn every_listed_score_shows_as_at_least_ten_percent() {
         let model = model();
         let index = TwinIndex::from_model(&model);
         for n in 1..=60 {
             for twin in index.twins(user(n), |_| false) {
                 assert!(twin.score >= MIN_TWIN_SCORE, "user {n}: {}", twin.score);
-                assert!((twin.score * 100.0).round() >= 1.0);
+                assert!((twin.score * 100.0).round() >= 10.0);
             }
         }
     }

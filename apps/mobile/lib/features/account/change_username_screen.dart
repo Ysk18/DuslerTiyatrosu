@@ -67,8 +67,12 @@ class _ChangeUsernameScreenState extends State<ChangeUsernameScreen> {
       setState(() {
         _busy = false;
         switch (failure) {
+          // The name is taken, or the account is verified and keeps its name (SR-34); the
+          // API's message says which.
           case ApiError(status: 409):
-            _error = 'That username is taken.';
+            _error = failure.message.isEmpty
+                ? 'That username is taken.'
+                : sentence(failure.message);
           case ApiError(code: 'rate_limited'):
             _wait.start(failure.retryAfter ?? const Duration(seconds: 60));
           case ApiError(code: 'validation')

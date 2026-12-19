@@ -24,8 +24,8 @@ class ChatClient {
 
   final Dio _transport;
 
-  /// Opens the private conversation with a match ("Message"): the existing one (`200`), or a new
-  /// one with both users as members (`201`). The same room from either side.
+  /// Opens the private conversation with a match ("Message"): the existing one, or a new one with
+  /// both users as members. The same room from either side, and `200` either way.
   Future<models.Membership> openConversation({
     Map<String, Object?> extra = const {
       "openapi.security": [

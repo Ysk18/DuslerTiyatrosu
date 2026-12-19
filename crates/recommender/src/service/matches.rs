@@ -215,6 +215,25 @@ impl RecommenderService {
             .collect())
     }
 
+    /// Where the actor stands with `other` (the relation button on a profile, #369 review), from
+    /// one bounded query, whoever `other` is: unlike the twin, request and match lists, it does
+    /// not stop at a list's length. `other` must be visible to the actor like a user of an
+    /// existing request or match (`Listing::Existing`): blocked, suspended, hidden or unknown is
+    /// `NotFound`, so a hidden user looks like a missing one. The actor's own id is `Validation`.
+    pub async fn relation(&self, actor: &Actor, other: UserId) -> Result<Relation, AppError> {
+        if other == actor.id {
+            return Err(AppError::Validation(
+                "you have no relation with yourself".into(),
+            ));
+        }
+        self.ensure_visible(actor, other, Listing::Existing).await?;
+        Ok(self
+            .relations(actor, &[other])
+            .await?
+            .remove(&other)
+            .unwrap_or(Relation::None))
+    }
+
     /// Users whose request to the actor waits for an answer, newest first.
     pub async fn incoming_requests(&self, actor: &Actor) -> Result<Vec<UserId>, AppError> {
         Ok(store::pending_requests_to(&self.db, actor.id).await?)

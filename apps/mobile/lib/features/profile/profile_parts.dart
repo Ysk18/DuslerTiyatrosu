@@ -1,8 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/profile/models/profile_film_card.dart';
 import '../../api/generated/profile/models/review_dto.dart';
+import '../../app/routes.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
@@ -365,6 +367,32 @@ class ProfilePoster extends StatelessWidget {
                   errorBuilder: (context, error, stack) => fallback,
                 ),
         ),
+      ),
+    );
+  }
+}
+
+/// Opens the film page (M-FILM-01) from a film's poster and title (C-POSTER-CARD). A screen reader
+/// hears one button, "Winter Sleep, 2014".
+class FilmLink extends StatelessWidget {
+  const FilmLink({super.key, required this.film, required this.child});
+
+  final ProfileFilmCard film;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final year = film.releaseYear;
+    void open() => context.push<void>(Routes.filmOf(film.id));
+    return Semantics(
+      button: true,
+      label: year == null ? film.title : '${film.title}, $year',
+      onTap: open,
+      excludeSemantics: true,
+      child: InkWell(
+        onTap: open,
+        borderRadius: BorderRadius.circular(SolarisRadius.poster),
+        child: child,
       ),
     );
   }

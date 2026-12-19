@@ -294,7 +294,7 @@ const REV = [
 ];
 const WTW = [{k:'STREAM',p:['MUBI','Prime Video']},{k:'RENT',p:['Apple TV']},{k:'BUY',p:['Apple TV','Google Play']}];
 const filmPage = (id,title,dev,o={}) => { const d = dev==='d', t = dev==='t'; const guest = !!o.guest;
-  const acts = [{i:'add_circle',l:'Log',p:true},{i:'star',l:'Rate'},{i:'bookmark',l:'Watchlist'},{i:'playlist_add',l:'Add to list'}].map((a,i) => ({...a,bg:a.p?'#B3202B':'#1F1817',br:a.p?'none':'1px solid #3D302E',c:a.p?'#FFF4F0':'#F5EDE7',f:0,ring:o.actRing===i?RING:'none'}));
+  const acts = [...(o.banner?[]:[{i:'add_circle',l:'Log',p:true},{i:'star',l:'Rate'}]),{i:'bookmark',l:'Watchlist',p:!!o.banner},{i:'playlist_add',l:'Add to list'}].map((a,i) => ({...a,bg:a.p?'#B3202B':'#1F1817',br:a.p?'none':'1px solid #3D302E',c:a.p?'#FFF4F0':'#F5EDE7',f:0,ring:o.actRing===i?RING:'none'}));
   const loading = !!o.loading;
   return F(id,title,dev,'Film',{url:'solaris.app/film/past-lives-2023',nav:'Home',heroH:d?'380px':t?'300px':'200px',fPad:d?'40px':t?'32px':'16px',overlap:d?'-230px':t?'-150px':'-90px',headGap:d?'28px':'16px',posterW:d?'220px':t?'180px':'110px',titleSize:d?'72px':t?'56px':'34px',ft:'Past Lives',watched:!guest,
     gridCols:d?'minmax(0,1fr) 340px':'minmax(0,1fr)',areas:d?'"top side" "bot side"':'"top" "side" "bot"',actCols:d?'repeat(4,auto)':'1fr 1fr',acts,factCols:d?'repeat(4,auto)':'1fr 1fr',
@@ -373,7 +373,7 @@ class Component extends DCLogic {
         search('G3','W-SEARCH-02.error · Error','p',{people:false,grid:false,more:false,msg:{i:'cloud_off',t:"Couldn't load results",s:'Check your connection and try again.',b:[BTN('Try again',false)]}}),
         filmPage('G4','W-SEARCH-02.guest-tries-to-rate · Guest tries to rate','d',{guest:true,actRing:1,hasDlg:true,dlgTitle:'Log in to rate',notes:['Guests see Log, Rate, Watchlist and Add to list; any of them opens this prompt','The title changes with the action: "Log in to log", "…to save films", "…to rate"','Where to watch shows "Turkey · Log in to change"']}),
         filmPage('G5','W-SEARCH-02.guest-phone · Guest · phone','p',{guest:true,hasDlg:true,dlgTitle:'Log in to rate',getApp:true}),
-        filmPage('G6','W-SEARCH-02.from-coming-soon · From Coming soon','d',{h:'800px',banner:true,watched:false,hasLogs:false,wtw:false,notes:['Unreleased film: a "Releases in Turkey on…" banner above the title']}),
+        filmPage('G6','W-SEARCH-02.from-coming-soon · From Coming soon','d',{h:'800px',banner:true,watched:false,hasLogs:false,wtw:false,notes:['Unreleased film: a "Releases in Turkey on…" banner above the title','No Log or Rate before the release; Watchlist is the main action']}),
       ]},
     ];
     return {rows};
