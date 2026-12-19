@@ -380,6 +380,7 @@ async fn notice_subjects_adapter_reads_each_area(db: PgPool) {
     sqlx::query(
         "UPDATE screenings.movie_nights
             SET state = 'scheduled', winner_film_id = 965150,
+                winner_yes = 0, decision = 'pick',
                 ends_at = starts_at + interval '2 hours'
           WHERE id = $1",
     )

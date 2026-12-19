@@ -58,14 +58,17 @@ async fn readable(
 #[async_trait]
 impl ContentSource for MovieNightSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
-        let (room, created_by, title) = store::nights::snapshot(&self.db, id)
+        let (room, created_by, title, cancel_note) = store::nights::snapshot(&self.db, id)
             .await?
             .ok_or(AppError::NotFound)?;
         let author = readable(&self.rooms, viewer, room, created_by).await?;
-        Ok(ContentSnapshot {
-            author,
-            text: title.unwrap_or_default(),
-        })
+        // The creator's cancel note is the creator's text too (BG-SCR-06, SEC-SCR-10).
+        let text = [title, cancel_note]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join("\n");
+        Ok(ContentSnapshot { author, text })
     }
 
     /// Cancels the night (`moderation`) unless it is live or over, and hides it from everyone
@@ -83,17 +86,27 @@ impl ContentSource for MovieNightSource {
 #[async_trait]
 impl ContentSource for FilmEventSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
-        let (room, created_by, venue_name, venue_address, note, festival_url, ticket_url) =
-            store::events::snapshot(&self.db, id)
-                .await?
-                .ok_or(AppError::NotFound)?;
+        let (
+            room,
+            created_by,
+            venue_name,
+            venue_address,
+            note,
+            festival_url,
+            ticket_url,
+            cancel_note,
+        ) = store::events::snapshot(&self.db, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
         let author = readable(&self.rooms, viewer, room, created_by).await?;
+        // The creator's cancel note comes last (BG-SCR-06, SEC-SCR-10).
         let text = [
             Some(venue_name),
             Some(venue_address),
             note,
             festival_url,
             ticket_url,
+            cancel_note,
         ]
         .into_iter()
         .flatten()

@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{ScreeningsService, acts_as_creator, may_manage};
+use super::{CancelView, ScreeningsService, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
@@ -203,22 +203,34 @@ impl ScreeningsService {
         Ok(self.views(actor, vec![row]).await?.remove(0))
     }
 
-    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
-    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     /// One page of the Film Events `actor` is going to, across the rooms they can open now:
-    /// not cancelled or removed, starting later or at most 36 hours ago, soonest first
-    /// (BG-SCR-02).
+    /// not cancelled or removed, starting later or at most 36 hours ago (the ticket card
+    /// window), soonest first (BG-SCR-02). [`ROOM_LIST_PAGE`] a page; `Validation` for a page
+    /// outside 1 to 1000, before anything else. The rooms come from chat (A1).
     pub async fn my_events(&self, actor: &Actor, page: u32) -> Result<FilmEventPage, AppError> {
-        domain::page_offset(page)?;
-        // Contract placeholder (BG-SCR-02): the events come with the logic.
-        let _ = actor;
+        let offset = domain::page_offset(page)?;
+        let rooms = self.my_rooms(actor).await?;
+        let since = self.now() - domain::TICKET_CARD_AFTER_START;
+        let mut rows = store::events::mine(
+            &self.db,
+            actor.id.0,
+            &rooms,
+            since,
+            offset,
+            super::page_rows()?,
+        )
+        .await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
         Ok(FilmEventPage {
-            items: Vec::new(),
+            items: self.views(actor, rows).await?,
             page,
-            has_more: false,
+            has_more,
         })
     }
 
+    /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
+    /// page (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_events(
         &self,
         actor: &Actor,
@@ -275,21 +287,29 @@ impl ScreeningsService {
         note: Option<&str>,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
-        // Contract placeholder (BG-SCR-06): the note is checked and stored with the logic.
-        let _ = note;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
         }
-        let reason = if acts_as_creator(actor, row.created_by) {
+        let by_creator = acts_as_creator(actor, row.created_by);
+        let reason = if by_creator {
             EventCancelReason::Creator
         } else {
             EventCancelReason::RoomModerator
         };
+        let note = self
+            .cancel_note(actor, by_creator, ContentKind::FilmEvent, id.0, note)
+            .await?;
+        let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
-        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
+        let by = store::events::Canceller {
+            user: actor.id.0,
+            name: &name,
+            note: note.as_deref(),
+        };
+        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now(), Some(&by)).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
         self.notify_event(kind::EVENT_CANCELLED, RoomId(row.room_id), id, Some(actor))
@@ -441,12 +461,18 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
-        let cards =
-            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
+        let country = self.identity.me(actor).await?.country;
+        let cards = FilmCards::of(
+            &self.catalog,
+            rows.iter().map(|row| FilmId(row.film_id)),
+            &country,
+        )
+        .await?;
         let named: Vec<UserId> = going
             .values()
             .flatten()
             .map(|entry| UserId(entry.user_id))
+            .chain(rows.iter().filter_map(|row| row.cancelled_by.map(UserId)))
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
@@ -484,6 +510,14 @@ impl ScreeningsService {
                 .filter(|user| visible.contains(user))
                 .filter_map(|user| people.get(user))
                 .collect();
+            let cancel = CancelView::of(
+                row.cancel_reason.as_deref() == Some(EventCancelReason::Creator.as_str()),
+                row.cancelled_by,
+                row.cancelled_by_name.clone(),
+                row.cancel_note.clone(),
+                &visible,
+                &people,
+            );
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
@@ -497,11 +531,11 @@ impl ScreeningsService {
                 ticket_url: row.ticket_url,
                 note: row.note,
                 changed: row.changed_at.is_some(),
-                // Contract placeholders (BG-SCR-05, -06): filled with the logic.
-                previous_starts_at: None,
-                cancelled_by: None,
-                cancelled_by_name: None,
-                cancel_note: None,
+                // The start before the latest move (BG-SCR-05).
+                previous_starts_at: row.previous_starts_at,
+                cancelled_by: cancel.by,
+                cancelled_by_name: cancel.name,
+                cancel_note: cancel.note,
                 cancelled: row
                     .cancel_reason
                     .as_deref()

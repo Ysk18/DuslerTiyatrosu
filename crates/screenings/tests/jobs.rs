@@ -7,7 +7,9 @@ mod common;
 
 use common::*;
 use kernel::{Actor, FilmId, MovieNightId};
-use screenings::{DueReport, MovieNight, NewMovieNight, NightCancelReason, NightState};
+use screenings::{
+    DueReport, MovieNight, NewMovieNight, NightCancelReason, NightDecision, NightState,
+};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
@@ -266,4 +268,69 @@ async fn a_cancelled_night_is_left_alone(db: PgPool) {
 
     assert_eq!(night.run(DEADLINE).await, DueReport::default());
     assert_eq!(night.seen().await.state, NightState::Cancelled);
+}
+
+// BG-SCR-04: the winner's "yes" count and how it won (UI-145, UI-026; W-NIGHT-05, M-NIGHT-05)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_clear_winner_is_decided_by_votes_with_its_yes_count(db: PgPool) {
+    let night = Night::with_two_films(db).await;
+    night.vote(&night.bob, MATRIX).await;
+    night.vote(&night.cem, MATRIX).await;
+    night.vote(&night.cem, INCEPTION).await;
+
+    night.run(DEADLINE).await;
+
+    let seen = night.seen().await;
+    assert_eq!(winner(&seen), Some(MATRIX));
+    assert_eq!(
+        (seen.decision, seen.winner_yes),
+        (Some(NightDecision::Votes), Some(2))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_tie_is_decided_by_tie_break(db: PgPool) {
+    let night = Night::with_two_films(db).await;
+    night.vote(&night.bob, MATRIX).await;
+    night.vote(&night.cem, INCEPTION).await;
+
+    night.run(DEADLINE).await;
+
+    let seen = night.seen().await;
+    assert_eq!(winner(&seen), Some(MATRIX));
+    assert_eq!(
+        (seen.decision, seen.winner_yes),
+        (Some(NightDecision::TieBreak), Some(1))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_voter_does_not_change_the_stored_yes_count(db: PgPool) {
+    let night = Night::with_two_films(db).await;
+    night.vote(&night.bob, MATRIX).await;
+    night.vote(&night.cem, MATRIX).await;
+    night.run(DEADLINE).await;
+
+    // Cem's account goes, and with it Cem's votes (ADR 0020); the result stays.
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(night.cem.id.0)
+        .execute(&night.world.db)
+        .await
+        .unwrap();
+
+    let seen = night.seen().await;
+    assert_eq!(
+        (seen.decision, seen.winner_yes),
+        (Some(NightDecision::Votes), Some(2))
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_night_still_voting_has_no_decision(db: PgPool) {
+    let night = Night::with_two_films(db).await;
+    night.vote(&night.bob, MATRIX).await;
+
+    let seen = night.seen().await;
+    assert_eq!((seen.decision, seen.winner_yes), (None, None));
 }
