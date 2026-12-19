@@ -38,7 +38,7 @@ Only one person from each group should submit this report. Under each heading or
 | **Group name / number** | Düşler Tiyatrosu |
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
-| **Submission date** | [YYYY-MM-DD] |
+| **Submission date** | 2026-12-20 |
 | **Document version** | 1.0 |
 
 ---
@@ -49,7 +49,14 @@ Only one person from each group should submit this report. Under each heading or
 
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
-| [Version] | [YYYY-MM-DD] | [Name(s)] | [Section number and title] | [Added / Removed / Updated] | [What changed and why] |
+| 1.0 | 2026-12-14 | Yavuz Selim Kara | 1, 2, 3.1.4, 3.1.6, 3.1.11, 3.2.4, 3.2.10, 3.2.11 | Added | Introduction, architecture; verified accounts, matching, recommendations. |
+| 1.0 | 2026-12-14 | Taha Çali | 3.1.8, 3.1.12, 3.1.13, 3.2.12, 3.2.13 | Added | Realtime, notifications, chat. |
+| 1.0 | 2026-12-14 | Emre Yazıcı | 3.1.5, 3.2.2, 3.2.3, 3.2.5, 3.3 | Added | Identity, privacy, roles, account deletion; DFDs with the TA's fixes. |
+| 1.0 | 2026-12-14 | Ahmet Enes Çiğdem | 3.1.1, 3.1.9, 3.2.8, 3.2.9 | Added | Web client, profile, cinema profile, diary. |
+| 1.0 | 2026-12-15 | Ali Eren Çiftçi | 3.1.2, 3.1.10, 3.1.14, 3.2.14–3.2.16 | Added | Mobile client, moderation, screenings. |
+| 1.0 | 2026-12-17 | Yavuz Selim Kara | 3.2.2, 3.3.3 | Updated | Deletion sets some foreign keys to null. |
+| 1.0 | 2026-12-19 | Mehmet Akif Dündar | 3.1.3, 3.1.7, 3.2.6, 3.2.7 | Added | API host, catalog, film search, upcoming releases. |
+| 1.0 | 2026-12-19 | Emre Yazıcı | Cover Page, Change Log, 3.3 | Updated | Submission date, Change Log; DFD flows from the other areas. |
 
 ---
 
@@ -2821,7 +2828,7 @@ flowchart LR
     P2 -->|"film and person pages, Coming Soon"| U
     T -->|"films, people, credits, release dates, watch providers"| P2
     P2 -->|"film data requests"| T
-    P2 <-->|"films, details, people"| D2
+    P2 <-->|"films, details, people, upcoming list, sent reminders"| D2
 
     U -->|"ratings, diary entries, reviews, lists, photo"| P3
     P3 -->|"cinemas, diaries, statistics"| U
@@ -2843,7 +2850,7 @@ flowchart LR
     U -->|"reports"| P7
     M -->|"moderation decisions, word lists, blocked domains"| P7
     P7 -->|"queue items, decision history"| M
-    P7 <-->|"queue items, reports, flags"| D7
+    P7 <-->|"queue items, reports, flags, link hosts"| D7
 
     P8 -->|"notifications"| U
     P8 <-->|"notifications"| D8
@@ -2866,9 +2873,15 @@ flowchart LR
     P3 & P5 & P6 & P7 -->|"platform counts"| P1
     P1 -->|"application links"| P7
     P7 -->|"domain checks, moderator suspensions"| P1
-    P2 -->|"film summaries"| P3 & P4 & P6
+    P2 -->|"film summaries, release dates"| P3
+    P2 -->|"film summaries"| P4
+    P2 -->|"film summaries, Where to watch links"| P6
+    P2 -->|"film titles"| P8
+    P3 -->|"watchers of a released film"| P8
     P3 -->|"ratings"| P4
-    P4 -->|"group candidates"| P6
+    P4 -->|"group candidates, group scores"| P6
+    P4 -->|"matches"| P5
+    P6 -->|"cards, live updates"| P5
     P5 -->|"room membership"| P6
     P3 & P5 & P6 -->|"texts to check, content copies"| P7
     P7 -->|"removals"| P3 & P5 & P6
@@ -2880,13 +2893,13 @@ The first diagram shows the processes, stores and entities; the second the flows
 | Process ID | Name | Input flows | Output flows | Data stores | FR / UC IDs |
 |---|---|---|---|---|---|
 | 1.0 | Manage identity and access | credentials, settings, admin actions, Google claims, matches, counts, suspensions | tokens, admin views, e-mails, access answers, deletion | D1 | FR-01.1–FR-04.9 / UC-01.1–UC-04.4 |
-| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries | D2 | FR-05.1–FR-06.9 / UC-05.1, UC-06.1 |
-| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts | D3, D9 | FR-07.1–FR-08.9 / UC-07.1–UC-08.2 |
-| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates, matches | D4 | FR-09.1–FR-10.4 / UC-09.1–UC-10.2 |
-| 5.0 | Run chat rooms | messages, room actions | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18 / UC-11.1–UC-11.5 |
+| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries, film titles | D2 | FR-05.1–FR-06.9 / UC-05.1, UC-06.1 |
+| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts, watchers | D3, D9 | FR-07.1–FR-08.9 / UC-07.1–UC-08.2 |
+| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates and scores, matches | D4 | FR-09.1–FR-10.4 / UC-09.1–UC-10.2 |
+| 5.0 | Run chat rooms | messages, room actions, matches, cards | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18 / UC-11.1–UC-11.5 |
 | 6.0 | Plan nights and events | nights, events, votes, candidates, membership | cards, results, counts | D6 | FR-13.1–FR-14.10 / UC-13.1–UC-14.2 |
 | 7.0 | Moderate content | reports, decisions, texts | queue, removals, suspensions, counts | D7 | FR-15.1–FR-15.12 / UC-15.1–UC-15.3 |
-| 8.0 | Notify users | events | notifications | D8 | FR-12.1–FR-12.9 / UC-12.1, UC-12.2 |
+| 8.0 | Notify users | events, film titles, watchers | notifications | D8 | FR-12.1–FR-12.9 / UC-12.1, UC-12.2 |
 
 Each process is one area component owning one store (NFR-26). The external flows equal Level 0's, so the levels balance.
 
@@ -2994,5 +3007,12 @@ flowchart LR
 | Level 1: 1.0 ↔ 7.0; Level 2: 1.7 | Added "application links", "domain checks" | blocked domains (`LinkCheck`) | FR-03.1, CMP-06, CMP-10 |
 | Level 1: 1.0 → 8.0 | Added "answers to access questions" | notification checks blocks and suspensions | FR-12.5, CMP-12 |
 | Level 2: D1.1 → 1.7 | Added "accounts" | the admin user list | FR-04.2 |
+| Level 1: 4.0 → 5.0 | Added "matches" | private conversations need a match (`are_matched`) | FR-11.12, CMP-13 |
+| Level 1: 6.0 → 5.0 | Added "cards, live updates" | sent through chat (`post_card`, `broadcast`) | FR-11.15, CMP-14 |
+| Level 1: 2.0, 3.0 → 8.0 | Added "film titles", "watchers of a released film" | release reminders (`ReleaseWatchers`) | FR-06.7, CMP-12 |
+| Level 1: 2.0 → 3.0, 6.0 | Added release dates, "Where to watch" links | film page, night cards | FR-05.7, FR-06.6 |
+| Level 1: 2.0 ↔ D2 | Added upcoming list, sent reminders | one reminder per film | FR-06.8 |
+| Level 1: 4.0 → 6.0 | Added "group scores" | tied votes (`GroupFilms::scores`) | FR-13.7 |
+| Level 1: 7.0 ↔ D7 | Added "link hosts" | a later domain block finds old content | FR-15.4 |
 
-Level 0 and the flows among processes 2.0–8.0 are unchanged.
+Level 0 is unchanged.
