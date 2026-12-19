@@ -1,5 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { api } from '../../../api/client.ts';
+import { getSession, onSessionChange } from '../../../api/session.ts';
 import { paths } from '../../../app/paths.ts';
 
 /** What the results page shows, read from its address (`/search?q=…&genre=18,878&…`). */
@@ -165,6 +166,22 @@ export function forgetSearch(text: string): string[] {
   }
   return next;
 }
+
+// The searches belong to whoever made them, under one key on this device: leaving the account
+// (logout here or in another tab, suspension) forgets them, so the next user does not see them.
+// A refreshed session or a guest's page load keeps them.
+let signedIn = getSession().status === 'authenticated';
+onSessionChange(() => {
+  const now = getSession().status === 'authenticated';
+  if (signedIn && !now) {
+    try {
+      localStorage.removeItem(RECENT_KEY);
+    } catch {
+      // Storage blocked: there is nothing stored to forget.
+    }
+  }
+  signedIn = now;
+});
 
 /** `/search?q=…` for some words. */
 export const searchFor = (words: string) =>

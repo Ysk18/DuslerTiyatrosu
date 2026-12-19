@@ -115,6 +115,15 @@ function groups(platforms: Schemas['PlatformDto'][]) {
   })).filter((group) => group.platforms.length > 0);
 }
 
+/** The platform's address when it is `https`, as on mobile; anything else opens nothing. */
+function safeLink(url: string): string | undefined {
+  try {
+    return new URL(url).protocol === 'https:' ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** A platform's tile: TMDB's logo when known, else its monogram; opens its site. */
 function PlatformTile({
   platform,
@@ -126,7 +135,7 @@ function PlatformTile({
   const logo = tmdbImage(platform.logo_path, 'w92');
   return (
     <a
-      href={platform.search_url}
+      href={safeLink(platform.search_url)}
       target="_blank"
       rel="noopener noreferrer"
       aria-label={`${platform.name}, opens in a new tab`}
