@@ -6,6 +6,7 @@ use std::{
 
 use kernel::{AppError, DomainEvent, EventBus, FilmId, PersonId};
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 
 use crate::{
     TmdbClient,
@@ -28,6 +29,8 @@ pub struct CatalogService {
     on_demand: OnDemandFetch,
     /// The fetches started this minute, shared by every clone.
     fetches: Arc<Mutex<FetchWindow>>,
+    /// Places for the searches that run at once ([`Self::search`]), shared by every clone.
+    searches: Arc<Semaphore>,
     /// Where `ReleaseUpcoming` goes; `services/api` passes the shared bus ([`Self::with_events`]).
     events: EventBus,
     /// Checks the text of upcoming films ([`Self::with_text_screen`]).
@@ -41,6 +44,7 @@ impl CatalogService {
             tmdb: None,
             on_demand: OnDemandFetch::default(),
             fetches: Arc::new(Mutex::new(FetchWindow::new(Instant::now()))),
+            searches: Arc::new(Semaphore::new(domain::MAX_CONCURRENT_SEARCHES)),
             events: EventBus::default(),
             screen: Arc::new(AnyText),
         }
@@ -243,29 +247,33 @@ impl CatalogService {
     /// request's query pairs; see [`domain::film_search`].
     pub async fn search_films(&self, query: &[(String, String)]) -> Result<FilmCards, AppError> {
         let search = domain::film_search(query)?;
-        let pattern = search.text.as_deref().map(domain::contains_pattern);
-        let mut rows = store::search_films(
-            &self.db,
-            &store::FilmSearchRows {
-                text: search.text.as_deref(),
-                pattern: pattern.as_deref(),
-                genres: &search.genres,
-                year_from: search.year_from,
-                year_to: search.year_to,
-                director: search.director.map(|p| p.0),
-                actor: search.actor.map(|p| p.0),
-                // One more than a page tells whether another page follows.
-                limit: domain::FILMS_PER_PAGE + 1,
-                offset: search.offset(),
-            },
-        )
-        .await?;
-        let has_more =
-            rows.len() as i64 > domain::FILMS_PER_PAGE && search.page < domain::MAX_FILM_PAGE;
+        let patterns = search.text.as_deref().map(domain::search_patterns);
+        let (db, page, offset) = (self.db.clone(), search.page, search.offset());
+        let mut rows = self
+            .search(async move {
+                store::search_films(
+                    &db,
+                    &store::FilmSearchRows {
+                        text: search.text.as_deref(),
+                        patterns: patterns.as_ref(),
+                        genres: &search.genres,
+                        year_from: search.year_from,
+                        year_to: search.year_to,
+                        director: search.director.map(|p| p.0),
+                        actor: search.actor.map(|p| p.0),
+                        // One more than a page tells whether another page follows.
+                        limit: domain::FILMS_PER_PAGE + 1,
+                        offset,
+                    },
+                )
+                .await
+            })
+            .await?;
+        let has_more = rows.len() as i64 > domain::FILMS_PER_PAGE && page < domain::MAX_FILM_PAGE;
         rows.truncate(domain::FILMS_PER_PAGE as usize);
         Ok(FilmCards {
             films: rows.into_iter().map(card).collect(),
-            page: search.page,
+            page,
             has_more,
         })
     }
@@ -280,9 +288,13 @@ impl CatalogService {
     ) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
-        let pattern = domain::contains_pattern(&text);
-        let rows =
-            store::search_people(&self.db, &text, &pattern, domain::PEOPLE_RESULTS, role).await?;
+        let patterns = domain::search_patterns(&text);
+        let db = self.db.clone();
+        let rows = self
+            .search(async move {
+                store::search_people(&db, &text, &patterns, domain::PEOPLE_RESULTS, role).await
+            })
+            .await?;
         Ok(rows
             .into_iter()
             .map(
@@ -294,6 +306,31 @@ impl CatalogService {
                 },
             )
             .collect())
+    }
+
+    /// Runs a search query when one of the [`domain::MAX_CONCURRENT_SEARCHES`] places is free, or
+    /// refuses it after [`domain::SEARCH_WAIT`] (SR-26). The query runs in its own task, which
+    /// holds the place: when the caller goes away, PostgreSQL still finishes the query and the
+    /// connection stays busy, so the place must stay taken too.
+    async fn search<T: Send + 'static>(
+        &self,
+        query: impl Future<Output = sqlx::Result<T>> + Send + 'static,
+    ) -> Result<T, AppError> {
+        let place = Arc::clone(&self.searches).acquire_owned();
+        let Ok(Ok(place)) = tokio::time::timeout(domain::SEARCH_WAIT, place).await else {
+            tracing::warn!("search refused: every place is taken");
+            return Err(AppError::RateLimited {
+                retry_after_secs: domain::SEARCH_WAIT.as_secs(),
+            });
+        };
+        let task = tokio::spawn(async move {
+            let rows = query.await;
+            drop(place);
+            rows
+        });
+        Ok(task
+            .await
+            .map_err(|error| AppError::Internal(Box::new(error)))??)
     }
 
     /// Every genre, by name, for the filter menu (FR-05.6).

@@ -47,8 +47,11 @@ types and forward the call, with no rules of their own.
   `404 not_found` in the error contract. `limits::apply` wraps `/api` and `/ws` together, and the
   `TrustedProxies` extension is added outside it, so both key by the visitor behind Caddy (a
   layer on the `/api` router alone never reaches `/ws`). `MIGRATOR` embeds `db/migrations`.
+  `api_pool()` is the running API's pool: PostgreSQL ends a query after `REQUEST_TIMEOUT`;
+  `main.rs` runs the migrations on a connection without that limit.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), a
+  smaller one for `limits::SEARCH_ROUTES` (600 a minute),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
   `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;

@@ -55,6 +55,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
   buy groups (`domain::Platform`). The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
+- Searches (SR-26): one character matches a whole title or name, two the start of a word, more
+  anywhere (`domain::search_patterns`). Run a search query through `CatalogService::search`: at
+  most `MAX_CONCURRENT_SEARCHES` (3) at once, `429` after `SEARCH_WAIT` (2 s). The budget per
+  address is in `services/api/src/limits.rs` (`SEARCH_ROUTES`).
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary

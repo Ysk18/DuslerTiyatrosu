@@ -2,6 +2,8 @@
 //! the areas, which stay as they are:
 //!
 //! - a budget per client IP for all of `/api` and the `/ws` upgrade (`429` + `Retry-After`);
+//! - a smaller budget per client IP for film and people searches (`SEARCH_ROUTES`), which cost
+//!   the database more than other requests (`429` + `Retry-After`; SR-26);
 //! - a size limit for every body (`413 payload_too_large`), 64 KiB by default; a route that
 //!   sets its own `DefaultBodyLimit` (the profile photo: 5 MB) keeps it. JSON bodies are read
 //!   here, through the limit; other bodies are cut by their extractor, and its plain-text `413`
@@ -48,6 +50,8 @@ const _: () = assert!(UPLOAD_TIMEOUT.as_secs() >= REQUEST_TIMEOUT.as_secs());
 pub struct RequestLimitSettings {
     /// Requests per minute per client IP (an IPv6 client: per /64), `/api` and `/ws` together.
     pub per_ip_per_minute: u32,
+    /// Searches (`SEARCH_ROUTES`) per minute per client IP, counted in `per_ip_per_minute` too.
+    pub searches_per_ip_per_minute: u32,
     /// Largest request body in bytes, unless a route sets its own (`DefaultBodyLimit`).
     pub max_body_bytes: usize,
     /// Longest time a request may take, reading its body included.
@@ -59,10 +63,13 @@ pub struct RequestLimitSettings {
 impl Default for RequestLimitSettings {
     /// High enough for a classroom behind one address (a page load fires several calls at
     /// once, a page of reviews loads every author's photo); low enough that one script cannot
-    /// flood the server. Bodies: the longest text is a 5000-character JSON review.
+    /// flood the server. Searches: a typing pause sends two (films and people), so
+    /// 600 is 30 people behind one address pausing 10 times a minute each. Bodies: the longest
+    /// text is a 5000-character JSON review.
     fn default() -> Self {
         Self {
             per_ip_per_minute: 1200,
+            searches_per_ip_per_minute: 600,
             max_body_bytes: 64 * 1024,
             timeout: REQUEST_TIMEOUT,
             upload_timeout: UPLOAD_TIMEOUT,
@@ -81,11 +88,20 @@ fn is_upload(method: &Method, path: &str) -> bool {
         .any(|(upload_method, upload_path)| upload_method == method && *upload_path == path)
 }
 
+/// The routes with the search budget, all `GET`. Catalog cannot limit them by address itself:
+/// `ClientIp` and `KeyedLimit` are in identity, a crate of the same layer.
+pub const SEARCH_ROUTES: &[&str] = &["/api/films", "/api/people"];
+
+fn is_search(method: &Method, path: &str) -> bool {
+    method == Method::GET && SEARCH_ROUTES.contains(&path.trim_end_matches('/'))
+}
+
 /// The limits with their counters. Cheap to clone; every clone shares the counters.
 #[derive(Clone)]
 pub struct RequestLimits {
     settings: RequestLimitSettings,
     per_ip: KeyedLimit,
+    searches: KeyedLimit,
 }
 
 impl RequestLimits {
@@ -93,6 +109,10 @@ impl RequestLimits {
         Self {
             settings,
             per_ip: KeyedLimit::new("api_per_ip", Quota::per_minute(settings.per_ip_per_minute)),
+            searches: KeyedLimit::new(
+                "searches_per_ip",
+                Quota::per_minute(settings.searches_per_ip_per_minute),
+            ),
         }
     }
 
@@ -104,6 +124,7 @@ impl RequestLimits {
     /// came once do not pile up in memory.
     pub fn retain_recent(&self) {
         self.per_ip.retain_recent();
+        self.searches.retain_recent();
     }
 }
 
@@ -132,6 +153,11 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
     // A refusal is logged with the limit's name only, never the address.
     let key = budget_key(ip);
     if let Err(error) = limits.per_ip.check(&key) {
+        return error.into_response();
+    }
+    if is_search(&parts.method, parts.uri.path())
+        && let Err(error) = limits.searches.check(&key)
+    {
         return error.into_response();
     }
     // Catalog shares out its on-demand TMDB fetches by the same key (SEC-CAT-01); it cannot read
@@ -269,6 +295,14 @@ mod tests {
         assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
         assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
         assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+    }
+
+    #[test]
+    fn the_film_and_people_lists_are_searches_their_pages_are_not() {
+        assert!(is_search(&Method::GET, "/api/films"));
+        assert!(is_search(&Method::GET, "/api/people"));
+        assert!(!is_search(&Method::GET, "/api/films/27205"));
+        assert!(!is_search(&Method::GET, "/api/genres"));
     }
 
     #[test]

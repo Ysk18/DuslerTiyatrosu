@@ -176,6 +176,42 @@ async fn each_filter_and_a_combination_keep_only_matching_films(db: PgPool) {
     );
 }
 
+/// One or two letters are in nearly every title, so "anywhere in the text" would read the whole
+/// film list (SR-26): one character is a whole title, two start a word.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_very_short_search_matches_whole_titles_and_word_starts(db: PgPool) {
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title, popularity) VALUES
+             (1, 'M', 'M', 1), (2, 'Yukarı Bak', 'Up', 1), (3, 'Upgrade', 'Upgrade', 9),
+             (4, 'Giddy Up', 'Giddy Up', 5), (5, 'Süper Komşular', 'Supermarket', 99);
+         INSERT INTO catalog.people (id, name) VALUES
+             (1, 'Christopher Nolan'), (2, 'Noomi Rapace'), (3, 'Adriano Celentano');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+
+    assert_eq!(titles(&service, &[("q", "m")]).await, ["M"]);
+    assert_eq!(
+        titles(&service, &[("q", "up")]).await,
+        ["Up", "Giddy Up", "Upgrade"]
+    );
+    // Three characters are found anywhere again.
+    assert_eq!(titles(&service, &[("q", "per")]).await, ["Supermarket"]);
+
+    let mut people: Vec<String> = service
+        .search_people("no", None)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|person| person.name)
+        .collect();
+    people.sort();
+    assert_eq!(people, ["Christopher Nolan", "Noomi Rapace"]);
+    assert!(service.search_people("o", None).await.unwrap().is_empty());
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn results_come_in_pages_of_twenty(db: PgPool) {
     sqlx::query(

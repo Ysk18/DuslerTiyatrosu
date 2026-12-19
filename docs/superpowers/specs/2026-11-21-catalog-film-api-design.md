@@ -29,13 +29,13 @@ An unknown film or person id answers `404 not_found` (UC-05.1 E2). Invalid param
 
 ### 2.1 `GET /api/films`
 
-| Parameter              | Meaning                                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively.               |
-| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117). |
-| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                            |
-| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).    |
-| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                    |
+| Parameter              | Meaning                                                                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively. One character matches a whole title, two the start of a word. |
+| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117).                                                 |
+| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                                                                            |
+| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).                                                    |
+| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                                                                    |
 
 Order: with `q`, the best match first (similarity, then popularity); without `q`, the most
 popular first. The answer is `{ films: [FilmCard], page, has_more }`.
@@ -43,9 +43,15 @@ popular first. The answer is `{ films: [FilmCard], page, has_more }`.
 `FilmCard`: `id`, `title`, `original_title`, `release_year`, `poster_path`, `genres` (names).
 It reads only `catalog.films`, so it works for every film in the catalogue (FR-05.13).
 
+**Load (amended 2026-12-15, SR-26, #279).** One or two characters are in nearly every title and the
+trigram indexes do not help there, hence the rule above (on 100,000 films `q=a` took about 250 ms,
+a normal word 9 ms). At most 3 searches (films and people together) run at once, so they never
+take all 10 connections of the API; one that gets no place within 2 seconds answers
+`429 rate_limited`. One address may search 600 times a minute (`services/api/src/limits.rs`).
+
 ### 2.2 `GET /api/people`
 
-`q` is required (trimmed, 1 to 100 characters). At most 20 people, the best match first, then
+`q` is required (trimmed, 1 to 100 characters) and matches names like `q` in §2.1. At most 20 people, the best match first, then
 the most popular. `PersonCard`: `id`, `name`, `profile_path`, `known_for_department`.
 
 ### 2.3 `GET /api/films/{id}?country=TR`

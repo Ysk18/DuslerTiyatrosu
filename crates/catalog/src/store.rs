@@ -902,10 +902,10 @@ pub type ActedRow = (
     Option<String>,
 );
 
-/// Bound filters of a film search; `pattern` is `domain::contains_pattern(text)`.
+/// Bound filters of a film search; `patterns` is `domain::search_patterns(text)`.
 pub struct FilmSearchRows<'a> {
     pub text: Option<&'a str>,
-    pub pattern: Option<&'a str>,
+    pub patterns: Option<&'a [String; 2]>,
     pub genres: &'a [i32],
     pub year_from: Option<i32>,
     pub year_to: Option<i32>,
@@ -924,6 +924,7 @@ pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Res
          FROM catalog.films f
          WHERE ($1::text IS NULL
                 OR f.title ILIKE $2 OR f.original_title ILIKE $2
+                OR f.title ILIKE $10 OR f.original_title ILIKE $10
                 OR f.title % $1 OR f.original_title % $1)
            AND (cardinality($3::integer[]) = 0 OR f.genre_ids && $3)
            AND ($4::integer IS NULL OR f.release_date >= make_date($4, 1, 1))
@@ -937,14 +938,15 @@ pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Res
                 WHERE c.film_id = f.id AND c.person_id = $7 AND c.kind = 'cast'))
          ORDER BY
            CASE WHEN $1::text IS NULL THEN 0
-                ELSE (f.title ILIKE $2 OR f.original_title ILIKE $2)::integer END DESC,
+                ELSE (f.title ILIKE $2 OR f.original_title ILIKE $2
+                      OR f.title ILIKE $10 OR f.original_title ILIKE $10)::integer END DESC,
            CASE WHEN $1::text IS NULL THEN 0
                 ELSE greatest(similarity(f.title, $1), similarity(f.original_title, $1)) END DESC,
            f.popularity DESC, f.id
          LIMIT $8 OFFSET $9"
     )))
     .bind(search.text)
-    .bind(search.pattern)
+    .bind(search.patterns.map(|[first, _]| first))
     .bind(search.genres)
     .bind(search.year_from)
     .bind(search.year_to)
@@ -952,6 +954,7 @@ pub async fn search_films(db: &PgPool, search: &FilmSearchRows<'_>) -> sqlx::Res
     .bind(search.actor)
     .bind(search.limit)
     .bind(search.offset)
+    .bind(search.patterns.map(|[_, second]| second))
     .fetch_all(db)
     .await
 }
@@ -963,24 +966,25 @@ pub type PersonCardRow = (i64, String, Option<String>, Option<String>);
 pub async fn search_people(
     db: &PgPool,
     text: &str,
-    pattern: &str,
+    patterns: &[String; 2],
     limit: i64,
     role: Option<CreditRole>,
 ) -> sqlx::Result<Vec<PersonCardRow>> {
     sqlx::query_as(
         "SELECT p.id, p.name, p.profile_path, p.known_for_department
          FROM catalog.people p
-         WHERE (p.name ILIKE $2 OR p.name % $1)
-           AND ($4::text IS NULL OR EXISTS (
+         WHERE (p.name ILIKE $2 OR p.name ILIKE $3 OR p.name % $1)
+           AND ($5::text IS NULL OR EXISTS (
                 SELECT 1 FROM catalog.credits c
                 WHERE c.person_id = p.id
-                  AND c.kind = $4
+                  AND c.kind = $5
                   AND (c.kind = 'cast' OR c.job = 'Director')))
-         ORDER BY (p.name ILIKE $2) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
-         LIMIT $3",
+         ORDER BY (p.name ILIKE $2 OR p.name ILIKE $3) DESC, similarity(p.name, $1) DESC, p.popularity DESC, p.id
+         LIMIT $4",
     )
     .bind(text)
-    .bind(pattern)
+    .bind(&patterns[0])
+    .bind(&patterns[1])
     .bind(limit)
     .bind(role.map(|role| match role {
         CreditRole::Director => "crew",
