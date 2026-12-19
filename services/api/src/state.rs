@@ -65,11 +65,14 @@ impl AppState {
         photo_store: Option<S3Settings>,
     ) -> Self {
         let events = EventBus::default();
-        let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
         let moderation =
             ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
+        let screen = Arc::new(ModerationTextScreen::new(moderation.clone()));
+        let catalog = CatalogService::new(db.clone())
+            .with_events(events.clone())
+            .with_text_screen(screen.clone());
         // Application links also meet moderation's blocked domains (SEC-VER-02); decisions are
         // published on the shared bus after their commit.
         let verification = VerificationService::new(db.clone())
@@ -83,7 +86,7 @@ impl AppState {
             identity.clone(),
             verification.clone(),
             catalog.clone(),
-            Arc::new(ModerationTextScreen::new(moderation.clone())),
+            screen,
         );
         // The photo bucket goes in before anything holds a clone of profile (recommender's
         // ratings source, the moderation sources): `about_source` copies the store, and a
