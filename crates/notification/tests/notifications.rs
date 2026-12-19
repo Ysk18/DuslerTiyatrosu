@@ -5,8 +5,11 @@
 mod common;
 
 use common::*;
-use kernel::{AppError, DomainEvent, VerificationDecision};
-use notification::NotificationKind;
+use identity::AccountType;
+use kernel::{
+    Actor, AppError, DomainEvent, FilmEventId, MessageId, MovieNightId, VerificationDecision,
+};
+use notification::{NotificationKind, Subject, SubjectOf};
 use serde_json::json;
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
@@ -46,6 +49,41 @@ async fn a_match_request_notifies_only_its_target(db: PgPool) {
     assert!(!item.read);
     assert!(h.list(&ada).await.is_empty());
     assert!(h.list(&cem).await.is_empty());
+}
+
+/// BG-SOC-09: the actor's blue tick names its account type; an actor without the tick has none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_verified_actor_carries_the_account_type(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    h.verify(&ada, AccountType::Critic).await;
+
+    for requester in [&ada, &bob] {
+        h.handle(DomainEvent::MatchRequested {
+            requester: requester.id,
+            target: cem.id,
+        })
+        .await;
+    }
+
+    let actors: Vec<_> = h
+        .list(&cem)
+        .await
+        .into_iter()
+        .map(|item| item.actor.unwrap())
+        .map(|actor| (actor.username, actor.verified, actor.account_type))
+        .collect();
+    assert_eq!(
+        actors,
+        vec![
+            ("bob".to_owned(), false, None),
+            ("ada".to_owned(), true, Some(AccountType::Critic)),
+        ]
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -109,12 +147,38 @@ async fn room_moderator_and_removal_notices_link_to_the_room(db: PgPool) {
         ]
     );
     assert_eq!(items[0].text, "You were removed from a room");
-    assert_eq!(items[1].text, "You are now a moderator of a room");
+    assert_eq!(items[1].text, "You're now a room moderator in a room");
     assert_eq!(
         (items[1].target_kind.as_str(), items[1].target_id),
         ("room", club.0)
     );
     assert!(items.iter().all(|item| item.actor.is_none()));
+}
+
+/// BG-CHAT-13: the owner left, so the room has a new one; only they hear of it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_new_owner_hears_that_they_own_the_room(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let club = room();
+    let event = DomainEvent::RoomOwnerChanged {
+        room: club,
+        owner: ada.id,
+    };
+
+    h.handle(event.clone()).await;
+    h.handle(event).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(kinds(&items), vec![NotificationKind::RoomOwner]);
+    assert_eq!(items[0].text, "You're now the owner of a room");
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("room", club.0)
+    );
+    assert_eq!(items[0].room, Some(club.0));
+    assert_eq!(items[0].actor, None);
+    assert!(h.list(&bob).await.is_empty());
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -164,10 +228,7 @@ async fn a_screening_notice_reaches_each_recipient_once(db: PgPool) {
             NotificationKind::VoteReminder
         ]
     );
-    assert_eq!(
-        ada_items[1].text,
-        "Voting for the Movie Night closes in an hour"
-    );
+    assert_eq!(ada_items[1].text, "Voting closes in 1 hour");
     assert_eq!(
         (ada_items[1].target_kind.as_str(), ada_items[1].target_id),
         ("movie_night", night)
@@ -895,6 +956,141 @@ async fn removed_content_takes_its_notifications_off_the_open_lists(db: PgPool) 
     assert_eq!(received[0].data, json!({ "ids": [gone], "unread": 1 }));
 }
 
+// Answered match requests (BG-SOC-05): the target's "Match request" notice is read with the answer
+
+/// `requester` asks, then `answer` arrives: `target`'s notice is read on all their devices.
+async fn answered(h: &Harness, requester: &Actor, target: &Actor, answer: DomainEvent) {
+    h.handle(DomainEvent::MatchRequested {
+        requester: requester.id,
+        target: target.id,
+    })
+    .await;
+    let notice = h.list(target).await[0].id;
+    assert_eq!(h.unread(target).await, 1);
+    let mut phone = h.connect(target);
+
+    h.handle(answer).await;
+
+    let items = h.list(target).await;
+    assert_eq!(
+        kinds(&items),
+        vec![NotificationKind::MatchRequested],
+        "it stays in the history"
+    );
+    assert!(items[0].read);
+    assert_eq!(h.unread(target).await, 0);
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.read");
+    assert_eq!(received[0].data, json!({ "id": notice, "unread": 0 }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn approving_marks_the_request_notice_read(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+
+    answered(
+        &h,
+        &ada,
+        &bob,
+        DomainEvent::MatchApproved {
+            a: ada.id,
+            b: bob.id,
+        },
+    )
+    .await;
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::MatchApproved],
+        "the one who asked still hears of the match"
+    );
+
+    // Another pending request keeps its place in the counter.
+    h.handle(DomainEvent::MatchRequested {
+        requester: cem.id,
+        target: bob.id,
+    })
+    .await;
+    h.handle(DomainEvent::MatchApproved {
+        a: ada.id,
+        b: bob.id,
+    })
+    .await;
+    assert_eq!(h.unread(&bob).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn declining_marks_the_request_notice_read(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+
+    answered(
+        &h,
+        &ada,
+        &bob,
+        DomainEvent::MatchRequestDeclined {
+            requester: ada.id,
+            target: bob.id,
+        },
+    )
+    .await;
+}
+
+/// SEC-REC-03: a decline stays hidden from the one who asked.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_requester_gets_nothing_on_a_decline(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    // bob's own request to ada: her notice of it is not touched by his decline.
+    h.handle(DomainEvent::MatchRequested {
+        requester: bob.id,
+        target: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+    let mut phone = h.connect(&ada);
+
+    h.handle(DomainEvent::MatchRequestDeclined {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    assert_eq!(h.unread(&bob).await, 0);
+    assert!(frames(&mut phone).is_empty());
+    assert_eq!(
+        kinds(&h.list(&ada).await),
+        vec![NotificationKind::MatchRequested]
+    );
+    assert_eq!(h.unread(&ada).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn handling_the_decline_twice_is_harmless(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let decline = DomainEvent::MatchRequestDeclined {
+        requester: ada.id,
+        target: bob.id,
+    };
+    answered(&h, &ada, &bob, decline.clone()).await;
+    let mut phone = h.connect(&bob);
+
+    h.handle(decline).await;
+
+    assert!(frames(&mut phone).is_empty());
+    assert_eq!(h.list(&bob).await.len(), 1);
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_withdrawn_match_request_leaves_the_targets_open_lists(db: PgPool) {
     let h = harness(&db);
@@ -1277,4 +1473,273 @@ async fn notifications_older_than_90_days_are_deleted(db: PgPool) {
         .await
         .unwrap();
     assert_eq!((deleted, h.list(&ada).await.len()), (1, 0));
+}
+
+// The names of rooms, nights, events, reviews and lists (BG-SOC-07)
+
+fn in_room(name: &str) -> Subject {
+    Subject {
+        room: Some(name.into()),
+        ..Subject::default()
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_notices_name_the_room(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    let club = room();
+    let subjects = h.name_subjects(Some(in_room("Moda Night Owls")));
+
+    h.handle(DomainEvent::RoomModeratorAppointed {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::RoomOwnerChanged {
+        room: club,
+        owner: ada.id,
+    })
+    .await;
+    h.handle(DomainEvent::SpoilerMarked {
+        room: club,
+        message: MessageId(Uuid::now_v7()),
+        author: ada.id,
+    })
+    .await;
+    h.notice("night_created", club, Uuid::now_v7(), &[&ada])
+        .await;
+
+    let items = h.list(&ada).await;
+    let texts: Vec<&str> = items.iter().map(|item| item.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        [
+            "New Movie Night in Moda Night Owls",
+            "A room moderator marked your message as a spoiler in Moda Night Owls",
+            "You're now the owner of Moda Night Owls",
+            "You're now a room moderator in Moda Night Owls",
+        ]
+    );
+    assert_eq!(subjects.asked()[0], SubjectOf::Room(club));
+    let key: Vec<&str> = items[3]
+        .parts
+        .iter()
+        .filter(|part| part.strong)
+        .map(|part| part.text.as_str())
+        .collect();
+    assert_eq!(key, ["You're now a room moderator"]);
+
+    // Removal takes the room's notices along; its own notice still names the room.
+    h.handle(DomainEvent::RoomMemberRemoved {
+        room: club,
+        user: ada.id,
+    })
+    .await;
+    let items = h.list(&ada).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text, "You were removed from Moda Night Owls");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn night_decided_names_the_winner(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 986_056, "Fallen Leaves").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(986_056, "Fallen Leaves")),
+        ..in_room("Moda Night Owls")
+    }));
+    let night = Uuid::now_v7();
+
+    h.notice("night_decided", room(), night, &[&ada]).await;
+    h.notice("vote_reminder", room(), night, &[&ada]).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[1].text, "Fallen Leaves won the vote");
+    // A night without its own title is called by its room.
+    assert_eq!(
+        items[0].text,
+        "Voting closes in 1 hour: Movie Night in Moda Night Owls"
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::MovieNight(MovieNightId(night)); 2]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn event_reminder_names_film_and_venue(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 965_150, "Aftersun").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(965_150, "Aftersun")),
+        venue: Some("Kadıköy Sineması".into()),
+        ..in_room("Moda Night Owls")
+    }));
+    let event = Uuid::now_v7();
+
+    h.notice("event_reminder", room(), event, &[&ada]).await;
+
+    assert_eq!(
+        h.list(&ada).await[0].text,
+        "Tomorrow: Aftersun at Kadıköy Sineması"
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::FilmEvent(FilmEventId(event))]
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn review_removal_names_the_film(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 965_150, "Aftersun").await;
+    let subjects = h.name_subjects(Some(Subject {
+        film: Some(subject_film(965_150, "Aftersun")),
+        ..Subject::default()
+    }));
+    let (review, message) = (Uuid::now_v7(), Uuid::now_v7());
+
+    for (kind, id) in [("review", review), ("message", message)] {
+        h.handle(DomainEvent::ContentRemoved {
+            author: ada.id,
+            kind,
+            id,
+            reason: "Spam.".into(),
+        })
+        .await;
+    }
+
+    let items = h.list(&ada).await;
+    assert_eq!(
+        items[1].text,
+        "Your review of Aftersun was removed because it broke the community rules. Spam."
+    );
+    assert_eq!(
+        items[0].text,
+        "Your message was removed because it broke the community rules. Spam."
+    );
+    assert_eq!(
+        subjects.asked(),
+        vec![SubjectOf::Review(review)],
+        "a message has no name to ask for"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_subject_is_read_once_per_event(db: PgPool) {
+    let mut h = harness(&db);
+    let (ada, bob, cem) = (
+        h.account("ada").await,
+        h.account("bob").await,
+        h.account("cem").await,
+    );
+    let subjects = h.name_subjects(Some(in_room("Moda Night Owls")));
+
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada, &bob, &cem])
+        .await;
+
+    assert_eq!(subjects.asked().len(), 1);
+    for reader in [&ada, &bob, &cem] {
+        h.list(reader).await;
+        assert_eq!(
+            h.list(reader).await[0].text,
+            "New Movie Night in Moda Night Owls"
+        );
+    }
+    assert_eq!(subjects.asked().len(), 1, "reading asks nobody");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_lookup_still_notifies(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    let subjects = h.name_subjects(None);
+
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+
+    assert_eq!(subjects.asked().len(), 1);
+    assert_eq!(h.list(&ada).await[0].text, "New Movie Night in your room");
+}
+
+// Posters (BG-SOC-08)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn night_live_carries_the_winners_poster(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    film(&db, 986_056, "Fallen Leaves").await;
+    h.name_subjects(Some(in_room("Moda Night Owls")));
+    h.notice("night_created", room(), Uuid::now_v7(), &[&ada])
+        .await;
+    h.name_subjects(Some(Subject {
+        film: Some(subject_film(986_056, "Fallen Leaves")),
+        ..in_room("Moda Night Owls")
+    }));
+    let night = Uuid::now_v7();
+
+    h.notice("night_live", room(), night, &[&ada]).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[0].text, "Starting now: Fallen Leaves");
+    assert_eq!(items[0].film, Some(986_056));
+    assert_eq!(items[0].poster_path.as_deref(), Some("/986056.jpg"));
+    // The film is for the poster; the notice still opens the night.
+    assert_eq!(
+        (items[0].target_kind.as_str(), items[0].target_id),
+        ("movie_night", night)
+    );
+    // No winner yet, no film.
+    assert_eq!((items[1].film, &items[1].poster_path), (None, &None));
+}
+
+/// Reminders from before the `film_id` column keep their film in the target only.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_old_release_reminder_still_names_its_film(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    sqlx::query(
+        "INSERT INTO notification.notifications
+                (id, recipient_id, kind, target_kind, target_id, detail, event_key, source)
+         VALUES ($1, $2, 'release_reminder', 'film', $3, 'Inception', 'release:27205', 'r')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(ada.id.0)
+    .bind(Uuid::from_u64_pair(0, 27205))
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let items = h.list(&ada).await;
+    assert_eq!(items[0].text, "Today in cinemas: Inception");
+    assert_eq!((items[0].film, &items[0].poster_path), (Some(27205), &None));
+}
+
+/// A missing user means the account is gone, which is fine; a missing film is a defect and must
+/// not drop the notice without a trace.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_missing_from_the_catalogue_is_an_error(db: PgPool) {
+    let mut h = harness(&db);
+    let ada = h.account("ada").await;
+    h.name_subjects(Some(Subject {
+        film: Some(subject_film(1, "Not stored")),
+        ..Subject::default()
+    }));
+
+    let result = h
+        .notifications
+        .handle_event(&DomainEvent::ScreeningNotice {
+            kind: "night_live",
+            room: room(),
+            target: Uuid::now_v7(),
+            recipients: vec![ada.id],
+        })
+        .await;
+
+    assert!(matches!(result, Err(AppError::Internal(_))), "{result:?}");
+    assert!(h.list(&ada).await.is_empty());
 }

@@ -94,6 +94,11 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `sweep_ws_tickets()` is called by the hourly job.
 - `IdentityService::usernames(&[UserId]) -> HashMap<UserId, String>`: current names for the
   `*_name` snapshots of ADR 0020 and for showing names; ids without an account are missing.
+- `IdentityService::staff_user_cards(&Actor, &[UserId]) -> HashMap<UserId, StaffUserCard>`
+  (BG-STAFF-04, for moderation's author card and history header): username, role, join date,
+  every suspension ever given and whether one is active now, for verified accounts only. Moderator
+  or Admin (`Forbidden` below); repeated ids count once, more than 100 distinct ids is `Internal`
+  (a caller bug). No e-mail and no suspension reasons (SEC-MOD-09).
 - `IdentityService::user_id_by_username(&str) -> UserId`: the reverse, for links that carry a
   username (a visited cinema, FR-07.8); verified accounts only, any case, `NotFound` otherwise.
   Check what the viewer may see with `AccessPolicy` afterwards.
