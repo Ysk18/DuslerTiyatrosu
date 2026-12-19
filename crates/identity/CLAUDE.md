@@ -77,6 +77,11 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   route. One deliberate exception: moderation's sources take their snapshot when a report is
   filed, so staff may report content hidden from them while browsing (decision 6 counts these
   snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+- Privacy preview (BG-ID-06, W-PRIVACY-01): `GET /api/users/me/privacy/preview?viewer=visitor|logged_in|match`
+  (`privacy_preview`) answers which parts of the caller's own cinema that kind of viewer would see,
+  from `domain::preview`, which applies `domain::access` (no block, owner not suspended). It reads
+  only the caller's settings; `tests/privacy.rs::preview_agrees_with_access_policy` keeps it equal
+  to `AccessPolicy`. No limit (reads only the caller's own row).
 - Blocks and privacy (authz-policy): `block(actor, user)`, `unblock`,
   `blocked_users(actor, page)`; `privacy(actor)`, `change_privacy(actor, PrivacyChange)`.
   Routes `GET /api/users/me/blocks`, `PUT`/`DELETE /api/users/me/blocks/{user_id}`,
@@ -122,6 +127,31 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   (pool only, no cycle) is bound in `services/api/src/state.rs` with
   `IdentityService::bind_relationships` (once; every clone sees it). Unbound, `matches_only`
   behaves like `private` (fails closed).
+- Anonymous form checks (`service/checks.rs`; they tell nothing the form's own submit would
+  not): `GET /api/users/username-available?username=` (`username_available`, BG-ID-01;
+  `Rule::UsernameCheckPerIp`, 60 a minute; `available` + `reason` `invalid_format` / `reserved` /
+  `taken`; a caller's own current name is available; an unverified account's name is taken;
+  format problems answer without a query; a missing parameter is `422`) and
+  `POST /api/auth/password-strength` (`password_strength`, BG-ID-02; `Rule::PasswordStrengthPerIp`,
+  60 a minute; `domain::password_strength` is the one judgement, `check_password` wraps it, so the
+  preview and register/reset/change never disagree; the e-mail and username are hints only, capped
+  at 254 and 30 characters; nothing stored) and `POST /api/auth/password/reset/check`
+  (`check_reset_link`, BG-ID-03; the token in the body, never the URL; `204` or reset's `422`; it
+  never uses up or extends the link and shares `Rule::ResetPerIp`, 30 a minute).
+- Suspension notice (BG-ID-04, W-AUTH-09, M-AUTH-08): `POST /api/auth/suspension`
+  (`suspension_notice`, `service/notice.rs`) gives a suspended user the reason, start and end after
+  any `account_suspended`. The proof is the web's refresh cookie (with the site's `Origin`) or
+  exactly one of the app's refresh token, the e-mail and password, or a Google ID token
+  (`SuspensionProof`). It never issues tokens or starts, rotates or revokes a session (an old
+  refresh token is `401` without reuse revocation); it shares `RefreshPerIp`, `LoginPerIp` +
+  `LoginFailuresPerEmail` (with login's dummy hash and answers) and `GooglePerIp`. `404` when the
+  account is not suspended now or not verified. Who suspended it and from where stay staff-only.
+- `Me.password_changed_at` (BG-ID-05, W-ACCOUNT-01): when the password was last set, the
+  `identity.users.password_changed_at` column. Written in the same statement as the hash by
+  `users::insert` (register), `set_password_hash` (change and reset) and `set_demo_password_hash`
+  (staging demo); never by `replace_password_hash` (the login rehash: the password did not change).
+  `null` for an account without a password and for passwords set before 2026-12 (no backfill: no
+  record tells when they were set).
 - `Me.country` (FR-05.10, #75): ISO 3166-1 alpha-2, `TR` for every new account, also in
   `TokenResponse.user`. Changed only with `PATCH /api/users/me/country` (`{ "country": "DE" }`
   → `200 Me`; `422` for anything but `SUPPORTED_COUNTRIES` in `domain.rs`: DE, ES, FR, GB, IT, NL, TR, US; no rate limit). Register and Google
@@ -230,7 +260,9 @@ input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
   per e-mail and 10/hour per IP (silent `202`), reset 30/minute per IP (spec §12, §22).
 - Rate-limit every auth route through `RateLimiter` (limits in the spec, section 12); the client
   IP comes only from `ClientIp` (never read `X-Forwarded-For`).
-- Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies.
+- Never log passwords, tokens, refresh cookies, reset/verification links or auth request bodies,
+  including the password-strength preview's and the suspension notice's bodies (BG-ID-02,
+  BG-ID-04).
 - Google (auth-google, spec §8.3 and §27): ID tokens are checked by `GoogleVerifier`
   (`src/google.rs`) against Google's JWKS behind the `GoogleKeys` trait (`HttpGoogleKeys` in
   production; tests sign their own tokens with `testing::GoogleTestKeys` and build the service

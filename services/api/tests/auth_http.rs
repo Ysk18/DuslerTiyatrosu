@@ -663,3 +663,103 @@ async fn a_refresh_cookie_alone_does_not_reach_a_staff_route(db: PgPool) {
     let (status, _, body) = app.send(queue(Some(("authorization", bearer)))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 }
+
+// --- password strength (BG-ID-02, W-AUTH-03, SEC-ID-27) ------------------------------------
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn password_strength_is_anonymous_and_json(db: PgPool) {
+    let app = TestApp::new(db);
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password-strength",
+            &[],
+            Some(json!({"password": PASSWORD, "email": "ada@solaris.test", "username": "ada"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], true);
+    assert!(body["score"].as_u64().unwrap() >= 3);
+    assert_eq!(body["reason"], Value::Null);
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password-strength",
+            &[],
+            Some(json!({"password": "short"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["ok"], false);
+    assert_eq!(body["reason"], "use at least 10 characters");
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password-strength",
+            &[],
+            Some(json!({"password": PASSWORD, "username": "a".repeat(31)})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+#[tracing_test::traced_test]
+async fn password_strength_body_is_not_logged(db: PgPool) {
+    let app = TestApp::new(db);
+    let secret = "a quiet unlogged passphrase 41";
+    let (status, _, _) = app
+        .post(
+            "/api/auth/password-strength",
+            &[],
+            Some(json!({"password": secret, "email": "hint@solaris.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // The request itself is logged (method and path), so the capture works.
+    assert!(logs_contain("/api/auth/password-strength"));
+    assert!(!logs_contain(secret));
+    assert!(!logs_contain("hint@solaris.test"));
+}
+
+// --- reset link check (BG-ID-03, W-AUTH-08, UI-060, SEC-ID-28) -----------------------------
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn reset_check_204_and_422_json(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    app.state
+        .identity
+        .forgot_password("ada@solaris.test", "198.51.100.1".parse().unwrap())
+        .await
+        .unwrap();
+    let mail = app
+        .mailer
+        .sent()
+        .into_iter()
+        .rfind(|mail| mail.template == "reset")
+        .expect("a reset mail");
+    let token = testing::link_token(&mail);
+
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/password/reset/check",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(headers.get(header::SET_COOKIE).is_none());
+
+    let (status, _, body) = app
+        .post(
+            "/api/auth/password/reset/check",
+            &[],
+            Some(json!({"token": "nope"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"]["code"], "validation");
+    assert_eq!(body["error"]["message"], "invalid or expired link");
+}
