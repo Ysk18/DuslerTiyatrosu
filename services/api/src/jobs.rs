@@ -15,6 +15,7 @@ pub fn spawn(state: &AppState) {
     recompute_twins(state);
     screenings_steps(state);
     sync_upcoming(state);
+    evict_film_details(state);
     scan_linked_content(state);
 }
 
@@ -53,6 +54,22 @@ fn sync_upcoming(state: &AppState) {
                 Err(error) => {
                     tracing::error!(%error, "release reminders failed; retrying within the hour")
                 }
+            }
+        }
+    });
+}
+
+/// Film details nobody opened for 30 days or over the cap (SR-11), every hour from startup:
+/// catalog trims them to the runtime and the directors, so details fetched on demand cannot fill the database.
+fn evict_film_details(state: &AppState) {
+    let catalog = state.catalog.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(std::time::Duration::from_secs(60 * 60));
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            if let Err(error) = catalog.evict_unviewed_details().await {
+                tracing::error!(%error, "film details clean-up failed; retrying within the hour");
             }
         }
     });

@@ -82,11 +82,21 @@ instead of an error when:
 - TMDB does not answer within **5 seconds** (the import client's retries would wait up to a
   minute; the request does not);
 - TMDB fails or does not know the film;
-- more than **30 films per minute** were already fetched this way (all users together, kept in
-  memory). This stops anyone from making us download the whole catalogue (security pass: abuse
-  limit), keeps us inside TMDB's rate limit and bounds the database growth. Provisional number.
+- **30 fetches** were already started this minute by all users together, or **10** by this client
+  (an IPv4 address or an IPv6 /64; kept in memory). This keeps us inside TMDB's rate limit, and
+  one client cannot use up the fetches of everyone. Provisional numbers;
+- the last fetch of this film failed less than **10 minutes** ago, or TMDB answered less than
+  **a day** ago that it does not know the film (`catalog.films.details_retry_at`).
 
 A later opening tries again. Opening a film with stored details never calls TMDB.
+
+**Clean-up.** The limits bound the rate of the fetches, not their total: 30 a minute are 43,200 a
+day. Every hour `jobs::evict_unviewed_details` trims non-permanent details not viewed for 30
+days, and those viewed longest ago while more than **10,000** films have them, with the people
+left without credits. Trimming deletes the overview, backdrop, cast, other crew and providers. The
+runtime and the directors stay, one small row per film: profile's yearly statistics (FR-08.8) and the
+end of a Movie Night read them through `summaries` long after anyone opened the page. (Amended 2026-12-15, SR-11, #264: before that the clean-up was not built,
+failures were not remembered and the 30 fetches were not shared out.)
 
 **Views.** Opening a film with non-permanent details sets `last_viewed_at` to now, at most once
 a day per film (`UPDATE ... WHERE last_viewed_at < now() - interval '1 day'`), so the clean-up
@@ -100,7 +110,7 @@ person is in the catalogue only through stored credits, so the filmography lists
 details are stored (requirements, T-05 note).
 
 The film credits carry no biography or dates, so the person page fetches them from TMDB
-(`/person/{id}`) the first time it is opened, with the same timeout and per-minute budget as the
+(`/person/{id}`) the first time it is opened, with the same timeout, limits and wait after a failure as the
 film details, and stores them once (`catalog.people.details_fetched_at`, new migration). Until
 then, or when TMDB fails, they are empty. Only people already in the catalogue are fetched.
 

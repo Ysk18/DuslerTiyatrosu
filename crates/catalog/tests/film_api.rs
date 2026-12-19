@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use catalog::{
-    CatalogService, CreditRole, OnDemandFetch, Platform, TmdbClient, TmdbConfig, UpcomingRelease,
+    CatalogService, CreditRole, FetchClient, OnDemandFetch, Platform, TmdbClient, TmdbConfig,
+    UpcomingRelease,
 };
 use kernel::{AppError, FilmId, PersonId};
 use serde_json::json;
@@ -24,6 +25,11 @@ fn client(server: &MockServer) -> TmdbClient {
 
 fn with_tmdb(db: PgPool, server: &MockServer, on_demand: OnDemandFetch) -> CatalogService {
     CatalogService::new(db).with_tmdb(client(server), on_demand)
+}
+
+/// A caller whose address is not known: they all share one client's budget.
+fn anyone() -> FetchClient {
+    FetchClient::default()
 }
 
 fn pairs(query: &[(&str, &str)]) -> Vec<(String, String)> {
@@ -322,7 +328,10 @@ async fn stored_details_are_shown_without_calling_tmdb(db: PgPool) {
         .await;
     let service = with_tmdb(db, &server, OnDemandFetch::default());
 
-    let page = service.film_page(FilmId(27205), None).await.unwrap();
+    let page = service
+        .film_page(FilmId(27205), None, &anyone())
+        .await
+        .unwrap();
     assert_eq!(page.film.title, "Başlangıç");
     assert_eq!(page.film.runtime_minutes, Some(148));
     assert_eq!(page.film.directors[0].name, "Christopher Nolan");
@@ -353,7 +362,10 @@ async fn platforms_follow_the_country_and_are_hidden_without_data(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
 
-    let germany = service.film_page(FilmId(27205), Some("DE")).await.unwrap();
+    let germany = service
+        .film_page(FilmId(27205), Some("DE"), &anyone())
+        .await
+        .unwrap();
     let platforms: Vec<Platform> = germany
         .details
         .unwrap()
@@ -363,12 +375,17 @@ async fn platforms_follow_the_country_and_are_hidden_without_data(db: PgPool) {
         .collect();
     assert_eq!(platforms, [Platform::PrimeVideo]);
 
-    let france = service.film_page(FilmId(27205), Some("FR")).await.unwrap();
+    let france = service
+        .film_page(FilmId(27205), Some("FR"), &anyone())
+        .await
+        .unwrap();
     assert!(france.details.unwrap().platforms.is_empty());
 
     for country in ["tr", "TUR", "1A"] {
         assert!(matches!(
-            service.film_page(FilmId(27205), Some(country)).await,
+            service
+                .film_page(FilmId(27205), Some(country), &anyone())
+                .await,
             Err(AppError::Validation(_))
         ));
     }
@@ -379,11 +396,11 @@ async fn an_unknown_film_or_person_is_not_found(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
     assert!(matches!(
-        service.film_page(FilmId(42), None).await,
+        service.film_page(FilmId(42), None, &anyone()).await,
         Err(AppError::NotFound)
     ));
     assert!(matches!(
-        service.person_page(PersonId(42)).await,
+        service.person_page(PersonId(42), &anyone()).await,
         Err(AppError::NotFound)
     ));
 }
@@ -418,7 +435,10 @@ async fn the_first_opening_fetches_the_details_once(db: PgPool) {
     let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
 
     for _ in 0..2 {
-        let page = service.film_page(FilmId(1001), None).await.unwrap();
+        let page = service
+            .film_page(FilmId(1001), None, &anyone())
+            .await
+            .unwrap();
         assert_eq!(page.film.runtime_minutes, Some(95));
         assert_eq!(page.film.directors[0].name, "Yeni Yönetmen");
         let details = page.details.unwrap();
@@ -438,10 +458,71 @@ async fn the_first_opening_fetches_the_details_once(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_page_opened_after_the_clean_up_fetches_the_details_again(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .expect(2)
+        .mount(&server)
+        .await;
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+    let open = || async {
+        service
+            .film_page(FilmId(1001), None, &anyone())
+            .await
+            .unwrap()
+    };
+    open().await;
+    sqlx::query(
+        "UPDATE catalog.film_details SET last_viewed_at = now() - interval '31 days'
+         WHERE film_id = 1001",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(service.evict_unviewed_details().await.unwrap().details, 1);
+
+    // While TMDB cannot be asked, the page has no details rather than empty ones.
+    let page = CatalogService::new(db.clone())
+        .film_page(FilmId(1001), None, &anyone())
+        .await
+        .unwrap();
+    assert!(page.details.is_none());
+    assert_eq!(page.film.runtime_minutes, Some(95));
+
+    for _ in 0..2 {
+        let details = open().await.details.unwrap();
+        assert_eq!(details.cast[0].name, "Yeni Oyuncu");
+        assert_eq!(details.platforms[0].platform, Platform::DisneyPlus);
+    }
+    // They count as viewed now, so the next clean-up keeps them.
+    assert_eq!(service.evict_unviewed_details().await.unwrap().details, 0);
+}
+
+/// Moves the waits after failed fetches `interval` back, as if that much time had passed.
+async fn pretend_passed(db: &PgPool, interval: &str) {
+    for sql in [
+        "UPDATE catalog.films SET details_retry_at = details_retry_at - $1::interval",
+        "UPDATE catalog.people SET details_retry_at = details_retry_at - $1::interval",
+    ] {
+        sqlx::query(sql).bind(interval).execute(db).await.unwrap();
+    }
+}
+
+async fn requests(server: &MockServer) -> usize {
+    server.received_requests().await.unwrap().len()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db.clone());
-    let page = service.film_page(FilmId(1001), None).await.unwrap();
+    let page = service
+        .film_page(FilmId(1001), None, &anyone())
+        .await
+        .unwrap();
     assert_eq!(page.film.title, "Az Bilinen");
     assert!(page.details.is_none(), "no TMDB client configured");
 
@@ -451,11 +532,12 @@ async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
         .mount(&down)
         .await;
     let page = with_tmdb(db.clone(), &down, OnDemandFetch::default())
-        .film_page(FilmId(1001), None)
+        .film_page(FilmId(1001), None, &anyone())
         .await
         .unwrap();
     assert!(page.details.is_none(), "TMDB fails");
 
+    pretend_passed(&db, "10 minutes").await;
     let slow = MockServer::start().await;
     Mock::given(method("GET"))
         .respond_with(
@@ -467,10 +549,10 @@ async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
         .await;
     let quick = OnDemandFetch {
         timeout: Duration::from_millis(200),
-        per_minute: 30,
+        ..OnDemandFetch::default()
     };
     let page = with_tmdb(db.clone(), &slow, quick)
-        .film_page(FilmId(1001), None)
+        .film_page(FilmId(1001), None, &anyone())
         .await
         .unwrap();
     assert!(page.details.is_none(), "TMDB too slow");
@@ -482,6 +564,118 @@ async fn tmdb_down_slow_or_missing_shows_the_film_without_details(db: PgPool) {
     .await
     .unwrap();
     assert!(!stored);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_fetch_is_not_repeated_for_ten_minutes(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(500))
+        .mount(&server)
+        .await;
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+
+    let film = FilmId(1001);
+    assert!(
+        service
+            .film_page(film, None, &anyone())
+            .await
+            .unwrap()
+            .details
+            .is_none()
+    );
+    service.person_page(PersonId(525), &anyone()).await.unwrap();
+    let asked = requests(&server).await;
+    assert!(asked >= 2, "the film and the person were asked for");
+
+    pretend_passed(&db, "9 minutes").await;
+    assert!(
+        service
+            .film_page(film, None, &anyone())
+            .await
+            .unwrap()
+            .details
+            .is_none()
+    );
+    service.person_page(PersonId(525), &anyone()).await.unwrap();
+    assert_eq!(requests(&server).await, asked);
+
+    // TMDB is back and the wait is over: both are fetched.
+    server.reset().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/person/525"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "id": 525, "biography": "Yönetmen.", "birthday": "1970-07-30", "deathday": null
+        })))
+        .mount(&server)
+        .await;
+    pretend_passed(&db, "1 minute").await;
+    assert!(
+        service
+            .film_page(film, None, &anyone())
+            .await
+            .unwrap()
+            .details
+            .is_some()
+    );
+    let person = service.person_page(PersonId(525), &anyone()).await.unwrap();
+    assert_eq!(person.biography, "Yönetmen.");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_tmdb_does_not_know_takes_one_fetch_a_day(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/movie/265177"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/movie/1001"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(little_known_details()))
+        .mount(&server)
+        .await;
+    let two = OnDemandFetch {
+        per_minute: 2,
+        ..OnDemandFetch::default()
+    };
+    let service = with_tmdb(db.clone(), &server, two);
+
+    for _ in 0..5 {
+        let page = service
+            .film_page(FilmId(265177), None, &anyone())
+            .await
+            .unwrap();
+        assert!(page.details.is_none());
+    }
+    assert_eq!(requests(&server).await, 1);
+    // The repeated openings left the budget alone: another film is still fetched.
+    let other = service
+        .film_page(FilmId(1001), None, &anyone())
+        .await
+        .unwrap();
+    assert!(other.details.is_some());
+
+    let service = with_tmdb(db.clone(), &server, OnDemandFetch::default());
+    pretend_passed(&db, "23 hours").await;
+    service
+        .film_page(FilmId(265177), None, &anyone())
+        .await
+        .unwrap();
+    assert_eq!(requests(&server).await, 2);
+    pretend_passed(&db, "1 hour").await;
+    service
+        .film_page(FilmId(265177), None, &anyone())
+        .await
+        .unwrap();
+    assert_eq!(requests(&server).await, 3);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -501,22 +695,62 @@ async fn on_demand_fetches_are_limited_per_minute(db: PgPool) {
         .mount(&server)
         .await;
     let one = OnDemandFetch {
-        timeout: Duration::from_secs(5),
         per_minute: 1,
+        ..OnDemandFetch::default()
     };
     let service = with_tmdb(db, &server, one);
 
     assert!(
         service
-            .film_page(FilmId(1001), None)
+            .film_page(FilmId(1001), None, &anyone())
             .await
             .unwrap()
             .details
             .is_some()
     );
-    let over = service.film_page(FilmId(265177), None).await.unwrap();
+    let over = service
+        .film_page(FilmId(265177), None, &anyone())
+        .await
+        .unwrap();
     assert!(over.details.is_none());
     assert_eq!(over.film.title, "Kış Uykusu");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn one_client_cannot_use_up_the_fetches_of_everyone(db: PgPool) {
+    seed(&db).await;
+    let server = MockServer::start().await;
+    for film in [1001, 265177] {
+        let mut details = little_known_details();
+        details["id"] = json!(film);
+        Mock::given(method("GET"))
+            .and(path(format!("/movie/{film}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(details))
+            .mount(&server)
+            .await;
+    }
+    let limits = OnDemandFetch {
+        per_minute: 2,
+        per_client: 1,
+        ..OnDemandFetch::default()
+    };
+    let service = with_tmdb(db, &server, limits);
+    let (ada, ben) = (
+        FetchClient::new("198.51.100.7"),
+        FetchClient::new("198.51.100.8"),
+    );
+
+    let first = service.film_page(FilmId(1001), None, &ada).await.unwrap();
+    assert!(first.details.is_some());
+    // Ada's share is used up, for films and people alike; the refusals cost the others nothing.
+    for _ in 0..3 {
+        let over = service.film_page(FilmId(265177), None, &ada).await.unwrap();
+        assert!(over.details.is_none());
+        service.person_page(PersonId(525), &ada).await.unwrap();
+    }
+    assert_eq!(requests(&server).await, 1);
+    let other = service.film_page(FilmId(265177), None, &ben).await.unwrap();
+    assert!(other.details.is_some());
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -534,7 +768,10 @@ async fn an_opening_moves_last_viewed_at_at_most_once_a_day(db: PgPool) {
     .unwrap();
     let service = CatalogService::new(db.clone());
     for film in [1001, 265177, 27205] {
-        service.film_page(FilmId(film), None).await.unwrap();
+        service
+            .film_page(FilmId(film), None, &anyone())
+            .await
+            .unwrap();
     }
 
     let age = |film: i64| {
@@ -578,7 +815,7 @@ async fn the_person_page_fetches_the_biography_once_and_lists_the_filmography(db
     let service = with_tmdb(db, &server, OnDemandFetch::default());
 
     for _ in 0..2 {
-        let page = service.person_page(PersonId(525)).await.unwrap();
+        let page = service.person_page(PersonId(525), &anyone()).await.unwrap();
         assert_eq!(page.name, "Christopher Nolan");
         assert_eq!(page.biography, "İngiliz yönetmen.");
         assert_eq!(page.birthday.as_deref(), Some("1970-07-30"));
@@ -592,7 +829,10 @@ async fn the_person_page_fetches_the_biography_once_and_lists_the_filmography(db
         assert!(page.acted.is_empty());
     }
 
-    let damon = service.person_page(PersonId(1892)).await.unwrap();
+    let damon = service
+        .person_page(PersonId(1892), &anyone())
+        .await
+        .unwrap();
     let acted: Vec<(&str, Option<&str>)> = damon
         .acted
         .iter()
