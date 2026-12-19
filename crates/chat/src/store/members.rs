@@ -81,6 +81,31 @@ pub async fn set_role(
     Ok(done.rows_affected())
 }
 
+/// Mutes or unmutes the counters of `room` for its member `user` (BG-CHAT-12).
+pub async fn set_muted(db: &PgPool, room: Uuid, user: Uuid, muted: bool) -> sqlx::Result<u64> {
+    let done =
+        sqlx::query("UPDATE chat.members SET muted = $3 WHERE room_id = $1 AND user_id = $2")
+            .bind(room)
+            .bind(user)
+            .bind(muted)
+            .execute(db)
+            .await?;
+    Ok(done.rows_affected())
+}
+
+/// The other member of the private conversation `room` than `user`, and whether they muted it.
+pub async fn other_member(
+    db: &PgPool,
+    room: Uuid,
+    user: Uuid,
+) -> sqlx::Result<Option<(Uuid, bool)>> {
+    sqlx::query_as("SELECT user_id, muted FROM chat.members WHERE room_id = $1 AND user_id <> $2")
+        .bind(room)
+        .bind(user)
+        .fetch_optional(db)
+        .await
+}
+
 pub async fn delete_member(db: impl PgExecutor<'_>, room: Uuid, user: Uuid) -> sqlx::Result<u64> {
     let done = sqlx::query("DELETE FROM chat.members WHERE room_id = $1 AND user_id = $2")
         .bind(room)
@@ -100,19 +125,23 @@ pub async fn is_removed(db: impl PgExecutor<'_>, room: Uuid, user: Uuid) -> sqlx
     .await
 }
 
+/// Records that `by`, whose username is `by_name` now, removed `user` from `room`.
 pub async fn insert_removal(
     db: impl PgExecutor<'_>,
     room: Uuid,
     user: Uuid,
     by: Uuid,
+    by_name: Option<&str>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "INSERT INTO chat.removals (room_id, user_id, removed_by) VALUES ($1, $2, $3)
+        "INSERT INTO chat.removals (room_id, user_id, removed_by, removed_by_name)
+         VALUES ($1, $2, $3, $4)
          ON CONFLICT (room_id, user_id) DO NOTHING",
     )
     .bind(room)
     .bind(user)
     .bind(by)
+    .bind(by_name)
     .execute(db)
     .await?;
     Ok(())
@@ -127,16 +156,21 @@ pub async fn delete_removal(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result
     Ok(())
 }
 
+/// `(user, removed_at, removed_by, removed_by_name)` of a removal; `removed_at` as RFC 3339 UTC
+/// text.
+pub type RemovalRow = (Uuid, String, Option<Uuid>, Option<String>);
+
 /// The users removed from `room`, most recent first.
-/// `(user, removed_at)` of the removals of `room`, `removed_at` as RFC 3339 UTC text.
 pub async fn removals(
     db: &PgPool,
     room: Uuid,
     limit: i64,
     offset: i64,
-) -> sqlx::Result<Vec<(Uuid, String)>> {
+) -> sqlx::Result<Vec<RemovalRow>> {
     sqlx::query_as(
-        "SELECT user_id, chat.rfc3339(removed_at) FROM chat.removals WHERE room_id = $1
+        "SELECT user_id, chat.rfc3339(removed_at), removed_by, removed_by_name
+           FROM chat.removals
+          WHERE room_id = $1
           ORDER BY removed_at DESC, user_id
           LIMIT $2 OFFSET $3",
     )
@@ -203,6 +237,31 @@ pub async fn active_invites(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<(String
           ORDER BY created_at DESC, code",
     )
     .bind(room)
+    .fetch_all(db)
+    .await
+}
+
+/// `(code, revoked, ended_at)` of the codes of `room` that stopped working in the last `days`
+/// days, the latest first. A code revoked after it had expired ended when it expired.
+pub async fn earlier_invites(
+    db: &PgPool,
+    room: Uuid,
+    days: i32,
+    limit: i64,
+) -> sqlx::Result<Vec<(String, bool, String)>> {
+    sqlx::query_as(
+        "SELECT i.code, COALESCE(i.revoked_at < i.expires_at, false), chat.rfc3339(e.ended_at)
+           FROM chat.invites i
+          CROSS JOIN LATERAL (SELECT LEAST(i.revoked_at, i.expires_at) AS ended_at) e
+          WHERE i.room_id = $1
+            AND (i.revoked_at IS NOT NULL OR i.expires_at <= now())
+            AND e.ended_at > now() - make_interval(days => $2)
+          ORDER BY e.ended_at DESC, i.code
+          LIMIT $3",
+    )
+    .bind(room)
+    .bind(days)
+    .bind(limit)
     .fetch_all(db)
     .await
 }

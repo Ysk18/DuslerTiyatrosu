@@ -94,12 +94,13 @@ pub async fn close_room(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<u64
     Ok(done.rows_affected())
 }
 
-/// `(kind, name, description, viewer's role, members)` of an open room the viewer is in.
-pub type RoomRow = (String, Option<String>, Option<String>, String, i64);
+/// `(kind, name, description, viewer's role, viewer muted it, members)` of an open room the viewer
+/// is in.
+pub type RoomRow = (String, Option<String>, Option<String>, String, bool, i64);
 
 pub async fn room_details(db: &PgPool, room: Uuid, viewer: Uuid) -> sqlx::Result<Option<RoomRow>> {
     sqlx::query_as(
-        "SELECT r.kind, r.name, r.description, m.role,
+        "SELECT r.kind, r.name, r.description, m.role, m.muted,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id)
            FROM chat.rooms r
            JOIN chat.members m ON m.room_id = r.id AND m.user_id = $2
@@ -114,6 +115,26 @@ pub async fn room_details(db: &PgPool, room: Uuid, viewer: Uuid) -> sqlx::Result
 /// `(id, name, description, owner, members)` of a public room.
 pub type PublicRoomRow = (Uuid, String, Option<String>, Uuid, i64);
 
+/// The open public rooms as [`PublicRoomRow`]s, as a literal so that queries stay `&'static str`:
+/// Discover and the preview of one room can never show different rooms or fields.
+macro_rules! open_public_rooms {
+    () => {
+        "SELECT r.id, r.name, r.description, o.user_id,
+                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS member_count
+           FROM chat.rooms r
+           JOIN chat.members o ON o.room_id = r.id AND o.role = 'owner'
+          WHERE r.kind = 'public' AND r.closed_at IS NULL"
+    };
+}
+
+/// The open public room `room` (BG-CHAT-09); `None` for any other room.
+pub async fn public_room(db: &PgPool, room: Uuid) -> sqlx::Result<Option<PublicRoomRow>> {
+    sqlx::query_as(concat!(open_public_rooms!(), " AND r.id = $1"))
+        .bind(room)
+        .fetch_optional(db)
+        .await
+}
+
 /// Open public rooms, most members first, optionally only those whose name matches the `LIKE`
 /// pattern `name_like` (case-insensitive).
 pub async fn public_rooms(
@@ -122,16 +143,12 @@ pub async fn public_rooms(
     limit: i64,
     offset: i64,
 ) -> sqlx::Result<Vec<PublicRoomRow>> {
-    sqlx::query_as(
-        "SELECT r.id, r.name, r.description, o.user_id,
-                (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS member_count
-           FROM chat.rooms r
-           JOIN chat.members o ON o.room_id = r.id AND o.role = 'owner'
-          WHERE r.kind = 'public' AND r.closed_at IS NULL
-            AND ($1::text IS NULL OR r.name ILIKE $1)
+    sqlx::query_as(concat!(
+        open_public_rooms!(),
+        " AND ($1::text IS NULL OR r.name ILIKE $1)
           ORDER BY member_count DESC, r.created_at, r.id
-          LIMIT $2 OFFSET $3",
-    )
+          LIMIT $2 OFFSET $3"
+    ))
     .bind(name_like)
     .bind(limit)
     .bind(offset)
@@ -165,6 +182,17 @@ pub async fn room_name(db: &PgPool, room: Uuid) -> sqlx::Result<Option<Option<St
         .await
 }
 
+/// `(kind, name)` of `room` in any state; `None` for an unknown room.
+pub async fn room_kind_and_name(
+    db: &PgPool,
+    room: Uuid,
+) -> sqlx::Result<Option<(String, Option<String>)>> {
+    sqlx::query_as("SELECT kind, name FROM chat.rooms WHERE id = $1")
+        .bind(room)
+        .fetch_optional(db)
+        .await
+}
+
 /// A row of a user's own room list.
 #[derive(Debug, sqlx::FromRow)]
 pub struct MyRoomRow {
@@ -175,12 +203,16 @@ pub struct MyRoomRow {
     pub role: String,
     pub members: i64,
     pub unread: i64,
+    pub muted: bool,
+    /// The newest item the user sees (BG-CHAT-10).
+    pub last_item: Option<Uuid>,
 }
 
 /// The open rooms of `user`, the most recently active first, with their unread counters
 /// (design D7): the other members' visible items after the read mark, or after joining.
-/// `hidden_authors`' messages are not counted as unread, and a private conversation with one of
-/// `blocked` is left out (FR-11.9, FR-11.12).
+/// `hidden_authors`' messages are not counted as unread, never the newest item and so never move
+/// a room up, and a private conversation with one of `blocked` is left out (FR-11.9, FR-11.12). A
+/// removed message is not the newest item, also for staff: the list is no moderation tool.
 pub async fn my_rooms(
     db: &PgPool,
     user: Uuid,
@@ -188,24 +220,29 @@ pub async fn my_rooms(
     blocked: &[Uuid],
 ) -> sqlx::Result<Vec<MyRoomRow>> {
     sqlx::query_as(
-        "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role,
+        "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role, m.muted,
                 (SELECT count(*) FROM chat.members x WHERE x.room_id = r.id) AS members,
                 (SELECT count(*) FROM chat.messages g
                   WHERE g.room_id = r.id
                     AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
                     AND (g.author_id IS NULL OR g.author_id <> ALL($2))
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
-                    AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread
+                    AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread,
+                last.id AS last_item
            FROM chat.members m
            JOIN chat.rooms r ON r.id = m.room_id
            LEFT JOIN chat.read_marks rm ON rm.room_id = r.id AND rm.user_id = m.user_id
            LEFT JOIN chat.members other
                   ON r.kind = 'direct' AND other.room_id = r.id AND other.user_id <> m.user_id
+           LEFT JOIN LATERAL (
+                SELECT g.id, g.created_at FROM chat.messages g
+                 WHERE g.room_id = r.id AND g.removed_at IS NULL
+                   AND (g.author_id IS NULL OR g.author_id <> ALL($2))
+                 ORDER BY g.created_at DESC, g.id DESC
+                 LIMIT 1) last ON true
           WHERE m.user_id = $1 AND r.closed_at IS NULL
             AND (other.user_id IS NULL OR other.user_id <> ALL($3))
-          ORDER BY (SELECT max(g.created_at) FROM chat.messages g WHERE g.room_id = r.id)
-                   DESC NULLS LAST,
-                   m.joined_at DESC, r.id",
+          ORDER BY last.created_at DESC NULLS LAST, m.joined_at DESC, r.id",
     )
     .bind(user)
     .bind(hidden_authors)

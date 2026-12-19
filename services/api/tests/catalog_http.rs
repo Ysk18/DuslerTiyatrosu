@@ -107,6 +107,10 @@ async fn bad_ids_are_not_found_and_bad_parameters_are_validation_errors(db: PgPo
         "/api/films/27205?country=tr",
         "/api/people",
         "/api/people?q=",
+        // BG-CAT-03/04/05: closed values only.
+        "/api/films?sort=random",
+        "/api/films?genre_match=some",
+        "/api/people?q=nolan&role=writer",
     ] {
         let (status, body) = get(&db, uri).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
@@ -155,4 +159,34 @@ async fn the_upcoming_list_answers_without_a_token(db: PgPool) {
     let (status, body) = get(&db, "/api/releases/upcoming?page=0").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "validation");
+}
+
+// --- `upcoming` on the film page (BG-CAT-01, W-FILM-01, UI-044) ----------------------------
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn upcoming_is_false_on_release_day_and_after(db: PgPool) {
+    let today = catalog::today_in_istanbul();
+    for (id, date, upcoming) in [
+        (1, Some(today + time::Duration::days(30)), true),
+        (2, Some(today), false),
+        (3, Some(today - time::Duration::days(1)), false),
+        (4, None, false),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.films (id, title, original_title, release_date)
+             VALUES ($1, 'Film', 'Film', $2)",
+        )
+        .bind(id)
+        .bind(date)
+        .execute(&db)
+        .await
+        .unwrap();
+        let (status, body) = get(&db, &format!("/api/films/{id}")).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["film"]["upcoming"], upcoming, "{date:?}");
+        assert_eq!(
+            body["film"]["release_date"],
+            date.map_or(Value::Null, |date| Value::String(date.to_string()))
+        );
+    }
 }

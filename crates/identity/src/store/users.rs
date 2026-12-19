@@ -380,6 +380,42 @@ pub(crate) async fn usernames(
         .await
 }
 
+/// A row of [`staff_cards`].
+#[derive(sqlx::FromRow)]
+pub(crate) struct StaffCardRow {
+    pub(crate) id: Uuid,
+    pub(crate) username: String,
+    pub(crate) role: String,
+    pub(crate) created_at: OffsetDateTime,
+    pub(crate) suspensions: i64,
+    pub(crate) suspended_now: bool,
+}
+
+/// Verified accounts among `ids` with how many suspensions they ever had and whether one is
+/// active at `now` (the condition of `suspensions::is_active`), in one query.
+pub(crate) async fn staff_cards(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<Vec<StaffCardRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT u.id, u.username::text AS username, u.role::text AS role, u.created_at,
+                s.total AS suspensions, s.active AS suspended_now
+           FROM identity.users u
+           LEFT JOIN LATERAL (
+               SELECT count(*) AS total,
+                      coalesce(bool_or(lifted_at IS NULL AND starts_at <= $2
+                                       AND (ends_at IS NULL OR ends_at > $2)), false) AS active
+                 FROM identity.suspensions WHERE user_id = u.id
+           ) s ON true
+          WHERE u.id = ANY($1) AND u.email_verified_at IS NOT NULL",
+    )
+    .bind(ids)
+    .bind(now)
+    .fetch_all(conn)
+    .await
+}
+
 /// The id of the verified account named `username` (compared case-insensitively). Pending
 /// registrations are not found: nobody can visit an account that does not exist yet.
 pub(crate) async fn verified_id_by_username(

@@ -19,7 +19,7 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 
 ## Owns
 
-- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs, upcoming_films, release_reminders). Migrations: `db/migrations/*_catalog_*.sql`.
+- Schema `catalog` (tables: films, film_details, people, credits, genres, providers, film_providers, releases_tr, import_runs, upcoming_films, release_reminders, person_films). Migrations: `db/migrations/*_catalog_*.sql`.
 - Routes: `/api/films/*`, `/api/people/*`, `/api/releases/*`
 - Jobs: initial TMDB import (`initial_import`, run once with `yarn catalog:import`); upcoming
   sync (`upcoming_sync`, once a day through `CatalogService::sync_upcoming_if_due`, checked every
@@ -42,8 +42,10 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - `summaries(&[FilmId])` → `HashMap<FilmId, FilmSummary>`: the batch lookup other areas use
   instead of joining `catalog` tables (FR-05.12). Title, original title, year, poster and genre
   names for every known film; runtime and directors only while the film's details are stored
-  (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
-  touch `last_viewed_at`.
+  (`None` / empty otherwise); `release_date` and `turkish_date` by `domain::release_date` (BG-CAT-01).
+  Unknown ids are left out. It is not a page view: it does not touch `last_viewed_at`. The film
+  page's `upcoming` (BG-CAT-01) is `domain::is_upcoming(release_date, today_in_istanbul())`,
+  computed in `http.rs` only: a release today is not upcoming.
 - `release_dates(&[FilmId])` → `HashMap<FilmId, ReleaseDate>` (BG-CAT-12, for profile's film
   cards and watchlist): the Turkish date when known, else TMDB's primary date, by
   `domain::release_date`, the one rule for it. Films with neither date and unknown ids are left
@@ -54,7 +56,7 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   `None` is `TR`; the caller passes the viewer's country. Films with nothing to show there are left
   out. At most 1000 films per call. Never fetches from TMDB.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country)`,
+  `search_films(query pairs)`, `search_people(text, role)`, `genres()`, `film_page(id, country)`,
   `person_page(id)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV, HBO Max and MUBI, in that order (`domain::Platform`): one entry per
@@ -62,10 +64,24 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   count as stream) and the logo of its main provider (`logo_path`, the lowest display priority;
   BG-CAT-08). The clients group by `kinds`. The country comes from the client (`?country=`, default
   `TR`); identity stores each user's country (#75).
+  Film cards carry their directors from the stored credits (empty without details; BG-CAT-02).
+  `GET /api/films` takes `sort` (`relevance` default, `newest`, `rating` = TMDB's average; the
+  `ORDER BY` is picked from the closed `FilmSort`, `store::film_order`) and `genre_match` (`all`
+  default, `any`), and answers `total`, a `count(*)` with the same `WHERE` run beside the page
+  (BG-CAT-03, -04). `GET /api/people?role=director|actor` keeps people with such a credit
+  (BG-CAT-05). The person page has TMDB's `known_for_department` (BG-CAT-06).
+  The person page's filmography (BG-CAT-07) is every film of the list a stored credit or TMDB's
+  `movie_credits` names: the one on-demand person fetch asks for both
+  (`append_to_response=movie_credits`), keeps only films already in `films` (the list never grows
+  from a person page) and replaces the person's `person_films` rows with the biography in one
+  transaction (`store::save_person_page`, at most 1000 rows); it is fetched again after 30 days
+  (`people.filmography_fetched_at`). The director/actor filters of both searches read
+  `person_films` too.
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
-  date, nearest first, 20 per page. Reads only the database (NFR-21).
+  date, nearest first; on one day Turkish-dated films first, then by popularity (BG-CAT-10); 20
+  per page. Reads only the database (NFR-21).
 - `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
   areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
   watchlist (profile) and the notification (notification) are not catalog's.
@@ -78,7 +94,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - The TMDB access token (`TMDB_ACCESS_TOKEN`, TMDB's API Read Access Token) is server-side
   only and sent as a bearer header, never in a URL. Throttle the importer to TMDB's rate limits and record each run.
 - Pages must work from the cache when TMDB is down (NFR-21). The only TMDB calls inside a
-  user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography),
+  user request are the on-demand fetches of FR-05.14 (a film's details, a person's biography and
+  filmography),
   for ids already in the catalogue, cut off after `OnDemandFetch::timeout` and limited to
   `OnDemandFetch::per_minute` for all users together (SEC-CAT-01). When they fail the page
   shows what is stored, never an error.
@@ -105,7 +122,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   two writers locking the same rows in opposite orders deadlock (dev log 2026-12-09).
 - Update `last_viewed_at` at most once a day per film.
 - Nightly clean-up: delete `film_details` rows with `NOT permanent` and `last_viewed_at`
-  older than 30 days, then delete `people` rows that no longer have any credits.
+  older than 30 days, then delete `people` rows that no longer have any credits or
+  `person_films` rows (the upcoming clean-up does the same; `person_films` goes with its film).
 
 ## Using identity
 

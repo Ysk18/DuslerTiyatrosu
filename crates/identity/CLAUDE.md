@@ -99,6 +99,11 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `sweep_ws_tickets()` is called by the hourly job.
 - `IdentityService::usernames(&[UserId]) -> HashMap<UserId, String>`: current names for the
   `*_name` snapshots of ADR 0020 and for showing names; ids without an account are missing.
+- `IdentityService::staff_user_cards(&Actor, &[UserId]) -> HashMap<UserId, StaffUserCard>`
+  (BG-STAFF-04, for moderation's author card and history header): username, role, join date,
+  every suspension ever given and whether one is active now, for verified accounts only. Moderator
+  or Admin (`Forbidden` below); repeated ids count once, more than 100 distinct ids is `Internal`
+  (a caller bug). No e-mail and no suspension reasons (SEC-MOD-09).
 - `IdentityService::user_id_by_username(&str) -> UserId`: the reverse, for links that carry a
   username (a visited cinema, FR-07.8); verified accounts only, any case, `NotFound` otherwise.
   Check what the viewer may see with `AccessPolicy` afterwards.
@@ -175,7 +180,12 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
-  for the blue tick and public rooms (no actor: the tick is public). Built in `state.rs` as
+  for the blue tick and public rooms (no actor: the tick is public); `account_types(&[UserId])`,
+  the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). `pending_count(actor)`:
+  the pending applications in all, for Admins (`total` of the pending list, BG-STAFF-01).
+  `with_profile_cards(Arc<dyn ProfileCards>)` (bound in `state.rs`): the Admin's answers carry
+  the applicant's `display_name` and `photo_version`, looked up as that Admin (no staff bypass;
+  unbound: `null`; BG-STAFF-02). Built in `state.rs` as
   `AppState::verification`.
 - Verification routes (`src/http/verification.rs`, `verification_router`, mounted by
   `services/api`): `POST /api/verification/applications` and `GET /api/verification/me` (without
