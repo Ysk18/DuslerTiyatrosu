@@ -305,6 +305,34 @@ void main() {
       expect(find.text('That username is taken.'), findsOneWidget);
       expect(byId(_username), findsOneWidget);
     });
+
+    testWidgets('a verified account (409) is told why it keeps its name', (
+      tester,
+    ) async {
+      // SR-34 (#287): the API's own reason, not "taken".
+      await _signedIn(
+        tester,
+        api(
+          routes: {
+            'PATCH /api/users/me/username': (_) => apiError(
+              409,
+              'conflict',
+              'A verified account keeps its username. Ask an admin if it needs to change.',
+            ),
+          },
+        ),
+        at: Routes.changeUsername,
+      );
+      await tester.enterText(byId('$_username.username'), 'festival');
+      await _tap(tester, '$_username.save');
+      expect(
+        find.text(
+          'A verified account keeps its username. Ask an admin if it needs to change.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('That username is taken.'), findsNothing);
+    });
   });
 
   group('M-ACCOUNT-03 Change password', () {

@@ -48,7 +48,7 @@ async fn slow_searches_leave_connections_for_everything_else(db: PgPool) {
                         .await
                         .map(drop)
                 } else {
-                    service.search_people("nolan").await.map(drop)
+                    service.search_people("nolan", None).await.map(drop)
                 }
             })
         })
@@ -78,10 +78,10 @@ async fn slow_searches_leave_connections_for_everything_else(db: PgPool) {
         search.abort();
     }
     assert!(matches!(
-        service.search_people("nolan").await,
+        service.search_people("nolan", None).await,
         Err(AppError::RateLimited { .. })
     ));
 
     lock.rollback().await.unwrap();
-    service.search_people("nolan").await.unwrap();
+    service.search_people("nolan", None).await.unwrap();
 }

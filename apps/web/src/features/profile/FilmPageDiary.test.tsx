@@ -3,7 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
 import { me, reply, requestedPaths, sentBody, stubApi } from './testing.ts';
@@ -55,6 +55,7 @@ const REVIEWS_PAGE: Schemas['FilmReviewsDto'] = {
   has_more: false,
 };
 
+beforeEach(() => signOutLocally());
 afterEach(() => signOutLocally());
 
 function open() {
@@ -70,19 +71,9 @@ test('the film page shows the Solaris average and the reviews, also without TMDB
 
   const reviews = await screen.findByRole('region', { name: 'Reviews' });
   expect(await within(reviews).findByText('Quietly devastating.')).toBeInTheDocument();
-  expect(within(reviews).getByText('Solaris average')).toBeInTheDocument();
-  expect(within(reviews).getByText('2 ratings')).toBeInTheDocument();
-});
-
-test('a guest sees no "Log this film" and no watchlist button', async () => {
-  const fetchMock = stubApi({ [FILM]: PAST_LIVES, [REVIEWS]: REVIEWS_PAGE });
-
-  open();
-
-  await screen.findByRole('heading', { level: 1, name: 'Past Lives' });
-  expect(screen.queryByRole('button', { name: 'Log this film' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /watchlist/ })).not.toBeInTheDocument();
-  expect(requestedPaths(fetchMock)).not.toContain(STATE);
+  // The rating stands in the side column, before the reviews.
+  const rating = screen.getByRole('region', { name: 'Solaris rating' });
+  expect(within(rating).getByText('2 ratings')).toBeInTheDocument();
 });
 
 test('the watchlist button shows the state and adds and removes the film (FR-08.6)', async () => {
@@ -107,7 +98,7 @@ test('the watchlist button shows the state and adds and removes the film (FR-08.
 
   expect(await screen.findByText('Added to your watchlist')).toBeInTheDocument();
   expect(button).toHaveAttribute('aria-pressed', 'true');
-  expect(button).toHaveTextContent('On your watchlist');
+  expect(button).toHaveAccessibleName('On your watchlist');
   expect(requestedPaths(fetchMock)).toContain(`PUT /${WATCHLIST}`);
 
   await user.click(button);

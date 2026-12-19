@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../api/generated/matches/models/film_card.dart';
 import '../../api/generated/matches/models/user_card.dart';
 import '../../theme/solaris_theme.dart';
 
@@ -91,11 +90,6 @@ class MatchBadge extends StatelessWidget {
     );
   }
 }
-
-/// "Aftersun (2022)", or the title alone when the year is unknown.
-String filmLabel(FilmCard film) => film.releaseYear == null
-    ? film.title
-    : '${film.title} (${film.releaseYear})';
 
 /// How many favorites the viewer shares with a twin.
 String sharedText(int count) => switch (count) {

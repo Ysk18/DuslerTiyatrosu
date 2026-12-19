@@ -2,11 +2,17 @@
 
 import 'film_details_dto.dart';
 import 'film_info_dto.dart';
+import 'upcoming_release_dto.dart';
 
 /// The film page. Show the TMDB attribution with it, and the JustWatch attribution under
 /// "Where to watch" (NFR-28).
 class FilmPageDto {
-  const FilmPageDto({this.details, required this.film, this.additionalProperties = const {}});
+  const FilmPageDto({
+    this.details,
+    required this.film,
+    this.upcoming,
+    this.additionalProperties = const {},
+  });
 
   factory FilmPageDto.fromJson(Map<String, Object?> json) => FilmPageDto(
     details: json.containsKey("details")
@@ -15,6 +21,11 @@ class FilmPageDto {
               : FilmDetailsDto.fromJson(json["details"] as Map<String, Object?>)
         : null,
     film: FilmInfoDto.fromJson(json["film"] as Map<String, Object?>),
+    upcoming: json.containsKey("upcoming")
+        ? json["upcoming"] == null
+              ? null
+              : UpcomingReleaseDto.fromJson(json["upcoming"] as Map<String, Object?>)
+        : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -25,7 +36,9 @@ class FilmPageDto {
 
   final FilmInfoDto film;
 
-  static const _knownKeys = <String>{"details", "film"};
+  final UpcomingReleaseDto? upcoming;
+
+  static const _knownKeys = <String>{"details", "film", "upcoming"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -34,5 +47,6 @@ class FilmPageDto {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.details != null) "details": this.details?.toJson(),
     "film": this.film.toJson(),
+    if (this.upcoming != null) "upcoming": this.upcoming?.toJson(),
   };
 }

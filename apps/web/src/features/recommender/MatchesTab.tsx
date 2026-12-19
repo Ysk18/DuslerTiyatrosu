@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { Avatar, UserName } from './parts.tsx';
+import { UserLink } from './parts.tsx';
 import RelationButton from './RelationButton.tsx';
 import { useApiData } from './useApiData.ts';
 
@@ -21,10 +21,9 @@ export default function MatchesTab() {
     <ul aria-label="Your matches" className="flex flex-col gap-2">
       {state.data.matches.map((entry) => (
         <li key={entry.user.id} className="flex items-center gap-3 rounded-lg bg-neutral-900 p-4">
-          <Avatar user={entry.user} />
-          <div className="flex min-w-0 flex-1 flex-col">
-            <UserName user={entry.user} />
-            <span className="text-sm text-neutral-400">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <UserLink user={entry.user} />
+            <span className="pl-14 text-sm text-neutral-400">
               Matched {new Date(entry.matched_at).toLocaleDateString()}
             </span>
           </div>

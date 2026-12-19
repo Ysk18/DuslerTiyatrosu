@@ -49,6 +49,26 @@ fn committed_contract_matches_the_code() {
     );
 }
 
+/// The generated Dart client accepts only the first success status of an operation, so a second
+/// one reaches the app as an error: the first "Message" to a match answered `201` and failed.
+#[test]
+fn every_operation_has_at_most_one_success_status() {
+    let doc = serde_json::to_value(api::openapi::document()).unwrap();
+    let mut several = Vec::new();
+    for (path, operations) in doc["paths"].as_object().unwrap() {
+        for (method, operation) in operations.as_object().unwrap() {
+            let Some(responses) = operation["responses"].as_object() else {
+                continue;
+            };
+            let success: Vec<_> = responses.keys().filter(|s| s.starts_with('2')).collect();
+            if success.len() > 1 {
+                several.push(format!("{method} {path}: {success:?}"));
+            }
+        }
+    }
+    assert!(several.is_empty(), "{several:#?}");
+}
+
 fn test_state(db: sqlx::PgPool) -> AppState {
     AppState::new(
         db,

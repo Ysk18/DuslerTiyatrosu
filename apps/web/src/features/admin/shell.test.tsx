@@ -1,5 +1,4 @@
 import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -129,15 +128,13 @@ describe('desktop only (W-SYSTEM-04)', () => {
   });
 });
 
-describe('the account menu', () => {
+describe('the sidebar', () => {
   test('shows Admin for an Admin', async () => {
     fakeApi({});
     startSessionWith(tokenResponse('t', admin()));
     renderAt('/settings/account');
 
-    await userEvent.click(await screen.findByTestId('W-SYSTEM-05.user-menu'));
-
-    expect(screen.getByTestId('W-SYSTEM-05.admin')).toHaveAttribute('href', '/admin');
+    expect(await screen.findByTestId('W-SYSTEM-05.admin')).toHaveAttribute('href', '/admin');
     expect(screen.getByTestId('W-SYSTEM-05.admin')).toHaveTextContent('Admin');
   });
 
@@ -146,9 +143,7 @@ describe('the account menu', () => {
     startSessionWith(tokenResponse('t', user({ role })));
     renderAt('/settings/account');
 
-    await userEvent.click(await screen.findByTestId('W-SYSTEM-05.user-menu'));
-
-    expect(screen.getByTestId('W-SYSTEM-05.settings')).toBeInTheDocument();
+    expect(await screen.findByTestId('W-SYSTEM-05.side-home')).toBeInTheDocument();
     expect(screen.queryByTestId('W-SYSTEM-05.admin')).not.toBeInTheDocument();
   });
 });
