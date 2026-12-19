@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -115,6 +117,27 @@ void main() {
         ),
       );
       expect(field.controller!.text, 'Watch http://free.example');
+    });
+
+    testWidgets('a refused message leaves a newer draft alone', (tester) async {
+      final answer = Completer<ResponseBody>();
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(),
+        'POST /api/rooms/r-club/messages': (RequestOptions _) => answer.future,
+      });
+      final field = byId('M-CHAT-10.composer.field');
+
+      await tester.enterText(field, 'Watch http://free.example');
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+      await tester.enterText(field, 'Next message');
+      answer.complete(apiError(422, 'validation', 'Links must use https.'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('use a secure https:// link'), findsOneWidget);
+
+      final text = tester.widget<TextField>(
+        find.descendant(of: field, matching: find.byType(TextField)),
+      );
+      expect(text.controller!.text, 'Next message');
     });
 
     testWidgets('a message that cannot reach the server offers Retry', (

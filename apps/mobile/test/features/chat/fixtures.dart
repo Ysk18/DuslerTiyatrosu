@@ -3,6 +3,8 @@
 /// Thursday Screenings and talks with deniz.
 library;
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -175,7 +177,8 @@ Future<TestApp> openChat(
       if (request.path == '/api/auth/me') return json(200, meJson());
       final key = '${request.method} ${request.path}';
       final answer = answers[key];
-      if (answer is ResponseBody Function(RequestOptions)) {
+      // A function answers each request itself, now or later (a held answer).
+      if (answer is FutureOr<ResponseBody> Function(RequestOptions)) {
         return answer(request);
       }
       if (answer is ResponseBody) return answer;
