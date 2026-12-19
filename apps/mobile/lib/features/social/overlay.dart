@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../app/app_scope.dart';
 import '../../app/notification_center.dart';
@@ -85,7 +86,7 @@ class _NotificationBannerState extends State<NotificationBanner> {
   @override
   void initState() {
     super.initState();
-    widget.arrival.addListener(_arrived);
+    widget.arrival.addListener(_changed);
     _arrived();
   }
 
@@ -93,17 +94,31 @@ class _NotificationBannerState extends State<NotificationBanner> {
   void didUpdateWidget(NotificationBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.arrival != widget.arrival) {
-      oldWidget.arrival.removeListener(_arrived);
-      widget.arrival.addListener(_arrived);
+      oldWidget.arrival.removeListener(_changed);
+      widget.arrival.addListener(_changed);
       _arrived();
     }
   }
 
   @override
   void dispose() {
-    widget.arrival.removeListener(_arrived);
+    widget.arrival.removeListener(_changed);
     _hide?.cancel();
     super.dispose();
+  }
+
+  /// The arrival changed. It can change while a route builds: the notification center clears
+  /// it in `didChangeDependencies`. This banner sits above the navigator, so a rebuild then
+  /// waits for the end of the frame.
+  void _changed() {
+    final scheduler = SchedulerBinding.instance;
+    if (scheduler.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      scheduler.addPostFrameCallback((_) {
+        if (mounted) _arrived();
+      });
+    } else {
+      _arrived();
+    }
   }
 
   void _arrived() {
