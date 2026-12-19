@@ -38,7 +38,7 @@ Only one person from each group should submit this report. Under each heading or
 | **Group name / number** | Düşler Tiyatrosu |
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
-| **Submission date** | [YYYY-MM-DD] |
+| **Submission date** | 2026-12-20 |
 | **Document version** | 1.0 |
 
 ---
@@ -49,7 +49,14 @@ Only one person from each group should submit this report. Under each heading or
 
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
-| [Version] | [YYYY-MM-DD] | [Name(s)] | [Section number and title] | [Added / Removed / Updated] | [What changed and why] |
+| 1.0 | 2026-12-14 | Yavuz Selim Kara | 1, 2, 3.1.4, 3.1.6, 3.1.11, 3.2.4, 3.2.10, 3.2.11 | Added | Introduction, architecture; verified accounts, matching, recommendations. |
+| 1.0 | 2026-12-14 | Taha Çali | 3.1.8, 3.1.12, 3.1.13, 3.2.12, 3.2.13 | Added | Realtime, notifications, chat. |
+| 1.0 | 2026-12-14 | Emre Yazıcı | 3.1.5, 3.2.2, 3.2.3, 3.2.5, 3.3 | Added | Identity, privacy, roles, account deletion; DFDs with the TA's fixes. |
+| 1.0 | 2026-12-14 | Ahmet Enes Çiğdem | 3.1.1, 3.1.9, 3.2.8, 3.2.9 | Added | Web client, profile, cinema profile, diary. |
+| 1.0 | 2026-12-15 | Ali Eren Çiftçi | 3.1.2, 3.1.10, 3.1.14, 3.2.14–3.2.16 | Added | Mobile client, moderation, screenings. |
+| 1.0 | 2026-12-17 | Yavuz Selim Kara | 3.2.2, 3.3.3 | Updated | Deletion sets some foreign keys to null. |
+| 1.0 | 2026-12-19 | Mehmet Akif Dündar | 3.1.3, 3.1.7, 3.2.6, 3.2.7 | Added | API host, catalog, film search, upcoming releases. |
+| 1.0 | 2026-12-19 | Emre Yazıcı | Cover Page, Change Log, 3.3 | Updated | Submission date, Change Log; DFD flows from the other areas. |
 
 ---
 
@@ -1667,7 +1674,24 @@ Structure for every use case subsection (template 3.2.2):
 
 | Use case ID | Use case name | Related functional requirement ID(s) | Participating component ID(s) | Diagram reference |
 |---|---|---|---|---|
-| [UC-##.#] | [Use case name] | [FR-##.#] | [CMP-##] | [Section 3.2.#] |
+| UC-01.1 | Register and verify an account | FR-01.1–FR-01.6, FR-01.8, FR-01.17, FR-02.9 | CMP-01, CMP-02, CMP-03, CMP-05 | Section 3.2.2 |
+| UC-01.6 | Delete my account | FR-01.19 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-13 | Section 3.2.2 |
+| UC-02.1 | Set privacy levels | FR-02.3, FR-02.4, FR-02.5, FR-02.11, FR-02.12 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-09, CMP-11 | Section 3.2.3 |
+| UC-03.1 | Apply for a verified account | FR-03.1, FR-03.2 | CMP-01, CMP-02, CMP-03, CMP-06, CMP-10 | Section 3.2.4 |
+| UC-03.2 | Revoke a blue tick | FR-03.5 | CMP-01, CMP-03, CMP-06, CMP-12 | Section 3.2.4 |
+| UC-04.1 | Change a user's role | FR-04.1–FR-04.3, FR-04.5, FR-04.8, FR-02.1, FR-02.2 | CMP-01, CMP-03, CMP-05 | Section 3.2.5 |
+| UC-05.1 | Browse and search films | FR-05.1–FR-05.11, FR-05.13, FR-05.14, FR-08.7 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09 | Section 3.2.6 |
+| UC-06.1 | Follow upcoming releases | FR-06.1–FR-06.9 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-12 | Section 3.2.7 |
+| UC-07.1 | Build my cinema profile | FR-07.1–FR-07.4, FR-07.6, FR-07.7, FR-07.9 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-07, CMP-09, CMP-10 | Section 3.2.8 |
+| UC-08.1 | Log and review a film | FR-08.1–FR-08.3, FR-08.6, FR-08.9 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-10, CMP-11 | Section 3.2.9 |
+| UC-09.1 | Find a film twin | FR-09.1–FR-09.6 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-06, CMP-09, CMP-11, CMP-12 | Section 3.2.10 |
+| UC-10.1 | Get film recommendations | FR-10.1, FR-10.2, FR-10.4 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-11 | Section 3.2.11 |
+| UC-10.2 | Get group recommendations | FR-10.3 | CMP-07, CMP-09, CMP-11, CMP-14 | Section 3.2.11 |
+| UC-11.1 | Chat in a room | FR-11.8–FR-11.11, FR-11.13–FR-11.15 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-08, CMP-10, CMP-13 | Section 3.2.12 |
+| UC-12.1 | Receive a notification | FR-12.1–FR-12.3, FR-12.5–FR-12.7, FR-12.9 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-08, CMP-12 | Section 3.2.13 |
+| UC-13.1 | Plan a Movie Night | FR-13.1–FR-13.4, FR-13.10–FR-13.12, FR-13.16 | CMP-01, CMP-02, CMP-03, CMP-10, CMP-11, CMP-12, CMP-13, CMP-14 | Section 3.2.14 |
+| UC-14.1 | Organize a Film Event | FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-10, CMP-12, CMP-13, CMP-14 | Section 3.2.15 |
+| UC-15.1 | Check content when it is posted | FR-15.1–FR-15.4 | CMP-01, CMP-02, CMP-03, CMP-08, CMP-10, CMP-13 | Section 3.2.16 |
 
 #### 3.2.2 UC-01.1 — Register and verify an account
 
@@ -1740,7 +1764,7 @@ sequenceDiagram
 
 **Main success flow:** `register` checks the rate limit, the e-mail, the username and the password strength, hashes the password with argon2id and, in one transaction, stores an unverified user and a hashed single-use token valid for 24 hours. After the commit the `Mailer` sends the link; a failed e-mail does not change the `202` (NFR-37). `verify_email` locks the user row, consumes the token and marks the address verified (`204`).
 
-**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). A sixth registration in an hour from one address gets `429`. Google sign-up creates a verified account once a username is chosen (W-AUTH-06). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
+**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). Google sign-up creates a verified account once a username is chosen (W-AUTH-06). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
 
 ##### UC-01.6 — Delete my account
 
@@ -1843,7 +1867,7 @@ sequenceDiagram
 
 **Main success flow:** `privacy` returns the stored settings, or the defaults (all `public`, ratings used for twins) for a user who never changed them. A change sends only the changed fields as `PrivacyChange`; `change_privacy` checks the limit and upserts the row in one statement. Nothing is cached: `AccessPolicy` reads the levels on every call, applies the stricter of the section's and the profile's level, asks recommender's `RelationshipLookup` for `matches_only`, and answers `NotFound` for hidden content (FR-02.5).
 
-**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions, while they keep their own. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500`; the single upsert leaves the old levels in place, and the client shows the save-failed state.
+**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500`; the single upsert leaves the old levels in place, and the client shows the save-failed state.
 
 #### 3.2.4 UC-03.1 — Apply for a verified account
 
@@ -1985,7 +2009,7 @@ sequenceDiagram
     Note over A,DB: the user's next request: resolve() reads the new role
 ```
 
-**Main success flow:** the Admin finds the user through `users` (search, role and status filters) and confirms a role in the dialog. Every admin use case requires the Admin role (FR-04.1). `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
+**Main success flow:** the Admin finds the user through `users` (search, role and status filters) and confirms a role in the dialog. `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
 
 **Alternative / exception flows:** A1: cancelling sends nothing. E1: an Admin's own role answers `403`, so an Admin always remains. Two Admins demoting each other at once cannot both succeed: the second finds itself no longer Admin (`403`). An unknown or unverified user answers `404`, a staff role for a suspended user `409`, a 31st change in an hour `429`.
 
@@ -2431,7 +2455,7 @@ A film's group score is the participants' mean predicted rating; a film anyone i
 | **Use case ID** | UC-11.1 |
 | **Use case name** | Chat in a room |
 | **Related Project Plan task(s)** | T-11 / WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
-| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15; FR-11.18 (Could) is optional and not part of this design |
+| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15 |
 | **Actor(s)** | UT-02 — Registered user (member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user is logged in and a member of the room; their client has an open `/ws` connection subscribed to the room. |
@@ -2675,7 +2699,7 @@ sequenceDiagram
 | **Use case ID** | UC-15.1 |
 | **Use case name** | Check content when it is posted |
 | **Related Project Plan task(s)** | T-15 / WBS-15.1 |
-| **Related functional requirement(s)** | FR-15.1–FR-15.3 (and FR-15.4 for the link index) |
+| **Related functional requirement(s)** | FR-15.1–FR-15.4 |
 | **Actor(s)** | UT-02 — Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat (or any area that stores text), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user may post there (here: a member of the room). |
@@ -2728,8 +2752,6 @@ sequenceDiagram
 
 <!-- Owner: Emre Yazıcı (each member sends the changes of their own process in their PR description) -->
 
-Update and extend the DFDs of Requirements Analysis Section 5.3, where necessary, based on the detailed software design.
-
 #### 3.3.1 Level 0 — Context Diagram
 
 ```mermaid
@@ -2760,7 +2782,7 @@ flowchart LR
     T -->|"films, people, credits, release dates, watch providers"| S
 ```
 
-Unchanged from the analysis. People reach Solaris only through the REST and WebSocket interface; Google Sign-In supplies ID tokens and signing keys (`HttpGoogleKeys`); the E-mail service is the SMTP server behind `SmtpMailer`; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
+Unchanged from the analysis. People use only the REST and WebSocket interface; the E-mail service is the SMTP server behind `SmtpMailer`; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
 
 #### 3.3.2 Level 1 — Main System Processes
 
@@ -2821,7 +2843,7 @@ flowchart LR
     P2 -->|"film and person pages, Coming Soon"| U
     T -->|"films, people, credits, release dates, watch providers"| P2
     P2 -->|"film data requests"| T
-    P2 <-->|"films, details, people"| D2
+    P2 <-->|"films, details, people, upcoming list, sent reminders"| D2
 
     U -->|"ratings, diary entries, reviews, lists, photo"| P3
     P3 -->|"cinemas, diaries, statistics"| U
@@ -2843,7 +2865,7 @@ flowchart LR
     U -->|"reports"| P7
     M -->|"moderation decisions, word lists, blocked domains"| P7
     P7 -->|"queue items, decision history"| M
-    P7 <-->|"queue items, reports, flags"| D7
+    P7 <-->|"queue items, reports, flags, link hosts"| D7
 
     P8 -->|"notifications"| U
     P8 <-->|"notifications"| D8
@@ -2866,9 +2888,15 @@ flowchart LR
     P3 & P5 & P6 & P7 -->|"platform counts"| P1
     P1 -->|"application links"| P7
     P7 -->|"domain checks, moderator suspensions"| P1
-    P2 -->|"film summaries"| P3 & P4 & P6
+    P2 -->|"film summaries, release dates"| P3
+    P2 -->|"film summaries"| P4
+    P2 -->|"film summaries, Where to watch links"| P6
+    P2 -->|"film titles"| P8
+    P3 -->|"watchers of a released film"| P8
     P3 -->|"ratings"| P4
-    P4 -->|"group candidates"| P6
+    P4 -->|"group candidates, group scores"| P6
+    P4 -->|"matches"| P5
+    P6 -->|"cards, live updates"| P5
     P5 -->|"room membership"| P6
     P3 & P5 & P6 -->|"texts to check, content copies"| P7
     P7 -->|"removals"| P3 & P5 & P6
@@ -2880,13 +2908,13 @@ The first diagram shows the processes, stores and entities; the second the flows
 | Process ID | Name | Input flows | Output flows | Data stores | FR / UC IDs |
 |---|---|---|---|---|---|
 | 1.0 | Manage identity and access | credentials, settings, admin actions, Google claims, matches, counts, suspensions | tokens, admin views, e-mails, access answers, deletion | D1 | FR-01.1–FR-04.9 / UC-01.1–UC-04.4 |
-| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries | D2 | FR-05.1–FR-06.9 / UC-05.1, UC-06.1 |
-| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts | D3, D9 | FR-07.1–FR-08.9 / UC-07.1–UC-08.2 |
-| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates, matches | D4 | FR-09.1–FR-10.4 / UC-09.1–UC-10.2 |
-| 5.0 | Run chat rooms | messages, room actions | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18 / UC-11.1–UC-11.5 |
+| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries, film titles | D2 | FR-05.1–FR-06.9 / UC-05.1, UC-06.1 |
+| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts, watchers | D3, D9 | FR-07.1–FR-08.9 / UC-07.1–UC-08.2 |
+| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates and scores, matches | D4 | FR-09.1–FR-10.4 / UC-09.1–UC-10.2 |
+| 5.0 | Run chat rooms | messages, room actions, matches, cards | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18 / UC-11.1–UC-11.5 |
 | 6.0 | Plan nights and events | nights, events, votes, candidates, membership | cards, results, counts | D6 | FR-13.1–FR-14.10 / UC-13.1–UC-14.2 |
 | 7.0 | Moderate content | reports, decisions, texts | queue, removals, suspensions, counts | D7 | FR-15.1–FR-15.12 / UC-15.1–UC-15.3 |
-| 8.0 | Notify users | events | notifications | D8 | FR-12.1–FR-12.9 / UC-12.1, UC-12.2 |
+| 8.0 | Notify users | events, film titles, watchers | notifications | D8 | FR-12.1–FR-12.9 / UC-12.1, UC-12.2 |
 
 Each process is one area component owning one store (NFR-26). The external flows equal Level 0's, so the levels balance.
 
@@ -2994,5 +3022,12 @@ flowchart LR
 | Level 1: 1.0 ↔ 7.0; Level 2: 1.7 | Added "application links", "domain checks" | blocked domains (`LinkCheck`) | FR-03.1, CMP-06, CMP-10 |
 | Level 1: 1.0 → 8.0 | Added "answers to access questions" | notification checks blocks and suspensions | FR-12.5, CMP-12 |
 | Level 2: D1.1 → 1.7 | Added "accounts" | the admin user list | FR-04.2 |
+| Level 1: 4.0 → 5.0 | Added "matches" | private conversations need a match (`are_matched`) | FR-11.12, CMP-13 |
+| Level 1: 6.0 → 5.0 | Added "cards, live updates" | sent through chat (`post_card`, `broadcast`) | FR-11.15, CMP-14 |
+| Level 1: 2.0, 3.0 → 8.0 | Added "film titles", "watchers of a released film" | release reminders (`ReleaseWatchers`) | FR-06.7, CMP-12 |
+| Level 1: 2.0 → 3.0, 6.0 | Added release dates, "Where to watch" links | film page, night cards | FR-05.7, FR-06.6 |
+| Level 1: 2.0 ↔ D2 | Added upcoming list, sent reminders | one reminder per film | FR-06.8 |
+| Level 1: 4.0 → 6.0 | Added "group scores" | tied votes (`GroupFilms::scores`) | FR-13.7 |
+| Level 1: 7.0 ↔ D7 | Added "link hosts" | a later domain block finds old content | FR-15.4 |
 
-Level 0 and the flows among processes 2.0–8.0 are unchanged.
+Level 0 is unchanged.
