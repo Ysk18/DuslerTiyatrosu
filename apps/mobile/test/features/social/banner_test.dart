@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/notification_center.dart';
+import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/features/social/overlay.dart';
 import 'package:solaris/theme/solaris_theme.dart';
@@ -150,6 +151,24 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(findText('center'), findsOneWidget);
       expect(byId(id), findsNothing);
+    },
+  );
+
+  test(
+    'a tap on a gone notification opens the center instead of its target',
+    () async {
+      final opened = <String>[];
+      await openFromBanner(
+        Future.value(true),
+        '/twins?tab=requests',
+        opened.add,
+      );
+      await openFromBanner(
+        Future.value(false),
+        '/twins?tab=requests',
+        opened.add,
+      );
+      expect(opened, ['/twins?tab=requests', Paths.notifications]);
     },
   );
 }
