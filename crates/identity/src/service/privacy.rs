@@ -117,17 +117,7 @@ impl IdentityService {
         actor: &Actor,
         viewer: PreviewViewer,
     ) -> Result<PrivacyPreview, AppError> {
-        // Contract placeholder (BG-ID-06): the rule comes with the logic.
-        let _ = actor;
-        Ok(PrivacyPreview {
-            viewer,
-            profile: true,
-            diary: true,
-            reviews: true,
-            lists: true,
-            watchlist: true,
-            stats: true,
-        })
+        Ok(crate::domain::preview(&self.privacy(actor).await?, viewer))
     }
 
     /// The actor's privacy settings; the defaults until the first change.
