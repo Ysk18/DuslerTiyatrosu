@@ -549,7 +549,7 @@ async fn a_private_authors_card_has_no_display_name(db: PgPool) {
     r.app
         .state
         .profile
-        .set_about(r.ada.id, "Ada Lovelace", None)
+        .set_about(r.ada.id, Some("Ada Lovelace"), None)
         .await
         .unwrap();
     let shown = r.app.detail(&r.staff, r.messages[4]).await;
