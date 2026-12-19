@@ -29,13 +29,13 @@ An unknown film or person id answers `404 not_found` (UC-05.1 E2). Invalid param
 
 ### 2.1 `GET /api/films`
 
-| Parameter              | Meaning                                                                                                                                                                |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively.            |
-| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **every** selected genre.                                       |
-| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                         |
-| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note). |
-| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                 |
+| Parameter              | Meaning                                                                                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively.               |
+| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117). |
+| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                            |
+| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).    |
+| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                    |
 
 Order: with `q`, the best match first (similarity, then popularity); without `q`, the most
 popular first. The answer is `{ films: [FilmCard], page, has_more }`.

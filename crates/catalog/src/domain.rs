@@ -487,6 +487,50 @@ pub struct UpcomingFilm {
     pub turkish_date: bool,
 }
 
+/// The release of a film that is still ahead in Turkey, or, without a Turkish date, anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpcomingRelease {
+    pub date: time::Date,
+    /// `date` is the Turkish date (FR-06.3).
+    pub turkish_date: bool,
+    /// The film is already out elsewhere, so people may have seen it.
+    pub released: bool,
+}
+
+/// What is ahead for a film with these dates on `today`; `None` when it is out, also when no
+/// date is known. A film counts as out on its release day.
+pub fn upcoming_release(
+    today: time::Date,
+    turkish: Option<time::Date>,
+    primary: Option<time::Date>,
+) -> Option<UpcomingRelease> {
+    let date = turkish.or(primary).filter(|date| *date > today)?;
+    Some(UpcomingRelease {
+        date,
+        turkish_date: turkish.is_some(),
+        released: primary.is_some_and(|date| date <= today),
+    })
+}
+
+/// Who a people search is for: those credited in the catalogue as this, like the film filters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CreditRole {
+    Director,
+    Actor,
+}
+
+impl CreditRole {
+    /// Reads the `role` query value; missing or empty means everyone.
+    pub fn parse(value: Option<&str>) -> Result<Option<Self>, AppError> {
+        match value.map(str::trim) {
+            None | Some("") => Ok(None),
+            Some("director") => Ok(Some(Self::Director)),
+            Some("actor") => Ok(Some(Self::Actor)),
+            Some(_) => Err(invalid("role must be director or actor")),
+        }
+    }
+}
+
 /// One page of "Coming Soon".
 #[derive(Debug, Clone, PartialEq)]
 pub struct UpcomingFilms {

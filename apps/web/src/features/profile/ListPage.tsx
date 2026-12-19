@@ -5,7 +5,7 @@ import { api } from '../../api/client.ts';
 import ReportDialog from '../identity/ReportDialog.tsx';
 import { failureText, moved, paths, useMe, usePaged, useToast } from './data.ts';
 import { AddFilmsDialog, DeleteListDialog, ListTextsDialog } from './ListDialogs.tsx';
-import { EmptyState, FilmCaption, LoadMore, LoadState, Poster, Toast } from './parts.tsx';
+import { EmptyState, FilmCaption, FilmLink, LoadMore, LoadState, Poster, Toast } from './parts.tsx';
 import { buttonStyles } from './styles.ts';
 
 type List = Schemas['ListDto'];
@@ -187,8 +187,10 @@ function ListView({
           {films.map((film, n) => (
             <li key={film.id}>
               <span className="font-mono text-xs text-neutral-500">{n + 1}</span>
-              <Poster film={film} />
-              <FilmCaption film={film} />
+              <FilmLink film={film}>
+                <Poster film={film} />
+                <FilmCaption film={film} />
+              </FilmLink>
               {own && (
                 <div className="mt-1 flex justify-between">
                   {!hasMore && (

@@ -48,6 +48,12 @@ class ReleaseDay {
 
   /// `4 Dec 2026`
   String get full => '$day $_short $year';
+
+  /// `Fri 4 Dec 2026`
+  String get fullWithWeekday {
+    const names = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    return '${names[DateTime.utc(year, month, day).weekday - 1]} $full';
+  }
 }
 
 enum _Status { loading, ok, error }
@@ -59,7 +65,7 @@ class _Month {
   final films = <UpcomingFilmDto>[];
 }
 
-/// Films in the API's order (nearest first) under one heading per month.
+/// Films in the API's order (month by month, Turkish dates first) under one heading per month.
 List<_Month> _byMonth(List<UpcomingFilmDto> films) {
   final months = <_Month>[];
   for (final film in films) {
@@ -73,7 +79,8 @@ List<_Month> _byMonth(List<UpcomingFilmDto> films) {
   return months;
 }
 
-/// M-SOON-01: films released from today on, nearest first, grouped by month (FR-06.2–FR-06.5).
+/// M-SOON-01: films released from today on, grouped by month, in each month those with a Turkish
+/// date first, nearest first (FR-06.2–FR-06.5).
 /// A film without a Turkish date shows its primary date with a WORLDWIDE DATE label (FR-06.3).
 /// Genre chips filter (FR-06.4); the next 20 load when the end comes near. Each film carries a
 /// watchlist bookmark (FR-06.6): its state is read once per film from
@@ -114,7 +121,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
 
   Future<void> _loadGenres() async {
     try {
-      final genres = await AppScope.of(context).api.catalog.genres();
+      final genres = await AppScope.of(context).api.catalog.upcomingGenres();
       if (mounted) setState(() => _genres = genres);
     } on DioException {
       // The chips stay at All; the wall still works.
@@ -450,6 +457,9 @@ class _GenreChips extends StatelessWidget {
   }
 }
 
+/// A film tile is about this wide; a wider screen gets more of them in a row, up to five.
+const _tileWidth = 180.0;
+
 typedef _BookmarkOf = Widget? Function(UpcomingFilmDto film);
 
 class _MonthGroup extends StatelessWidget {
@@ -462,28 +472,25 @@ class _MonthGroup extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final count = month.films.length;
-    final rows = <Widget>[];
-    for (var i = 0; i < month.films.length; i += 2) {
-      rows.add(
+    List<Widget> rows(int columns) => [
+      for (var i = 0; i < count; i += columns)
         Padding(
           padding: const EdgeInsets.only(bottom: SolarisSpacing.s5),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: _FilmTile(film: month.films[i], bookmark: bookmark),
-              ),
-              const SizedBox(width: SolarisSpacing.s3),
-              Expanded(
-                child: i + 1 < month.films.length
-                    ? _FilmTile(film: month.films[i + 1], bookmark: bookmark)
-                    : const SizedBox.shrink(),
-              ),
+              for (var j = i; j < i + columns; j++) ...[
+                if (j > i) const SizedBox(width: SolarisSpacing.s3),
+                Expanded(
+                  child: j < count
+                      ? _FilmTile(film: month.films[j], bookmark: bookmark)
+                      : const SizedBox.shrink(),
+                ),
+              ],
             ],
           ),
         ),
-      );
-    }
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -525,7 +532,10 @@ class _MonthGroup extends StatelessWidget {
             ),
           ),
         ),
-        ...rows,
+        LayoutBuilder(
+          builder: (context, box) =>
+              Column(children: rows((box.maxWidth ~/ _tileWidth).clamp(2, 5))),
+        ),
       ],
     );
   }

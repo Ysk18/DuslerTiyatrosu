@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { buttonClass, smallFieldClass } from '../../design/styles.ts';
 
 export type QueueItem = Schemas['QueueItem'];
 export type ContentKind = Schemas['ContentKind'];
@@ -217,18 +218,14 @@ export function useNow(everyMs = 60_000): number {
   return now;
 }
 
-/** Tailwind classes shared by the moderation screens, until the design tokens are generated. */
-const button =
-  'inline-flex items-center justify-center gap-1 rounded px-3 py-1.5 text-sm disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-rose-400';
-
+/** The shared controls (`src/design/styles.ts`) in the size the moderation screens use. */
 export const buttonStyles = {
-  primary: `${button} bg-rose-600 font-semibold text-white hover:bg-rose-500`,
-  secondary: `${button} border border-neutral-600 hover:bg-neutral-800`,
-  danger: `${button} bg-red-700 font-semibold text-white hover:bg-red-600`,
+  primary: buttonClass('primary', 'small'),
+  secondary: buttonClass('secondary', 'small'),
+  danger: buttonClass('dangerConfirm', 'small'),
 };
 
-export const fieldStyle =
-  'w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-neutral-100 focus-visible:outline-2 focus-visible:outline-rose-400';
+export const fieldStyle = smallFieldClass;
 
 /** A date in the viewer's time zone: "14 Nov 2026". */
 export function day(iso: string): string {

@@ -31,6 +31,7 @@ test('W-LISTS-03: a list shows its title, owner, description and numbered films'
   expect(items[0]).toHaveTextContent('1');
   expect(items[0]).toHaveTextContent('Arrival');
   expect(items[1]).toHaveTextContent('Dune');
+  expect(screen.getByRole('link', { name: /^Arrival/ })).toHaveAttribute('href', '/film/2');
 });
 
 test('a list that is gone or hidden is not found', async () => {

@@ -41,13 +41,15 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
   between 1 and 100. The thresholds are a product decision (accepted by the product owner in
   #48), not a requirement: change `POPULAR_MIN_VOTES` / `POPULAR_MIN_AVERAGE` in `domain.rs` if
   the catalogue turns out too small for the demo.
+- `upcoming_release(FilmId, today)` → the release still ahead, or `None`; profile refuses a log or
+  a rating of a film that is not released anywhere yet.
 - `summaries(&[FilmId])` → `HashMap<FilmId, FilmSummary>`: the batch lookup other areas use
   instead of joining `catalog` tables (FR-05.12). Title, original title, year, poster and genre
   names for every known film; runtime and directors only while the film's details are stored
   (`None` / empty otherwise). Unknown ids are left out. It is not a page view: it does not
   touch `last_viewed_at`.
 - Film API (WBS-5.2, design `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md`):
-  `search_films(query pairs)`, `search_people(text)`, `genres()`, `film_page(id, country, client)`,
+  `search_films(query pairs)`, `search_people(text, role)`, `genres()`, `film_page(id, country, client)`,
   `person_page(id, client)`, behind the public routes `GET /api/films`, `/api/films/{id}`,
   `/api/people`, `/api/people/{id}`, `/api/genres`. "Where to watch" shows only Netflix, Prime
   Video, Disney+, Apple TV and HBO Max, one icon each with a search link, no stream / rent /
@@ -56,7 +58,8 @@ Tests of the jobs mock TMDB with `wiremock` (`tests/initial_import.rs`).
 - "Coming Soon" (WBS-6.1): `upcoming(query pairs, today)` behind the public route
   `GET /api/releases/upcoming?genre=&page=`: tonight's list from today (Istanbul,
   `today_in_istanbul()`) on, by the Turkish date when known (`turkish_date`), else the primary
-  date, nearest first, 20 per page. Reads only the database (NFR-21).
+  date, month by month (Turkish dates first in each, then nearest first), 20 per page;
+  `upcoming_genres(today)` behind `GET /api/releases/upcoming/genres`: the genres it has films for. Reads only the database (NFR-21).
 - `CatalogService::with_events(bus)`: `services/api` passes the shared `EventBus`, so other
   areas receive `ReleaseUpcoming`; catalog decides only when a reminder is due (FR-06.7), the
   watchlist (profile) and the notification (notification) are not catalog's.

@@ -47,6 +47,7 @@ class _BecauseYouLikedShelfState extends State<BecauseYouLikedShelf> {
     return Shelf(
       id: '${ScreenIds.home}.also-liked',
       title: 'People who liked ${film.title} also liked',
+      titleFilm: film.id,
       films: films.map(ShelfFilm.card).toList(),
     );
   }

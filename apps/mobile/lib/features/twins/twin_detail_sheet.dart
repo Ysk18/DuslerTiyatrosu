@@ -1,14 +1,19 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../api/generated/matches/models/film_card.dart';
 import '../../api/generated/matches/models/relation.dart';
 import '../../api/generated/matches/models/twin_detail.dart';
 import '../../app/app_scope.dart';
+import '../../app/routes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../theme/solaris_theme.dart';
+import '../home/shelf.dart';
 import 'relation_button.dart';
 import 'twin_widgets.dart';
 
@@ -68,6 +73,13 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
     }
   }
 
+  /// Closes the sheet and opens the cinema in its place.
+  void _visitCinema(String username) {
+    final router = GoRouter.of(context);
+    Navigator.of(context).pop();
+    unawaited(router.push(Routes.cinema(username)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context).textTheme;
@@ -93,13 +105,26 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
             ],
           ),
           const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: RelationButton(
-              user: detail.user,
-              relation: detail.relation,
-              onChanged: widget.onChanged,
-            ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              RelationButton(
+                user: detail.user,
+                relation: detail.relation,
+                onChanged: widget.onChanged,
+              ),
+              // UI-029: the twin's cinema (M-PROFILE-01), not only after a match.
+              TestId(
+                '${ScreenIds.twinDetail}.visit-cinema',
+                child: TextButton.icon(
+                  onPressed: () => _visitCinema(detail.user.username),
+                  icon: const Icon(Icons.theaters_outlined),
+                  label: const Text('Visit cinema'),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 16),
           if (detail.filmsHidden)
@@ -112,11 +137,13 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
             )
           else ...[
             _FilmSection(
+              id: '${ScreenIds.twinDetail}.shared-favorites',
               title: 'Shared favorites',
               films: detail.sharedFavorites,
             ),
             const SizedBox(height: 16),
             _FilmSection(
+              id: '${ScreenIds.twinDetail}.loved-unseen',
               title: "They loved, you haven't seen",
               films: detail.lovedUnseen,
             ),
@@ -136,29 +163,41 @@ class _TwinDetailSheetState extends State<TwinDetailSheet> {
   }
 }
 
+/// A row of the twin's films as posters, each opening its film page (M-TWINS-01.sheet, UI-030):
+/// the Home shelf, so the tiles look and read the same. "None yet." when there are none.
 class _FilmSection extends StatelessWidget {
-  const _FilmSection({required this.title, required this.films});
+  const _FilmSection({
+    required this.id,
+    required this.title,
+    required this.films,
+  });
 
+  /// The shelf's test id; each tile adds the film id (`M-TWINS-01.loved-unseen.<id>`).
+  final String id;
   final String title;
   final List<FilmCard> films;
 
   @override
   Widget build(BuildContext context) {
+    if (films.isNotEmpty) {
+      return Shelf(
+        id: id,
+        title: title,
+        films: [for (final film in films) ShelfFilm.card(film)],
+      );
+    }
     final theme = Theme.of(context).textTheme;
-    final secondary = context.palette.textSecondary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title, style: theme.titleSmall),
         const SizedBox(height: 8),
-        if (films.isEmpty)
-          Text('None yet.', style: theme.bodyMedium?.copyWith(color: secondary))
-        else
-          for (final film in films)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 2),
-              child: Text(filmLabel(film), style: theme.bodyMedium),
-            ),
+        Text(
+          'None yet.',
+          style: theme.bodyMedium?.copyWith(
+            color: context.palette.textSecondary,
+          ),
+        ),
       ],
     );
   }

@@ -58,6 +58,9 @@ async fn the_routes_answer_without_a_token(db: PgPool) {
     assert_eq!(body["page"], 1);
     assert_eq!(body["has_more"], false);
 
+    let (status, body) = get(&db, "/api/people?q=nolan&role=actor").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body.as_array().unwrap().len(), 0);
     let (status, body) = get(&db, "/api/people?q=nolan").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body[0]["name"], "Christopher Nolan");
@@ -107,6 +110,7 @@ async fn bad_ids_are_not_found_and_bad_parameters_are_validation_errors(db: PgPo
         "/api/films/27205?country=tr",
         "/api/people",
         "/api/people?q=",
+        "/api/people?q=nolan&role=writer",
     ] {
         let (status, body) = get(&db, uri).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
@@ -155,4 +159,24 @@ async fn the_upcoming_list_answers_without_a_token(db: PgPool) {
     let (status, body) = get(&db, "/api/releases/upcoming?page=0").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(body["error"]["code"], "validation");
+}
+
+/// The film page of a film that is not out says when it comes (FR-06.3); other films do not.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_film_page_names_an_upcoming_release(db: PgPool) {
+    seed(&db).await;
+    let (_, body) = get(&db, "/api/films/27205").await;
+    assert!(body["upcoming"].is_null());
+
+    let date = catalog::today_in_istanbul().saturating_add(time::Duration::days(7));
+    sqlx::query("UPDATE catalog.films SET release_date = $1 WHERE id = 27205")
+        .bind(date)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, body) = get(&db, "/api/films/27205").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["upcoming"]["release_date"], date.to_string());
+    assert_eq!(body["upcoming"]["turkish_date"], false);
+    assert_eq!(body["upcoming"]["released"], false);
 }

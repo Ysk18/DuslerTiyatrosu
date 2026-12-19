@@ -107,6 +107,7 @@ class _PhotoEditorState extends State<PhotoEditor> {
     final hasPhoto = widget.version != null;
     final choice = await showModalBottomSheet<_Choice>(
       context: context,
+      useRootNavigator: true,
       showDragHandle: true,
       builder: (context) => _PhotoSheet(hasPhoto: hasPhoto),
     );

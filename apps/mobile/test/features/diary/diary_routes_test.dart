@@ -38,4 +38,34 @@ void main() {
     expect(byId(ScreenIds.logFilm), findsOneWidget);
     expect(find.byKey(const ValueKey('C-BOTTOM-NAV')), findsNothing);
   });
+
+  testWidgets('a film of the diary opens its film page (UI-004)', (
+    tester,
+  ) async {
+    final session = SessionController(MemoryTokenStore(_tokens));
+    final api = FakeDiaryApi({
+      'GET /api/auth/me': (request) => me('ada'),
+      'GET /api/profiles/ada/diary': (request) =>
+          diaryPage([entry('e1', watchedOn: '2026-12-01')]),
+    });
+    await tester.pumpWidget(
+      AppScope(
+        session: session,
+        api: api.api,
+        child: SolarisApp(session: session),
+      ),
+    );
+    await session.restore();
+    await tester.pumpAndSettle();
+    unawaited(
+      SolarisApp.routerOf(tester.element(byId(ScreenIds.home)))
+          .push(Routes.diary),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('The Matrix · 1999'));
+    await tester.pumpAndSettle();
+
+    expect(api.calls, contains('GET /api/films/603'));
+  });
 }

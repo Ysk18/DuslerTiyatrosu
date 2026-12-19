@@ -1,24 +1,46 @@
 import { render, screen } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import type { Schemas } from '@solaris/api-types';
+import { MemoryRouter } from 'react-router';
+import { afterEach, expect, test, vi } from 'vitest';
 import { signIn, signOutLocally } from '../api/session.ts';
 import HomePage from './HomePage.tsx';
 
-test('shows the API status from /api/health', async () => {
-  const fetch = vi.fn().mockResolvedValue(Response.json({ status: 'ok', database: 'ok' }));
-  vi.stubGlobal('fetch', fetch);
+const ada: Schemas['Me'] = {
+  id: '0195f3a0-0000-7000-8000-000000000001',
+  username: 'ada',
+  email: 'ada@example.com',
+  role: 'user',
+  country: 'TR',
+  created_at: '2026-11-01T00:00:00Z',
+  google_linked: false,
+  has_password: true,
+  passkey_count: 0,
+};
 
-  render(<HomePage />);
-
-  expect(await screen.findByText('ok (database: ok)')).toBeInTheDocument();
-  expect(fetch).toHaveBeenCalledWith('/api/health');
+afterEach(() => {
+  signOutLocally();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 
-test('says the API is unreachable when the request fails', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('network down')));
+test.each([
+  ['2026-12-15T08:30:00', 'Good morning, ada'],
+  ['2026-12-15T13:00:00', 'Good afternoon, ada'],
+  ['2026-12-15T21:00:00', 'Good evening, ada'],
+  ['2026-12-15T02:00:00', 'Good evening, ada'],
+])('at %s Home says "%s" with the date (W-HOME-01)', (now, greeting) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => new Response(null, { status: 404 }));
+  vi.stubGlobal('fetch', fetch);
+  signIn('token', ada);
 
-  render(<HomePage />);
+  render(<HomePage />, { wrapper: MemoryRouter });
 
-  expect(await screen.findByText('unreachable')).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: greeting })).toBeInTheDocument();
+  expect(screen.getByText('Tue 15 Dec')).toBeInTheDocument();
+  // No developer diagnostics (UI-009).
+  expect(screen.queryByText(/API/)).not.toBeInTheDocument();
+  expect(fetch.mock.calls.map(([path]) => String(path))).not.toContain('/api/health');
 });
 
 test('a signed-in user also sees the For you and also-liked shelves (W-HOME-01)', async () => {
@@ -52,7 +74,7 @@ test('a signed-in user also sees the For you and also-liked shelves (W-HOME-01)'
       ),
     );
 
-    render(<HomePage />);
+    render(<HomePage />, { wrapper: MemoryRouter });
 
     expect(await screen.findByRole('heading', { name: 'For you' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix (1999)' })).toBeInTheDocument();

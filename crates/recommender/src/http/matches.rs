@@ -12,7 +12,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
-    MatchList, MatchRequestOutcome, MatchRequests, RecommenderService, TwinDetail, TwinList,
+    MatchList, MatchRequestOutcome, MatchRequests, RecommenderService, Relation, TwinDetail,
+    TwinList,
 };
 
 /// A user id from the path. A malformed one answers `404` with the usual error body, like an id
@@ -86,6 +87,38 @@ pub(crate) async fn twin_detail(
     Path(user): Path<String>,
 ) -> Result<Json<TwinDetail>, AppError> {
     Ok(Json(service.twin_detail(&actor, user_id(&user)?).await?))
+}
+
+/// Answer of `GET /api/matches/relation/{user_id}`.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RelationView {
+    pub relation: Relation,
+}
+
+/// Where the caller stands with one user (FR-09.4): the relation button on a profile
+/// (W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the
+/// request and match lists.
+#[utoipa::path(
+    get,
+    path = "/api/matches/relation/{user_id}",
+    tag = "matches",
+    security(("bearer" = [])),
+    params(("user_id" = Uuid, Path, description = "Any other user")),
+    responses(
+        (status = 200, description = "The relation", body = RelationView),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: no such user, or hidden from the caller"),
+        (status = 422, description = "`validation`: the caller's own id"),
+    )
+)]
+pub(crate) async fn relation(
+    State(service): State<RecommenderService>,
+    actor: Actor,
+    Path(user): Path<String>,
+) -> Result<Json<RelationView>, AppError> {
+    Ok(Json(RelationView {
+        relation: service.relation(&actor, user_id(&user)?).await?,
+    }))
 }
 
 /// The caller's received (pending) and sent match requests, newest first.

@@ -548,7 +548,7 @@ async fn matched_users_open_their_conversation_from_either_side(db: PgPool) {
     let (status, opened) = app
         .post("/api/conversations", &ada, json!({"user_id": deniz.id}))
         .await;
-    assert_eq!(status, StatusCode::CREATED, "{opened}");
+    assert_eq!(status, StatusCode::OK, "{opened}");
     assert_eq!(opened["kind"], "direct");
     assert_eq!(opened["role"], "member");
     let room = opened["room"].as_str().unwrap().to_owned();

@@ -10,9 +10,9 @@ use sqlx::PgPool;
 use crate::{
     TmdbClient,
     domain::{
-        self, ActedFilm, CastMember, Director, FetchClient, FetchWindow, FilmCard, FilmCards,
-        FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage,
-        UpcomingFilm, UpcomingFilms,
+        self, ActedFilm, CastMember, CreditRole, Director, FetchClient, FetchWindow, FilmCard,
+        FilmCards, FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard,
+        PersonPage, UpcomingFilm, UpcomingFilms, UpcomingRelease,
     },
     jobs, store,
 };
@@ -117,6 +117,15 @@ impl CatalogService {
             page: request.page,
             has_more,
         })
+    }
+
+    /// The genres that "Coming Soon" has films for on `today`, by name: its genre chips (FR-06.4).
+    pub async fn upcoming_genres(&self, today: time::Date) -> Result<Vec<Genre>, AppError> {
+        Ok(store::upcoming_genres(&self.db, today)
+            .await?
+            .into_iter()
+            .map(|(id, name)| Genre { id, name })
+            .collect())
     }
 
     /// Runs the upcoming sync (WBS-6.1, [`jobs::upcoming_sync`]) when TMDB is configured and
@@ -248,11 +257,18 @@ impl CatalogService {
     }
 
     /// People whose name matches `text` (FR-05.5), best match first.
-    pub async fn search_people(&self, text: &str) -> Result<Vec<PersonCard>, AppError> {
+    /// With a `role` only people credited as that in the catalogue, so each one has films to
+    /// filter by.
+    pub async fn search_people(
+        &self,
+        text: &str,
+        role: Option<CreditRole>,
+    ) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
         let pattern = domain::contains_pattern(&text);
-        let rows = store::search_people(&self.db, &text, &pattern, domain::PEOPLE_RESULTS).await?;
+        let rows =
+            store::search_people(&self.db, &text, &pattern, domain::PEOPLE_RESULTS, role).await?;
         Ok(rows
             .into_iter()
             .map(
@@ -273,6 +289,17 @@ impl CatalogService {
             .into_iter()
             .map(|(id, name)| Genre { id, name })
             .collect())
+    }
+
+    /// The release of `film` that is still ahead on `today`; `None` when it is out, has no known
+    /// date or is not in the catalogue. Profile asks before a log or a rating.
+    pub async fn upcoming_release(
+        &self,
+        film: FilmId,
+        today: time::Date,
+    ) -> Result<Option<UpcomingRelease>, AppError> {
+        let dates = store::release_dates(&self.db, film.0).await?;
+        Ok(dates.and_then(|(turkish, primary)| domain::upcoming_release(today, turkish, primary)))
     }
 
     /// The film page with "Where to watch" for `country` (FR-05.3, FR-05.7, FR-05.11). Missing

@@ -15,9 +15,13 @@ import '../../theme/tokens.g.dart';
 import 'search_filters.dart';
 import 'tmdb.dart';
 
+/// TMDB ids of the genres offered before typing: Drama, Comedy, Thriller, Animation, Documentary.
+const _suggestedGenres = [18, 35, 53, 16, 99];
+
 enum _Status { idle, loading, ok, error }
 
-/// M-SEARCH-02: the Search tab (FR-05.5, FR-05.6, UC-05.1). Films and people by name after
+/// M-SEARCH-02: the Search tab (FR-05.5, FR-05.6, UC-05.1). It opens with the field focused,
+/// Coming soon and some genres (M-SEARCH-02.on-open). Films and people by name after
 /// typing pauses, the filters of M-SEARCH-01 as removable chips, Load more, and the empty and
 /// error states. A film opens its page.
 class SearchScreen extends StatefulWidget {
@@ -39,7 +43,31 @@ class _SearchScreenState extends State<SearchScreen> {
   int _page = 1;
   bool _hasMore = false;
   bool _loadingMore = false;
+  bool _moreFailed = false;
   int _request = 0;
+  List<GenreDto>? _genres;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_genres == null) _loadGenres();
+  }
+
+  Future<void> _loadGenres() async {
+    _genres = const [];
+    try {
+      final all = await AppScope.of(context).api.catalog.genres();
+      if (!mounted) return;
+      setState(
+        () => _genres = [
+          for (final id in _suggestedGenres)
+            ...all.where((genre) => genre.id == id),
+        ],
+      );
+    } on DioException {
+      // Coming soon is still offered.
+    }
+  }
 
   @override
   void dispose() {
@@ -54,6 +82,13 @@ class _SearchScreenState extends State<SearchScreen> {
       _query = text.trim();
       _run();
     });
+  }
+
+  void _clear() {
+    _pause?.cancel();
+    _text.clear();
+    _query = '';
+    _run();
   }
 
   Future<List<Object>> _fetch(int page) {
@@ -89,6 +124,7 @@ class _SearchScreenState extends State<SearchScreen> {
             : const [];
         _page = films.page;
         _hasMore = films.hasMore;
+        _moreFailed = false;
         _status = _Status.ok;
       });
     } on DioException {
@@ -109,15 +145,25 @@ class _SearchScreenState extends State<SearchScreen> {
         _films = [..._films, ...films.films];
         _page = films.page;
         _hasMore = films.hasMore;
+        _moreFailed = false;
       });
     } on DioException {
-      if (mounted && request == _request) {
-        setState(() => _status = _Status.error);
-      }
+      // The films already shown stay.
+      if (mounted && request == _request) setState(() => _moreFailed = true);
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
   }
+
+  /// `4 PEOPLE · 6 FILMS`; `20+` while there are more pages, since the API gives no total.
+  String get _countText => [
+    if (_people.isNotEmpty)
+      _people.length == 1 ? '1 PERSON' : '${_people.length} PEOPLE',
+    if (_hasMore)
+      '${_films.length}+ FILMS'
+    else
+      _films.length == 1 ? '1 FILM' : '${_films.length} FILMS',
+  ].join(' · ');
 
   void _setFilters(SearchFilters filters) {
     setState(() => _filters = filters);
@@ -139,28 +185,34 @@ class _SearchScreenState extends State<SearchScreen> {
           titleSpacing: SolarisSpacing.s4,
           title: TestId(
             '${ScreenIds.search}.field',
-            child: TextField(
-              controller: _text,
-              onChanged: _typed,
-              textInputAction: TextInputAction.search,
-              maxLength: 100,
-              decoration: const InputDecoration(
-                hintText: 'Films and people',
-                prefixIcon: Icon(Icons.search),
-                counterText: '',
-                isDense: true,
+            child: ValueListenableBuilder(
+              valueListenable: _text,
+              builder: (context, value, _) => TextField(
+                controller: _text,
+                autofocus: true,
+                onChanged: _typed,
+                textInputAction: TextInputAction.search,
+                maxLength: 100,
+                decoration: InputDecoration(
+                  hintText: 'Films and people',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: value.text.isEmpty
+                      ? null
+                      : TestId(
+                          '${ScreenIds.search}.clear',
+                          child: IconButton(
+                            tooltip: 'Clear the search',
+                            onPressed: _clear,
+                            icon: const Icon(Icons.close),
+                          ),
+                        ),
+                  counterText: '',
+                  isDense: true,
+                ),
               ),
             ),
           ),
           actions: [
-            TestId(
-              '${ScreenIds.search}.coming-soon',
-              child: IconButton(
-                tooltip: 'Coming soon',
-                onPressed: () => context.push(Routes.comingSoon),
-                icon: const Icon(Icons.upcoming_outlined),
-              ),
-            ),
             TestId(
               '${ScreenIds.search}.filters',
               child: IconButton(
@@ -221,11 +273,20 @@ class _SearchScreenState extends State<SearchScreen> {
       ),
     );
 
+    final clearFilters = TestId(
+      '${ScreenIds.search}.clear-filters',
+      child: OutlinedButton(
+        onPressed: () => _setFilters(SearchFilters.none),
+        child: const Text('Clear filters'),
+      ),
+    );
+
     switch (_status) {
       case _Status.idle:
-        return message(
-          'Search Solaris',
-          'Find a film by its title, or a director or actor by name.',
+        return _OnOpen(
+          genres: _genres ?? const [],
+          onGenre: (genre) =>
+              _setFilters(SearchFilters(genres: {genre.id: genre.name})),
         );
       case _Status.loading:
         return const Center(child: CircularProgressIndicator());
@@ -233,28 +294,27 @@ class _SearchScreenState extends State<SearchScreen> {
         return message(
           "Couldn't load results",
           'Check your connection and try again.',
-          action: TestId(
-            '${ScreenIds.search}.try-again',
-            child: FilledButton(
-              onPressed: _run,
-              child: const Text('Try again'),
-            ),
+          action: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TestId(
+                '${ScreenIds.search}.try-again',
+                child: FilledButton(
+                  onPressed: _run,
+                  child: const Text('Try again'),
+                ),
+              ),
+              if (!_filters.isEmpty) ...[
+                const SizedBox(height: SolarisSpacing.s2),
+                clearFilters,
+              ],
+            ],
           ),
         );
       case _Status.ok:
         if (_films.isEmpty && _people.isEmpty) {
           if (!_filters.isEmpty) {
-            return message(
-              'No films match',
-              null,
-              action: TestId(
-                '${ScreenIds.search}.clear-filters',
-                child: OutlinedButton(
-                  onPressed: () => _setFilters(SearchFilters.none),
-                  child: const Text('Clear filters'),
-                ),
-              ),
-            );
+            return message('No films match', null, action: clearFilters);
           }
           return message(
             'Nothing for “$_query”',
@@ -265,6 +325,23 @@ class _SearchScreenState extends State<SearchScreen> {
         return ListView(
           padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s3),
           children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                SolarisSpacing.s4,
+                0,
+                SolarisSpacing.s4,
+                SolarisSpacing.s2,
+              ),
+              child: TestId(
+                '${ScreenIds.search}.count',
+                child: Text(
+                  _countText,
+                  style: SolarisText.monoS.copyWith(
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ),
             if (_people.isNotEmpty) _People(people: _people),
             if (_films.isNotEmpty) ...[
               Padding(
@@ -282,16 +359,38 @@ class _SearchScreenState extends State<SearchScreen> {
                 ),
               ),
               for (final film in _films) _FilmRow(film: film),
-            ],
+            ] else if (!_filters.isEmpty)
+              message('No films match', null, action: clearFilters),
             if (_hasMore)
               Padding(
                 padding: const EdgeInsets.all(SolarisSpacing.s4),
-                child: TestId(
-                  '${ScreenIds.search}.load-more',
-                  child: OutlinedButton(
-                    onPressed: _loadingMore ? null : _loadMore,
-                    child: Text(_loadingMore ? 'Loading…' : 'Load more'),
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_moreFailed) ...[
+                      Text(
+                        'Couldn’t load more films.',
+                        textAlign: TextAlign.center,
+                        style: text.bodyMedium?.copyWith(
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: SolarisSpacing.s2),
+                    ],
+                    TestId(
+                      '${ScreenIds.search}.load-more',
+                      child: OutlinedButton(
+                        onPressed: _loadingMore ? null : _loadMore,
+                        child: Text(
+                          _loadingMore
+                              ? 'Loading…'
+                              : _moreFailed
+                              ? 'Try again'
+                              : 'Load more',
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             Padding(
@@ -304,6 +403,61 @@ class _SearchScreenState extends State<SearchScreen> {
           ],
         );
     }
+  }
+}
+
+/// Before a search (M-SEARCH-02.on-open): the way to Coming soon, and genres to start from.
+/// Coming soon is first, so the keyboard does not cover it.
+class _OnOpen extends StatelessWidget {
+  const _OnOpen({required this.genres, required this.onGenre});
+
+  final List<GenreDto> genres;
+  final ValueChanged<GenreDto> onGenre;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return ListView(
+      padding: const EdgeInsets.all(SolarisSpacing.s4),
+      children: [
+        TestId(
+          '${ScreenIds.search}.coming-soon',
+          child: Card(
+            margin: EdgeInsets.zero,
+            clipBehavior: Clip.antiAlias,
+            child: ListTile(
+              onTap: () => context.push(Routes.comingSoon),
+              leading: const Icon(Icons.upcoming_outlined),
+              title: const Text('Coming soon'),
+              subtitle: const Text('Upcoming releases in Turkey'),
+              trailing: const Icon(Icons.chevron_right),
+            ),
+          ),
+        ),
+        if (genres.isNotEmpty) ...[
+          const SizedBox(height: SolarisSpacing.s6),
+          Text(
+            'Genres',
+            style: SolarisText.monoS.copyWith(color: palette.textSecondary),
+          ),
+          const SizedBox(height: SolarisSpacing.s2),
+          Wrap(
+            spacing: SolarisSpacing.s2,
+            runSpacing: SolarisSpacing.s2,
+            children: [
+              for (final genre in genres)
+                TestId(
+                  '${ScreenIds.search}.genre.${genre.id}',
+                  child: ActionChip(
+                    label: Text(genre.name),
+                    onPressed: () => onGenre(genre),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
   }
 }
 
@@ -325,17 +479,17 @@ class _Chips extends StatelessWidget {
       ),
     );
     final years = filters.yearsLabel;
-    return Padding(
+    // One line that scrolls, so the chips never push the films down.
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
       padding: const EdgeInsets.fromLTRB(
         SolarisSpacing.s4,
         SolarisSpacing.s2,
         SolarisSpacing.s4,
         0,
       ),
-      child: Wrap(
+      child: Row(
         spacing: SolarisSpacing.s2,
-        runSpacing: SolarisSpacing.s2,
-        crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final MapEntry(key: id, value: name) in filters.genres.entries)
             chip(
