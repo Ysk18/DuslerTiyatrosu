@@ -426,7 +426,94 @@ The app is one Flutter project for iOS and Android. `main.dart` builds the `Sess
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class main {
+        <<binary>>
+        +main() Result
+        -spawn_hourly_jobs(state: AppState)
+        -spawn_limit_sweep(state: AppState)
+    }
+    class Config {
+        +database_url: String
+        +port: u16
+        +identity: IdentityConfig
+        +request_limits: RequestLimitSettings
+        +photo_store: Option~S3Settings~
+        +from_env() Config$
+    }
+    class api {
+        <<module>>
+        +MIGRATOR: Migrator
+        +app(state: AppState) Router
+    }
+    class AppState {
+        +db: PgPool
+        +events: EventBus
+        +realtime: Hub
+        +identity: IdentityService
+        +catalog: CatalogService
+        +profile: ProfileService
+        +recommender: RecommenderService
+        +notification: NotificationService
+        +chat: ChatService
+        +screenings: ScreeningsService
+        +request_limits: RequestLimits
+        +with_photo_store(db: PgPool, identity: IdentityConfig, mailer: Arc~Mailer~, photo_store: Option~S3Settings~) AppState$
+    }
+    class RequestLimits {
+        -settings: RequestLimitSettings
+        -per_ip: KeyedLimit
+        +new(settings: RequestLimitSettings) RequestLimits$
+        +retain_recent()
+    }
+    class RequestLimitSettings {
+        +per_ip_per_minute: u32
+        +max_body_bytes: usize
+        +timeout: Duration
+        +upload_timeout: Duration
+    }
+    class jobs {
+        <<module>>
+        +spawn(state: AppState)
+        -forward_events(state: AppState)
+        +notify_from_events(state: AppState)
+        +close_ended_connections(state: AppState)
+        -sync_upcoming(state: AppState)
+        -recompute_twins(state: AppState)
+    }
+    class ws {
+        <<module>>
+        ~router(state: AppState) Router
+        -connect(query: TicketQuery, upgrade: WebSocketUpgrade) Response
+        -pump(socket: WebSocket, connection: Connection)
+    }
+    class ModerationTextScreen {
+        <<impl TextScreen>>
+    }
+    class ProfileRatingsSource {
+        <<impl RatingsSource>>
+    }
+    class WatchlistReleaseWatchers {
+        <<impl ReleaseWatchers>>
+        -profile: ProfileService
+        -catalog: CatalogService
+    }
+    main ..> Config : reads
+    main ..> AppState : builds once
+    main ..> api : serves app(state)
+    AppState "1" *-- "1" RequestLimits
+    RequestLimits --> RequestLimitSettings
+    AppState ..> ModerationTextScreen : wires
+    AppState ..> ProfileRatingsSource : wires
+    AppState ..> WatchlistReleaseWatchers : wires
+    api ..> AppState : every area router
+    api ..> ws : /ws
+    api ..> RequestLimits : wraps /api and /ws
+    jobs ..> AppState : subscribes to events
+```
+
+`main` reads `Config`, runs the migrations, builds `AppState`, gives catalog a `TmdbClient` when `TMDB_ACCESS_TOKEN` is set, starts the jobs and serves `app`. `AppState` is the only place where areas meet: it builds every service once, in layer order, and wires the adapters, each implementing a lower area's trait with a higher area's service (five more serve moderation, chat and notification). `app` mounts every area's router under `/api`, the WebSocket at `/ws`, answers unknown paths `404` and wraps all of it in `RequestLimits`: 1200 requests a minute per client IP, 64 KiB bodies, 30 s per request. `jobs` hands `EventBus` events to recommender, screenings, notification and the hub, and schedules the timed jobs, whose work stays in each crate.
 
 #### 3.1.4 CMP-04 — Kernel
 
@@ -681,7 +768,107 @@ Operations return `Result<T, AppError>`; the diagram shows `T`. A user is verifi
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-[Class diagram and notes.]
+```mermaid
+classDiagram
+    class CatalogService {
+        -db: PgPool
+        -tmdb: Option~TmdbClient~
+        -on_demand: OnDemandFetch
+        -events: EventBus
+        +with_tmdb(tmdb: TmdbClient, on_demand: OnDemandFetch) CatalogService
+        +search_films(query: Pairs) FilmCards
+        +search_people(text: str, role: Option~PersonRole~) Vec~PersonCard~
+        +film_page(film: FilmId, country: Option~str~) FilmPage
+        +person_page(person: PersonId) PersonPage
+        +upcoming(query: Pairs, today: Date) UpcomingFilms
+        +upcoming_genres(today: Date) Vec~Genre~
+        +summaries(films: FilmId[]) HashMap~FilmId, FilmSummary~
+        +release_dates(films: FilmId[]) HashMap~FilmId, ReleaseDate~
+        +upcoming_release(film: FilmId, today: Date) Option~UpcomingRelease~
+        +platform_links(films: FilmId[], country: Option~str~) HashMap~FilmId, PlatformLink[]~
+        +popular(limit: u32) Vec~FilmId~
+        +sync_upcoming_if_due(today: Date) Option~UpcomingReport~
+        +publish_release_reminders(today: Date) Vec~FilmId~
+    }
+    class TmdbClient {
+        -http: reqwest Client
+        -config: Arc~TmdbConfig~
+        -throttle: Arc~Throttle~
+        +discover(query: DiscoverQuery, page: u32) DiscoverPage
+        +discover_upcoming(query: UpcomingQuery, page: u32) DiscoverPage
+        +movie(id: i64) MovieDetails
+        +person(id: i64) PersonDetails
+    }
+    class OnDemandFetch {
+        +timeout: Duration
+        +per_minute: u32
+    }
+    class store {
+        <<module>>
+        ~search_films(db: PgPool, search: FilmSearchRows) Vec~CardRow~
+        ~save_details(db: PgPool, details: DetailsRows) u64
+        ~upcoming_films(db: PgPool, today: Date, genre: Option~i32~, limit: i64, offset: i64) Vec~UpcomingRow~
+        ~claim_release_reminders(db: PgPool, today: Date) Vec~i64~
+    }
+    class jobs {
+        <<module>>
+        +initial_import(db: PgPool, tmdb: TmdbClient, options: ImportOptions) ImportReport
+        +upcoming_sync(db: PgPool, tmdb: TmdbClient, today: Date) UpcomingReport
+        +upcoming_cleanup(db: PgPool, today: Date) CleanupReport
+        +today_in_istanbul() Date
+    }
+    class FilmPage {
+        +film: FilmSummary
+        +details: Option~FilmDetails~
+    }
+    class FilmDetails {
+        +overview: String
+        +cast: Vec~CastMember~
+        +platforms: Vec~PlatformLink~
+    }
+    class PlatformLink {
+        +platform: Platform
+        +search_url: String
+        +kinds: Vec~WatchKind~
+        +logo_path: Option~String~
+    }
+    class Platform {
+        <<enumeration>>
+        Netflix
+        PrimeVideo
+        DisneyPlus
+        AppleTv
+        HboMax
+        Mubi
+    }
+    class FilmSummary {
+        +id: FilmId
+        +title: String
+        +release_year: Option~i32~
+        +genres: Vec~String~
+        +directors: Vec~Director~
+        +release_date: Option~Date~
+        +turkish_date: bool
+    }
+    class ProfileService
+    class RecommenderService
+    class ScreeningsService
+    CatalogService "1" --> "0..1" TmdbClient : on-demand fetches
+    CatalogService --> OnDemandFetch
+    CatalogService ..> store : SQL on schema catalog
+    CatalogService ..> jobs : runs the upcoming sync
+    jobs ..> TmdbClient : imports with
+    CatalogService ..> FilmPage : builds
+    FilmPage --> FilmSummary
+    FilmPage "1" --> "0..1" FilmDetails
+    FilmDetails "1" --> "0..6" PlatformLink
+    PlatformLink --> Platform
+    ProfileService --> CatalogService : summaries, release dates
+    RecommenderService --> CatalogService : popular, summaries
+    ScreeningsService --> CatalogService : summaries, platform links
+```
+
+Operations return `Result<T, AppError>`; the diagram shows `T`, and `Pairs` are the raw query pairs. `CatalogService` is the only door to the `catalog` schema: other areas call `summaries`, `release_dates`, `platform_links` and `popular` instead of joining its tables (FR-05.12, FR-05.15). `domain` validates each query and holds the rules, `store` runs the SQL, `http` maps routes to DTOs. Search reads only `films`, matching a substring or a close title (trigram), so typos still find the film (FR-05.5). `film_page` fetches missing details from TMDB within `OnDemandFetch` (5 s, 30 a minute, NFR-41); a failed fetch still returns the stored page (NFR-21). Only `TmdbClient` calls TMDB, at most 20 requests a second, with the server's token (NFR-27).
 
 #### 3.1.8 CMP-08 — Realtime
 
@@ -1806,13 +1993,123 @@ sequenceDiagram
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-05.1 |
+| **Use case name** | Browse and search films |
+| **Related Project Plan task(s)** | T-05 / WBS-5.1, WBS-5.2, WBS-5.3, WBS-5.4 |
+| **Related functional requirement(s)** | FR-05.1–FR-05.11, FR-05.13, FR-05.14, FR-08.7 |
+| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest; UT-08 — TMDB API |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile (reviews) |
+| **Pre-condition(s)** | The catalogue is available (the initial import has run). |
+| **Post-condition(s)** | The user knows where to watch the film. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Guest / Registered user
+    participant UI as Client (W-SEARCH-01/02, W-FILM-01, M-SEARCH-01/02, M-FILM-01)
+    participant H as API host: catalog router
+    participant C as CatalogService
+    participant DB as catalog.films, film_details, credits, film_providers
+    participant T as TMDB API (TmdbClient)
+    participant P as ProfileService
+
+    U->>UI: title, genres, years, director or actor
+    UI->>H: GET /api/films?q=…&genre=…&sort=…&page=…
+    H->>C: search_films(query)
+    alt invalid filter
+        C-->>UI: 422 naming the parameter
+    else valid
+        C->>DB: search_films, count_films (substring or trigram)
+        C-->>UI: 200 FilmCards (20 per page, total)
+    end
+    U->>UI: open a film
+    UI->>H: GET /api/films/{id}?country=TR
+    H->>C: film_page(film, country)
+    C->>DB: film_state(film)
+    opt details not stored (FR-05.14)
+        C->>T: movie(id), within OnDemandFetch
+        alt E1: TMDB down, slow or over 30 a minute
+            T-->>C: error or 5 s timeout, logged only
+        else fetched
+            C->>DB: save_details (not permanent)
+        end
+    end
+    C->>DB: summaries, film_details, film_cast, film_providers(country)
+    C-->>UI: 200 FilmPage (details or none)
+    UI->>P: GET /api/films/{id}/reviews → film_reviews(viewer, film, page)
+    P-->>UI: reviews the viewer may see
+    alt A1: no platform in the country
+        UI-->>U: page without "Where to watch"
+    else platforms
+        UI-->>U: details, reviews, platform icons
+        U->>UI: tap a platform
+        UI-->>U: web: the platform's search, mobile: its app, else the website
+    end
+```
+
+**Main success flow:** `search_films` validates the query and reads only `films`, by substring or trigram similarity (FR-05.5), with genre, year, director and actor filters (FR-05.6). `film_page` checks the film exists, fetches missing details once and returns summary, overview, cast and "Where to watch" for the country, `TR` by default (FR-05.10). Each platform carries a search link (FR-05.8, FR-05.9); profile supplies the reviews (FR-08.7).
+
+**Alternative / exception flows:** A1: a country without platforms hides the section (FR-05.11). E1: TMDB down, slow or over budget is only logged; the page shows stored data (NFR-21). An invalid filter answers `422`, an unknown film `404`.
 
 #### 3.2.7 UC-06.1 — Follow upcoming releases
 
 <!-- Owner: Mehmet Akif Dündar -->
 
-[Use case table, sequence diagram, main success flow, alternative / exception flows.]
+| Field | Description |
+|---|---|
+| **Use case ID** | UC-06.1 |
+| **Use case name** | Follow upcoming releases |
+| **Related Project Plan task(s)** | T-06 / WBS-6.1, WBS-6.2, WBS-6.3 |
+| **Related functional requirement(s)** | FR-06.1–FR-06.9 |
+| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest; UT-08 — TMDB API |
+| **Participating components** | CMP-01/02 Clients, CMP-03 API host (jobs), CMP-07 Catalog, CMP-09 Profile (watchlist), CMP-12 Notification |
+| **Pre-condition(s)** | The daily upcoming sync has run. |
+| **Post-condition(s)** | The film is on the user's watchlist, and the user got one reminder on its release day. |
+
+**Sequence diagram:**
+
+```mermaid
+sequenceDiagram
+    actor U as Guest / Registered user
+    participant UI as Client (W-SOON-01, M-SOON-01)
+    participant J as API host: hourly job
+    participant C as CatalogService
+    participant T as TMDB API
+    participant DB as catalog.upcoming_films, releases_tr, release_reminders
+    participant P as ProfileService
+    participant N as NotificationService
+
+    J->>C: sync_upcoming_if_due(today)
+    opt no successful run in 24 h
+        C->>T: discover_upcoming (Turkey, world), movie(id) per tracked film
+        C->>DB: tonight's list, Turkish dates, upcoming_cleanup
+    end
+    U->>UI: open "Coming Soon", pick a genre
+    UI->>C: GET /api/releases/upcoming?genre=&page= → upcoming(query, today)
+    C->>DB: upcoming_films(today, genre, 21, offset)
+    C-->>UI: 200 UpcomingFilms (nearest first, 20 per page)
+    U->>UI: bookmark a film
+    alt E1: guest
+        UI-->>U: log in, then back to "Coming Soon"
+    else logged in
+        UI->>P: PUT /api/watchlist/{film_id} → add_to_watchlist(user, film)
+        P-->>UI: 204
+    end
+    Note over J,DB: A1: a moved date is stored by the next sync
+    J->>C: publish_release_reminders(today), every hour
+    C->>DB: claim_release_reminders(today), ON CONFLICT (film_id) DO NOTHING
+    C--)N: ReleaseUpcoming(film), once per film
+    N->>P: released(film) through WatchlistReleaseWatchers
+    P-->>N: watchers and title
+    N--)U: one release notice per watcher
+```
+
+**Main success flow:** Every hour the API host asks catalog to sync, which runs once a day: the 50 most popular Turkish theatrical releases and the world's 50 most popular films of the next 30 days (FR-06.1), each refreshed with its Turkish date. `upcoming` lists them from today in Istanbul, by the Turkish date, else the primary one (FR-06.2–FR-06.5). The bookmark adds the film to profile's watchlist (FR-06.6). On the release day one `ReleaseUpcoming` lets notification remind each watcher (FR-06.7).
+
+**Alternative / exception flows:** A1: a moved date replaces the stored one, so the reminder comes on the new day; `release_reminders` is keyed by film, so it comes once (FR-06.8). E1: a guest's bookmark opens Log in. A film only the sync added and nobody uses is deleted 7 days after it leaves the list, or 30 days after its release when it has under 20 votes (FR-06.9).
 
 #### 3.2.8 UC-07.1 — Build my cinema profile
 
