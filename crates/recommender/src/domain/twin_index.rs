@@ -147,6 +147,19 @@ impl TwinIndex {
         }
     }
 
+    /// The score of the pair `a`, `b` by the rule of the twin lists (BG-SOC-04): `None` unless
+    /// both are listed, they are two users, and the score reaches `MIN_TWIN_SCORE`. The same
+    /// value a twin list shows for that pair, from either side.
+    pub fn pair_score(&self, a: UserId, b: UserId) -> Option<f32> {
+        if a == b {
+            return None;
+        }
+        let (&slot_a, &slot_b) = (self.slots.get(&a)?, self.slots.get(&b)?);
+        let cosine = dot(self.row(slot_a), self.row(slot_b)).clamp(-1.0, 1.0);
+        let score = cosine * self.confidence(self.counts[slot_a], self.counts[slot_b]);
+        (score >= MIN_TWIN_SCORE).then_some(score)
+    }
+
     /// The `TWIN_LIST_LEN` listed users most similar to `me`, which need not be in the index
     /// (e.g. a fold-in vector not yet upserted). `me.user` itself is never listed. Empty under
     /// `MIN_RATINGS`.
@@ -377,6 +390,42 @@ mod tests {
                 assert_eq!(mine.score, twin.score);
             }
         }
+    }
+
+    #[test]
+    fn pair_score_is_symmetric_and_equals_the_list_score() {
+        let index = TwinIndex::from_model(&model()).with_confidence_shrink(5.0);
+        let mut pairs = 0;
+        for n in 1..=57 {
+            for twin in index.top(user(n), 60, |_| false) {
+                assert_eq!(index.pair_score(user(n), twin.user), Some(twin.score));
+                assert_eq!(index.pair_score(twin.user, user(n)), Some(twin.score));
+                pairs += 1;
+            }
+        }
+        assert!(pairs > 0);
+    }
+
+    #[test]
+    fn pair_score_is_none_for_unlisted_users() {
+        let index = off(&model());
+        // Under MIN_RATINGS, unknown, or the same user twice.
+        assert_eq!(index.pair_score(user(1), user(59)), None);
+        assert_eq!(index.pair_score(user(59), user(1)), None);
+        assert_eq!(index.pair_score(user(1), user(999)), None);
+        assert_eq!(index.pair_score(user(1), user(1)), None);
+
+        // Opposite or no shared taste is no score, as it is no twin.
+        let mut index = TwinIndex::new(2).with_confidence_shrink(0.0);
+        for v in [
+            vector(1, [1.0, 0.0]),
+            vector(3, [-1.0, 0.0]),
+            vector(4, [0.0, 1.0]),
+        ] {
+            index.upsert(&v);
+        }
+        assert_eq!(index.pair_score(user(1), user(3)), None);
+        assert_eq!(index.pair_score(user(1), user(4)), None);
     }
 
     #[test]
