@@ -1674,7 +1674,24 @@ Structure for every use case subsection (template 3.2.2):
 
 | Use case ID | Use case name | Related functional requirement ID(s) | Participating component ID(s) | Diagram reference |
 |---|---|---|---|---|
-| [UC-##.#] | [Use case name] | [FR-##.#] | [CMP-##] | [Section 3.2.#] |
+| UC-01.1 | Register and verify an account | FR-01.1–FR-01.6, FR-01.8, FR-01.17, FR-02.9 | CMP-01, CMP-02, CMP-03, CMP-05 | Section 3.2.2 |
+| UC-01.6 | Delete my account | FR-01.19 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-13 | Section 3.2.2 |
+| UC-02.1 | Set privacy levels | FR-02.3, FR-02.4, FR-02.5, FR-02.11, FR-02.12 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-09, CMP-11 | Section 3.2.3 |
+| UC-03.1 | Apply for a verified account | FR-03.1, FR-03.2 | CMP-01, CMP-02, CMP-03, CMP-06, CMP-10 | Section 3.2.4 |
+| UC-03.2 | Revoke a blue tick | FR-03.5 | CMP-01, CMP-03, CMP-06, CMP-12 | Section 3.2.4 |
+| UC-04.1 | Change a user's role | FR-04.1–FR-04.3, FR-04.5, FR-04.8, FR-02.1, FR-02.2 | CMP-01, CMP-03, CMP-05 | Section 3.2.5 |
+| UC-05.1 | Browse and search films | FR-05.1–FR-05.11, FR-05.13, FR-05.14, FR-08.7 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09 | Section 3.2.6 |
+| UC-06.1 | Follow upcoming releases | FR-06.1–FR-06.9 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-12 | Section 3.2.7 |
+| UC-07.1 | Build my cinema profile | FR-07.1–FR-07.4, FR-07.6, FR-07.7, FR-07.9 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-07, CMP-09, CMP-10 | Section 3.2.8 |
+| UC-08.1 | Log and review a film | FR-08.1–FR-08.3, FR-08.6, FR-08.9 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-10, CMP-11 | Section 3.2.9 |
+| UC-09.1 | Find a film twin | FR-09.1–FR-09.6 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-06, CMP-09, CMP-11, CMP-12 | Section 3.2.10 |
+| UC-10.1 | Get film recommendations | FR-10.1, FR-10.2, FR-10.4 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-09, CMP-11 | Section 3.2.11 |
+| UC-10.2 | Get group recommendations | FR-10.3 | CMP-07, CMP-09, CMP-11, CMP-14 | Section 3.2.11 |
+| UC-11.1 | Chat in a room | FR-11.8–FR-11.11, FR-11.13–FR-11.15 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-08, CMP-10, CMP-13 | Section 3.2.12 |
+| UC-12.1 | Receive a notification | FR-12.1–FR-12.3, FR-12.5–FR-12.7, FR-12.9 | CMP-01, CMP-02, CMP-03, CMP-05, CMP-08, CMP-12 | Section 3.2.13 |
+| UC-13.1 | Plan a Movie Night | FR-13.1–FR-13.4, FR-13.10–FR-13.12, FR-13.16 | CMP-01, CMP-02, CMP-03, CMP-10, CMP-11, CMP-12, CMP-13, CMP-14 | Section 3.2.14 |
+| UC-14.1 | Organize a Film Event | FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-10, CMP-12, CMP-13, CMP-14 | Section 3.2.15 |
+| UC-15.1 | Check content when it is posted | FR-15.1–FR-15.4 | CMP-01, CMP-02, CMP-03, CMP-08, CMP-10, CMP-13 | Section 3.2.16 |
 
 #### 3.2.2 UC-01.1 — Register and verify an account
 
@@ -1747,7 +1764,7 @@ sequenceDiagram
 
 **Main success flow:** `register` checks the rate limit, the e-mail, the username and the password strength, hashes the password with argon2id and, in one transaction, stores an unverified user and a hashed single-use token valid for 24 hours. After the commit the `Mailer` sends the link; a failed e-mail does not change the `202` (NFR-37). `verify_email` locks the user row, consumes the token and marks the address verified (`204`).
 
-**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). A sixth registration in an hour from one address gets `429`. Google sign-up creates a verified account once a username is chosen (W-AUTH-06). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
+**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). Google sign-up creates a verified account once a username is chosen (W-AUTH-06). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
 
 ##### UC-01.6 — Delete my account
 
@@ -1850,7 +1867,7 @@ sequenceDiagram
 
 **Main success flow:** `privacy` returns the stored settings, or the defaults (all `public`, ratings used for twins) for a user who never changed them. A change sends only the changed fields as `PrivacyChange`; `change_privacy` checks the limit and upserts the row in one statement. Nothing is cached: `AccessPolicy` reads the levels on every call, applies the stricter of the section's and the profile's level, asks recommender's `RelationshipLookup` for `matches_only`, and answers `NotFound` for hidden content (FR-02.5).
 
-**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions, while they keep their own. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500`; the single upsert leaves the old levels in place, and the client shows the save-failed state.
+**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500`; the single upsert leaves the old levels in place, and the client shows the save-failed state.
 
 #### 3.2.4 UC-03.1 — Apply for a verified account
 
@@ -1992,7 +2009,7 @@ sequenceDiagram
     Note over A,DB: the user's next request: resolve() reads the new role
 ```
 
-**Main success flow:** the Admin finds the user through `users` (search, role and status filters) and confirms a role in the dialog. Every admin use case requires the Admin role (FR-04.1). `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
+**Main success flow:** the Admin finds the user through `users` (search, role and status filters) and confirms a role in the dialog. `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
 
 **Alternative / exception flows:** A1: cancelling sends nothing. E1: an Admin's own role answers `403`, so an Admin always remains. Two Admins demoting each other at once cannot both succeed: the second finds itself no longer Admin (`403`). An unknown or unverified user answers `404`, a staff role for a suspended user `409`, a 31st change in an hour `429`.
 
@@ -2438,7 +2455,7 @@ A film's group score is the participants' mean predicted rating; a film anyone i
 | **Use case ID** | UC-11.1 |
 | **Use case name** | Chat in a room |
 | **Related Project Plan task(s)** | T-11 / WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
-| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15; FR-11.18 (Could) is optional and not part of this design |
+| **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15 |
 | **Actor(s)** | UT-02 — Registered user (member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user is logged in and a member of the room; their client has an open `/ws` connection subscribed to the room. |
@@ -2682,7 +2699,7 @@ sequenceDiagram
 | **Use case ID** | UC-15.1 |
 | **Use case name** | Check content when it is posted |
 | **Related Project Plan task(s)** | T-15 / WBS-15.1 |
-| **Related functional requirement(s)** | FR-15.1–FR-15.3 (and FR-15.4 for the link index) |
+| **Related functional requirement(s)** | FR-15.1–FR-15.4 |
 | **Actor(s)** | UT-02 — Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat (or any area that stores text), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user may post there (here: a member of the room). |
@@ -2735,8 +2752,6 @@ sequenceDiagram
 
 <!-- Owner: Emre Yazıcı (each member sends the changes of their own process in their PR description) -->
 
-Update and extend the DFDs of Requirements Analysis Section 5.3, where necessary, based on the detailed software design.
-
 #### 3.3.1 Level 0 — Context Diagram
 
 ```mermaid
@@ -2767,7 +2782,7 @@ flowchart LR
     T -->|"films, people, credits, release dates, watch providers"| S
 ```
 
-Unchanged from the analysis. People reach Solaris only through the REST and WebSocket interface; Google Sign-In supplies ID tokens and signing keys (`HttpGoogleKeys`); the E-mail service is the SMTP server behind `SmtpMailer`; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
+Unchanged from the analysis. People use only the REST and WebSocket interface; the E-mail service is the SMTP server behind `SmtpMailer`; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
 
 #### 3.3.2 Level 1 — Main System Processes
 
