@@ -8,6 +8,7 @@ import 'models/match_list.dart' as models show MatchList;
 import 'models/match_request_sent.dart' as models show MatchRequestSent;
 import 'models/match_requests.dart' as models show MatchRequests;
 import 'models/new_match_request.dart' as models show NewMatchRequest;
+import 'models/relation_view.dart' as models show RelationView;
 import 'models/twin_detail.dart' as models show TwinDetail;
 import 'models/twin_list.dart' as models show TwinList;
 
@@ -47,6 +48,47 @@ class MatchesClient {
       cancelToken: cancelToken,
     );
     return models.MatchList.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Where the caller stands with one user (FR-09.4): the relation button on a profile
+  /// (W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the
+  /// request and match lists.
+  Future<models.RelationView> relation({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Any other user
+    required String userId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(userId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/matches/relation/" + Uri.encodeComponent(userId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.RelationView.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The caller's received (pending) and sent match requests, newest first.

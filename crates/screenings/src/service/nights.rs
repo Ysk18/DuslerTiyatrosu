@@ -424,7 +424,8 @@ impl ScreeningsService {
 
     /// C3: replaces the suggestions nobody voted on with fresh group suggestions. A failing
     /// recommender leaves the list as it was and is logged; the next join or leave tries again
-    /// (C4).
+    /// (C4). Not for a participant left alone who did not create the night
+    /// ([`domain::may_refresh`], SR-15).
     pub(super) async fn refresh(&self, id: MovieNightId) {
         if let Err(error) = self.try_refresh(id).await {
             tracing::warn!(%error, night = %id, "the group suggestions could not be refreshed");
@@ -444,6 +445,14 @@ impl ScreeningsService {
         let wanted = domain::plan_refresh(&unlocked);
         let answers = if wanted.ask > 0 {
             let group = self.group(id).await?;
+            let creator = store::nights::find(&self.db, id.0)
+                .await?
+                .ok_or(AppError::NotFound)?
+                .created_by
+                .map(UserId);
+            if !domain::may_refresh(&group, creator) {
+                return Ok(());
+            }
             self.films
                 .suggestions(&group, &wanted.keep, domain::MAX_SUGGESTED)
                 .await?

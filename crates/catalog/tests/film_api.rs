@@ -3,7 +3,9 @@
 
 use std::time::Duration;
 
-use catalog::{CatalogService, OnDemandFetch, Platform, TmdbClient, TmdbConfig};
+use catalog::{
+    CatalogService, CreditRole, OnDemandFetch, Platform, TmdbClient, TmdbConfig, UpcomingRelease,
+};
 use kernel::{AppError, FilmId, PersonId};
 use serde_json::json;
 use sqlx::PgPool;
@@ -130,14 +132,14 @@ async fn each_filter_and_a_combination_keep_only_matching_films(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
 
-    // Every selected genre must be present.
+    // Any selected genre is enough (the design's "any of").
     assert_eq!(
-        titles(&service, &[("genre", "18"), ("genre", "878")]).await,
-        ["Interstellar"]
+        titles(&service, &[("genre", "80"), ("genre", "878")]).await,
+        ["Interstellar", "Inception", "The Dark Knight"]
     );
     assert_eq!(
-        titles(&service, &[("genre", "28,878")]).await,
-        ["Inception"]
+        titles(&service, &[("genre", "28,80")]).await,
+        ["Inception", "The Dark Knight"]
     );
     // A single year and a range.
     assert_eq!(
@@ -216,18 +218,46 @@ async fn people_search_finds_names_best_match_first(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
 
-    let people = service.search_people("nolan").await.unwrap();
+    let people = service.search_people("nolan", None).await.unwrap();
     assert_eq!(people.len(), 1);
     assert_eq!(people[0].id, PersonId(525));
     assert_eq!(people[0].known_for_department.as_deref(), Some("Directing"));
 
-    let christians = service.search_people("christ").await.unwrap();
+    let christians = service.search_people("christ", None).await.unwrap();
     assert_eq!(christians.len(), 2);
 
     assert!(matches!(
-        service.search_people("  ").await,
+        service.search_people("  ", None).await,
         Err(AppError::Validation(_))
     ));
+}
+
+/// The Director and Actor filters offer only people the filter can find films for, whatever
+/// TMDB knows them for.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn people_search_can_ask_for_directors_or_actors(db: PgPool) {
+    seed(&db).await;
+    sqlx::raw_sql(
+        "INSERT INTO catalog.credits (id, film_id, person_id, kind, department, job)
+         VALUES ('d4', 155, 1892, 'crew', 'Directing', 'Director')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let service = CatalogService::new(db);
+    let names = async |text: &str, role| -> Vec<String> {
+        let people = service.search_people(text, Some(role)).await.unwrap();
+        people.into_iter().map(|person| person.name).collect()
+    };
+
+    assert_eq!(names("dicaprio", CreditRole::Director).await, [""; 0]);
+    assert_eq!(
+        names("dicaprio", CreditRole::Actor).await,
+        ["Leonardo DiCaprio"]
+    );
+    assert_eq!(names("nolan", CreditRole::Actor).await, [""; 0]);
+    // Known for acting, and directed a film here.
+    assert_eq!(names("damon", CreditRole::Director).await, ["Matt Damon"]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -533,4 +563,59 @@ async fn the_person_page_fetches_the_biography_once_and_lists_the_filmography(db
         .map(|a| (a.film.original_title.as_str(), a.character.as_deref()))
         .collect();
     assert_eq!(acted, [("Interstellar", Some("Mann")), ("Inception", None)]);
+}
+
+// --- release dates ahead (FR-06.3) -----------------------------------------------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_that_is_not_out_has_an_upcoming_release(db: PgPool) {
+    let today = catalog::today_in_istanbul();
+    let day = |days| today.saturating_add(time::Duration::days(days));
+    // (film, primary date, Turkish date)
+    for (id, primary, turkish) in [
+        (1_i64, Some(day(30)), Some(day(20))),
+        (2, Some(day(30)), None),
+        (3, Some(day(-30)), Some(day(10))),
+        (4, Some(day(-30)), Some(today)),
+        (5, Some(today), None),
+        (6, None, None),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.films (id, title, original_title, release_date)
+             VALUES ($1, 'F', 'F', $2)",
+        )
+        .bind(id)
+        .bind(primary)
+        .execute(&db)
+        .await
+        .unwrap();
+        if let Some(date) = turkish {
+            sqlx::query(
+                "INSERT INTO catalog.releases_tr (film_id, release_date, release_type)
+                 VALUES ($1, $2, 3)",
+            )
+            .bind(id)
+            .bind(date)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
+    }
+    let service = CatalogService::new(db);
+    let upcoming = async |id| service.upcoming_release(FilmId(id), today).await.unwrap();
+    let release = |date, turkish_date, released| {
+        Some(UpcomingRelease {
+            date,
+            turkish_date,
+            released,
+        })
+    };
+
+    assert_eq!(upcoming(1).await, release(day(20), true, false));
+    assert_eq!(upcoming(2).await, release(day(30), false, false));
+    // Out abroad, not in Turkey yet: people may have seen it.
+    assert_eq!(upcoming(3).await, release(day(10), true, true));
+    for out in [4, 5, 6, 99] {
+        assert_eq!(upcoming(out).await, None, "film {out}");
+    }
 }

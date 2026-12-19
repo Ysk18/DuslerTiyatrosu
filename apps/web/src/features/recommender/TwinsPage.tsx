@@ -1,6 +1,8 @@
 import type { Schemas } from '@solaris/api-types';
-import { useParams, useSearchParams } from 'react-router';
+import { useSyncExternalStore } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useSession } from '../../api/session.ts';
+import Dialog from './Dialog.tsx';
 import MatchesTab from './MatchesTab.tsx';
 import RelationButton from './RelationButton.tsx';
 import RequestsTab from './RequestsTab.tsx';
@@ -9,6 +11,25 @@ import TwinDetailPanel from './TwinDetailPanel.tsx';
 import { useApiData } from './useApiData.ts';
 
 type TwinList = Schemas['TwinList'];
+
+/** Where the twin detail fits beside the list (design C1: below 1280 it is a sheet). */
+const WIDE = '(min-width: 1280px)';
+
+function wideQuery(): MediaQueryList | null {
+  return typeof globalThis.matchMedia === 'function' ? globalThis.matchMedia(WIDE) : null;
+}
+
+/** Whether the window is at least 1280 px wide; without `matchMedia` it counts as wide. */
+function useWide(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      const query = wideQuery();
+      query?.addEventListener('change', onChange);
+      return () => query?.removeEventListener('change', onChange);
+    },
+    () => wideQuery()?.matches ?? true,
+  );
+}
 type Tab = 'twins' | 'requests' | 'matches';
 
 function TwinsTab({
@@ -20,6 +41,8 @@ function TwinsTab({
   selected: string | undefined;
   onChange: () => void;
 }) {
+  const wide = useWide();
+  const navigate = useNavigate();
   if (list.status === 'too_few_ratings') {
     // W-TWINS-02.not-enough-ratings-desktop. Rating from here needs profile's rating route.
     const films = list.ratings_needed === 1 ? 'film' : 'films';
@@ -49,8 +72,19 @@ function TwinsTab({
       </div>
     );
   }
+  // The detail is fetched once; the list is reloaded after every action, so its entry carries
+  // the current relation.
+  const detailAction = (detail: Schemas['TwinDetail']) => (
+    <RelationButton
+      user={detail.user}
+      relation={
+        list.twins.find((twin) => twin.user.id === detail.user.id)?.relation ?? detail.relation
+      }
+      onChange={onChange}
+    />
+  );
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <div className="grid gap-6 xl:grid-cols-[1fr_380px]">
       <ul aria-label="Your film twins" className="grid gap-4 sm:grid-cols-2">
         {list.twins.map((twin) => (
           <TwinCard
@@ -63,23 +97,21 @@ function TwinsTab({
           />
         ))}
       </ul>
-      {selected && (
-        <TwinDetailPanel
-          key={selected}
-          userId={selected}
-          action={(detail) => (
-            // The detail is fetched once; the list is reloaded after every action, so its
-            // entry carries the current relation.
-            <RelationButton
-              user={detail.user}
-              relation={
-                list.twins.find((twin) => twin.user.id === detail.user.id)?.relation ??
-                detail.relation
-              }
-              onChange={onChange}
-            />
-          )}
-        />
+      {selected && !wide && (
+        // W-TWINS-02.detail-phone-web: over the list, so selecting a twin shows at once.
+        <Dialog title="Twin detail" sheet onClose={() => void navigate('/twins')}>
+          <button
+            type="button"
+            onClick={() => void navigate('/twins')}
+            className="self-end rounded px-3 py-1 text-sm font-semibold text-neutral-300 hover:text-neutral-100"
+          >
+            Close
+          </button>
+          <TwinDetailPanel key={selected} userId={selected} inSheet action={detailAction} />
+        </Dialog>
+      )}
+      {selected && wide && (
+        <TwinDetailPanel key={selected} userId={selected} action={detailAction} />
       )}
     </div>
   );

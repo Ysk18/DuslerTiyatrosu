@@ -48,6 +48,7 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         set_favorites,
         set_about,
         film_state,
+        watched_films,
         lobby,
         set_photo,
         remove_photo,
@@ -77,6 +78,7 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         ReviewRequest,
         ReviewDto,
         FilmStateDto,
+        WatchedFilmsDto,
         ProfileFilmCard,
         LobbyDto,
         PhotoFile,
@@ -121,6 +123,7 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/me/favorites", put(set_favorites))
         .route("/profiles/me/about", put(set_about))
         .route("/profiles/me/films/{film_id}", get(film_state))
+        .route("/profiles/me/watched", get(watched_films))
         .route(
             "/profiles/me/photo",
             put(set_photo)
@@ -591,6 +594,51 @@ pub(crate) async fn film_state(
 ) -> Result<Json<FilmStateDto>, AppError> {
     let state = service.film_state(actor.id, film(film_id)?).await?;
     Ok(Json(state.into()))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WatchedQuery {
+    /// TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.
+    films: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WatchedFilmsDto {
+    /// The films asked about that the caller rated or logged.
+    films: Vec<i64>,
+}
+
+/// Which of the given films the caller watched (rated or logged), for the marks on a person's
+/// filmography.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/me/watched",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(WatchedQuery),
+    responses(
+        (status = 200, description = "The watched ones", body = WatchedFilmsDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: no film ids, a bad one, or too many"),
+    )
+)]
+pub(crate) async fn watched_films(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    Query(query): Query<WatchedQuery>,
+) -> Result<Json<WatchedFilmsDto>, AppError> {
+    let films = query
+        .films
+        .unwrap_or_default()
+        .split(',')
+        .map(|id| id.parse().ok().filter(|id| *id > 0).map(FilmId))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| AppError::Validation("films must be film ids, like 27205,157336".into()))?;
+    let watched = service.watched_among(actor.id, &films).await?;
+    Ok(Json(WatchedFilmsDto {
+        films: watched.into_iter().map(|film| film.0).collect(),
+    }))
 }
 
 // ---------------------------------------------------------------------------------------------

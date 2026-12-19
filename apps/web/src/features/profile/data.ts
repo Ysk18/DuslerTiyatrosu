@@ -29,6 +29,7 @@ export const paths = {
   entry: (id: string) => `/api/diary/${encodeURIComponent(id)}`,
   review: (entry: string) => `/api/diary/${encodeURIComponent(entry)}/review`,
   watchlistFilm: (film: number) => `/api/watchlist/${film}`,
+  rating: (film: number) => `/api/ratings/${film}`,
   filmState: (film: number) => `/api/profiles/me/films/${film}`,
   favorites: '/api/profiles/me/favorites',
   photo: (username: string, version: string) =>
@@ -36,6 +37,7 @@ export const paths = {
   myPhoto: '/api/profiles/me/photo',
   newList: '/api/lists',
   listEdit: (id: string) => `/api/lists/${encodeURIComponent(id)}`,
+  listFilms: (id: string) => `/api/lists/${encodeURIComponent(id)}/films`,
   listFilm: (id: string, film: number) => `/api/lists/${encodeURIComponent(id)}/films/${film}`,
   listOrder: (id: string) => `/api/lists/${encodeURIComponent(id)}/order`,
   filmReviews: (film: number, page: number) => `/api/films/${film}/reviews?page=${page}`,
@@ -166,15 +168,17 @@ interface PagedResult<T, P> {
 
 /**
  * Reads a paged profile list: page 1 whenever `pathFor` gives a new first path, more on
- * `loadMore()`. Each page answer has `has_more` (30 items per page on the server).
+ * `loadMore()`. Each page answer has `has_more` (30 items per page on the server). A new `version`
+ * reads it again and keeps the old content until the answer arrives.
  */
 export function usePaged<P extends { has_more: boolean }, T>(
   pathFor: (page: number) => string,
   itemsOf: (page: P) => T[],
+  version = 0,
 ): Paged<T, P> {
   const [attempt, setAttempt] = useState(0);
   const firstPath = pathFor(1);
-  const key = `${firstPath}#${attempt}`;
+  const key = `${firstPath}#${attempt}#${version}`;
   const [result, setResult] = useState<PagedResult<T, P> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   // The latest callbacks, so a new arrow function each render does not reload the list.

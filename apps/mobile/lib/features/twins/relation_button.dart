@@ -55,7 +55,13 @@ class _RelationButtonState extends State<RelationButton> {
 
   String get _name => widget.user.username;
 
-  Future<void> _run(Future<Relation> Function() call) async {
+  /// Runs [call]. [goneText] is for an answer to a request: `404` then means the request is gone
+  /// (withdrawn, UI-182), so the text is a toast, the row returns to "Send request" and the
+  /// screen reads its lists again.
+  Future<void> _run(
+    Future<Relation> Function() call, {
+    String? goneText,
+  }) async {
     setState(() {
       _busy = true;
       _failure = null;
@@ -80,6 +86,14 @@ class _RelationButtonState extends State<RelationButton> {
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
+      if (failure.code == 'not_found' && goneText != null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(goneText)));
+        setState(() => _relation = Relation.none);
+        widget.onChanged(Relation.none);
+        return;
+      }
       setState(() => _failure = _failureText(failure));
       if (failure.code == 'conflict') widget.onChanged(_relation);
     } finally {
@@ -158,7 +172,9 @@ class _RelationButtonState extends State<RelationButton> {
     await AppScope.of(context).api.matches
         .approveRequest(userId: widget.user.id);
     return Relation.matched;
-  });
+  }, goneText: _goneText);
+
+  static const _goneText = 'This request is no longer available.';
 
   Future<void> _decline() async {
     final api = AppScope.of(context).api;
@@ -172,7 +188,7 @@ class _RelationButtonState extends State<RelationButton> {
     await _run(() async {
       await api.matches.declineRequest(userId: widget.user.id);
       return Relation.none;
-    });
+    }, goneText: _goneText);
   }
 
   /// M-TWINS-02.withdraw-confirmation / .decline-confirmation: a neutral sheet, since both are

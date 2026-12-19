@@ -22,7 +22,8 @@ enum _Tab { rooms, messages }
 
 /// M-CHAT-01: the Rooms tab (FR-11.14, FR-11.16). Rooms and private conversations, each with
 /// its unread total; Create, Join code and Discover lead to the other chat screens. Live chat
-/// frames reload the list, so the counters, member counts and closed rooms follow.
+/// frames reload the list, so the counters, member counts and closed rooms follow. It also
+/// reloads whenever the tab is shown again.
 class RoomsScreen extends StatefulWidget {
   const RoomsScreen({super.key});
 
@@ -37,6 +38,9 @@ class _RoomsScreenState extends State<RoomsScreen> with LiveUpdates {
   static const _reloadEvery = Duration(milliseconds: 500);
   Timer? _reload;
 
+  GoRouter? _router;
+  bool _shown = true;
+
   List<MyRoomView>? _rooms;
   bool _failed = false;
   _Tab _tab = _Tab.rooms;
@@ -44,7 +48,22 @@ class _RoomsScreenState extends State<RoomsScreen> with LiveUpdates {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (_router == null) {
+      _router = GoRouter.of(context);
+      _router!.routerDelegate.addListener(_onRoute);
+    }
     if (_rooms == null && !_failed) _load();
+  }
+
+  /// Reloads when the user is back on the tab: they read, created, joined or left a room. A
+  /// `push` future would miss most of that: it never ends when the pushed screen replaces
+  /// itself with the room, and leaving a room goes to the tab directly.
+  void _onRoute() {
+    if (!mounted) return;
+    final shown = _router!.state.matchedLocation == Routes.rooms;
+    final back = shown && !_shown;
+    _shown = shown;
+    if (back) _load();
   }
 
   @override
@@ -64,6 +83,7 @@ class _RoomsScreenState extends State<RoomsScreen> with LiveUpdates {
   @override
   void dispose() {
     _reload?.cancel();
+    _router?.routerDelegate.removeListener(_onRoute);
     super.dispose();
   }
 
@@ -82,11 +102,7 @@ class _RoomsScreenState extends State<RoomsScreen> with LiveUpdates {
     }
   }
 
-  /// Opens [location] and reloads on the way back: reading a room changes its counter.
-  Future<void> _open(String location) async {
-    await context.push(location);
-    if (mounted) await _load();
-  }
+  void _open(String location) => unawaited(context.push(location));
 
   void _retry() {
     setState(() => _failed = false);

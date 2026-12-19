@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { useLive } from '../../api/live.ts';
 import { useSession } from '../../api/session.ts';
@@ -9,6 +9,7 @@ import RoomPane from './RoomPane.tsx';
 import type { Schemas } from '@solaris/api-types';
 import { chatFrame, type MyRoom, useApiData, useDebounced } from './data.ts';
 import { LoadFailed, Loading } from './parts.tsx';
+import { countUnread } from './unreadRooms.ts';
 
 const LIST_RELOAD_MS = 500;
 
@@ -53,6 +54,10 @@ function SignedInRooms() {
     },
     resync: reloadSoon,
   });
+
+  useEffect(() => {
+    if (rooms.status === 'ready') countUnread(rooms.data);
+  }, [rooms]);
 
   const list = rooms.status === 'ready' ? rooms.data : [];
   const open = list.find((room) => room.id === roomId);
