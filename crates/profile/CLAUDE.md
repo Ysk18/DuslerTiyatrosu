@@ -16,19 +16,22 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters, bio up to 300 or none; no row until the user sets them). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`; `updated_at` also moves when its films change, BG-PROF-10) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters or none, bio up to 300 or none, at least one of them (`about_not_empty`); no row until the user sets them, and clearing both deletes it), `deleted_diary_entries` (the Undo trash, BG-PROF-14: a deleted entry and its review with their ids and times, kept 10 minutes; nothing else reads it). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
-  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `PUT|DELETE /api/diary/{entry_id}/review`,
+  `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `POST /api/diary/{entry_id}/restore`,
+  `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`, `PUT /api/profiles/me/about`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
-  `GET /api/profiles/me/films/{film_id}`; visiting, login optional:
-  `GET /api/profiles/{username}`, `/diary`, `/shelves`, `/watchlist`, `/lists`, `/photo`,
-  `/stats?year=`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
+  `GET /api/profiles/me/films/{film_id}`, `GET /api/profiles/me/films?ids=`; visiting, login
+  optional: `GET /api/profiles/{username}`, `/diary`, `/diary/months?year=`, `/shelves`,
+  `/watchlist`, `/lists`, `/photo`, `/stats?year=`, `GET /api/diary/{entry_id}`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
   `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
-  `DELETE /api/lists/{list_id}/films/{film_id}`, `PUT /api/lists/{list_id}/order`.
+  `PUT /api/lists/{list_id}/films` (the whole new film list), `DELETE /api/lists/{list_id}/films/{film_id}`,
+  `PUT /api/lists/{list_id}/films/{film_id}/position`, `PUT /api/lists/{list_id}/order`.
 - Jobs: `ProfileService::retain_recent` (forget idle write- and photo-limit keys) and
   `sweep_photos` (remove stored photo files no row names, older than an hour: replaced photos,
-  failed uploads, deleted accounts), run hourly by `services/api`
+  failed uploads, deleted accounts) and `purge_deleted_entries` (Undo trash older than 10
+  minutes, BG-PROF-14), run hourly by `services/api`
 - Events: publishes `RatingLogged` (after commit) whenever a user's rating of a film is set, replaced or removed; nothing is published when nothing changed
 
 ## Public API
@@ -47,21 +50,36 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   only what they may browse (authz-policy). Every browsing read uses `ensure_can_view` /
   `visible_owners`, where staff have no bypass (FR-02.4).
 - `ProfileService::lobby(viewer, username)`, `visible_diary(viewer, username, year, month, page)`,
-  `visible_watchlist(viewer, username, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
+  `visible_watchlist(viewer, username, WatchlistSort, unreleased, page)`: visiting (FR-07.8, FR-08.5), privacy checked with
   `Scope::Profile` / `Diary` / `Watchlist`; `NotFound` for unknown and hidden alike; pages of 30,
-  pages 1–100, with `FilmCard`s.
+  pages 1–100, with `FilmCard`s and the filter's `total`. The lobby (BG-PROF-01–03) answers which
+  sections the viewer may open (`LobbySections`, one `visible_owners` per section), the counts of
+  diary, reviews and lists (`None` for a hidden section; one SQL), and the owner's
+  `account_type` (from `VerificationService::verified_as`, `verified` = it is set).
+- `visible_diary_months(viewer, username, year)` (BG-PROF-13): viewings per month behind the
+  diary's level, not the statistics'. `visible_entry(viewer, id)` (BG-PROF-15): one entry with
+  its owner, the diary page's checks (`Scope::Diary`, the review only with `Scope::Reviews`).
 - `ProfileService::visible_shelves(viewer, username, ShelfSort, year, page)` (FR-07.6): each
   logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
   and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
   years.
+- Film cards (`FilmCard`, BG-PROF-04) carry the release date (Turkish when catalog knows it,
+  `turkish_date`), from one `CatalogService::release_dates` call per page, and the directors
+  from `summaries`. The watchlist's `Release` sort and Unreleased filter (BG-PROF-05) read the
+  newest `domain::MAX_WATCHLIST_SCAN` (3000) films, ask catalog for their dates in chunks of
+  1000, and order them in `domain::watchlist_view` (after today in Istanbul; undated last).
 - Lists (FR-07.7): `create_list`, `change_list`, `delete_list`, `add_to_list` (a film twice is
-  `Conflict`), `remove_from_list`, `reorder_list` (exactly the list's films), `visible_lists`
-  and `visible_list` (`Scope::Lists`). At most 100 lists per user and 500 films per list; texts
+  `Conflict`), `remove_from_list`, `reorder_list` (exactly the list's films),
+  `replace_list_films` (the whole new list: adds, removes and orders in one transaction,
+  BG-PROF-11), `move_list_film` (`domain::move_film`, BG-PROF-12), `visible_lists` and
+  `visible_list` (`Scope::Lists`; it names the owner's display name, photo version and tick,
+  BG-PROF-10). Every change to the films bumps `updated_at`. At most 100 lists per user and 500 films per list; texts
   pass `TextScreen` as `ProfileText::List(id)`. `list_source()` → `ListSource` for moderation,
   like `review_source()`.
 - Photos (FR-07.4, SEC-PROF-06): `set_photo(user, bytes)` → the new `photo_version`
   (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
-  animated files and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
+  animated files, with three texts for a wrong type, an unreadable file and an animated
+  one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
   `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
   is `None` without a photo. Files go to a `PhotoStore` (`photos/`): `S3PhotoStore`
   (`photos/s3.rs`, issue #52, ADR 0004) in staging and production, set with `with_photo_store` by
@@ -75,10 +93,11 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   follows the privacy level), not with a bare `<img src>`, at `?v=<photo_version>`: the route
   answers `private, no-cache` with the version as `ETag`, so every view is checked again and an
   unchanged photo is a `304` (sent only after the privacy check). Tests: `profile::photo_samples` builds small JPEG/PNG/WebP files.
-- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, display_name, bio)` → the
+- Display name and bio (FR-07.3, SEC-PROF-07): `set_about(user, Option<display_name>, Option<bio>)` → the
   stored `About` (`domain::about_texts` trims both; name 1–50 characters on one line, bio at most
-  300 with line breaks, blank means none; both pass `TextScreen` as one text with
-  `ProfileText::Profile(user)`), `about(user)` (own data, `None` until set). The lobby carries
+  300 with line breaks; a missing or blank text is none (BG-PROF-06); what is set passes
+  `TextScreen` as one text with `ProfileText::Profile(user)`, nothing set skips the filter and
+  deletes the row), `about(user)` (own data, `None` until set). The lobby carries
   `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
   username only; never copy it here.
 - `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):
@@ -90,7 +109,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
   the year's date range, film data from `CatalogService::summaries`; the counting rules are
-  pure in `domain::stats` (design §10).
+  pure in `domain::stats` (design §10). `visible_top_rated(viewer, username, year)`
+  (BG-PROF-16): the year's six best current ratings (`domain::stats::top_rated`), `None` unless
+  the viewer may also see the diary (single ratings are diary data).
 - `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10,
   SEC-PROF-11): the average of the current ratings without suspended users
   (`AccessPolicy::suspended_now`, one query; privacy does not matter) and its count, and a
@@ -99,8 +120,12 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (one call for the page's authors) allows the author or the viewer wrote the review
   (`domain::shown_viewing`). Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
   `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
-  texts by id; removed reviews are missing for everyone; unknown film is `NotFound`.
-- `ProfileService::film_state(user, film)`: the caller's rating and watchlist mark.
+  texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
+  answers the ten-bucket rating distribution of the average's raters (BG-PROF-17) and each
+  author's display name (`display_names`, the lobby's rule) and tick (BG-PROF-18).
+- `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
+  watch date and entry, and the lists that hold the film (BG-PROF-08). `film_states(user,
+&[film])` (BG-PROF-09): the same short state for up to 100 films, three bounded queries.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)
@@ -109,8 +134,26 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `ProfileService::watched_films(&[user])`: every film those users rated or logged in the diary, once (recommender D10); users who watched nothing are left out
 - The recommender reads these three through `ProfileRatingsSource` (`services/api/src/adapters.rs`), its `RatingsSource`
 - `ProfileService::add_to_watchlist`, `remove_from_watchlist` (both harmless when repeated), `watchlist(user)` newest first (FR-07.5, FR-08.6), `is_on_watchlist`
-- `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
+- `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
+- Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
+  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
+  through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
+  service: no reference cycle). All three go through one helper, `cards::visible_cards`
+  (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name
+  or photo is never visible through one door and hidden through another; staff get no bypass
+  (decision 7). Repeats are dropped; more than `domain::MAX_LOOKUP_USERS` (200; cards
+  `MAX_CARD_USERS`, 100) distinct users is `Internal` (a caller bug). Users who are hidden or
+  have nothing are absent.
+- `review_film(review)`, `list_title(list)` (BG-PROF-19): the film of a review and the title of a
+  list, removed or not, for notification's subject snapshots (`NoticeSubjectsAdapter`). No
+  access check: a server-side lookup for the notice to the content's own author; no HTTP
+  answer is built from them.
+- `ReviewSource::context(review)` → `ReviewFacts` (BG-STAFF-05): entry, film title and year
+  (catalog `summaries`), the log's half stars and watch date and the spoiler mark, removed
+  reviews included; `None` for an unknown review. Moderation's queue panel reads it through
+  `ProfileReviewSource::context`; staff tools only (no viewer).
 
 Planned:
 

@@ -21,7 +21,7 @@ use crate::{
 /// Reset links work for 30 minutes.
 pub(crate) const RESET_LINK_LIFETIME: Duration = Duration::minutes(30);
 
-fn invalid_link() -> AppError {
+pub(super) fn invalid_link() -> AppError {
     AppError::Validation("invalid or expired link".to_owned())
 }
 

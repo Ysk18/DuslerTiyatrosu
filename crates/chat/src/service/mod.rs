@@ -31,7 +31,9 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
+use crate::domain::{
+    ItemContent, Membership, Reply, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem,
+};
 use crate::photos::ChatPhotos;
 use crate::store;
 use limits::Limits;
@@ -127,14 +129,26 @@ impl ChatService {
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         let membership = ensure_member(&self.db, user, room).await?;
         if membership.kind == RoomKind::Direct {
-            let policy = self.identity.policy();
-            for other in store::members(&self.db, room.0).await? {
-                if other != user.0 && policy.is_blocked(user, UserId(other)).await? {
-                    return Err(AppError::NotFound);
-                }
-            }
+            self.other_in_conversation(user, room).await?;
         }
         Ok(membership)
+    }
+
+    /// The other member of the private conversation `room`; `None` once their account is being
+    /// deleted. `NotFound` while a block exists between the two, in either direction (FR-11.12).
+    async fn other_in_conversation(
+        &self,
+        user: UserId,
+        room: RoomId,
+    ) -> Result<Option<UserId>, AppError> {
+        let members = store::members(&self.db, room.0).await?;
+        let Some(other) = members.into_iter().map(UserId).find(|m| *m != user) else {
+            return Ok(None);
+        };
+        if self.identity.policy().is_blocked(user, other).await? {
+            return Err(AppError::NotFound);
+        }
+        Ok(Some(other))
     }
 
     /// The users whose messages `actor` does not see: blocked with them in either direction
@@ -180,7 +194,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push_item(item, &[]).await;
+            self.push_item(item).await;
         }
         Ok(MessageId(item))
     }
@@ -200,20 +214,44 @@ impl ChatService {
     }
 
     /// Sends a new timeline item as `chat.message`, with its author named like the history
-    /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
-    /// the clients see it when they reload. No connection of the users in `skip` gets it.
-    async fn push_item(&self, item: TimelineItem, skip: &[UserId]) {
+    /// (design D17). The item is stored already: if the names or the blocks cannot be read,
+    /// nothing is sent and the clients see it when they reload.
+    ///
+    /// One frame goes to everyone, so it shows what any member may see: photos of public profiles
+    /// and no quote of a suspended user. Members blocked with the author of a message, or with the
+    /// author it quotes, get no frame (FR-11.13, SEC-CHAT-11).
+    async fn push_item(&self, item: TimelineItem) {
         let room = item.room;
-        match self.people(item.author).await {
-            Ok(people) => push_except(
-                &self.hub,
-                room,
-                "chat.message",
-                &MessageView::new(item, &people),
-                skip,
-            ),
-            Err(error) => tracing::error!(?error, "could not name the author of a live message"),
+        match self.live_view(item).await {
+            Ok((view, skip)) => push_except(&self.hub, room, "chat.message", &view, &skip),
+            Err(error) => tracing::error!(?error, "could not build a live message"),
         }
+    }
+
+    /// The `chat.message` frame of `item` and the users who must not get it.
+    async fn live_view(&self, item: TimelineItem) -> Result<(MessageView, Vec<UserId>), AppError> {
+        let policy = self.identity.policy();
+        let quoted = item.reply.as_ref().and_then(|reply| reply.author);
+        // A card is shown to everyone, also to those blocked with who posted it (FR-11.15).
+        let author = match item.content {
+            ItemContent::Card { .. } => None,
+            ItemContent::Text { .. } | ItemContent::Deleted => item.author,
+        };
+        let mut skip = Vec::new();
+        for user in author.into_iter().chain(quoted) {
+            skip.extend(policy.blocked_with(user).await?);
+        }
+        let suspended: Vec<Uuid> = match quoted {
+            Some(_) => policy
+                .suspended_now()
+                .await?
+                .into_iter()
+                .map(|user| user.0)
+                .collect(),
+            None => Vec::new(),
+        };
+        let people = self.people(None, item.people()).await?;
+        Ok((MessageView::new(item, &people, &suspended), skip))
     }
 
     /// The stored timeline item `id`.
@@ -255,6 +293,14 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
         author: row.author_id.map(UserId),
         created_at: row.created_at,
         content,
+        reply: row.quoted_id.map(|id| Reply {
+            id: MessageId(id),
+            author: row.quoted_author.map(UserId),
+            body: row.quoted_body,
+            spoiler: row.quoted_spoiler,
+            deleted: row.quoted_deleted,
+            removed: row.quoted_removed,
+        }),
         removed: row.removed,
     })
 }

@@ -1,5 +1,7 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
+use std::collections::BTreeSet;
+
 use kernel::{AppError, FilmId, PersonId};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -34,6 +36,31 @@ pub struct ReleaseDate {
     pub date: time::Date,
     /// `date` is the Turkish release date.
     pub turkish: bool,
+}
+
+/// The release date to show for a film: the Turkish one when known, else TMDB's primary date,
+/// `None` without either. The one rule behind every release date catalog gives (BG-CAT-12).
+/// Whether a film dated `date` is still to come on `today` (Istanbul): a release today is out
+/// (BG-CAT-01's "Releases in Turkey on …" banner); no date is not upcoming.
+pub fn is_upcoming(date: Option<time::Date>, today: time::Date) -> bool {
+    date.is_some_and(|date| date > today)
+}
+
+pub fn release_date(
+    turkish: Option<time::Date>,
+    primary: Option<time::Date>,
+) -> Option<ReleaseDate> {
+    match (turkish, primary) {
+        (Some(date), _) => Some(ReleaseDate {
+            date,
+            turkish: true,
+        }),
+        (None, Some(date)) => Some(ReleaseDate {
+            date,
+            turkish: false,
+        }),
+        (None, None) => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,6 +146,23 @@ pub fn upcoming_cleanup_action(
         _ if (today - last_listed).whole_days() >= UPCOMING_DROP_DAYS => CleanupAction::Delete,
         _ => CleanupAction::Wait,
     }
+}
+
+/// Most film ids one batch lookup for another area takes (`release_dates`, `platform_links`).
+pub const BATCH_MAX_FILMS: usize = 1000;
+
+/// The distinct ids of a batch lookup; more than [`BATCH_MAX_FILMS`] ids, repeated ones
+/// included, are refused.
+pub fn batch_ids(films: &[FilmId]) -> Result<Vec<i64>, AppError> {
+    if films.len() > BATCH_MAX_FILMS {
+        return Err(invalid(format!(
+            "at most {BATCH_MAX_FILMS} films can be looked up at once"
+        )));
+    }
+    let mut ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
@@ -227,6 +271,13 @@ impl ProviderKind {
             Self::Rent => "rent",
             Self::Buy => "buy",
         }
+    }
+
+    /// The kind stored as [`Self::as_str`].
+    pub fn from_stored(kind: &str) -> Option<Self> {
+        [Self::Stream, Self::Rent, Self::Buy]
+            .into_iter()
+            .find(|known| known.as_str() == kind)
     }
 }
 
@@ -658,6 +709,16 @@ pub enum WatchKind {
     Buy,
 }
 
+impl From<ProviderKind> for WatchKind {
+    fn from(kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::Stream => Self::Stream,
+            ProviderKind::Rent => Self::Rent,
+            ProviderKind::Buy => Self::Buy,
+        }
+    }
+}
+
 /// The person page (FR-05.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonPage {
@@ -681,8 +742,8 @@ pub struct ActedFilm {
     pub character: Option<String>,
 }
 
-/// The platforms "Where to watch" shows (design §3; MUBI joins with BG-CAT-08). Every other
-/// provider in TMDB's data is left out.
+/// The platforms "Where to watch" shows (design §3). Every other provider in TMDB's data is left
+/// out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Platform {
     Netflix,
@@ -690,7 +751,6 @@ pub enum Platform {
     DisneyPlus,
     AppleTv,
     HboMax,
-    /// MUBI (BG-CAT-08). Contract stage: the variant exists, no provider maps to it yet.
     Mubi,
 }
 
@@ -724,6 +784,8 @@ impl Platform {
             Some(Self::AppleTv)
         } else if name.starts_with("hbo max") || name == "max" {
             Some(Self::HboMax)
+        } else if name == "mubi" {
+            Some(Self::Mubi)
         } else {
             None
         }
@@ -766,21 +828,39 @@ impl Platform {
     }
 }
 
-/// The platforms among a film's providers in one country: each once, in [`Platform::ALL`]
-/// order, with a search for `title`.
-pub fn platform_links(provider_names: &[String], title: &str) -> Vec<PlatformLink> {
-    let found: std::collections::BTreeSet<Platform> = provider_names
-        .iter()
-        .filter_map(|name| Platform::from_provider_name(name))
-        .collect();
-    found
+/// One way one TMDB provider offers a film in a country (`catalog.film_providers` with its
+/// provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderOffer {
+    pub name: String,
+    pub kind: ProviderKind,
+    pub logo_path: Option<String>,
+    /// TMDB's order of providers, lowest first.
+    pub display_priority: i32,
+    pub provider_id: i32,
+}
+
+/// The platforms among a film's offers in one country: each once, in [`Platform::ALL`] order,
+/// with a search for `title`, every kind of its providers, and the logo of its main provider
+/// (the lowest `display_priority`, then the lowest id). The order of `offers` does not matter.
+pub fn platform_links(offers: &[ProviderOffer], title: &str) -> Vec<PlatformLink> {
+    Platform::ALL
         .into_iter()
-        .map(|platform| PlatformLink {
-            platform,
-            search_url: platform.search_url(title),
-            // Contract placeholder (BG-CAT-08): the kinds and the logo come with the logic.
-            kinds: vec![WatchKind::Stream],
-            logo_path: None,
+        .filter_map(|platform| {
+            let offers: Vec<&ProviderOffer> = offers
+                .iter()
+                .filter(|offer| Platform::from_provider_name(&offer.name) == Some(platform))
+                .collect();
+            let main = offers
+                .iter()
+                .min_by_key(|offer| (offer.display_priority, offer.provider_id))?;
+            let kinds: BTreeSet<WatchKind> = offers.iter().map(|offer| offer.kind.into()).collect();
+            Some(PlatformLink {
+                platform,
+                search_url: platform.search_url(title),
+                kinds: kinds.into_iter().collect(),
+                logo_path: main.logo_path.clone(),
+            })
         })
         .collect()
 }
@@ -1036,7 +1116,7 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_providers_map_to_the_five_platforms() {
+    fn tmdb_providers_map_to_the_platforms() {
         let cases = [
             ("Netflix", Some(Platform::Netflix)),
             ("Netflix basic with Ads", Some(Platform::Netflix)),
@@ -1051,7 +1131,7 @@ mod tests {
             ("Max", Some(Platform::HboMax)),
             ("HBO Max Amazon Channel", None),
             ("Apple TV Plus Amazon Channel", None),
-            ("MUBI", None),
+            ("MUBI", Some(Platform::Mubi)),
             ("BluTV", None),
             ("Maxdome", None),
         ];
@@ -1060,23 +1140,252 @@ mod tests {
         }
     }
 
+    fn offer(
+        name: &str,
+        kind: ProviderKind,
+        logo_path: Option<&str>,
+        display_priority: i32,
+        provider_id: i32,
+    ) -> ProviderOffer {
+        ProviderOffer {
+            name: name.to_owned(),
+            kind,
+            logo_path: logo_path.map(str::to_owned),
+            display_priority,
+            provider_id,
+        }
+    }
+
     #[test]
     fn platform_links_are_unique_ordered_and_encode_the_title() {
-        let names = [
-            "Apple TV".to_owned(),
-            "MUBI".to_owned(),
-            "Netflix basic with Ads".to_owned(),
-            "Apple TV Plus".to_owned(),
-            "Netflix".to_owned(),
+        let offers = [
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("MUBI", ProviderKind::Stream, None, 9, 11),
+            offer("BluTV", ProviderKind::Stream, None, 5, 341),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
         ];
-        let links = platform_links(&names, "Kış Uykusu & 2");
+        let links = platform_links(&offers, "Kış Uykusu & 2");
         let keys: Vec<&str> = links.iter().map(|l| l.platform.key()).collect();
-        assert_eq!(keys, ["netflix", "apple_tv"]);
+        assert_eq!(keys, ["netflix", "apple_tv", "mubi"]);
         assert_eq!(
             links[1].search_url,
             "https://tv.apple.com/search?term=K%C4%B1%C5%9F%20Uykusu%20%26%202"
         );
         assert!(platform_links(&[], "x").is_empty());
+    }
+
+    #[test]
+    fn platform_links_collect_kinds_in_order() {
+        let offers = [
+            offer("Apple TV", ProviderKind::Buy, None, 4, 2),
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Amazon Video", ProviderKind::Buy, None, 6, 10),
+        ];
+        let kinds: Vec<(Platform, Vec<WatchKind>)> = platform_links(&offers, "x")
+            .into_iter()
+            .map(|link| (link.platform, link.kinds))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (Platform::Netflix, vec![WatchKind::Stream]),
+                (Platform::PrimeVideo, vec![WatchKind::Buy]),
+                (
+                    Platform::AppleTv,
+                    vec![WatchKind::Stream, WatchKind::Rent, WatchKind::Buy]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn logo_from_lowest_display_priority() {
+        let logo = |offers: &[ProviderOffer]| platform_links(offers, "x")[0].logo_path.clone();
+
+        let ads = offer(
+            "Netflix basic with Ads",
+            ProviderKind::Stream,
+            Some("/ads.png"),
+            7,
+            1796,
+        );
+        let main = offer("Netflix", ProviderKind::Stream, Some("/netflix.png"), 1, 8);
+        assert_eq!(
+            logo(&[ads.clone(), main.clone()]).as_deref(),
+            Some("/netflix.png")
+        );
+        assert_eq!(logo(&[main, ads]).as_deref(), Some("/netflix.png"));
+
+        // The same priority: the lowest provider id.
+        let plus = offer(
+            "Apple TV Plus",
+            ProviderKind::Stream,
+            Some("/plus.png"),
+            3,
+            350,
+        );
+        let store = offer("Apple TV", ProviderKind::Rent, Some("/store.png"), 3, 2);
+        assert_eq!(logo(&[plus, store]).as_deref(), Some("/store.png"));
+
+        // Another service's logo is never used, even with a lower priority.
+        let channel = offer(
+            "HBO Max Amazon Channel",
+            ProviderKind::Stream,
+            Some("/ch.png"),
+            0,
+            1825,
+        );
+        let hbo = offer("HBO Max", ProviderKind::Stream, None, 5, 1899);
+        assert_eq!(logo(&[channel, hbo]), None);
+    }
+
+    #[test]
+    fn mubi_maps_and_its_channel_does_not() {
+        assert_eq!(Platform::from_provider_name("MUBI"), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name(" mubi "), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name("MUBI Amazon Channel"), None);
+        assert_eq!(Platform::ALL.last(), Some(&Platform::Mubi));
+    }
+
+    #[test]
+    fn mubi_search_url_encodes_the_title() {
+        assert_eq!(
+            Platform::Mubi.search_url("Kış Uykusu & 2"),
+            "https://mubi.com/search/films?query=K%C4%B1%C5%9F%20Uykusu%20%26%202"
+        );
+    }
+
+    #[test]
+    fn stored_provider_kinds_are_read_back() {
+        for kind in [ProviderKind::Stream, ProviderKind::Rent, ProviderKind::Buy] {
+            assert_eq!(ProviderKind::from_stored(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ProviderKind::from_stored("flatrate"), None);
+    }
+
+    fn day(year: i32, month: time::Month, day: u8) -> time::Date {
+        time::Date::from_calendar_date(year, month, day).unwrap()
+    }
+
+    fn search(query: &[(&str, &str)]) -> Result<FilmSearch, AppError> {
+        let pairs: Vec<(String, String)> = query
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        film_search(&pairs)
+    }
+
+    #[test]
+    fn film_search_reads_sort() {
+        assert_eq!(search(&[]).unwrap().sort, FilmSort::Relevance);
+        assert_eq!(
+            search(&[("sort", "newest")]).unwrap().sort,
+            FilmSort::Newest
+        );
+        assert_eq!(
+            search(&[("sort", "rating")]).unwrap().sort,
+            FilmSort::Rating
+        );
+    }
+
+    #[test]
+    fn unknown_sort_is_422() {
+        assert!(matches!(
+            search(&[("sort", "random")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn genre_match_defaults_to_all() {
+        assert_eq!(search(&[]).unwrap().genre_match, GenreMatch::All);
+        assert_eq!(
+            search(&[("genre_match", "any")]).unwrap().genre_match,
+            GenreMatch::Any
+        );
+    }
+
+    #[test]
+    fn unknown_genre_match_is_422() {
+        assert!(matches!(
+            search(&[("genre_match", "some")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn person_role_reads_director_and_actor() {
+        assert_eq!(person_role(None).unwrap(), None);
+        assert_eq!(
+            person_role(Some("director")).unwrap(),
+            Some(PersonRole::Director)
+        );
+        assert_eq!(person_role(Some("actor")).unwrap(), Some(PersonRole::Actor));
+        assert!(matches!(
+            person_role(Some("writer")),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn is_upcoming_only_after_today() {
+        let today = time::macros::date!(2026 - 12 - 18);
+        assert!(is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 19)),
+            today
+        ));
+        assert!(!is_upcoming(Some(today), today), "a release today is out");
+        assert!(!is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 17)),
+            today
+        ));
+        assert!(!is_upcoming(None, today));
+    }
+
+    #[test]
+    fn release_date_prefers_turkish() {
+        let turkish = day(2010, time::Month::July, 30);
+        let primary = day(2010, time::Month::July, 15);
+        let expected = Some(ReleaseDate {
+            date: turkish,
+            turkish: true,
+        });
+        assert_eq!(release_date(Some(turkish), Some(primary)), expected);
+        assert_eq!(release_date(Some(turkish), None), expected);
+    }
+
+    #[test]
+    fn release_date_falls_back_to_primary() {
+        let primary = day(2014, time::Month::November, 5);
+        assert_eq!(
+            release_date(None, Some(primary)),
+            Some(ReleaseDate {
+                date: primary,
+                turkish: false,
+            })
+        );
+    }
+
+    #[test]
+    fn none_without_dates() {
+        assert_eq!(release_date(None, None), None);
     }
 
     #[test]

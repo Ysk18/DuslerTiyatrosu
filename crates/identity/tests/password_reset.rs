@@ -546,3 +546,63 @@ async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
         .unwrap();
     assert_eq!(reset_mails(&mailer).len(), 1);
 }
+
+// --- checking a link before the form (BG-ID-03, W-AUTH-08, UI-060; SEC-ID-28) ---------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn check_accepts_a_fresh_link_and_does_not_use_it(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+
+    svc.check_reset_link(&token, ip(1)).await.unwrap();
+    svc.check_reset_link(&token, ip(1)).await.unwrap();
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn check_refuses_used_expired_and_superseded_links(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    let clock = FixedClock::default();
+    let svc = svc.with_clock(Arc::new(clock.clone()));
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+
+    // Unknown.
+    assert_validation(svc.check_reset_link("nope", ip(1)).await);
+
+    // Superseded by a newer link.
+    let old = forgot(&svc, &mailer).await;
+    let new = forgot(&svc, &mailer).await;
+    assert_validation(svc.check_reset_link(&old, ip(1)).await);
+    svc.check_reset_link(&new, ip(1)).await.unwrap();
+
+    // Used.
+    svc.reset_password(&new, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+    assert_validation(svc.check_reset_link(&new, ip(1)).await);
+
+    // Expired; the check does not extend it either.
+    let token = forgot(&svc, &mailer).await;
+    clock.advance(30 * 60 - 1);
+    svc.check_reset_link(&token, ip(1)).await.unwrap();
+    clock.advance(2);
+    assert_validation(svc.check_reset_link(&token, ip(1)).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn check_shares_the_reset_rate_limit(db: PgPool) {
+    let (svc, mailer, _) = ada(&db).await;
+    let token = forgot(&svc, &mailer).await;
+    for _ in 0..30 {
+        assert_validation(svc.check_reset_link("nope", ip(9)).await);
+    }
+    let result = svc.reset_password(&token, NEW_PASSWORD.into(), ip(9)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // The budget is per address.
+    svc.check_reset_link(&token, ip(10)).await.unwrap();
+}

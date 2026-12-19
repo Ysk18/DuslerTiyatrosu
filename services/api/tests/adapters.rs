@@ -5,16 +5,20 @@ use std::sync::Arc;
 use api::{
     AppState,
     adapters::{
-        ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
-        ProfileReviewSource,
+        ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource, ProfileChatPhotos,
+        ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
     },
 };
+use chat::{NewRoom, RoomKind, RoomNames};
 use identity::mail::MemoryMailer;
-use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
+use kernel::{Actor, AppError, FilmEventId, FilmId, MovieNightId, Role, RoomId, SessionId, UserId};
 use moderation::{ContentSnapshot, ContentSource, ModerationService};
+use notification::{NoticeSubjects, Subject, SubjectFilm, SubjectOf};
 use profile::{ListTexts, LogFilm, ProfileText, TextScreen};
 use recommender::RatingsSource;
+use screenings::{NewFilmEvent, NewMovieNight, ScreeningSubjects};
 use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -229,7 +233,7 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
 
     state
         .profile
-        .set_about(user, "Ada", Some("Night films."))
+        .set_about(user, Some("Ada"), Some("Night films."))
         .await
         .unwrap();
     state
@@ -269,4 +273,254 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         Err(AppError::NotFound)
     ));
     assert!(source.snapshot(&moderator, user.0).await.is_ok());
+}
+
+// Notice subjects (BG-SOC-07): the names notification keeps, read from each area
+
+/// A state with the film 965150 and the logged-in user `ada`, and the adapter over its areas.
+async fn subjects_of(db: PgPool) -> (AppState, NoticeSubjectsAdapter, Actor) {
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title, poster_path)
+         VALUES (965150, 'Aftersun', 'Aftersun', '/aftersun.jpg')",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), identity::testing::test_config(), mailer.clone());
+    let (email, password) = ("ada@solaris.test", "correct horse battery staple");
+    identity::testing::register_and_verify(&state.identity, &mailer, email, "ada", password).await;
+    let ada = identity::testing::log_in(&state.identity, email, password).await;
+    let adapter = NoticeSubjectsAdapter::new(
+        RoomNames::new(db.clone()),
+        ScreeningSubjects::new(db),
+        state.profile.clone(),
+        state.catalog.clone(),
+    );
+    (state, adapter, ada)
+}
+
+fn aftersun() -> SubjectFilm {
+    SubjectFilm {
+        id: FilmId(965_150),
+        title: "Aftersun".into(),
+        poster_path: Some("/aftersun.jpg".into()),
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn notice_subjects_adapter_reads_each_area(db: PgPool) {
+    let (state, subjects, ada) = subjects_of(db.clone()).await;
+    let room = state
+        .chat
+        .create_room(
+            &ada,
+            NewRoom {
+                kind: RoomKind::Private,
+                name: "Moda Night Owls".into(),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    let soon = OffsetDateTime::now_utc() + Duration::days(2);
+    let night = state
+        .screenings
+        .create_night(
+            &ada,
+            NewMovieNight {
+                room,
+                title: Some("Rainy Sunday".into()),
+                starts_at: soon,
+                voting_deadline: soon - Duration::days(1),
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let event = state
+        .screenings
+        .create_event(
+            &ada,
+            NewFilmEvent {
+                room,
+                film: FilmId(965_150),
+                starts_at: soon,
+                venue_name: "Kadıköy Sineması".into(),
+                venue_address: "Bahariye Cd. 26".into(),
+                festival_url: None,
+                ticket_url: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap()
+        .id;
+    let in_room = Subject {
+        room: Some("Moda Night Owls".into()),
+        ..Subject::default()
+    };
+
+    assert_eq!(
+        subjects.subject(SubjectOf::Room(room)).await.unwrap(),
+        in_room
+    );
+    let open = Subject {
+        night_title: Some("Rainy Sunday".into()),
+        ..in_room.clone()
+    };
+    assert_eq!(
+        subjects
+            .subject(SubjectOf::MovieNight(night))
+            .await
+            .unwrap(),
+        open,
+        "no winner yet"
+    );
+    sqlx::query(
+        "UPDATE screenings.movie_nights
+            SET state = 'scheduled', winner_film_id = 965150,
+                ends_at = starts_at + interval '2 hours'
+          WHERE id = $1",
+    )
+    .bind(night.0)
+    .execute(&db)
+    .await
+    .unwrap();
+    assert_eq!(
+        subjects
+            .subject(SubjectOf::MovieNight(night))
+            .await
+            .unwrap(),
+        Subject {
+            film: Some(aftersun()),
+            ..open
+        }
+    );
+    assert_eq!(
+        subjects.subject(SubjectOf::FilmEvent(event)).await.unwrap(),
+        Subject {
+            film: Some(aftersun()),
+            venue: Some("Kadıköy Sineması".into()),
+            ..in_room
+        }
+    );
+    let nobody = Uuid::now_v7();
+    for unknown in [
+        SubjectOf::Room(RoomId(nobody)),
+        SubjectOf::MovieNight(MovieNightId(nobody)),
+        SubjectOf::FilmEvent(FilmEventId(nobody)),
+        SubjectOf::Review(nobody),
+        SubjectOf::List(nobody),
+    ] {
+        assert_eq!(
+            subjects.subject(unknown).await.unwrap(),
+            Subject::default(),
+            "{unknown:?}"
+        );
+    }
+}
+
+/// The lookups are profile's (`review_film`, `list_title`, BG-PROF-19); both names outlive the
+/// removal the notice is about.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn notice_subjects_adapter_reads_reviews_and_lists(db: PgPool) {
+    let (state, subjects, ada) = subjects_of(db).await;
+    let entry = state
+        .profile
+        .log_film(
+            ada.id,
+            LogFilm {
+                film: FilmId(965_150),
+                watched_on: "2026-11-01".to_owned(),
+                rating: None,
+                rewatch: false,
+            },
+        )
+        .await
+        .unwrap();
+    state
+        .profile
+        .write_review(ada.id, entry, "Reported.", false)
+        .await
+        .unwrap();
+    let review = state.profile.diary(ada.id, None, None).await.unwrap()[0]
+        .review
+        .clone()
+        .unwrap()
+        .id;
+    let list = state
+        .profile
+        .create_list(
+            ada.id,
+            ListTexts {
+                title: "Rainy days".to_owned(),
+                description: None,
+            },
+        )
+        .await
+        .unwrap();
+    ProfileReviewSource::new(state.profile.review_source())
+        .remove(review)
+        .await
+        .unwrap();
+    ProfileListSource::new(state.profile.list_source())
+        .remove(list)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        subjects.subject(SubjectOf::Review(review)).await.unwrap(),
+        Subject {
+            film: Some(aftersun()),
+            ..Subject::default()
+        }
+    );
+    assert_eq!(
+        subjects.subject(SubjectOf::List(list)).await.unwrap(),
+        Subject {
+            list_title: Some("Rainy days".into()),
+            ..Subject::default()
+        }
+    );
+}
+
+/// BG-CHAT-01, BG-PROF-19: chat's photos are profile's photo versions, the lobby's value, under
+/// the lobby's rule.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn profile_chat_photos_forwards_photo_versions(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), identity::testing::test_config(), mailer.clone());
+    let ada = identity::testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        "correct horse battery staple",
+    )
+    .await;
+    let bob = identity::testing::user(&db).await;
+    let version = state
+        .profile
+        .set_photo(ada, &profile::photo_samples::png(64, 64, "x"))
+        .await
+        .unwrap();
+    let photos = ProfileChatPhotos::new(state.profile.clone());
+
+    let answer = chat::ChatPhotos::photo_versions(&photos, None, &[ada, bob])
+        .await
+        .unwrap();
+
+    assert_eq!(answer, std::collections::HashMap::from([(ada, version)]));
+    let lobby = state.profile.lobby(None, "ada").await.unwrap();
+    assert_eq!(lobby.photo_version.as_ref(), answer.get(&ada));
+
+    // Hidden from an anonymous viewer once suspended, as the lobby is.
+    identity::testing::suspend(&db, ada).await;
+    assert!(
+        chat::ChatPhotos::photo_versions(&photos, None, &[ada])
+            .await
+            .unwrap()
+            .is_empty()
+    );
 }

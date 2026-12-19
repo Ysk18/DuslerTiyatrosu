@@ -6,6 +6,7 @@
 //! only then put into the index. If the store has a newer model (a refit, or another instance),
 //! the write is refused: the newer model is loaded and the fold-in done again on it.
 
+use std::collections::HashMap;
 use std::sync::{PoisonError, RwLockReadGuard, RwLockWriteGuard};
 
 use kernel::{AppError, FilmId, UserId};
@@ -106,6 +107,24 @@ impl RecommenderService {
         self.read_engine()
             .as_ref()
             .and_then(|engine| engine.also_liked.get(&film).cloned())
+            .unwrap_or_default()
+    }
+
+    /// The pair scores of `user` with each of `others` that has one (`TwinIndex::pair_score`),
+    /// read under one lock. Empty when there is no model.
+    pub(crate) fn pair_scores_from_index(
+        &self,
+        user: UserId,
+        others: &[UserId],
+    ) -> HashMap<UserId, f32> {
+        self.read_engine()
+            .as_ref()
+            .map(|engine| {
+                others
+                    .iter()
+                    .filter_map(|&other| Some((other, engine.index.pair_score(user, other)?)))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 

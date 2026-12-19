@@ -11,8 +11,8 @@ use crate::{
     TmdbClient,
     domain::{
         self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
-        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ReleaseDate,
-        UpcomingFilm, UpcomingFilms,
+        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ProviderOffer,
+        ReleaseDate, UpcomingFilm, UpcomingFilms,
     },
     jobs, store,
 };
@@ -172,43 +172,33 @@ impl CatalogService {
         let rows = store::film_summaries(&self.db, &ids).await?;
         Ok(rows
             .into_iter()
-            .map(
-                |(
-                    id,
-                    title,
-                    original_title,
-                    release_year,
-                    poster_path,
-                    genres,
-                    runtime,
-                    ids,
-                    names,
-                )| {
-                    let directors = ids
-                        .unwrap_or_default()
-                        .into_iter()
-                        .zip(names.unwrap_or_default())
-                        .map(|(id, name)| Director {
-                            id: PersonId(id),
-                            name,
-                        })
-                        .collect();
-                    let summary = FilmSummary {
-                        id: FilmId(id),
-                        title,
-                        original_title,
-                        release_year,
-                        poster_path,
-                        genres,
-                        runtime_minutes: runtime,
-                        directors,
-                        // Contract placeholder (BG-CAT-01): the date comes with the logic.
-                        release_date: None,
-                        turkish_date: false,
-                    };
-                    (FilmId(id), summary)
-                },
-            )
+            .map(|row| {
+                let directors = row
+                    .director_ids
+                    .unwrap_or_default()
+                    .into_iter()
+                    .zip(row.director_names.unwrap_or_default())
+                    .map(|(id, name)| Director {
+                        id: PersonId(id),
+                        name,
+                    })
+                    .collect();
+                // The one release-date rule of Coming Soon and profile (BG-CAT-01, BG-CAT-12).
+                let release = domain::release_date(row.turkish_date, row.primary_date);
+                let summary = FilmSummary {
+                    id: FilmId(row.id),
+                    title: row.title,
+                    original_title: row.original_title,
+                    release_year: row.release_year,
+                    poster_path: row.poster_path,
+                    genres: row.genres,
+                    runtime_minutes: row.runtime_minutes,
+                    directors,
+                    release_date: release.map(|release| release.date),
+                    turkish_date: release.is_some_and(|release| release.turkish),
+                };
+                (FilmId(row.id), summary)
+            })
             .collect())
     }
 
@@ -220,24 +210,45 @@ impl CatalogService {
         &self,
         films: &[FilmId],
     ) -> Result<HashMap<FilmId, ReleaseDate>, AppError> {
-        // Contract placeholder (BG-CAT-12): the query comes with the logic.
-        let _ = films;
-        Ok(HashMap::new())
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(store::release_dates(&self.db, &ids)
+            .await?
+            .into_iter()
+            .filter_map(|(id, turkish, primary)| {
+                Some((FilmId(id), domain::release_date(turkish, primary)?))
+            })
+            .collect())
     }
 
     /// "Where to watch" of many films in one country, as the film page shows it (BG-CAT-13;
     /// BG-CAT-08: one entry per platform, `Platform::ALL` order, with kinds and logo). `country`:
-    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films without stored providers
-    /// in that country (or without stored details) are left out. Never fetches from TMDB. At most
-    /// 1000 films (`Validation` above; a Movie Night page names at most 220).
+    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films with nothing to show in
+    /// that country (no stored details, no providers, or none of our platforms) are left out.
+    /// Never fetches from TMDB. At most 1000 films (`Validation` above; a Movie Night page names
+    /// at most 220).
     pub async fn platform_links(
         &self,
         films: &[FilmId],
         country: Option<&str>,
     ) -> Result<HashMap<FilmId, Vec<PlatformLink>>, AppError> {
-        // Contract placeholder (BG-CAT-13): the query comes with the logic.
-        let _ = (films, country);
-        Ok(HashMap::new())
+        let country = domain::country(country)?;
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut films: HashMap<i64, (String, Vec<ProviderOffer>)> = HashMap::new();
+        for (id, title, offer) in store::films_providers(&self.db, &ids, &country).await? {
+            let (_, offers) = films.entry(id).or_insert_with(|| (title, Vec::new()));
+            offers.push(offer);
+        }
+        Ok(films
+            .into_iter()
+            .map(|(id, (title, offers))| (FilmId(id), domain::platform_links(&offers, &title)))
+            .filter(|(_, links)| !links.is_empty())
+            .collect())
     }
 
     /// One page of films matching a search and filters (FR-05.5, FR-05.6). `query` is the
@@ -245,22 +256,25 @@ impl CatalogService {
     pub async fn search_films(&self, query: &[(String, String)]) -> Result<FilmCards, AppError> {
         let search = domain::film_search(query)?;
         let pattern = search.text.as_deref().map(domain::contains_pattern);
-        let mut rows = store::search_films(
-            &self.db,
-            &store::FilmSearchRows {
-                text: search.text.as_deref(),
-                pattern: pattern.as_deref(),
-                genres: &search.genres,
-                year_from: search.year_from,
-                year_to: search.year_to,
-                director: search.director.map(|p| p.0),
-                actor: search.actor.map(|p| p.0),
-                // One more than a page tells whether another page follows.
-                limit: domain::FILMS_PER_PAGE + 1,
-                offset: search.offset(),
-            },
-        )
-        .await?;
+        let rows = store::FilmSearchRows {
+            text: search.text.as_deref(),
+            pattern: pattern.as_deref(),
+            genres: &search.genres,
+            year_from: search.year_from,
+            year_to: search.year_to,
+            director: search.director.map(|p| p.0),
+            actor: search.actor.map(|p| p.0),
+            any_genre: search.genre_match == domain::GenreMatch::Any,
+            sort: search.sort,
+            // One more than a page tells whether another page follows.
+            limit: domain::FILMS_PER_PAGE + 1,
+            offset: search.offset(),
+        };
+        // The page and the total of every page (BG-CAT-03), side by side.
+        let (mut rows, total) = tokio::try_join!(
+            store::search_films(&self.db, &rows),
+            store::count_films(&self.db, &rows)
+        )?;
         let has_more =
             rows.len() as i64 > domain::FILMS_PER_PAGE && search.page < domain::MAX_FILM_PAGE;
         rows.truncate(domain::FILMS_PER_PAGE as usize);
@@ -268,8 +282,7 @@ impl CatalogService {
             films: rows.into_iter().map(card).collect(),
             page: search.page,
             has_more,
-            // Contract placeholder (BG-CAT-03): the count comes with the logic.
-            total: 0,
+            total: u64::try_from(total).unwrap_or_default(),
         })
     }
 
@@ -280,12 +293,11 @@ impl CatalogService {
         text: &str,
         role: Option<domain::PersonRole>,
     ) -> Result<Vec<PersonCard>, AppError> {
-        // Contract placeholder (BG-CAT-05): the role filter comes with the logic.
-        let _ = role;
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
         let pattern = domain::contains_pattern(&text);
-        let rows = store::search_people(&self.db, &text, &pattern, domain::PEOPLE_RESULTS).await?;
+        let rows =
+            store::search_people(&self.db, &text, &pattern, role, domain::PEOPLE_RESULTS).await?;
         Ok(rows
             .into_iter()
             .map(
@@ -344,7 +356,7 @@ impl CatalogService {
                         profile_path,
                     })
                     .collect();
-                let providers = store::film_provider_names(&self.db, film.0, &country).await?;
+                let providers = store::film_providers(&self.db, film.0, &country).await?;
                 Some(FilmDetails {
                     overview,
                     backdrop_path,
@@ -366,12 +378,14 @@ impl CatalogService {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        if !row.6 && self.fetch_person_details(person).await {
+        // Biography and filmography together; the filmography is refetched after 30 days.
+        if !(row.details_fetched && row.filmography_fresh)
+            && self.fetch_person_details(person).await
+        {
             row = store::person(&self.db, person.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
         }
-        let (id, name, biography, profile_path, birthday, deathday, _) = row;
 
         let directed = store::person_directed(&self.db, person.0)
             .await?
@@ -381,22 +395,19 @@ impl CatalogService {
         let acted = store::person_acted(&self.db, person.0)
             .await?
             .into_iter()
-            .map(
-                |(id, title, original_title, year, poster, genres, character)| ActedFilm {
-                    film: card((id, title, original_title, year, poster, genres)),
-                    character,
-                },
-            )
+            .map(|row| ActedFilm {
+                film: card(row.card),
+                character: row.character,
+            })
             .collect();
         Ok(PersonPage {
-            id: PersonId(id),
-            name,
-            biography,
-            profile_path,
-            birthday,
-            deathday,
-            // Contract placeholder (BG-CAT-06): the column comes with the logic.
-            known_for_department: None,
+            id: PersonId(row.id),
+            name: row.name,
+            biography: row.biography,
+            profile_path: row.profile_path,
+            birthday: row.birthday,
+            deathday: row.deathday,
+            known_for_department: row.known_for_department,
             directed,
             acted,
         })
@@ -445,12 +456,34 @@ impl CatalogService {
             let details = tmdb.person(person.0).await?;
             let birthday = details.birthday.as_deref().and_then(domain::date_part);
             let deathday = details.deathday.as_deref().and_then(domain::date_part);
-            store::save_person_details(
+            let credits = details.movie_credits;
+            let films: Vec<store::PersonFilm> = credits
+                .cast
+                .into_iter()
+                .map(|cast| store::PersonFilm {
+                    film_id: cast.id,
+                    role: "cast",
+                    character: cast.character,
+                })
+                .chain(
+                    credits
+                        .crew
+                        .into_iter()
+                        .filter(|crew| crew.job == "Director")
+                        .map(|crew| store::PersonFilm {
+                            film_id: crew.id,
+                            role: "director",
+                            character: None,
+                        }),
+                )
+                .collect();
+            store::save_person_page(
                 &self.db,
                 person.0,
                 details.biography.as_deref().unwrap_or_default(),
                 birthday.as_deref(),
                 deathday.as_deref(),
+                &films,
             )
             .await?;
             Ok::<(), jobs::ImportError>(())
@@ -469,17 +502,22 @@ impl CatalogService {
     }
 }
 
-fn card(
-    (id, title, original_title, release_year, poster_path, genres): store::CardRow,
-) -> FilmCard {
+fn card(row: store::CardRow) -> FilmCard {
     FilmCard {
-        id: FilmId(id),
-        title,
-        original_title,
-        release_year,
-        poster_path,
-        genres,
-        // Contract placeholder (BG-CAT-02): the directors come with the logic.
-        directors: Vec::new(),
+        id: FilmId(row.id),
+        title: row.title,
+        original_title: row.original_title,
+        release_year: row.release_year,
+        poster_path: row.poster_path,
+        genres: row.genres,
+        directors: row
+            .director_ids
+            .into_iter()
+            .zip(row.director_names)
+            .map(|(id, name)| Director {
+                id: PersonId(id),
+                name,
+            })
+            .collect(),
     }
 }

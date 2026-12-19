@@ -121,8 +121,7 @@ impl From<&users::UserRow> for Me {
             passkey_count: 0,
             created_at: user.created_at,
             country: user.country.clone(),
-            // Contract placeholder (BG-ID-05): the column comes with the logic.
-            password_changed_at: None,
+            password_changed_at: user.password_changed_at,
         }
     }
 }

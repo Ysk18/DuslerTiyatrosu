@@ -381,8 +381,7 @@ impl From<FilmPage> for FilmPageDto {
                 directors: film.directors.into_iter().map(Into::into).collect(),
                 release_date: film.release_date.map(|date| date.to_string()),
                 turkish_date: film.turkish_date,
-                // Contract placeholder (BG-CAT-01): the comparison comes with the logic.
-                upcoming: false,
+                upcoming: domain::is_upcoming(film.release_date, jobs::today_in_istanbul()),
             },
             details: page.details.map(|details| FilmDetailsDto {
                 overview: details.overview,

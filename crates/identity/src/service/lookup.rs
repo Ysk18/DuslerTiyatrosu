@@ -23,6 +23,9 @@ pub struct StaffUserCard {
     pub suspended_now: bool,
 }
 
+/// Most distinct users one [`IdentityService::staff_user_cards`] call takes.
+const STAFF_CARDS_MAX: usize = 100;
+
 impl IdentityService {
     /// Cards of verified accounts among `users` (at most 100); others are left out
     /// (BG-STAFF-04, BG-STAFF-07). `Forbidden` for a caller below Moderator.
@@ -32,9 +35,36 @@ impl IdentityService {
         users: &[UserId],
     ) -> Result<HashMap<UserId, StaffUserCard>, AppError> {
         actor.require(Role::Moderator)?;
-        // Contract placeholder (BG-STAFF-04): the query comes with the logic.
-        let _ = users;
-        Ok(HashMap::new())
+        let mut ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.len() > STAFF_CARDS_MAX {
+            return Err(AppError::internal(format!(
+                "staff_user_cards takes at most {STAFF_CARDS_MAX} users, got {}",
+                ids.len()
+            )));
+        }
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let now = self.now();
+        let mut conn = self.inner.db.acquire().await?;
+        Ok(users::staff_cards(&mut conn, &ids, now)
+            .await?
+            .into_iter()
+            .map(|row| {
+                (
+                    UserId(row.id),
+                    StaffUserCard {
+                        username: row.username,
+                        role: UserRole::from(users::role_from_db(&row.role)),
+                        joined_at: row.created_at,
+                        suspensions: row.suspensions,
+                        suspended_now: row.suspended_now,
+                    },
+                )
+            })
+            .collect())
     }
 
     /// Current usernames of `ids`; ids without an account are missing from the map. Other

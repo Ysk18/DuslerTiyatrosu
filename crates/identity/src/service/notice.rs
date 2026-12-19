@@ -10,6 +10,13 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 use super::IdentityService;
+use crate::{
+    domain::parse_email,
+    password::verify_password,
+    rate_limit::Rule,
+    store::{oauth, sessions, suspensions, users},
+    tokens::hash_opaque,
+};
 
 /// How the caller proves who they are. Exactly one, never logged.
 #[derive(Clone)]
@@ -56,8 +63,94 @@ impl IdentityService {
         proof: SuspensionProof,
         ip: IpAddr,
     ) -> Result<SuspensionNotice, AppError> {
-        // Contract placeholder (BG-ID-04): the proofs and the lookup come with the logic.
-        let _ = (proof, ip);
-        Err(AppError::NotFound)
+        let user = match proof {
+            SuspensionProof::RefreshToken(token) => self.refresh_token_owner(&token, ip).await?,
+            SuspensionProof::Password { email, password } => {
+                self.password_owner(&email, password, ip).await?
+            }
+            SuspensionProof::Google(id_token) => self.google_owner(&id_token, ip).await?,
+        };
+        let mut conn = self.inner.db.acquire().await?;
+        let (reason, starts_at, ends_at) = suspensions::active(&mut conn, user, self.now())
+            .await?
+            .ok_or(AppError::NotFound)?;
+        Ok(SuspensionNotice {
+            reason,
+            starts_at,
+            ends_at,
+        })
+    }
+
+    /// The owner of a current refresh token of a live session, as `refresh` would accept it,
+    /// without rotating it. An old (rotated) token is `Unauthorized` and revokes nothing: this
+    /// route issues nothing, so there is no reuse to stop.
+    async fn refresh_token_owner(&self, token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
+        self.inner
+            .limits
+            .check(Rule::RefreshPerIp, &ip.to_string())?;
+        let mut conn = self.inner.db.acquire().await?;
+        let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        Self::verified(&mut conn, user).await
+    }
+
+    /// Login's checks without the session: its limits (a wrong password counts as a login
+    /// failure), the dummy hash for an unknown e-mail, and the same `Unauthorized`.
+    async fn password_owner(
+        &self,
+        email: &str,
+        password: String,
+        ip: IpAddr,
+    ) -> Result<uuid::Uuid, AppError> {
+        let limits = &self.inner.limits;
+        limits.check(Rule::LoginPerIp, &ip.to_string())?;
+        let email = parse_email(email).ok();
+        let failure_key = email.as_ref().map(|email| email.key());
+        if let Some(key) = &failure_key {
+            limits.check(Rule::LoginFailuresPerEmail, key)?;
+        }
+        let mut conn = self.inner.db.acquire().await?;
+        let user = match &email {
+            Some(email) => users::find_by_email(&mut conn, email.as_str(), false).await?,
+            None => None,
+        };
+        let stored = user.as_ref().and_then(|user| user.password_hash.clone());
+        let ok = verify_password(password, stored).await?;
+        let Some(user) = user.filter(|_| ok) else {
+            return Err(AppError::Unauthorized);
+        };
+        if let Some(key) = &failure_key {
+            limits.refund(Rule::LoginFailuresPerEmail, key);
+        }
+        if user.email_verified_at.is_none() {
+            return Err(AppError::NotFound);
+        }
+        Ok(user.id)
+    }
+
+    /// The account linked to the Google account of `id_token`, after Google sign-in's limit.
+    /// `NotFound` when Google sign-in is not configured, as on the Google routes.
+    async fn google_owner(&self, id_token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
+        self.inner
+            .limits
+            .check(Rule::GooglePerIp, &ip.to_string())?;
+        let google = self.verify_google(id_token).await?;
+        let mut conn = self.inner.db.acquire().await?;
+        let user = oauth::user_of(&mut conn, &google.subject)
+            .await?
+            .ok_or(AppError::Unauthorized)?;
+        Self::verified(&mut conn, user).await
+    }
+
+    /// `user` when its e-mail is verified; `NotFound` otherwise (also a deleted account).
+    async fn verified(
+        conn: &mut sqlx::PgConnection,
+        user: uuid::Uuid,
+    ) -> Result<uuid::Uuid, AppError> {
+        match users::find_by_id(conn, user).await? {
+            Some(row) if row.email_verified_at.is_some() => Ok(row.id),
+            _ => Err(AppError::NotFound),
+        }
     }
 }
