@@ -93,7 +93,8 @@ async fn a_night_subject_has_its_room_title_and_winner(db: PgPool) {
 
     sqlx::query(
         "UPDATE screenings.movie_nights
-            SET state = 'scheduled', winner_film_id = $2, ends_at = starts_at + interval '2 hours'
+            SET state = 'scheduled', winner_film_id = $2, ends_at = starts_at + interval '2 hours',
+                winner_yes = 0, decision = 'pick'
           WHERE id = $1",
     )
     .bind(night.0)

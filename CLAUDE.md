@@ -104,6 +104,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
+| `scripts/check-workflows.sh`                   | actions pinned to a commit SHA, read-only token, deploy only from `develop`   |
 | `scripts/check-caddy-headers.sh apps/web/dist` | production security headers (CSP, COOP, ...) with Caddy's image, no browser   |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
 | `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
@@ -177,7 +178,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Security and secrets
 
 - No secrets in the repository or in prompts to AI tools (plan NFR "No secrets are shared with
-  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`.
+  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`;
+  add any new `.env.<name>` there too.
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.

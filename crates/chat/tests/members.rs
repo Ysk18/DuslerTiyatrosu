@@ -111,6 +111,47 @@ async fn only_the_owner_and_room_moderators_see_and_lift_removals(db: PgPool) {
 // Room roles (FR-11.6)
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn removals_show_when_and_by_whom(db: PgPool) {
+    let h = harness(&db);
+    let (owner, deniz) = (user(&db).await, h.account("deniz").await);
+    let (first, second) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&deniz, &first, &second]).await;
+    testing::set_role(&h.chat, room, deniz.id, RoomRole::Moderator).await;
+    h.chat.remove_member(&deniz, room, first.id).await.unwrap();
+    h.chat.remove_member(&owner, room, second.id).await.unwrap();
+
+    let removals = h.chat.removed_users(&owner, room, 0).await.unwrap();
+
+    let by: Vec<_> = removals.iter().map(|r| (r.user, r.removed_by)).collect();
+    assert_eq!(
+        by,
+        [(second.id, Some(owner.id)), (first.id, Some(deniz.id))],
+        "newest first"
+    );
+    assert_eq!(removals[1].removed_by_name.as_deref(), Some("deniz"));
+    assert!(removals.iter().all(|r| r.removed_at.ends_with('Z')));
+}
+
+/// The record outlives the remover's account (ADR 0020): "deniz (deleted)".
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removal_keeps_the_removers_name_after_their_account_is_deleted(db: PgPool) {
+    let h = harness(&db);
+    let (owner, deniz, troll) = (user(&db).await, user(&db).await, user(&db).await);
+    let names = h.identity.usernames(&[deniz.id]).await.unwrap();
+    let room = private_room(&h.chat, &owner, &[&deniz, &troll]).await;
+    testing::set_role(&h.chat, room, deniz.id, RoomRole::Moderator).await;
+    h.chat.remove_member(&deniz, room, troll.id).await.unwrap();
+
+    delete_account(&db, &h, &deniz).await;
+
+    let removals = h.chat.removed_users(&owner, room, 0).await.unwrap();
+    assert_eq!(removals.len(), 1);
+    assert_eq!(removals[0].removed_by, None);
+    assert_eq!(removals[0].removed_by_name.as_ref(), names.get(&deniz.id));
+    assert!(removals[0].removed_by_name.is_some());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn the_owner_appoints_and_dismisses_room_moderators(db: PgPool) {
     let mut h = harness(&db);
     let (owner, deniz) = (user(&db).await, user(&db).await);
@@ -202,4 +243,43 @@ async fn members_see_the_member_list_with_roles(db: PgPool) {
         ]
     );
     assert_not_found(h.chat.member_list(&user(&db).await, room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_come_with_their_join_dates_longest_standing_first(db: PgPool) {
+    let h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+    for (member, joined) in [
+        (&second, "2026-09-02T18:00:00Z"),
+        (&owner, "2026-09-05T18:00:00Z"),
+        (&first, "2026-10-01T18:00:00Z"),
+    ] {
+        sqlx::query(
+            "UPDATE chat.members SET joined_at = $3::timestamptz
+              WHERE room_id = $1 AND user_id = $2",
+        )
+        .bind(room.0)
+        .bind(member.id.0)
+        .bind(joined)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let members = h.chat.member_list(&first, room).await.unwrap();
+
+    let dates: Vec<_> = members
+        .iter()
+        .map(|member| (member.user, &member.joined_at[..19]))
+        .collect();
+    assert_eq!(
+        dates,
+        [
+            (second.id, "2026-09-02T18:00:00"),
+            (owner.id, "2026-09-05T18:00:00"),
+            (first.id, "2026-10-01T18:00:00"),
+        ]
+    );
+    assert!(members.iter().all(|member| member.joined_at.ends_with('Z')));
 }

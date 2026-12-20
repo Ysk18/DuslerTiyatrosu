@@ -96,6 +96,7 @@ export 'matches/models/match_request_sent.dart';
 export 'matches/models/match_requests.dart';
 export 'matches/models/new_match_request.dart';
 export 'matches/models/relation.dart';
+export 'matches/models/relation_view.dart';
 export 'matches/models/request_entry.dart';
 export 'matches/models/twin_card.dart';
 export 'matches/models/twin_detail.dart';

@@ -1069,6 +1069,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/matches/relation/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where the caller stands with one user (FR-09.4): the relation button on a profile
+     *     (W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the
+     *     request and match lists.
+     */
+    get: operations['relation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/matches/requests': {
     parameters: {
       query?: never;
@@ -1996,9 +2017,9 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * "Coming Soon": upcoming films from today (Istanbul) on, month by month, in each month those
-     *     with a Turkish date first, nearest first, 20 per page
-     *     (FR-06.2–FR-06.5).
+     * "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
+     *     (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+     *     date first, then nearest first, then by popularity (UI-053).
      */
     get: operations['upcoming'];
     put?: never;
@@ -4772,6 +4793,10 @@ export interface components {
      * @enum {string}
      */
     Relation: 'none' | 'request_sent' | 'request_received' | 'matched';
+    /** @description Answer of `GET /api/matches/relation/{user_id}`. */
+    RelationView: {
+      relation: components['schemas']['Relation'];
+    };
     /** @description A user removed from the room (FR-11.5; BG-CHAT-07). */
     RemovalView: {
       /** @description RFC 3339 UTC. */
@@ -7740,7 +7765,7 @@ export interface operations {
         q?: string;
         /** @description Genre id; repeat or comma-separate to combine several (see `genre_match`) */
         genre?: string;
-        /** @description `any` or `all` (default): how several genres combine */
+        /** @description `any` (default) or `all`: how several genres combine */
         genre_match?: string;
         /** @description First release year */
         year_from?: number;
@@ -8474,6 +8499,50 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  relation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Any other user */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The relation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RelationView'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or hidden from the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -10026,7 +10095,7 @@ export interface operations {
       query: {
         /** @description Name search, 1 to 100 characters */
         q: string;
-        /** @description `director` or `actor`: only people with such a credit */
+        /** @description `director` or `actor`; everyone without it */
         role?: string;
       };
       header?: never;

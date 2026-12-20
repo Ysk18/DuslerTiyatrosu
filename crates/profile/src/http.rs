@@ -52,8 +52,8 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         set_favorites,
         set_about,
         film_state,
-        watched_films,
         film_states,
+        watched_films,
         lobby,
         set_photo,
         remove_photo,
@@ -86,9 +86,9 @@ use crate::{PHOTO_MAX_BYTES, domain::photo::too_large};
         ReviewRequest,
         ReviewDto,
         FilmStateDto,
-        WatchedFilmsDto,
         FilmStateItemDto,
         FilmStatesDto,
+        WatchedFilmsDto,
         ProfileFilmCard,
         ProfilePersonDto,
         LobbyDto,
@@ -652,13 +652,8 @@ pub(crate) async fn set_about(
     JsonBody(body): JsonBody<AboutRequest>,
 ) -> Result<Json<AboutDto>, AppError> {
     service.check_write_limit(actor.id)?;
-    // Contract placeholder (BG-PROF-06): without a display name the old refusal stays until the
-    // logic lands.
-    let display_name = body
-        .display_name
-        .ok_or_else(|| AppError::Validation("Write a display name.".to_owned()))?;
     let about = service
-        .set_about(actor.id, &display_name, body.bio.as_deref())
+        .set_about(actor.id, body.display_name.as_deref(), body.bio.as_deref())
         .await?;
     Ok(Json(about.into()))
 }
@@ -716,51 +711,6 @@ pub(crate) async fn film_state(
 ) -> Result<Json<FilmStateDto>, AppError> {
     let state = service.film_state(actor.id, film(film_id)?).await?;
     Ok(Json(state.into()))
-}
-
-#[derive(Debug, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct WatchedQuery {
-    /// TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.
-    films: Option<String>,
-}
-
-#[derive(Debug, Serialize, ToSchema)]
-pub struct WatchedFilmsDto {
-    /// The films asked about that the caller rated or logged.
-    films: Vec<i64>,
-}
-
-/// Which of the given films the caller watched (rated or logged), for the marks on a person's
-/// filmography.
-#[utoipa::path(
-    get,
-    path = "/api/profiles/me/watched",
-    tag = "profile",
-    security(("bearer" = [])),
-    params(WatchedQuery),
-    responses(
-        (status = 200, description = "The watched ones", body = WatchedFilmsDto),
-        (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: no film ids, a bad one, or too many"),
-    )
-)]
-pub(crate) async fn watched_films(
-    State(service): State<ProfileService>,
-    actor: Actor,
-    Query(query): Query<WatchedQuery>,
-) -> Result<Json<WatchedFilmsDto>, AppError> {
-    let films = query
-        .films
-        .unwrap_or_default()
-        .split(',')
-        .map(|id| id.parse().ok().filter(|id| *id > 0).map(FilmId))
-        .collect::<Option<Vec<_>>>()
-        .ok_or_else(|| AppError::Validation("films must be film ids, like 27205,157336".into()))?;
-    let watched = service.watched_among(actor.id, &films).await?;
-    Ok(Json(WatchedFilmsDto {
-        films: watched.into_iter().map(|film| film.0).collect(),
-    }))
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -827,6 +777,51 @@ pub(crate) async fn film_states(
     let states = service.film_states(actor.id, &films).await?;
     Ok(Json(FilmStatesDto {
         films: states.into_iter().map(Into::into).collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct WatchedQuery {
+    /// TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.
+    films: Option<String>,
+}
+
+#[derive(Debug, Serialize, ToSchema)]
+pub struct WatchedFilmsDto {
+    /// The films asked about that the caller rated or logged.
+    films: Vec<i64>,
+}
+
+/// Which of the given films the caller watched (rated or logged), for the marks on a person's
+/// filmography.
+#[utoipa::path(
+    get,
+    path = "/api/profiles/me/watched",
+    tag = "profile",
+    security(("bearer" = [])),
+    params(WatchedQuery),
+    responses(
+        (status = 200, description = "The watched ones", body = WatchedFilmsDto),
+        (status = 401, description = "`unauthorized`"),
+        (status = 422, description = "`validation`: no film ids, a bad one, or too many"),
+    )
+)]
+pub(crate) async fn watched_films(
+    State(service): State<ProfileService>,
+    actor: Actor,
+    Query(query): Query<WatchedQuery>,
+) -> Result<Json<WatchedFilmsDto>, AppError> {
+    let films = query
+        .films
+        .unwrap_or_default()
+        .split(',')
+        .map(|id| id.parse().ok().filter(|id| *id > 0).map(FilmId))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| AppError::Validation("films must be film ids, like 27205,157336".into()))?;
+    let watched = service.watched_among(actor.id, &films).await?;
+    Ok(Json(WatchedFilmsDto {
+        films: watched.into_iter().map(|film| film.0).collect(),
     }))
 }
 
@@ -1406,11 +1401,16 @@ pub(crate) async fn watchlist(
                 .to_owned(),
         )
     })?;
-    // Contract placeholder (BG-PROF-05): parsed, then ignored until the logic lands.
-    let _sort = WatchlistSort::parse(query.sort.as_deref())?;
-    let _unreleased = query.unreleased.unwrap_or(false);
+    let sort = WatchlistSort::parse(query.sort.as_deref())?;
+    let unreleased = query.unreleased.unwrap_or(false);
     let page = service
-        .visible_watchlist(actor.as_ref(), &username, query.page.unwrap_or(1))
+        .visible_watchlist(
+            actor.as_ref(),
+            &username,
+            sort,
+            unreleased,
+            query.page.unwrap_or(1),
+        )
         .await?;
     Ok(Json(WatchlistPageDto {
         films: page.items.into_iter().map(Into::into).collect(),
@@ -1664,9 +1664,8 @@ impl From<FilmReviews> for FilmReviewsDto {
                     id: review.id,
                     author_id: review.author.0,
                     username: review.username,
-                    // Contract placeholder (BG-PROF-18): the name and tick come with the logic.
-                    display_name: None,
-                    verified: false,
+                    display_name: review.display_name,
+                    verified: review.verified,
                     text: review.text,
                     spoiler: review.spoiler,
                     watched_on: review.watched_on,

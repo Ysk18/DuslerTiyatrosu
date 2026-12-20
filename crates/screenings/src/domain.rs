@@ -20,6 +20,8 @@ pub const VENUE_NAME_MAX: usize = 100;
 pub const VENUE_ADDRESS_MAX: usize = 200;
 /// Longest Film Event note, in characters.
 pub const NOTE_MAX: usize = 500;
+/// The longest cancel note of a night or an event (BG-SCR-06).
+pub const CANCEL_NOTE_MAX: usize = 200;
 /// How far ahead a Movie Night can start (N1).
 pub const NIGHT_HORIZON: Duration = Duration::days(180);
 /// How far ahead a Film Event can start (E1).
@@ -162,6 +164,11 @@ fn clean_optional(text: Option<&str>, max: usize, what: &str) -> Result<Option<S
     Ok(Some(text.to_owned()))
 }
 
+/// BG-SCR-06: the optional note of a cancelled night or event, trimmed; empty means none.
+pub fn clean_cancel_note(note: Option<&str>) -> Result<Option<String>, AppError> {
+    clean_optional(note, CANCEL_NOTE_MAX, "note")
+}
+
 /// Like [`clean_optional`], but an empty text is `Validation`.
 fn clean_required(text: &str, max: usize, what: &str) -> Result<String, AppError> {
     clean_optional(Some(text), max, what)?.ok_or_else(|| invalid(format!("Enter the {what}.")))
@@ -245,6 +252,18 @@ pub fn plan_refresh(candidates: &[CandidateState]) -> Refresh {
         remove: remove.iter().map(|c| c.film).collect(),
         keep: kept.iter().map(|c| c.film).collect(),
         ask,
+    }
+}
+
+/// C3 and SR-15 (#268): whether the suggestions may be asked again for `group` (the participants
+/// who count). Two or more participants, or the night's creator alone. A participant left
+/// alone who did not create the night would otherwise get their own personal list, which the
+/// rest of the room then reads; their list stays as it was.
+pub fn may_refresh(group: &[UserId], creator: Option<UserId>) -> bool {
+    match group {
+        [] => false,
+        [only] => Some(*only) == creator,
+        _ => true,
     }
 }
 
@@ -770,6 +789,23 @@ mod tests {
         let taken = take_suggestions(&plan, &[film(2), film(3), film(3), film(9), film(4)]);
         assert_eq!(taken, [film(3), film(9)]);
         assert!(take_suggestions(&Refresh { ask: 0, ..plan }, &[film(5)]).is_empty());
+    }
+
+    #[test]
+    fn only_two_participants_or_the_creator_alone_refresh() {
+        let creator = UserId(Uuid::from_u128(1));
+        let other = UserId(Uuid::from_u128(2));
+        assert!(may_refresh(&[creator, other], Some(creator)));
+        assert!(may_refresh(
+            &[other, UserId(Uuid::from_u128(3))],
+            Some(creator)
+        ));
+        assert!(may_refresh(&[creator], Some(creator)));
+        // A match left alone would see their own personal list (SR-15, #268).
+        assert!(!may_refresh(&[other], Some(creator)));
+        // The creator deleted their account (`created_by` is null).
+        assert!(!may_refresh(&[other], None));
+        assert!(!may_refresh(&[], Some(creator)));
     }
 
     // V2

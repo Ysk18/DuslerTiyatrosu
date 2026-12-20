@@ -5,10 +5,15 @@ mod common;
 
 use std::sync::Arc;
 
-use chat::{ItemContent, MessageSource, RoomSource, testing};
+use chat::{ItemContent, MessageSource, RoomCard, RoomSource, testing};
 use common::*;
-use moderation::{ContentKind, ContentRef, ContentSource, NewReport, ReportReason};
+use kernel::{Actor, MessageId, MovieNightId, RoomId};
+use moderation::{
+    ContentContext, ContentKind, ContentRef, ContentSource, ContextRoom, ContextRoomKind,
+    NewReport, ReportReason,
+};
 use sqlx::PgPool;
+use uuid::Uuid;
 
 // Messages
 
@@ -167,4 +172,173 @@ async fn the_members_and_screenings_learn_once_that_a_room_was_removed(db: PgPoo
         h.published(),
         vec![kernel::DomainEvent::RoomClosed { room }]
     );
+}
+
+// The context a Moderator sees around an item (BG-CHAT-16, SEC-MOD-08)
+
+/// The ids around `message`, oldest first, and the position of the message itself.
+async fn around(
+    source: &MessageSource,
+    message: MessageId,
+    n: u8,
+) -> (ContentContext, Vec<MessageId>) {
+    let context = source.context(message.0, n).await.unwrap();
+    let context = context.expect("a message has a context");
+    let targets: Vec<_> = context.around.iter().filter(|i| i.target).collect();
+    assert_eq!(targets.len(), 1, "the message itself is marked once");
+    assert_eq!(targets[0].id, message.0);
+    let ids = context.around.iter().map(|i| MessageId(i.id)).collect();
+    (context, ids)
+}
+
+/// `n` messages of `who` in `room`, oldest first.
+async fn say(h: &Harness, who: &Actor, room: RoomId, n: usize) -> Vec<MessageId> {
+    let mut sent = Vec::with_capacity(n);
+    for i in 0..n {
+        let message = h.chat.send(who, room, text(&format!("message {i}")));
+        sent.push(message.await.unwrap().id);
+    }
+    sent
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_message_context_has_its_room_and_neighbours(db: PgPool) {
+    let h = harness(&db);
+    let ada = user(&db).await;
+    let room = private_room(&h.chat, &ada, &[]).await;
+    let other = private_room(&h.chat, &ada, &[]).await;
+    let sent = say(&h, &ada, room, 7).await;
+    say(&h, &ada, other, 1).await;
+    let source = MessageSource::new(&h.chat);
+
+    let (context, ids) = around(&source, sent[3], 2).await;
+
+    let expected = ContextRoom {
+        id: room.0,
+        kind: ContextRoomKind::Private,
+        name: Some("Test room".into()),
+    };
+    assert_eq!(context.room, Some(expected));
+    assert_eq!(context.review, None);
+    assert_eq!(ids, sent[1..=5], "two before and two after, oldest first");
+    let target = &context.around[2];
+    assert_eq!(target.author, Some(ada.id));
+    assert_eq!(target.text.as_deref(), Some("message 3"));
+    assert!(context.around.is_sorted_by_key(|item| item.created_at));
+
+    let (_, first) = around(&source, sent[0], 2).await;
+    assert_eq!(first, sent[..3], "nothing before the first message");
+    let unknown = source.context(Uuid::now_v7(), 2).await.unwrap();
+    assert_eq!(unknown, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn context_includes_deleted_and_removed_neighbours(db: PgPool) {
+    let h = harness(&db);
+    let ada = user(&db).await;
+    let room = private_room(&h.chat, &ada, &[]).await;
+    let sent = say(&h, &ada, room, 3).await;
+    let card = RoomCard::MovieNight(MovieNightId(Uuid::now_v7()));
+    let card = h.chat.post_card(ada.id, room, card).await.unwrap();
+    let source = MessageSource::new(&h.chat);
+    h.chat.delete_message(&ada, room, sent[0]).await.unwrap();
+    source.remove(sent[1].0).await.unwrap();
+
+    let (context, ids) = around(&source, sent[2], 3).await;
+
+    assert_eq!(ids, [sent[0], sent[1], sent[2], card]);
+    let items: Vec<_> = context
+        .around
+        .iter()
+        .map(|item| (item.text.as_deref(), item.deleted, item.removed))
+        .collect();
+    assert_eq!(
+        items,
+        [
+            (None, true, false),
+            (Some("message 1"), false, true),
+            (Some("message 2"), false, false),
+            (None, false, false),
+        ]
+    );
+    // The reported message itself may be gone by now; a closed room is still evidence.
+    source.remove(sent[2].0).await.unwrap();
+    testing::close(&h.chat, room).await;
+    let (context, _) = around(&source, sent[2], 1).await;
+    assert!(
+        context
+            .around
+            .iter()
+            .any(|item| item.target && item.removed)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn context_around_is_capped_at_10(db: PgPool) {
+    let h = harness(&db);
+    let ada = user(&db).await;
+    let room = private_room(&h.chat, &ada, &[]).await;
+    let sent = say(&h, &ada, room, 23).await;
+
+    let (_, ids) = around(&MessageSource::new(&h.chat), sent[11], u8::MAX).await;
+
+    assert_eq!(ids, sent[1..=21]);
+}
+
+/// Nobody reported the other messages of a private conversation, and staff cannot read it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_context_has_no_neighbours(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let sent = say(&h, &ada, room, 3).await;
+
+    let (context, ids) = around(&MessageSource::new(&h.chat), sent[1], 10).await;
+
+    assert_eq!(ids, [sent[1]], "only the reported message");
+    let expected = ContextRoom {
+        id: room.0,
+        kind: ContextRoomKind::Direct,
+        name: None,
+    };
+    assert_eq!(context.room, Some(expected));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn around_zero_gives_only_the_room(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let public = public_room(&h.chat, &ada, &[]).await;
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let source = MessageSource::new(&h.chat);
+
+    for (room, kind) in [
+        (public, ContextRoomKind::Public),
+        (conversation, ContextRoomKind::Direct),
+    ] {
+        let message = say(&h, &ada, room, 1).await[0];
+        let context = source.context(message.0, 0).await.unwrap().unwrap();
+        assert_eq!(context.around, [], "a queue row carries no text");
+        let shown = context.room.expect("the room");
+        assert_eq!((shown.id, shown.kind), (room.0, kind));
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_context_is_the_room(db: PgPool) {
+    let h = harness(&db);
+    let room = public_room(&h.chat, &user(&db).await, &[]).await;
+    let source = RoomSource::new(&h.chat);
+    source.remove(room.0).await.unwrap();
+
+    let context = source.context(room.0, 3).await.unwrap().unwrap();
+
+    let expected = ContextRoom {
+        id: room.0,
+        kind: ContextRoomKind::Public,
+        name: Some("Test room".into()),
+    };
+    assert_eq!(context.room, Some(expected), "also after its removal");
+    assert_eq!((context.around, context.review), (vec![], None));
+    assert_eq!(source.context(Uuid::now_v7(), 3).await.unwrap(), None);
 }

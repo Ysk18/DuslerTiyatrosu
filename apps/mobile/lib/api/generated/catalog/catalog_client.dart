@@ -26,7 +26,7 @@ class CatalogClient {
     /// Genre id; repeat or comma-separate to combine several (see `genre_match`)
     String? genre,
 
-    /// `any` or `all` (default): how several genres combine
+    /// `any` (default) or `all`: how several genres combine
     String? genreMatch,
 
     /// First release year
@@ -137,7 +137,7 @@ class CatalogClient {
     /// Name search, 1 to 100 characters
     required String q,
 
-    /// `director` or `actor`: only people with such a credit
+    /// `director` or `actor`; everyone without it
     String? role,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -185,9 +185,9 @@ class CatalogClient {
     return models.PersonPageDto.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// "Coming Soon": upcoming films from today (Istanbul) on, month by month, in each month those
-  /// with a Turkish date first, nearest first, 20 per page
-  /// (FR-06.2–FR-06.5).
+  /// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
+  /// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+  /// date first, then nearest first, then by popularity (UI-053).
   Future<models.UpcomingFilmsDto> upcoming({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,

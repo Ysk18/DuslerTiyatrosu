@@ -115,3 +115,50 @@ async fn an_unknown_level_is_422_and_changes_nothing(db: PgPool) {
     let (_, body) = send(&app, "GET", &token, None).await;
     assert_eq!(body["profile"], "public");
 }
+
+// --- preview my cinema (BG-ID-06, W-PRIVACY-01, UI-015) ------------------------------------
+
+async fn preview(app: &Router, token: &str, query: &str) -> (StatusCode, Value) {
+    let request = Request::get(format!("/api/users/me/privacy/preview{query}"))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn unknown_viewer_is_422_json(db: PgPool) {
+    let (app, token) = app_with_ada(db).await;
+    for query in ["", "?viewer=admin"] {
+        let (status, body) = preview(&app, &token, query).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}");
+        assert_eq!(body["error"]["code"], "validation");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn preview_answers_the_stored_levels(db: PgPool) {
+    let (app, token) = app_with_ada(db).await;
+    let (status, _) = send(
+        &app,
+        "PATCH",
+        &token,
+        Some(json!({"diary": "matches_only"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) = preview(&app, &token, "?viewer=logged_in").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["viewer"], "logged_in");
+    assert_eq!(body["profile"], true);
+    assert_eq!(body["diary"], false);
+    let (_, body) = preview(&app, &token, "?viewer=match").await;
+    assert_eq!(body["diary"], true);
+}

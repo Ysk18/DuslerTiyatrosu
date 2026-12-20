@@ -22,7 +22,7 @@ public class NotificationsPage {
     public static final Locator VERIFICATION_REVOKED = Locator.testId("W-NOTIF-02.row.verification-revoked");
 
     /**
-     * "You are now a moderator of a room" (FR-12.1); opens the room. In the app the row is keyed by
+     * "You're now a room moderator in a room" (FR-12.1); opens the room. In the app the row is keyed by
      * id: baran's seeded notice for Acceptance Club (db/seed/096_notification_demo_acceptance.sql).
      */
     public static final Locator ROOM_MODERATOR = Locator.testId("M-NOTIF-01.row.01900000-0000-7000-8000-00000000e003")

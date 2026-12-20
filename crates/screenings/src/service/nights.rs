@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{ScreeningsService, acts_as_creator, may_manage, may_pick};
+use super::{CancelView, ScreeningsService, acts_as_creator, may_manage, may_pick};
 use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
 
@@ -49,6 +49,26 @@ pub enum NightDecision {
     TieBreak,
     /// Nobody said yes; the creator or a room moderator picked it (V5).
     Pick,
+}
+
+impl NightDecision {
+    const ALL: [Self; 3] = [Self::Votes, Self::TieBreak, Self::Pick];
+
+    /// The stored text (`movie_nights.decision`).
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Votes => "votes",
+            Self::TieBreak => "tie_break",
+            Self::Pick => "pick",
+        }
+    }
+
+    fn parse(value: &str) -> Result<Self, AppError> {
+        Self::ALL
+            .into_iter()
+            .find(|decision| decision.as_str() == value)
+            .ok_or_else(|| AppError::internal(format!("unknown night decision {value:?}")))
+    }
 }
 
 /// The optional note shown with a cancelled night or event (M-NIGHT-08, M-EVENT-03; BG-SCR-06).
@@ -271,21 +291,26 @@ impl ScreeningsService {
         Ok(self.night_views(actor, vec![row]).await?.remove(0))
     }
 
-    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
-    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     /// One page of the open Movie Nights `actor` takes part in, across the rooms they can open
     /// now: live first, then by the voting deadline or the start, soonest first (BG-SCR-01).
+    /// [`ROOM_LIST_PAGE`] a page; `Validation` for a page outside 1 to 1000, before anything
+    /// else. The rooms come from chat (A1), asked before a connection is taken.
     pub async fn my_nights(&self, actor: &Actor, page: u32) -> Result<MovieNightPage, AppError> {
-        domain::page_offset(page)?;
-        // Contract placeholder (BG-SCR-01): the nights come with the logic.
-        let _ = actor;
+        let offset = domain::page_offset(page)?;
+        let rooms = self.my_rooms(actor).await?;
+        let mut rows =
+            store::nights::mine(&self.db, actor.id.0, &rooms, offset, super::page_rows()?).await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
         Ok(MovieNightPage {
-            items: Vec::new(),
+            items: self.night_views(actor, rows).await?,
             page,
-            has_more: false,
+            has_more,
         })
     }
 
+    /// One page of the room's Movie Nights, newest first, [`ROOM_LIST_PAGE`] a page
+    /// (SEC-SCR-05). `Validation` for a page outside 1 to 1000, before the membership check.
     pub async fn room_nights(
         &self,
         actor: &Actor,
@@ -331,9 +356,13 @@ impl ScreeningsService {
                 .await?
                 .is_empty()
         {
-            cancelled =
-                store::nights::cancel(&mut tx, id.0, NightCancelReason::NoParticipants.as_str())
-                    .await?;
+            cancelled = store::nights::cancel(
+                &mut tx,
+                id.0,
+                NightCancelReason::NoParticipants.as_str(),
+                None,
+            )
+            .await?;
         }
         tx.commit().await?;
         if !cancelled {
@@ -455,20 +484,28 @@ impl ScreeningsService {
         note: Option<&str>,
     ) -> Result<MovieNight, AppError> {
         self.count_write(actor)?;
-        // Contract placeholder (BG-SCR-06): the note is checked and stored with the logic.
-        let _ = note;
         let (row, membership) = self.visible_night(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
         }
-        let reason = if acts_as_creator(actor, row.created_by) {
+        let by_creator = acts_as_creator(actor, row.created_by);
+        let reason = if by_creator {
             NightCancelReason::Creator
         } else {
             NightCancelReason::RoomModerator
         };
+        let note = self
+            .cancel_note(actor, by_creator, ContentKind::MovieNight, id.0, note)
+            .await?;
+        let name = self.username(actor).await?;
         let mut tx = self.db.begin().await?;
         self.lock(&mut tx, id).await?;
-        if !store::nights::cancel(&mut tx, id.0, reason.as_str()).await? {
+        let by = store::nights::Canceller {
+            user: actor.id.0,
+            name: &name,
+            note: note.as_deref(),
+        };
+        if !store::nights::cancel(&mut tx, id.0, reason.as_str(), Some(&by)).await? {
             return Err(AppError::Conflict(
                 "This Movie Night can no longer be cancelled.".into(),
             ));
@@ -480,9 +517,35 @@ impl ScreeningsService {
         self.movie_night(actor, id).await
     }
 
+    /// BG-SCR-06: the cleaned cancel note. Only the creator may add one (a room moderator's is
+    /// `Validation`, SEC-SCR-10), and it passes the content filter as the creator's text, so a
+    /// flag on it names its real author. Asked before any transaction.
+    pub(super) async fn cancel_note(
+        &self,
+        actor: &Actor,
+        by_creator: bool,
+        kind: ContentKind,
+        id: Uuid,
+        note: Option<&str>,
+    ) -> Result<Option<String>, AppError> {
+        let Some(note) = domain::clean_cancel_note(note)? else {
+            return Ok(None);
+        };
+        if !by_creator {
+            return Err(AppError::Validation(
+                "Only the creator can add a note.".into(),
+            ));
+        }
+        self.moderation
+            .screen(actor.id, ContentRef { kind, id }, &note)
+            .await?;
+        Ok(Some(note))
+    }
+
     /// C3: replaces the suggestions nobody voted on with fresh group suggestions. A failing
     /// recommender leaves the list as it was and is logged; the next join or leave tries again
-    /// (C4).
+    /// (C4). Not for a participant left alone who did not create the night
+    /// ([`domain::may_refresh`], SR-15).
     pub(super) async fn refresh(&self, id: MovieNightId) {
         if let Err(error) = self.try_refresh(id).await {
             tracing::warn!(%error, night = %id, "the group suggestions could not be refreshed");
@@ -502,6 +565,14 @@ impl ScreeningsService {
         let wanted = domain::plan_refresh(&unlocked);
         let answers = if wanted.ask > 0 {
             let group = self.group(id).await?;
+            let creator = store::nights::find(&self.db, id.0)
+                .await?
+                .ok_or(AppError::NotFound)?
+                .created_by
+                .map(UserId);
+            if !domain::may_refresh(&group, creator) {
+                return Ok(());
+            }
             self.films
                 .suggestions(&group, &wanted.keep, domain::MAX_SUGGESTED)
                 .await?
@@ -602,7 +673,23 @@ impl ScreeningsService {
             .collect();
         domain::check_pick(state, &candidates, film)?;
         let ends_at = domain::ends_at(row.starts_at, runtime);
-        if !store::nights::decide(&mut tx, id.0, "awaiting_pick", film.0, ends_at).await? {
+        // The picked film's "yes" votes, counted under the lock: 0 by V5 (BG-SCR-04).
+        let yes = store::nights::tally(&mut tx, id.0)
+            .await?
+            .into_iter()
+            .find(|(candidate, _, _)| *candidate == film.0)
+            .map_or(0, |(_, yes, _)| yes);
+        if !store::nights::decide(
+            &mut tx,
+            id.0,
+            "awaiting_pick",
+            film.0,
+            ends_at,
+            i32::try_from(yes).unwrap_or(i32::MAX),
+            NightDecision::Pick.as_str(),
+        )
+        .await?
+        {
             return Err(AppError::Conflict(
                 "This Movie Night is not waiting for a pick.".into(),
             ));
@@ -726,6 +813,7 @@ impl ScreeningsService {
             }
         }
 
+        let country = self.identity.me(actor).await?.country;
         let cards = FilmCards::of(
             &self.catalog,
             candidates
@@ -733,6 +821,7 @@ impl ScreeningsService {
                 .flatten()
                 .map(|c| FilmId(c.film_id))
                 .chain(rows.iter().filter_map(|row| row.winner_film_id.map(FilmId))),
+            &country,
         )
         .await?;
 
@@ -747,6 +836,7 @@ impl ScreeningsService {
                     .flatten()
                     .filter_map(|c| c.added_by.map(UserId)),
             )
+            .chain(rows.iter().filter_map(|row| row.cancelled_by.map(UserId)))
             .collect();
         let visible: HashSet<UserId> = self
             .visible(actor.id, named.into_iter().collect())
@@ -772,7 +862,7 @@ impl ScreeningsService {
                 .iter()
                 .map(|v| (UserId(v.user_id), FilmId(v.film_id)))
                 .collect();
-            let finished = domain::finished_voters(&taking_part, &films, &cast).len();
+            let finished = domain::finished_voters(&taking_part, &films, &cast);
             let mine: HashMap<i64, bool> = votes
                 .iter()
                 .filter(|v| v.user_id == actor.id.0)
@@ -814,6 +904,14 @@ impl ScreeningsService {
             // Not one's own, and not one without a creator: moderation answers NotFound for a
             // report with no author (#211 review).
             let can_report = row.created_by.is_some_and(|creator| creator != actor.id.0);
+            let cancel = CancelView::of(
+                row.cancel_reason.as_deref() == Some(NightCancelReason::Creator.as_str()),
+                row.cancelled_by,
+                row.cancelled_by_name.clone(),
+                row.cancel_note.clone(),
+                &visible,
+                &people,
+            );
             views.push(MovieNight {
                 id: MovieNightId(row.id),
                 room: RoomId(row.room_id),
@@ -841,20 +939,31 @@ impl ScreeningsService {
                     can_pick,
                     can_report,
                 },
+                // Who finished voting, in the participants' order, without the users hidden
+                // from the caller (A2); the count keeps everyone (BG-SCR-03).
+                finished_voter_ids: taking_part
+                    .iter()
+                    .copied()
+                    .filter(|user| finished.contains(user) && visible.contains(user))
+                    .collect(),
                 participants: taking_part
                     .into_iter()
                     .filter(|user| visible.contains(user))
                     .filter_map(|user| people.get(user))
                     .collect(),
-                finished_voters: count(finished),
-                // Contract placeholders (BG-SCR-03 to -06): filled with the logic.
-                finished_voter_ids: Vec::new(),
-                winner_yes: None,
-                decision: None,
-                previous_starts_at: None,
-                cancelled_by: None,
-                cancelled_by_name: None,
-                cancel_note: None,
+                finished_voters: count(finished.len()),
+                // Stored with the winner, never recomputed (BG-SCR-04).
+                winner_yes: row.winner_yes.map(i64::from),
+                decision: row
+                    .decision
+                    .as_deref()
+                    .map(NightDecision::parse)
+                    .transpose()?,
+                // The start before the latest move (BG-SCR-05).
+                previous_starts_at: row.previous_starts_at,
+                cancelled_by: cancel.by,
+                cancelled_by_name: cancel.name,
+                cancel_note: cancel.note,
                 candidates,
             });
         }

@@ -5,7 +5,8 @@
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{FromRequestParts, Path, Query, State},
+    http::request::Parts,
     routing::get,
 };
 use kernel::{AppError, FilmId, PersonId};
@@ -13,9 +14,9 @@ use serde::Serialize;
 use utoipa::ToSchema;
 
 use crate::{
-    ActedFilm, CastMember, CatalogService, FilmCard, FilmCards, FilmPage, Genre, PersonCard,
-    PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, UpcomingRelease, WatchKind, domain,
-    jobs,
+    ActedFilm, CastMember, CatalogService, FetchClient, FilmCard, FilmCards, FilmPage, Genre,
+    PersonCard, PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, UpcomingRelease, WatchKind,
+    domain, jobs,
 };
 
 /// OpenAPI description of the catalog routes. List every handler under `paths(...)` and every
@@ -46,8 +47,8 @@ use crate::{
         ActedFilmDto,
         UpcomingFilmDto,
         UpcomingFilmsDto,
-        UpcomingReleaseDto,
         WatchKind,
+        UpcomingReleaseDto,
     ))
 )]
 pub struct ApiDoc;
@@ -65,6 +66,17 @@ pub fn router(service: CatalogService) -> Router {
         .with_state(service)
 }
 
+/// The [`FetchClient`] extension `services/api` adds to every request; without it the default,
+/// one client for everybody: a route outside its limits middleware gives all visitors together one
+/// share of the fetches.
+impl<S: Send + Sync> FromRequestParts<S> for FetchClient {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        Ok(parts.extensions.get().cloned().unwrap_or_default())
+    }
+}
+
 // Query strings are read as plain pairs, which never fails to parse, so every bad value reaches
 // `domain` and answers with the error contract (`422 validation`), not axum's plain-text 400.
 // Path ids are read as text: anything that is not a TMDB id is simply "not found".
@@ -77,7 +89,7 @@ pub fn router(service: CatalogService) -> Router {
     params(
         ("q" = Option<String>, Query, description = "Title search, at most 100 characters"),
         ("genre" = Option<String>, Query, description = "Genre id; repeat or comma-separate to combine several (see `genre_match`)"),
-        ("genre_match" = Option<String>, Query, description = "`any` or `all` (default): how several genres combine"),
+        ("genre_match" = Option<String>, Query, description = "`any` (default) or `all`: how several genres combine"),
         ("year_from" = Option<i32>, Query, description = "First release year"),
         ("year_to" = Option<i32>, Query, description = "Last release year"),
         ("director" = Option<i64>, Query, description = "Person id of a director"),
@@ -105,7 +117,7 @@ pub(crate) async fn search_films(
     tag = "catalog",
     params(
         ("q" = String, Query, description = "Name search, 1 to 100 characters"),
-        ("role" = Option<String>, Query, description = "`director` or `actor`: only people with such a credit"),
+        ("role" = Option<String>, Query, description = "`director` or `actor`; everyone without it"),
     ),
     responses(
         (status = 200, description = "Matching people", body = Vec<PersonCardDto>),
@@ -139,12 +151,13 @@ pub(crate) async fn search_people(
 )]
 pub(crate) async fn film(
     State(service): State<CatalogService>,
+    client: FetchClient,
     Path(id): Path<String>,
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<FilmPageDto>, AppError> {
     let id = domain::parse_id(&id).ok_or(AppError::NotFound)?;
     let page = service
-        .film_page(FilmId(id), query_value(&query, "country"))
+        .film_page(FilmId(id), query_value(&query, "country"), &client)
         .await?;
     let upcoming = service
         .upcoming_release(FilmId(id), jobs::today_in_istanbul())
@@ -168,10 +181,13 @@ pub(crate) async fn film(
 )]
 pub(crate) async fn person(
     State(service): State<CatalogService>,
+    client: FetchClient,
     Path(id): Path<String>,
 ) -> Result<Json<PersonPageDto>, AppError> {
     let id = domain::parse_id(&id).ok_or(AppError::NotFound)?;
-    Ok(Json(service.person_page(PersonId(id)).await?.into()))
+    Ok(Json(
+        service.person_page(PersonId(id), &client).await?.into(),
+    ))
 }
 
 /// The genres "Coming Soon" has films for, by name (FR-06.4).
@@ -202,9 +218,9 @@ pub(crate) async fn genres(
     Ok(Json(genres.into_iter().map(Into::into).collect()))
 }
 
-/// "Coming Soon": upcoming films from today (Istanbul) on, month by month, in each month those
-/// with a Turkish date first, nearest first, 20 per page
-/// (FR-06.2–FR-06.5).
+/// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
+/// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+/// date first, then nearest first, then by popularity (UI-053).
 #[utoipa::path(
     get,
     path = "/api/releases/upcoming",
@@ -436,8 +452,7 @@ impl From<FilmPage> for FilmPageDto {
                 directors: film.directors.into_iter().map(Into::into).collect(),
                 release_date: film.release_date.map(|date| date.to_string()),
                 turkish_date: film.turkish_date,
-                // Contract placeholder (BG-CAT-01): the comparison comes with the logic.
-                upcoming: false,
+                upcoming: domain::is_upcoming(film.release_date, jobs::today_in_istanbul()),
             },
             // The route adds it: it depends on the day.
             upcoming: None,

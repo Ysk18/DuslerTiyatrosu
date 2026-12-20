@@ -66,6 +66,21 @@ async fn the_conversation_testing_helper_makes_is_found_too(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_names_the_other_person(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (h.account("ada").await, h.account("deniz").await);
+    let conversation = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let group = private_room(&h.chat, &ada, &[&deniz]).await;
+
+    for (me, name) in [(&ada, "deniz"), (&deniz, "ada")] {
+        let other = h.chat.room(me, conversation).await.unwrap().other;
+        assert_eq!(other.expect("the other person").username, name);
+    }
+    let group = h.chat.room(&ada, group).await.unwrap();
+    assert_eq!(group.other, None, "a group room has no other person");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn only_matched_users_can_open_one(db: PgPool) {
     let h = harness(&db);
     let (ada, deniz, cem) = (user(&db).await, user(&db).await, user(&db).await);

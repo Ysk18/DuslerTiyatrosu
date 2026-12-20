@@ -107,10 +107,13 @@ pub(crate) struct ItemRow {
     pub(crate) filter_reasons: Vec<String>,
     pub(crate) flag_count: i64,
     pub(crate) spoiler_mark_count: i64,
+    /// `None` while the item is open.
+    pub(crate) closed_at: Option<OffsetDateTime>,
 }
 
 const ITEM_COLUMNS: &str = "
     i.id, i.kind, i.target_id, i.author_id, i.author_name, i.text, i.opened_at, i.updated_at,
+    i.closed_at,
     COALESCE((SELECT array_agg(r.reason ORDER BY r.created_at, r.id)
                 FROM moderation.reports r WHERE r.item_id = i.id), '{}') AS report_reasons,
     (SELECT count(*) FROM moderation.reports r WHERE r.item_id = i.id) AS report_count,
@@ -121,30 +124,96 @@ const ITEM_COLUMNS: &str = "
     (SELECT count(*) FROM moderation.spoiler_marks s WHERE s.item_id = i.id)
         AS spoiler_mark_count";
 
-/// Open items, oldest first, after the item `after` (exclusive). An unknown `after` gives no
-/// rows.
+/// Which open items to list or count (BG-STAFF-03). Every filter is optional; they combine
+/// with AND. `source` is `reports`, `filter` or `spoiler_marks`.
+#[derive(Clone, Copy)]
+pub(crate) struct QueueFilter<'a> {
+    pub(crate) kind: Option<&'a str>,
+    pub(crate) source: Option<&'a str>,
+    pub(crate) report_reason: Option<&'a str>,
+    pub(crate) filter_reason: Option<&'a str>,
+}
+
+/// The `WHERE` shared by [`open_items`] and [`count_open_items`]: open items matching the
+/// filter bound as `$1` to `$4`. The `EXISTS` use `reports`' `(item_id, reporter_id)` key,
+/// `flags_item` and the spoiler marks' key.
+const OPEN_ITEMS_WHERE: &str = "
+    i.closed_at IS NULL
+    AND ($1::text IS NULL OR i.kind = $1)
+    AND ($2::text IS NULL
+         OR ($2 = 'reports'
+             AND EXISTS (SELECT 1 FROM moderation.reports r WHERE r.item_id = i.id))
+         OR ($2 = 'filter'
+             AND EXISTS (SELECT 1 FROM moderation.flags f WHERE f.item_id = i.id))
+         OR ($2 = 'spoiler_marks'
+             AND EXISTS (SELECT 1 FROM moderation.spoiler_marks s WHERE s.item_id = i.id)))
+    AND ($3::text IS NULL
+         OR EXISTS (SELECT 1 FROM moderation.reports r
+                     WHERE r.item_id = i.id AND r.reason = $3))
+    AND ($4::text IS NULL
+         OR EXISTS (SELECT 1 FROM moderation.flags f
+                     WHERE f.item_id = i.id AND $4 = ANY (f.reasons)))";
+
+/// Open items matching `filter`, oldest first, after the item `after` (exclusive). An unknown
+/// `after` gives no rows.
 pub(crate) async fn open_items(
     conn: &mut PgConnection,
-    kind: Option<&str>,
+    filter: QueueFilter<'_>,
     after: Option<Uuid>,
     limit: i64,
 ) -> Result<Vec<ItemRow>, sqlx::Error> {
     let sql = format!(
         "SELECT {ITEM_COLUMNS}
            FROM moderation.queue_items i
-          WHERE i.closed_at IS NULL
-            AND ($1::text IS NULL OR i.kind = $1)
-            AND ($2::uuid IS NULL OR (i.opened_at, i.id) >
-                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $2))
+          WHERE {OPEN_ITEMS_WHERE}
+            AND ($5::uuid IS NULL OR (i.opened_at, i.id) >
+                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $5))
           ORDER BY i.opened_at, i.id
-          LIMIT $3"
+          LIMIT $6"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
-        .bind(kind)
+        .bind(filter.kind)
+        .bind(filter.source)
+        .bind(filter.report_reason)
+        .bind(filter.filter_reason)
         .bind(after)
         .bind(limit)
         .fetch_all(conn)
         .await
+}
+
+/// How many open items match `filter`, all pages together (BG-STAFF-03).
+pub(crate) async fn count_open_items(
+    conn: &mut PgConnection,
+    filter: QueueFilter<'_>,
+) -> Result<i64, sqlx::Error> {
+    let sql = format!("SELECT count(*) FROM moderation.queue_items i WHERE {OPEN_ITEMS_WHERE}");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(filter.kind)
+        .bind(filter.source)
+        .bind(filter.report_reason)
+        .bind(filter.filter_reason)
+        .fetch_one(conn)
+        .await
+}
+
+/// Removal decisions about `user`'s content, leaving out `except_item` when given
+/// (BG-STAFF-04, BG-STAFF-07). Uses `queue_items_author`.
+pub(crate) async fn removals_about(
+    conn: &mut PgConnection,
+    user: Uuid,
+    except_item: Option<Uuid>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM moderation.decisions d
+           JOIN moderation.queue_items i ON i.id = d.item_id
+          WHERE i.author_id = $1 AND d.action = 'remove'
+            AND ($2::uuid IS NULL OR i.id <> $2)",
+    )
+    .bind(user)
+    .bind(except_item)
+    .fetch_one(conn)
+    .await
 }
 
 pub(crate) async fn find_item(

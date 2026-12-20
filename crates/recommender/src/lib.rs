@@ -12,7 +12,8 @@ mod store;
 pub use domain::Ratings;
 pub use domain::relation::Relation;
 pub use http::{
-    AlsoLikedFilms, ApiDoc, MatchRequestResult, MatchRequestSent, NewMatchRequest, router,
+    AlsoLikedFilms, ApiDoc, MatchRequestResult, MatchRequestSent, NewMatchRequest, RelationView,
+    router,
 };
 pub use jobs::RECOMPUTE_EVERY;
 pub use service::{

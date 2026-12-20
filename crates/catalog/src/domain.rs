@@ -1,5 +1,7 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
+use std::collections::{BTreeSet, HashMap};
+
 use kernel::{AppError, FilmId, PersonId};
 use serde::Serialize;
 use utoipa::ToSchema;
@@ -34,6 +36,31 @@ pub struct ReleaseDate {
     pub date: time::Date,
     /// `date` is the Turkish release date.
     pub turkish: bool,
+}
+
+/// The release date to show for a film: the Turkish one when known, else TMDB's primary date,
+/// `None` without either. The one rule behind every release date catalog gives (BG-CAT-12).
+/// Whether a film dated `date` is still to come on `today` (Istanbul): a release today is out
+/// (BG-CAT-01's "Releases in Turkey on …" banner); no date is not upcoming.
+pub fn is_upcoming(date: Option<time::Date>, today: time::Date) -> bool {
+    date.is_some_and(|date| date > today)
+}
+
+pub fn release_date(
+    turkish: Option<time::Date>,
+    primary: Option<time::Date>,
+) -> Option<ReleaseDate> {
+    match (turkish, primary) {
+        (Some(date), _) => Some(ReleaseDate {
+            date,
+            turkish: true,
+        }),
+        (None, Some(date)) => Some(ReleaseDate {
+            date,
+            turkish: false,
+        }),
+        (None, None) => None,
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +113,15 @@ pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
 pub const UPCOMING_DROP_DAYS: i64 = 7;
 /// A released film the sync added is decided on this many days after its release (§5).
 pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
+/// Details fetched when a page was opened (`permanent = false`) are trimmed after this many
+/// days without a view (`film_details.last_viewed_at`; SR-11, #264).
+pub const DETAILS_KEEP_DAYS: i32 = 30;
+/// At most this many films keep details fetched when a page was opened: the clean-up trims
+/// those viewed longest ago first, so one visitor opening every film cannot fill the database
+/// (SR-11; provisional number, as many as the permanent top films).
+pub const MAX_ON_DEMAND_DETAILS: i64 = 10_000;
+/// Films whose details one transaction of that clean-up trims, so no run holds locks long.
+pub const DETAILS_EVICTION_BATCH: i64 = 500;
 
 /// What the clean-up does with a film the upcoming sync added that is off tonight's list
 /// (design §5).
@@ -119,6 +155,23 @@ pub fn upcoming_cleanup_action(
         _ if (today - last_listed).whole_days() >= UPCOMING_DROP_DAYS => CleanupAction::Delete,
         _ => CleanupAction::Wait,
     }
+}
+
+/// Most film ids one batch lookup for another area takes (`release_dates`, `platform_links`).
+pub const BATCH_MAX_FILMS: usize = 1000;
+
+/// The distinct ids of a batch lookup; more than [`BATCH_MAX_FILMS`] ids, repeated ones
+/// included, are refused.
+pub fn batch_ids(films: &[FilmId]) -> Result<Vec<i64>, AppError> {
+    if films.len() > BATCH_MAX_FILMS {
+        return Err(invalid(format!(
+            "at most {BATCH_MAX_FILMS} films can be looked up at once"
+        )));
+    }
+    let mut ids: Vec<i64> = films.iter().map(|film| film.0).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    Ok(ids)
 }
 
 /// The number of popular films to return: at least 1, at most [`POPULAR_MAX_LIMIT`].
@@ -228,6 +281,13 @@ impl ProviderKind {
             Self::Buy => "buy",
         }
     }
+
+    /// The kind stored as [`Self::as_str`].
+    pub fn from_stored(kind: &str) -> Option<Self> {
+        [Self::Stream, Self::Rent, Self::Buy]
+            .into_iter()
+            .find(|known| known.as_str() == kind)
+    }
 }
 
 /// Picks the Turkish release date shown on "Coming Soon" (FR-06.1): the earliest theatrical
@@ -267,6 +327,11 @@ pub fn keeps_crew_credit(job: &str) -> bool {
 
 /// Longest search text, in characters after trimming.
 pub const SEARCH_MAX_CHARS: usize = 100;
+/// Searches of films and people that run at once; the API has 10 database connections for
+/// everything, so slow searches never take them all (SR-26; provisional number).
+pub const MAX_CONCURRENT_SEARCHES: usize = 3;
+/// How long a search waits for its turn before it is refused.
+pub const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Film cards per page of `GET /api/films`.
 pub const FILMS_PER_PAGE: i64 = 20;
 /// Last page of `GET /api/films`, so a search can never walk the whole catalogue.
@@ -323,14 +388,14 @@ impl FilmSort {
     }
 }
 
-/// How several genre filters combine (BG-CAT-04). `All` by default, so older clients keep their
-/// meaning.
+/// How several genre filters combine (BG-CAT-04). `Any` by default, the design's any-of
+/// (UI-117, decided 2026-12-15); `all` asks for every genre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GenreMatch {
     /// A film matches with any one of the genres.
+    #[default]
     Any,
     /// A film matches only with every one of the genres.
-    #[default]
     All,
 }
 
@@ -354,7 +419,7 @@ pub enum PersonRole {
     Actor,
 }
 
-/// Reads the `role` parameter of `GET /api/people`: absent is no filter.
+/// Reads the `role` parameter of `GET /api/people`: absent or empty is no filter.
 pub fn person_role(value: Option<&str>) -> Result<Option<PersonRole>, AppError> {
     match value.map(str::trim) {
         None | Some("") => Ok(None),
@@ -472,18 +537,23 @@ pub fn parse_id(value: &str) -> Option<i64> {
     value.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-/// A `LIKE`/`ILIKE` pattern that finds `text` anywhere, with `\`, `%` and `_` taken literally.
-pub fn contains_pattern(text: &str) -> String {
-    let mut pattern = String::with_capacity(text.len() + 2);
-    pattern.push('%');
+/// The two `ILIKE` patterns of a search, either of which may match, with `\`, `%` and `_` in
+/// `text` taken literally. Text of three or more characters is found anywhere. Shorter text is in
+/// nearly every title and no trigram index helps, so "anywhere" would read the whole table
+/// (SR-26): one character matches a whole title or name, two the start of a word.
+pub fn search_patterns(text: &str) -> [String; 2] {
+    let mut literal = String::with_capacity(text.len());
     for c in text.chars() {
         if matches!(c, '\\' | '%' | '_') {
-            pattern.push('\\');
+            literal.push('\\');
         }
-        pattern.push(c);
+        literal.push(c);
     }
-    pattern.push('%');
-    pattern
+    match text.chars().count() {
+        0 | 1 => [literal.clone(), literal],
+        2 => [format!("{literal}%"), format!("% {literal}%")],
+        _ => [format!("%{literal}%"), format!("%{literal}%")],
+    }
 }
 
 /// The "Where to watch" country: an ISO 3166-1 code of two capital letters, [`DEFAULT_COUNTRY`]
@@ -683,6 +753,16 @@ pub enum WatchKind {
     Buy,
 }
 
+impl From<ProviderKind> for WatchKind {
+    fn from(kind: ProviderKind) -> Self {
+        match kind {
+            ProviderKind::Stream => Self::Stream,
+            ProviderKind::Rent => Self::Rent,
+            ProviderKind::Buy => Self::Buy,
+        }
+    }
+}
+
 /// The person page (FR-05.4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonPage {
@@ -706,8 +786,8 @@ pub struct ActedFilm {
     pub character: Option<String>,
 }
 
-/// The platforms "Where to watch" shows (design §3; MUBI joins with BG-CAT-08). Every other
-/// provider in TMDB's data is left out.
+/// The platforms "Where to watch" shows (design §3). Every other provider in TMDB's data is left
+/// out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Platform {
     Netflix,
@@ -715,7 +795,6 @@ pub enum Platform {
     DisneyPlus,
     AppleTv,
     HboMax,
-    /// MUBI (BG-CAT-08). Contract stage: the variant exists, no provider maps to it yet.
     Mubi,
 }
 
@@ -749,6 +828,8 @@ impl Platform {
             Some(Self::AppleTv)
         } else if name.starts_with("hbo max") || name == "max" {
             Some(Self::HboMax)
+        } else if name == "mubi" {
+            Some(Self::Mubi)
         } else {
             None
         }
@@ -791,21 +872,39 @@ impl Platform {
     }
 }
 
-/// The platforms among a film's providers in one country: each once, in [`Platform::ALL`]
-/// order, with a search for `title`.
-pub fn platform_links(provider_names: &[String], title: &str) -> Vec<PlatformLink> {
-    let found: std::collections::BTreeSet<Platform> = provider_names
-        .iter()
-        .filter_map(|name| Platform::from_provider_name(name))
-        .collect();
-    found
+/// One way one TMDB provider offers a film in a country (`catalog.film_providers` with its
+/// provider).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderOffer {
+    pub name: String,
+    pub kind: ProviderKind,
+    pub logo_path: Option<String>,
+    /// TMDB's order of providers, lowest first.
+    pub display_priority: i32,
+    pub provider_id: i32,
+}
+
+/// The platforms among a film's offers in one country: each once, in [`Platform::ALL`] order,
+/// with a search for `title`, every kind of its providers, and the logo of its main provider
+/// (the lowest `display_priority`, then the lowest id). The order of `offers` does not matter.
+pub fn platform_links(offers: &[ProviderOffer], title: &str) -> Vec<PlatformLink> {
+    Platform::ALL
         .into_iter()
-        .map(|platform| PlatformLink {
-            platform,
-            search_url: platform.search_url(title),
-            // Contract placeholder (BG-CAT-08): the kinds and the logo come with the logic.
-            kinds: vec![WatchKind::Stream],
-            logo_path: None,
+        .filter_map(|platform| {
+            let offers: Vec<&ProviderOffer> = offers
+                .iter()
+                .filter(|offer| Platform::from_provider_name(&offer.name) == Some(platform))
+                .collect();
+            let main = offers
+                .iter()
+                .min_by_key(|offer| (offer.display_priority, offer.provider_id))?;
+            let kinds: BTreeSet<WatchKind> = offers.iter().map(|offer| offer.kind.into()).collect();
+            Some(PlatformLink {
+                platform,
+                search_url: platform.search_url(title),
+                kinds: kinds.into_iter().collect(),
+                logo_path: main.logo_path.clone(),
+            })
         })
         .collect()
 }
@@ -825,11 +924,13 @@ fn percent_encode(text: &str) -> String {
 }
 
 /// On-demand TMDB fetches when a page is opened (FR-05.14): how long one may take, and how many
-/// all users together may start per minute (design §2.3; provisional numbers).
+/// all users together and one client may start per minute (design §2.3; provisional numbers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OnDemandFetch {
     pub timeout: std::time::Duration,
     pub per_minute: u32,
+    /// One client's share of `per_minute`, so nobody uses it up for everyone (SR-11).
+    pub per_client: u32,
 }
 
 impl Default for OnDemandFetch {
@@ -837,26 +938,64 @@ impl Default for OnDemandFetch {
         Self {
             timeout: std::time::Duration::from_secs(5),
             per_minute: 30,
+            per_client: 10,
         }
     }
 }
 
-/// A fixed one-minute window: `(window start, fetches started in it)`. Returns the new state
-/// and whether one more fetch may start at `now`.
-pub fn take_fetch(
-    state: (std::time::Instant, u32),
-    now: std::time::Instant,
-    per_minute: u32,
-) -> ((std::time::Instant, u32), bool) {
-    let (start, used) = if now.duration_since(state.0) >= std::time::Duration::from_secs(60) {
-        (now, 0)
-    } else {
-        state
-    };
-    if used < per_minute {
-        ((start, used + 1), true)
-    } else {
-        ((start, used), false)
+/// After a failed on-demand fetch the page does not ask TMDB again for this long (SR-11). Short,
+/// so pages fill soon after an outage.
+pub const RETRY_FAILED_FETCH_MINUTES: i32 = 10;
+/// The same after TMDB answered that it does not know the film or person: a day.
+pub const RETRY_UNKNOWN_MINUTES: i32 = 24 * 60;
+
+/// Who opened a page, as the key of their share of the on-demand fetches. `services/api` sets it
+/// from the visitor's address (identity's `ClientIp`, a crate of the same layer). The default is
+/// a caller whose address is not known: they all share one client's budget.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct FetchClient(String);
+
+impl FetchClient {
+    pub fn new(key: impl Into<String>) -> Self {
+        Self(key.into())
+    }
+}
+
+/// The on-demand fetches started in a fixed one-minute window, in total and per client. It holds
+/// at most `per_minute` clients: only a fetch that may start is counted.
+#[derive(Debug)]
+pub struct FetchWindow {
+    start: std::time::Instant,
+    total: u32,
+    by_client: HashMap<FetchClient, u32>,
+}
+
+impl FetchWindow {
+    pub fn new(now: std::time::Instant) -> Self {
+        Self {
+            start: now,
+            total: 0,
+            by_client: HashMap::new(),
+        }
+    }
+
+    /// Whether `client` may start one more fetch at `now`; counts it when so.
+    pub fn take(
+        &mut self,
+        client: &FetchClient,
+        now: std::time::Instant,
+        limits: &OnDemandFetch,
+    ) -> bool {
+        if now.duration_since(self.start) >= std::time::Duration::from_secs(60) {
+            *self = Self::new(now);
+        }
+        let used = self.by_client.get(client).copied().unwrap_or(0);
+        if self.total >= limits.per_minute || used >= limits.per_client {
+            return false;
+        }
+        self.total += 1;
+        self.by_client.insert(client.clone(), used + 1);
+        true
     }
 }
 
@@ -1045,9 +1184,15 @@ mod tests {
     }
 
     #[test]
-    fn contains_pattern_escapes_like_wildcards() {
-        assert_eq!(contains_pattern("nolan"), "%nolan%");
-        assert_eq!(contains_pattern("50%_off\\"), "%50\\%\\_off\\\\%");
+    fn search_patterns_escape_like_wildcards_and_narrow_short_text() {
+        assert_eq!(search_patterns("nolan"), ["%nolan%", "%nolan%"]);
+        assert_eq!(
+            search_patterns("50%_off\\"),
+            ["%50\\%\\_off\\\\%", "%50\\%\\_off\\\\%"]
+        );
+        assert_eq!(search_patterns("up"), ["up%", "% up%"]);
+        assert_eq!(search_patterns("şu"), ["şu%", "% şu%"]);
+        assert_eq!(search_patterns("%"), ["\\%", "\\%"]);
     }
 
     #[test]
@@ -1061,7 +1206,7 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_providers_map_to_the_five_platforms() {
+    fn tmdb_providers_map_to_the_platforms() {
         let cases = [
             ("Netflix", Some(Platform::Netflix)),
             ("Netflix basic with Ads", Some(Platform::Netflix)),
@@ -1076,7 +1221,7 @@ mod tests {
             ("Max", Some(Platform::HboMax)),
             ("HBO Max Amazon Channel", None),
             ("Apple TV Plus Amazon Channel", None),
-            ("MUBI", None),
+            ("MUBI", Some(Platform::Mubi)),
             ("BluTV", None),
             ("Maxdome", None),
         ];
@@ -1085,18 +1230,41 @@ mod tests {
         }
     }
 
+    fn offer(
+        name: &str,
+        kind: ProviderKind,
+        logo_path: Option<&str>,
+        display_priority: i32,
+        provider_id: i32,
+    ) -> ProviderOffer {
+        ProviderOffer {
+            name: name.to_owned(),
+            kind,
+            logo_path: logo_path.map(str::to_owned),
+            display_priority,
+            provider_id,
+        }
+    }
+
     #[test]
     fn platform_links_are_unique_ordered_and_encode_the_title() {
-        let names = [
-            "Apple TV".to_owned(),
-            "MUBI".to_owned(),
-            "Netflix basic with Ads".to_owned(),
-            "Apple TV Plus".to_owned(),
-            "Netflix".to_owned(),
+        let offers = [
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("MUBI", ProviderKind::Stream, None, 9, 11),
+            offer("BluTV", ProviderKind::Stream, None, 5, 341),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
         ];
-        let links = platform_links(&names, "Kış Uykusu & 2");
+        let links = platform_links(&offers, "Kış Uykusu & 2");
         let keys: Vec<&str> = links.iter().map(|l| l.platform.key()).collect();
-        assert_eq!(keys, ["netflix", "apple_tv"]);
+        assert_eq!(keys, ["netflix", "apple_tv", "mubi"]);
         assert_eq!(
             links[1].search_url,
             "https://tv.apple.com/search?term=K%C4%B1%C5%9F%20Uykusu%20%26%202"
@@ -1105,15 +1273,231 @@ mod tests {
     }
 
     #[test]
-    fn fetch_window_allows_per_minute_then_resets() {
+    fn platform_links_collect_kinds_in_order() {
+        let offers = [
+            offer("Apple TV", ProviderKind::Buy, None, 4, 2),
+            offer("Apple TV", ProviderKind::Rent, None, 4, 2),
+            offer("Apple TV Plus", ProviderKind::Stream, None, 3, 350),
+            offer("Netflix", ProviderKind::Stream, None, 1, 8),
+            offer(
+                "Netflix basic with Ads",
+                ProviderKind::Stream,
+                None,
+                7,
+                1796,
+            ),
+            offer("Amazon Video", ProviderKind::Buy, None, 6, 10),
+        ];
+        let kinds: Vec<(Platform, Vec<WatchKind>)> = platform_links(&offers, "x")
+            .into_iter()
+            .map(|link| (link.platform, link.kinds))
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                (Platform::Netflix, vec![WatchKind::Stream]),
+                (Platform::PrimeVideo, vec![WatchKind::Buy]),
+                (
+                    Platform::AppleTv,
+                    vec![WatchKind::Stream, WatchKind::Rent, WatchKind::Buy]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn logo_from_lowest_display_priority() {
+        let logo = |offers: &[ProviderOffer]| platform_links(offers, "x")[0].logo_path.clone();
+
+        let ads = offer(
+            "Netflix basic with Ads",
+            ProviderKind::Stream,
+            Some("/ads.png"),
+            7,
+            1796,
+        );
+        let main = offer("Netflix", ProviderKind::Stream, Some("/netflix.png"), 1, 8);
+        assert_eq!(
+            logo(&[ads.clone(), main.clone()]).as_deref(),
+            Some("/netflix.png")
+        );
+        assert_eq!(logo(&[main, ads]).as_deref(), Some("/netflix.png"));
+
+        // The same priority: the lowest provider id.
+        let plus = offer(
+            "Apple TV Plus",
+            ProviderKind::Stream,
+            Some("/plus.png"),
+            3,
+            350,
+        );
+        let store = offer("Apple TV", ProviderKind::Rent, Some("/store.png"), 3, 2);
+        assert_eq!(logo(&[plus, store]).as_deref(), Some("/store.png"));
+
+        // Another service's logo is never used, even with a lower priority.
+        let channel = offer(
+            "HBO Max Amazon Channel",
+            ProviderKind::Stream,
+            Some("/ch.png"),
+            0,
+            1825,
+        );
+        let hbo = offer("HBO Max", ProviderKind::Stream, None, 5, 1899);
+        assert_eq!(logo(&[channel, hbo]), None);
+    }
+
+    #[test]
+    fn mubi_maps_and_its_channel_does_not() {
+        assert_eq!(Platform::from_provider_name("MUBI"), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name(" mubi "), Some(Platform::Mubi));
+        assert_eq!(Platform::from_provider_name("MUBI Amazon Channel"), None);
+        assert_eq!(Platform::ALL.last(), Some(&Platform::Mubi));
+    }
+
+    #[test]
+    fn mubi_search_url_encodes_the_title() {
+        assert_eq!(
+            Platform::Mubi.search_url("Kış Uykusu & 2"),
+            "https://mubi.com/search/films?query=K%C4%B1%C5%9F%20Uykusu%20%26%202"
+        );
+    }
+
+    #[test]
+    fn stored_provider_kinds_are_read_back() {
+        for kind in [ProviderKind::Stream, ProviderKind::Rent, ProviderKind::Buy] {
+            assert_eq!(ProviderKind::from_stored(kind.as_str()), Some(kind));
+        }
+        assert_eq!(ProviderKind::from_stored("flatrate"), None);
+    }
+
+    fn day(year: i32, month: time::Month, day: u8) -> time::Date {
+        time::Date::from_calendar_date(year, month, day).unwrap()
+    }
+
+    fn search(query: &[(&str, &str)]) -> Result<FilmSearch, AppError> {
+        let pairs: Vec<(String, String)> = query
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        film_search(&pairs)
+    }
+
+    #[test]
+    fn film_search_reads_sort() {
+        assert_eq!(search(&[]).unwrap().sort, FilmSort::Relevance);
+        assert_eq!(
+            search(&[("sort", "newest")]).unwrap().sort,
+            FilmSort::Newest
+        );
+        assert_eq!(
+            search(&[("sort", "rating")]).unwrap().sort,
+            FilmSort::Rating
+        );
+    }
+
+    #[test]
+    fn unknown_sort_is_422() {
+        assert!(matches!(
+            search(&[("sort", "random")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn genre_match_defaults_to_any() {
+        assert_eq!(search(&[]).unwrap().genre_match, GenreMatch::Any);
+        assert_eq!(
+            search(&[("genre_match", "all")]).unwrap().genre_match,
+            GenreMatch::All
+        );
+    }
+
+    #[test]
+    fn unknown_genre_match_is_422() {
+        assert!(matches!(
+            search(&[("genre_match", "some")]),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn person_role_reads_director_and_actor() {
+        assert_eq!(person_role(None).unwrap(), None);
+        assert_eq!(
+            person_role(Some("director")).unwrap(),
+            Some(PersonRole::Director)
+        );
+        assert_eq!(person_role(Some("actor")).unwrap(), Some(PersonRole::Actor));
+        assert!(matches!(
+            person_role(Some("writer")),
+            Err(AppError::Validation(_))
+        ));
+    }
+
+    #[test]
+    fn is_upcoming_only_after_today() {
+        let today = time::macros::date!(2026 - 12 - 18);
+        assert!(is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 19)),
+            today
+        ));
+        assert!(!is_upcoming(Some(today), today), "a release today is out");
+        assert!(!is_upcoming(
+            Some(time::macros::date!(2026 - 12 - 17)),
+            today
+        ));
+        assert!(!is_upcoming(None, today));
+    }
+
+    #[test]
+    fn release_date_prefers_turkish() {
+        let turkish = day(2010, time::Month::July, 30);
+        let primary = day(2010, time::Month::July, 15);
+        let expected = Some(ReleaseDate {
+            date: turkish,
+            turkish: true,
+        });
+        assert_eq!(release_date(Some(turkish), Some(primary)), expected);
+        assert_eq!(release_date(Some(turkish), None), expected);
+    }
+
+    #[test]
+    fn release_date_falls_back_to_primary() {
+        let primary = day(2014, time::Month::November, 5);
+        assert_eq!(
+            release_date(None, Some(primary)),
+            Some(ReleaseDate {
+                date: primary,
+                turkish: false,
+            })
+        );
+    }
+
+    #[test]
+    fn none_without_dates() {
+        assert_eq!(release_date(None, None), None);
+    }
+
+    #[test]
+    fn fetch_window_allows_per_minute_and_per_client_then_resets() {
         let start = std::time::Instant::now();
         let minute = std::time::Duration::from_secs(60);
-        let (state, first) = take_fetch((start, 0), start, 2);
-        let (state, second) = take_fetch(state, start, 2);
-        let (state, third) = take_fetch(state, start + minute / 2, 2);
-        assert!(first && second && !third);
-        let (state, later) = take_fetch(state, start + minute, 2);
-        assert!(later);
-        assert_eq!(state.1, 1);
+        let limits = OnDemandFetch {
+            per_minute: 3,
+            per_client: 2,
+            ..OnDemandFetch::default()
+        };
+        let [ada, ben, cem] = ["a", "b", "c"].map(FetchClient::new);
+        let mut window = FetchWindow::new(start);
+        assert!(window.take(&ada, start, &limits));
+        assert!(window.take(&ada, start, &limits));
+        assert!(!window.take(&ada, start, &limits), "Ada's share is used");
+        assert!(window.take(&ben, start, &limits));
+        assert!(
+            !window.take(&cem, start + minute / 2, &limits),
+            "the budget of everyone is used"
+        );
+        assert!(window.take(&ada, start + minute, &limits));
+        assert_eq!((window.total, window.by_client.len()), (1, 1));
     }
 }

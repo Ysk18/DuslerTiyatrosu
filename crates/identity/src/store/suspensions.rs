@@ -21,6 +21,24 @@ pub(crate) async fn is_active(
     .await
 }
 
+/// The active suspension of `user` at `now` (the newest start first): reason, start and end.
+pub(crate) async fn active(
+    conn: &mut PgConnection,
+    user: Uuid,
+    now: OffsetDateTime,
+) -> Result<Option<(String, OffsetDateTime, Option<OffsetDateTime>)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT reason, starts_at, ends_at FROM identity.suspensions
+          WHERE user_id = $1 AND lifted_at IS NULL AND starts_at <= $2
+            AND (ends_at IS NULL OR ends_at > $2)
+          ORDER BY starts_at DESC LIMIT 1",
+    )
+    .bind(user)
+    .bind(now)
+    .fetch_optional(conn)
+    .await
+}
+
 /// Where a suspension was given (the history's "from the moderation queue", FR-04.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Origin {

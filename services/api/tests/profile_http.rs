@@ -1083,7 +1083,6 @@ async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPoo
     for body in [
         json!({"display_name": "ğ".repeat(51), "bio": "Fine."}),
         json!({"display_name": "Ada", "bio": "ş".repeat(301)}),
-        json!({"display_name": "   "}),
         json!({"display_name": "Ada", "bio": "watch it free at http://site.example"}),
         json!({"display_name": "Ada http://site.example"}),
     ] {
@@ -1095,20 +1094,6 @@ async fn a_display_name_and_bio_are_set_checked_and_shown_in_the_lobby(db: PgPoo
                 .is_some_and(|m| !m.is_empty())
         );
     }
-    let missing_name = app
-        .call(
-            Method::PUT,
-            uri,
-            Some(&ada),
-            Some(json!({"bio": "No name."})),
-        )
-        .await;
-    assert_error(
-        &missing_name,
-        StatusCode::UNPROCESSABLE_ENTITY,
-        "validation",
-    );
-
     for viewer in [None, Some(bob.as_str())] {
         let (status, lobby) = app.get("/api/profiles/ada", viewer).await;
         assert_eq!(status, StatusCode::OK, "{lobby}");
@@ -1257,4 +1242,316 @@ async fn the_lobby_names_the_owners_user_id(db: PgPool) {
         assert_eq!(status, StatusCode::OK, "{lobby}");
         assert_eq!(lobby["id"], ada.0.to_string(), "{lobby}");
     }
+}
+
+/// BG-PROF-05: the watchlist takes `sort` and `unreleased`; a bad value is `422`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn watchlist_takes_sort_and_unreleased(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let soon = catalog::today_in_istanbul() + time::Duration::days(30);
+    sqlx::query("UPDATE catalog.films SET release_date = $2 WHERE id = $1")
+        .bind(DUNE)
+        .bind(soon)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE catalog.films SET release_date = NULL WHERE id = $1")
+        .bind(ARRIVAL)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    for film in [DUNE, ARRIVAL] {
+        let (status, body) = app
+            .call(
+                Method::PUT,
+                &format!("/api/watchlist/{film}"),
+                Some(&token),
+                None,
+            )
+            .await;
+        assert!(status.is_success(), "{body}");
+    }
+
+    let (status, page) = app
+        .get("/api/profiles/ada/watchlist?unreleased=true", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["total"], 1);
+    assert_eq!(page["films"][0]["id"], DUNE);
+    assert_eq!(page["films"][0]["release_date"], soon.to_string());
+    assert_eq!(page["films"][0]["turkish_date"], false);
+
+    let (status, page) = app
+        .get("/api/profiles/ada/watchlist?sort=release&page=1", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let order: Vec<&Value> = page["films"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|film| &film["id"])
+        .collect();
+    assert_eq!(order, vec![&json!(DUNE), &json!(ARRIVAL)]);
+
+    for query in ["sort=rating", "unreleased=maybe"] {
+        assert_error(
+            &app.get(&format!("/api/profiles/ada/watchlist?{query}"), None)
+                .await,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "validation",
+        );
+    }
+}
+
+/// BG-PROF-01: the lobby answers which sections the caller may open and the counts line, with
+/// `null` for a hidden section's count.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn lobby_answers_sections_and_counts(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    testing::set_privacy(
+        &app.db,
+        ada,
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+
+    let (status, body) = app.get("/api/profiles/ada", None).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["sections"],
+        json!({"diary": false, "reviews": true, "lists": true, "watchlist": true, "stats": true})
+    );
+    assert_eq!(body["film_count"], Value::Null);
+    assert_eq!(body["review_count"], json!(0));
+    assert_eq!(body["list_count"], json!(0));
+    assert_eq!(body["account_type"], Value::Null);
+
+    let (_, own) = app.get("/api/profiles/ada", Some(&token)).await;
+    assert_eq!(own["sections"]["diary"], json!(true));
+    assert_eq!(own["film_count"], json!(1));
+}
+
+/// BG-PROF-06: `null`, a missing field or a blank text means no display name.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn about_accepts_a_null_display_name(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let uri = "/api/profiles/me/about";
+
+    for body in [
+        json!({"display_name": null, "bio": "Night films."}),
+        json!({"bio": "Night films."}),
+        json!({"display_name": "  ", "bio": "Night films."}),
+    ] {
+        let (status, saved) = app.call(Method::PUT, uri, Some(&ada), Some(body)).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved, json!({"display_name": null, "bio": "Night films."}));
+    }
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["display_name"], Value::Null);
+    assert_eq!(lobby["bio"], "Night films.");
+
+    let (status, cleared) = app
+        .call(Method::PUT, uri, Some(&ada), Some(json!({})))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{cleared}");
+    assert_eq!(cleared, json!({"display_name": null, "bio": null}));
+}
+
+/// BG-PROF-09: 1–100 positive ids; anything else is `422`. Within the bound the answer has one
+/// item per distinct id, in order.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn film_states_refuse_more_than_100_ids(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/ratings/{DUNE}"),
+            Some(&token),
+            Some(json!({"stars": 4.5})),
+        )
+        .await;
+    assert!(status.is_success(), "{body}");
+
+    let too_many = (1..=101)
+        .map(|id| id.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    for ids in [too_many.as_str(), "", "12,abc", "0", "-5"] {
+        let answer = app
+            .get(&format!("/api/profiles/me/films?ids={ids}"), Some(&token))
+            .await;
+        assert_error(&answer, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+    assert_error(
+        &app.get("/api/profiles/me/films", Some(&token)).await,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "validation",
+    );
+
+    let (status, body) = app
+        .get(
+            &format!("/api/profiles/me/films?ids={ARRIVAL},{DUNE},{ARRIVAL}"),
+            Some(&token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body,
+        json!({"films": [
+            {"film_id": ARRIVAL, "rating": null, "on_watchlist": false, "viewings": 0, "watched": false},
+            {"film_id": DUNE, "rating": 4.5, "on_watchlist": false, "viewings": 0, "watched": true},
+        ]})
+    );
+}
+
+/// BG-PROF-15: `GET /api/diary/{id}` names the owner and gives the entry with its film card;
+/// a hidden diary answers `404` like an unknown id.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn entry_view_answers_owner_and_entry(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01", "rating": 4})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let id = logged["id"].as_str().unwrap().to_owned();
+
+    let (status, body) = app.get(&format!("/api/diary/{id}"), None).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["owner_id"], ada.0.to_string());
+    assert_eq!(body["username"], "ada");
+    assert_eq!(body["entry"]["id"], id.as_str());
+    assert_eq!(body["entry"]["watched_on"], "2026-11-01");
+    assert_eq!(body["entry"]["film"]["title"], "Dune");
+
+    testing::set_privacy(
+        &app.db,
+        ada,
+        identity::Scope::Diary,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    assert_error(
+        &app.get(&format!("/api/diary/{id}"), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    assert_error(
+        &app.get(&format!("/api/diary/{}", uuid::Uuid::now_v7()), None)
+            .await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, _) = app.get(&format!("/api/diary/{id}"), Some(&token)).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+/// BG-PROF-18: each review on the film page names its author's display name (as the lobby
+/// shows it) and blue tick.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn film_reviews_carry_the_display_name_and_tick(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, token) = app.user("ada").await;
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            "/api/profiles/me/about",
+            Some(&token),
+            Some(json!({"display_name": "Ada L.", "bio": null})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let entry = logged["id"].as_str().unwrap().to_owned();
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/diary/{entry}/review"),
+            Some(&token),
+            Some(json!({"text": "Sand everywhere.", "spoiler": false})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+
+    let (status, film) = app.get(&format!("/api/films/{DUNE}/reviews"), None).await;
+
+    assert_eq!(status, StatusCode::OK, "{film}");
+    let review = &film["reviews"][0];
+    assert_eq!(review["author_id"], ada.0.to_string());
+    assert_eq!(review["display_name"], "Ada L.");
+    assert_eq!(review["verified"], false);
+}
+
+/// BG-PROF-14: Undo brings a deleted entry back once, with the same id; a second restore and
+/// another user's restore are `404`.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_deleted_entry_can_be_restored_once(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let (_, bob) = app.user("bob").await;
+    let (status, logged) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            Some(&token),
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{logged}");
+    let entry = logged["id"].as_str().unwrap().to_owned();
+    let (status, _) = app
+        .call(
+            Method::DELETE,
+            &format!("/api/diary/{entry}"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let restore = format!("/api/diary/{entry}/restore");
+    assert_error(
+        &app.call(Method::POST, &restore, Some(&bob), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, body) = app.call(Method::POST, &restore, Some(&token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_error(
+        &app.call(Method::POST, &restore, Some(&token), None).await,
+        StatusCode::NOT_FOUND,
+        "not_found",
+    );
+    let (status, view) = app.get(&format!("/api/diary/{entry}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    assert_eq!(view["entry"]["id"], entry.as_str());
 }

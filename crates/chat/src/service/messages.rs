@@ -8,13 +8,20 @@ use super::{ChatService, MessageGoneFrame, timeline_item};
 use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
 use crate::store;
 
+/// The foreign key of `chat.messages.reply_to`.
+const REPLY_KEY: &str = "messages_reply_to_fkey";
+
+fn cannot_reply() -> AppError {
+    AppError::Validation("You can't reply to this message.".into())
+}
+
 impl ChatService {
     /// A member sends a text message to `room` (FR-11.8), optionally tagged as a spoiler with
-    /// the film it is about (FR-11.11). The text passes the content filter first (FR-15.1,
+    /// the film it is about (FR-11.11) or as an answer to another message (BG-CHAT-11). The text passes the content filter first (FR-15.1,
     /// FR-15.3); a blocked text is refused and nothing is stored. The message is stored, then
     /// `MessageSent` is published and the frame goes to the room (design D6). In a private
-    /// conversation `DirectMessageSent` follows, naming the other user for the notification. At
-    /// most 30 messages a minute per user (design D12).
+    /// conversation `DirectMessageSent` follows, naming the other user for the notification, unless
+    /// they muted it (BG-CHAT-12). At most 30 messages a minute per user (design D12).
     pub async fn send(
         &self,
         actor: &Actor,
@@ -24,6 +31,9 @@ impl ChatService {
         self.limits.send.check(&actor.id.to_string())?;
         let membership = self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
+        if let Some(quoted) = message.reply_to {
+            self.ensure_can_reply(actor, room, quoted).await?;
+        }
         let id = Uuid::now_v7();
         let target = ContentRef {
             kind: ContentKind::Message,
@@ -34,9 +44,12 @@ impl ChatService {
         let spoiler = message
             .spoiler
             .map(|spoiler| (true, spoiler.film.map(|film| film.0)));
-        store::insert_message(&self.db, id, room.0, actor.id.0, text, spoiler)
+        let quoted = message.reply_to.map(|quoted| quoted.0);
+        store::insert_message(&self.db, id, room.0, actor.id.0, text, spoiler, quoted)
             .await
             .map_err(|error| match &error {
+                // The quoted message went with its author's account since the check above.
+                sqlx::Error::Database(db) if db.constraint() == Some(REPLY_KEY) => cannot_reply(),
                 sqlx::Error::Database(db) if db.is_foreign_key_violation() => {
                     AppError::Validation("Unknown film.".into())
                 }
@@ -50,32 +63,43 @@ impl ChatService {
             author: actor.id,
         });
         if membership.kind == RoomKind::Direct {
-            let other = self
-                .members(room)
-                .await?
-                .into_iter()
-                .find(|m| *m != actor.id);
-            if let Some(recipient) = other {
+            let other = store::other_member(&self.db, room.0, actor.id.0).await?;
+            if let Some((recipient, false)) = other {
                 self.events.publish(DomainEvent::DirectMessageSent {
                     room,
                     message: MessageId(id),
                     author: actor.id,
-                    recipient,
+                    recipient: UserId(recipient),
                 });
             }
         }
-        // Members blocked with the author, in either direction, do not get it live (FR-11.13).
-        // The message is stored and announced already: if the blocks cannot be read, nobody
-        // gets it live (the clients see it when they reload) and the sender still gets an answer,
-        // so a retry does not send it twice.
-        match self.identity.policy().blocked_with(actor.id).await {
-            Ok(blocked) => {
-                let blocked: Vec<UserId> = blocked.into_iter().collect();
-                self.push_item(item.clone(), &blocked).await;
-            }
-            Err(error) => tracing::error!(?error, "could not read the blocks of a live message"),
-        }
+        // The message is stored and announced already: a frame that cannot be built is only
+        // logged, and the sender still gets an answer, so a retry does not send it twice.
+        self.push_item(item.clone()).await;
         Ok(item)
+    }
+
+    /// Whether `actor` may quote `quoted` in `room` (BG-CHAT-11): a text message of this room that
+    /// they see, neither deleted nor removed. Every refusal is the same answer, so it does not
+    /// tell whether a message exists that `actor` cannot see (SEC-CHAT-11).
+    async fn ensure_can_reply(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        quoted: MessageId,
+    ) -> Result<(), AppError> {
+        let row = store::item(&self.db, quoted.0)
+            .await?
+            .filter(|row| row.room_id == room.0 && !row.removed)
+            .ok_or_else(cannot_reply)?;
+        let item = timeline_item(row)?;
+        let (ItemContent::Text { .. }, Some(author)) = (item.content, item.author) else {
+            return Err(cannot_reply());
+        };
+        if self.hidden_authors(actor).await?.contains(&author.0) {
+            return Err(cannot_reply());
+        }
+        Ok(())
     }
 
     /// One page of the room's timeline for a member: the 50 newest items before `before`

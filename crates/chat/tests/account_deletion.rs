@@ -10,30 +10,11 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use chat::{ItemContent, MessageSource, RoomCard, RoomRole, RoomSource, testing};
 use common::*;
-use identity::{AccountDeletionStep, AfterCommit, IdentityService};
-use kernel::{Actor, AppError, DomainEvent, MovieNightId, UserId};
+use identity::{AccountDeletionStep, AfterCommit};
+use kernel::{AppError, DomainEvent, MovieNightId, UserId};
 use moderation::ContentSource;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
-
-/// Identity as `services/api` builds it: with chat's deletion step registered.
-fn identity_with_chat(db: &PgPool, h: &Harness) -> IdentityService {
-    let (identity, _, _) = identity::testing::google_test_service(db.clone());
-    identity.with_deletion_step(Arc::new(chat::AccountDeletion::new(&h.chat)))
-}
-
-/// Deletes `actor`'s account the way `DELETE /api/auth/account` does. Test users have no
-/// password, so the confirmation is a fresh Google ID token (identity auth spec §6.1).
-async fn delete_with(identity: &IdentityService, actor: &Actor) -> Result<(), AppError> {
-    let confirmation = identity::testing::google_only_confirmation(identity, actor).await;
-    identity.delete_account(actor, confirmation).await
-}
-
-async fn delete_account(db: &PgPool, h: &Harness, actor: &Actor) {
-    delete_with(&identity_with_chat(db, h), actor)
-        .await
-        .unwrap();
-}
 
 /// Rows of `table` whose `column` is `user`.
 async fn rows_of(db: &PgPool, table: &str, column: &str, user: UserId) -> i64 {
@@ -240,6 +221,26 @@ async fn a_room_moderator_takes_over_from_a_deleted_owner(db: PgPool) {
     assert_eq!(membership.role, RoomRole::Owner, "a room moderator first");
     let membership = h.chat.ensure_member(first.id, room).await.unwrap();
     assert_eq!(membership.role, RoomRole::Member);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_owners_room_announces_its_new_owner(db: PgPool) {
+    let mut h = harness(&db);
+    let (owner, first) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first]).await;
+    let mut phone = h.connect(&first);
+    h.hub.join_room(first.id, room);
+
+    delete_account(&db, &h, &owner).await;
+
+    let received = frames(&mut phone);
+    assert_eq!(received[0].data["owner"], serde_json::json!(first.id));
+    let handed_over = DomainEvent::RoomOwnerChanged {
+        room,
+        owner: first.id,
+    };
+    let events = h.published();
+    assert!(events.contains(&handed_over), "{events:?}");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

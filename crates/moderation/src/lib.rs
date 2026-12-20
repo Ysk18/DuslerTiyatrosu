@@ -3,10 +3,6 @@
 //!
 //! Plan task: T-15. See `CLAUDE.md` in this crate for the rules.
 
-// The queue rows' links (BG-STAFF-06) read their contexts with `futures::stream`; until that
-// lands this keeps the contract stage's dependency counted as used.
-use futures as _;
-
 mod counts;
 mod domain;
 mod http;
@@ -34,5 +30,5 @@ pub use domain::{
 pub use http::{ApiDoc, router};
 pub use service::{
     ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextReview, ContextRoom,
-    ModerationService,
+    ModerationService, TextCheck,
 };

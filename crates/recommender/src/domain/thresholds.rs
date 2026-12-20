@@ -18,17 +18,27 @@ pub const MIN_RATINGS: usize = 10;
 /// Provisional — to be reconsidered later.
 pub const TWIN_LIST_LEN: usize = 20;
 
-/// Lowest twin score that is listed: the smallest that clients show as at least 1 %
-/// (`round(score × 100)`). Scores in [−1, 1] below it mean no shared taste or opposite taste,
-/// which is no twin (design hand-off #56, question 4: the match % is a whole number 1–100).
+/// Lowest twin score that is listed: the smallest that clients show as 10 % (`round(score ×
+/// 100)`). Below it the shared taste is too small to call someone a film twin: a 1–9 % match was
+/// listed with the same Send request as the best twins (UI-168). Scores in [−1, 1] under 0 mean
+/// opposite taste, which was never a twin (#56, question 4: the match % is a whole number 1–100).
 ///
-/// Decided: it follows from the display, not from tuning.
-pub const MIN_TWIN_SCORE: f32 = 0.005;
+/// Provisional (choice 83): 10 % keeps a twin for every demo user (the lowest kept demo pair is
+/// 29 %); raise or lower it when real lists are seen.
+///
+/// As an `f32`, 0.095 is 0.0949999988: a score exactly at the floor still shows as 10 % because
+/// `score * 100.0` rounds to 9.5 in `f32` before `.round()`. A switch to `f64` would show it as
+/// 9 %; `match_views::tests::the_floor_shows_as_ten_percent` fails then (review of #373).
+pub const MIN_TWIN_SCORE: f32 = 0.095;
 
 /// Lowest rating (0.5–5 stars) that counts as "rated highly" (FR-09.3).
 ///
 /// Provisional — to be reconsidered later.
 pub const HIGH_RATING: f32 = 4.0;
+
+/// Two ratings of a film "agree" when they are at most this many stars apart (BG-SOC-03, decided
+/// by the backend-gaps plan; choice 79).
+pub const AGREE_WITHIN_STARS: f32 = 1.0;
 
 /// Number of SVD dimensions kept; the engine uses `min(SVD_K, users, films)`.
 ///

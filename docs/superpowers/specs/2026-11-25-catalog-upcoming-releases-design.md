@@ -215,9 +215,14 @@ whatever we send, so they cannot catch a wrong name.
 - **Input:** `genre` and `page` validated in `domain.rs` like the search; SQL only with bound
   parameters.
 - **Access:** public catalogue data; nothing depends on the viewer.
-- **Abuse:** pages capped (50 × 20); the jobs take no user input; TMDB is called only from the
+- **Abuse:** pages capped (50 × 20); TMDB is called only from the
   jobs, through `tmdb.rs` with the bearer token (SEC-82). The route has the same missing per-IP
   limit as the other catalogue routes (SEC-CAT-03, planned for WBS-16.2).
+- **Untrusted text (amended 2026-12-15, SR-36):** anyone with a TMDB account can add a film and
+  a Turkish date, and the Turkish list has no vote threshold. So the sync checks titles and
+  overviews with moderation's filter (`FilmTextScreen`, SEC-CAT-06). A film it blocks is not
+  listed and its text is not stored; a flagged word lets it pass, since there is no author to
+  review.
 - **Data integrity:** the clean-up can delete only rows the sync created, and the database
   refuses to delete a film another area uses (`RESTRICT`), proven by a test.
 - **Data:** no personal data; the event carries only the film id.

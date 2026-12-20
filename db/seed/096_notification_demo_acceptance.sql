@@ -2,8 +2,8 @@
 -- Unread notifications for the notification acceptance scenarios (tests/acceptance,
 -- features/notification; the notification.* keys in testdata.properties). After `yarn db:reset`:
 --
--- - firat (web) is a moderator of Acceptance Lounge and has two unread notices: "You are now a
---   moderator of a room" (an hour old, opens the lounge) and a removed review (two hours old,
+-- - firat (web) is a moderator of Acceptance Lounge and has two unread notices: "You're now a
+--   room moderator in a room" (an hour old, opens the lounge) and a removed review (two hours old,
 --   opens nothing).
 -- - baran (app) has the same two for Acceptance Club.
 --

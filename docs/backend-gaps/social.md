@@ -532,6 +532,10 @@ under both Received and Sent, and "Request sent" stays after the pair has matche
      ada accepts; ada's `sent` is empty.
    - `a_sent_request_leaves_sent_while_the_other_person_asks_back`: ada → deniz, deniz declines,
      deniz → ada; ada's `sent` is empty and `received` holds deniz.
+   - **Deviation (product owner, 2026-12-17):** #341 (UI-156, open into `develop`) matches the pair
+     at once when the one who declined asks back, so after it lands deniz's request back is no
+     longer pending. Both tests accept either outcome of "deniz asks back": a pending request
+     (then ada accepts, or `received` holds deniz) or an instant match; `sent` is empty in both.
    - The existing `a_declined_request_gives_no_match_and_cannot_be_sent_again`
      (`crates/recommender/tests/matches.rs`) and `a_declined_request_still_shows_as_sent`
      (`matches_http.rs`) still pass (a declined request with no reverse request stays under Sent).

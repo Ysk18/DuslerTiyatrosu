@@ -15,10 +15,10 @@ fn first_twin(demo: &Demo, model: &TasteModel, username: &str) -> String {
     demo.username(twins[0].user).to_owned()
 }
 
-/// Everyone has someone with a similar taste; nobody is listed with a score shown as 0 % or
-/// less (#56: match % is 1–100).
+/// Everyone has someone with a similar taste; nobody is listed with a score shown under 10 %
+/// (choice 83, UI-168).
 #[test]
-fn every_demo_user_gets_a_twin_and_no_score_under_one_percent() {
+fn every_demo_user_gets_a_twin_and_no_score_under_ten_percent() {
     let demo = Demo::load();
     let model = TasteModel::fit(demo.ratings());
     for user in demo.users() {

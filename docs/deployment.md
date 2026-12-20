@@ -34,7 +34,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
   `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
 - **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
   rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server.
-- **Pull requests** that change the images or the workflow build them without pushing.
+- **Only `develop` pushes images and deploys.** Pull requests that change the images or the
+  workflow, and the workflow started by hand on another branch, build and scan without pushing.
 
 ## Setting up the server (once)
 
@@ -87,9 +88,8 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 7. **First catalogue:** as the admin. The admin is not in the `docker` group and
    `/opt/solaris` belongs to `deploy` and is closed to others, so every command takes `sudo`,
    and even the `cd` runs inside it. Use the image tag that is running: the deploy pulls only
-   `sha-<commit>` and logs out of GHCR, so the default `develop` tag is not on the server. If
-   `solaris-api-1` is not running, `tag` is empty and the command stops instead of falling back
-   to `develop`.
+   `sha-<commit>` and logs out of GHCR, so no other tag is on the server, and every
+   `docker compose` command stops when `IMAGE_TAG` is missing.
 
    ```sh
    tag=$(sudo docker inspect --format '{{.Config.Image}}' solaris-api-1 | cut -d: -f2)
@@ -144,8 +144,35 @@ Azure, paid as you go (ADR 0025). The VM must:
   warns; it does not stop anything.
 - **Changing the size:** `az vm resize -g solaris-staging -n solaris-staging --size <size>`
   (the VM restarts; the IP, the host key and the certificates stay).
-- **After the demo:** `az group delete --name solaris-staging` deletes the VM, the disk and the
-  IP, and the cost stops. Supabase is not affected.
+- **After the demo:** follow [Taking staging down](#taking-staging-down); do not only delete the
+  resource group.
+
+### Taking staging down
+
+Deleting the server frees its host name, and any Azure customer can then take
+`solaris-staging.swedencentral.cloudapp.azure.com`, get a valid certificate for it and receive
+what still trusts it: logins of old app builds and Google sign-ins (SEC-OPS-13). So the trust
+goes first, in this order:
+
+1. **Google Cloud console:** remove `https://<staging host>` from the authorized JavaScript
+   origins of the web client.
+2. **Test apps:** ask everyone who installed a staging build to uninstall it, and delete the
+   shared APK. The host name is built into it and the app cannot be told a new one.
+3. **GitHub:** disable the deploy workflow's staging job, or a later push to `develop` fails or
+   reaches the new owner of the name. Then delete the secrets of the `staging` environment.
+4. **Secrets:** make the ones in `/opt/solaris/.env` worthless: the database role's password, the
+   `S3_*` keys, the SMTP password and the TMDB token. `DEMO_PASSWORD` and `JWT_SECRET` must not be
+   used again anywhere.
+5. **Server:** `az group delete --name solaris-staging` deletes the VM, the disk and the IP, and
+   the cost stops. Supabase is not affected; delete or pause its project separately.
+
+To stop paying for the VM but keep the name, deallocate it (`az vm deallocate`) and keep the IP
+(about USD 3.65 a month) and the disk. Do this while test apps may still be installed.
+
+For the next server, production above all, use a bought domain. Azure can also put a hash in the
+name that other tenants cannot take (`az network public-ip create --dns-name-scope TenantReuse`,
+a preview feature); `az vm create` has no such option, so `infra/azure/create-vm.sh` would have to
+create the IP first.
 
 ## Checklist for staging
 
@@ -210,7 +237,8 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 ## Database role for the API
 
 The API connects as `solaris_api`, not as Supabase's `postgres` (SEC-OPS-02, ADR 0031). It
-runs the migrations itself at startup, so it creates the area schemas and owns them. Run the
+runs the migrations itself at startup, so it creates the area schemas and owns them; a separate
+role for the migrations is planned (SEC-OPS-02, #306). Run the
 SQL in the Supabase SQL Editor, which runs as `postgres`.
 
 **Before the first deploy.** Make the password with `openssl rand -hex 32` (letters and

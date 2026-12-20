@@ -2197,7 +2197,7 @@
           {
             "name": "genre_match",
             "in": "query",
-            "description": "`any` or `all` (default): how several genres combine",
+            "description": "`any` (default) or `all`: how several genres combine",
             "required": false,
             "schema": {
               "type": "string"
@@ -2950,6 +2950,51 @@
           },
           "401": {
             "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/relation/{user_id}": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "Where the caller stands with one user (FR-09.4): the relation button on a profile\n(W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the\nrequest and match lists.",
+        "operationId": "relation",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Any other user",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The relation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or hidden from the caller"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
           }
         },
         "security": [
@@ -4516,7 +4561,7 @@
           {
             "name": "role",
             "in": "query",
-            "description": "`director` or `actor`: only people with such a credit",
+            "description": "`director` or `actor`; everyone without it",
             "required": false,
             "schema": {
               "type": "string"
@@ -5484,7 +5529,7 @@
     "/api/releases/upcoming": {
       "get": {
         "tags": ["catalog"],
-        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, month by month, in each month those\nwith a Turkish date first, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date\n(Turkish when known, else worldwide), month by month; in each month the films with a Turkish\ndate first, then nearest first, then by popularity (UI-053).",
         "operationId": "upcoming",
         "parameters": [
           {
@@ -11795,6 +11840,16 @@
         "type": "string",
         "description": "One user's view of their relation to another user.",
         "enum": ["none", "request_sent", "request_received", "matched"]
+      },
+      "RelationView": {
+        "type": "object",
+        "description": "Answer of `GET /api/matches/relation/{user_id}`.",
+        "required": ["relation"],
+        "properties": {
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        }
       },
       "RemovalView": {
         "type": "object",
