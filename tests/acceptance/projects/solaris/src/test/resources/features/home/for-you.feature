@@ -51,6 +51,7 @@ Feature: For you
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    And I verify page for following items
+    When I scroll to "FOR_YOU_HINT"
+    Then I verify page for following items
       | FOR_YOU      |
       | FOR_YOU_HINT |

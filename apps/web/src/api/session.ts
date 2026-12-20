@@ -5,7 +5,9 @@ import { ApiError, errorFromResponse, networkError } from './errors.ts';
 type Me = Schemas['Me'];
 
 /**
- * Who is using the app. `unknown` until the first refresh on startup has answered.
+ * Who is using the app. `unknown` until the first refresh on startup has answered; while that
+ * refresh waits to try again after a rate limit, a server error or no connection, `retrying`
+ * says why and when (UI-159: only a definite answer signs the user out).
  * - `anonymous`: nobody is logged in. `ended` says why a session just ended without the user
  *   asking here: `other-tab` (logged out in another tab), `elsewhere` (revoked: logout on another
  *   device, password change, expiry). Log in shows it (W-AUTH-02 session states).
@@ -15,10 +17,16 @@ type Me = Schemas['Me'];
  *   refreshing.
  */
 export type Session =
-  | { status: 'unknown' }
+  | { status: 'unknown'; retrying?: StartupRetry }
   | { status: 'anonymous'; ended?: 'other-tab' | 'elsewhere' }
   | { status: 'authenticated'; user?: Me }
   | { status: 'suspended' };
+
+/** Why the startup refresh waits, and until when (`Date.now()` time). */
+export interface StartupRetry {
+  reason: 'rate-limited' | 'offline';
+  at: number;
+}
 
 // The access token lives only in this variable (ADR 0013): never in localStorage,
 // sessionStorage, a cookie or a URL. The refresh token is an HttpOnly cookie the browser handles.
@@ -32,8 +40,15 @@ let session: Session = { status: 'unknown' };
  */
 let generation = 0;
 const listeners = new Set<() => void>();
+/**
+ * What proves who a suspended user is, for the suspension notice (BG-ID-04): the e-mail and
+ * password a login was refused with, or the Google ID token; `null` means the refresh cookie.
+ * Kept in memory only while the suspended screen shows, cleared by any other session state.
+ */
+let suspensionProof: Schemas['SuspensionProofRequest'] | null = null;
 
 function update(next: Session, token: string | null, expiresInSeconds = 0) {
+  if (next.status !== 'suspended') suspensionProof = null;
   accessToken = token;
   expiresAt = token ? Date.now() + expiresInSeconds * 1000 : 0;
   session = next;
@@ -86,10 +101,18 @@ export function signOutLocally() {
   update({ status: 'anonymous' }, null);
 }
 
-/** Shows the suspended screen: the server said the account is suspended. */
-export function markSuspended() {
+/**
+ * Shows the suspended screen: the server said the account is suspended. `proof` is what the
+ * refused request proved the account with (a login's e-mail and password, a Google ID token);
+ * without it the notice is asked with the refresh cookie.
+ */
+export function markSuspended(proof: Schemas['SuspensionProofRequest'] | null = null) {
+  suspensionProof = proof;
   update({ status: 'suspended' }, null);
 }
+
+/** The proof for `POST /api/auth/suspension` (BG-ID-04), `null` for the refresh cookie. */
+export const getSuspensionProof = () => suspensionProof;
 
 /**
  * Ends the session in this tab and in every other open tab, after the server already ended it
@@ -178,6 +201,17 @@ export function refreshSession(): Promise<ApiError | null> {
   return refreshInFlight;
 }
 
+/**
+ * Resolves when a request can be sent with what the session will be: at once, unless the session
+ * is still unknown and its refresh is answering (the startup refresh after a reload). A request
+ * sent before that answer would go without the token and get the guest's answer (a cinema the
+ * user blocked, their own cinema seen as a visitor), which the page would keep. A startup refresh
+ * that only waits to try again (a rate limit, no connection: UI-159) holds nothing back.
+ */
+export async function untilSessionAnswered(): Promise<void> {
+  if (session.status === 'unknown' && refreshInFlight) await refreshInFlight;
+}
+
 function withRefreshLock<T>(refresh: () => Promise<T>): Promise<T> {
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
   return locks ? locks.request('solaris-refresh', refresh) : refresh();
@@ -202,7 +236,7 @@ async function refreshOnce(): Promise<ApiError | null> {
   if (generation !== startedAt) return error;
   if (error.code === 'account_suspended') {
     markSuspended();
-  } else if (error.status === 429) {
+  } else if (isTemporary(error)) {
     return keepSessionAfter(error);
   } else if (session.status === 'authenticated') {
     // 401 while logged in: the session was revoked or expired.
@@ -214,18 +248,64 @@ async function refreshOnce(): Promise<ApiError | null> {
   return error;
 }
 
-/** A temporary failure (offline, rate limited) keeps a known session as it is. */
+/**
+ * A temporary failure (offline, rate limited, a server error) says nothing about the refresh
+ * cookie: a known session stays as it is, and an unknown one stays unknown (`startSession` tries
+ * again). Only a definite answer (`401`, `404` without an auth route) ends a session (UI-159).
+ */
 function keepSessionAfter(error: ApiError): ApiError {
-  if (session.status === 'unknown') signOutLocally();
   return error;
+}
+
+function isTemporary(error: ApiError): boolean {
+  return error.status === 0 || error.status === 429 || error.status >= 500;
 }
 
 /**
  * Called once when the app starts: a valid refresh cookie signs the user back in. The session is
- * `unknown` until the refresh answers, so protected pages wait instead of sending to Log in.
+ * `unknown` until the refresh answers, so protected pages wait instead of sending to Log in. A
+ * temporary failure keeps it unknown with `retrying`, and the refresh is tried again: after
+ * `Retry-After` for a `429`, otherwise after 2, 4, 8 … up to 30 seconds, or at once when the
+ * browser is back online.
  */
 export async function startSession(): Promise<void> {
+  stopStartupRetry();
+  startupAttempts = 0;
   update({ status: 'unknown' }, null);
   listenToOtherTabs();
-  await refreshSession();
+  await tryStartup();
+}
+
+let startupAttempts = 0;
+let stopStartupRetry: () => void = () => {};
+
+async function tryStartup(): Promise<void> {
+  const error = await refreshSession();
+  if (!error || session.status !== 'unknown' || !isTemporary(error)) return;
+  startupAttempts += 1;
+  const backoff = Math.min(30, 2 ** startupAttempts);
+  const seconds = error.status === 429 ? (error.retryAfterSeconds ?? backoff) : backoff;
+  const scheduledAt = generation;
+  session = {
+    status: 'unknown',
+    retrying: {
+      reason: error.status === 429 ? 'rate-limited' : 'offline',
+      at: Date.now() + seconds * 1000,
+    },
+  };
+  notify();
+
+  const retry = () => {
+    stopStartupRetry();
+    // A login, a logout or another start meanwhile decided the session.
+    if (generation === scheduledAt && session.status === 'unknown') void tryStartup();
+  };
+  const timer = setTimeout(retry, seconds * 1000);
+  const online = typeof window === 'undefined' ? null : window;
+  online?.addEventListener('online', retry);
+  stopStartupRetry = () => {
+    clearTimeout(timer);
+    online?.removeEventListener('online', retry);
+    stopStartupRetry = () => {};
+  };
 }

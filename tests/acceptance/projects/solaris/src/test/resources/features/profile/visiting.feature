@@ -8,6 +8,7 @@ Feature: Visiting a cinema
 
   @FR-07.8
   Scenario: A guest opens a public cinema and sees its lobby
+    # A visited cinema leaves out empty sections (W-PROFILE-01); the seeded user has no lists.
     Given I open "/u/${profile.visitedUsername}"
     Then I should be on "VisitedCinemaPage" page
     And I verify page for following items
@@ -15,7 +16,6 @@ Feature: Visiting a cinema
       | USERNAME           |
       | PHOTO              |
       | WATCHED_TAB        |
-      | LISTS_TAB          |
       | HeaderMenu.LOG_IN  |
     And "HeaderMenu.USER_MENU" should not be visible
     And "MyCinemaPage.EDIT_ABOUT" should not be visible

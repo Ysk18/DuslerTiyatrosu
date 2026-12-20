@@ -1,323 +1,327 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import type { Schemas } from '@solaris/api-types';
-import { useCurrentUser } from '../../api/session.ts';
-import Icon from '../../design/Icon.tsx';
-import { linkClass } from '../../design/styles.ts';
-import { posterUrl, type FilmCard, type Loaded, type ToastMessage } from './data.ts';
+import {
+  cx,
+  FilmLink,
+  Icon,
+  Menu,
+  type MenuEntry,
+  PersonLink,
+  tmdbImage,
+} from '../../design/index.ts';
+import type { FilmCard, ListSummary } from './data.ts';
 
-/** A film poster (`C-POSTER`): the image, or the title on a frame when there is none. */
-export function Poster({ film, className = '' }: { film: FilmCard; className?: string }) {
-  const url = posterUrl(film.poster_path);
-  const frame = `aspect-[2/3] w-full rounded-md border border-neutral-800 bg-neutral-900 ${className}`;
-  return url ? (
-    <img src={url} alt={film.title} loading="lazy" className={`${frame} object-cover`} />
-  ) : (
-    <div
-      role="img"
-      aria-label={film.title}
-      className={`${frame} flex items-center justify-center overflow-hidden p-1 text-center text-xs [overflow-wrap:anywhere] text-neutral-300 sm:p-2`}
+/** "← Ece's cinema": the way back from a list, shelf or diary page. */
+export function BackLink({
+  to,
+  children,
+  testId,
+}: {
+  to: string;
+  children: ReactNode;
+  testId?: string;
+}) {
+  return (
+    <Link
+      to={to}
+      data-testid={testId}
+      className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-s type-label-l text-text-primary hover:text-accent-text"
     >
-      {film.title}
+      <Icon name="arrow_back" size={18} />
+      <span className="[overflow-wrap:anywhere]">{children}</span>
+    </Link>
+  );
+}
+
+/** The mono caption next to a section title ("24 FILMS · NEWEST FIRST"). */
+export function Caption({ children, className }: { children: ReactNode; className?: string }) {
+  return (
+    <span className={cx('type-mono-s text-text-tertiary uppercase', className)}>{children}</span>
+  );
+}
+
+/** A section title in the display face with its caption and actions on the right. */
+export function SectionTitle({
+  id,
+  title,
+  caption,
+  actions,
+}: {
+  id?: string;
+  title: string;
+  caption?: ReactNode;
+  actions?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <h2 id={id} className="type-display-m text-text-primary uppercase">
+        {title}
+      </h2>
+      {caption && <Caption>{caption}</Caption>}
+      {actions && <div className="ml-auto flex items-center gap-2">{actions}</div>}
     </div>
   );
 }
 
 /**
- * Opens the page of `film` (W-FILM-01) from its poster, caption or title (`C-POSTER-CARD`).
- * `decorative` hides the link from keyboards and screen readers: for a poster beside a title that
- * is a link itself.
+ * The dashed box an empty shelf of my own cinema shows: an icon, one line and the one action
+ * that fills it (W-PROFILE-05.first-time-empty-lobby). Visitors never see empty sections.
  */
-export function FilmLink({
-  film,
-  decorative = false,
-  children,
+export function ShelfHint({
+  icon,
+  text,
+  action,
+  testId,
 }: {
-  film: FilmCard;
-  decorative?: boolean;
-  children: ReactNode;
+  icon: string;
+  text: string;
+  action?: ReactNode;
+  testId?: string;
 }) {
   return (
-    <Link
-      to={`/film/${film.id}`}
-      {...(decorative ? { 'aria-hidden': true, tabIndex: -1 } : {})}
-      className="block rounded-md hover:underline hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
+    <div
+      data-testid={testId}
+      className="flex flex-wrap items-center gap-4 rounded-l border border-dashed border-outline-subtle px-5 py-4"
     >
-      {children}
+      <Icon name={icon} size={24} className="text-text-secondary" />
+      <p className="min-w-40 flex-1 type-body-m text-text-secondary">{text}</p>
+      {action}
+    </div>
+  );
+}
+
+/** A small poster (thumbnail) that is decoration next to a linked title: the title is read. */
+export function Thumb({
+  film,
+  className,
+}: {
+  film: Pick<FilmCard, 'poster_path' | 'title'>;
+  className?: string;
+}) {
+  const src = tmdbImage(film.poster_path, 'w154');
+  return (
+    <span
+      aria-hidden="true"
+      className={cx(
+        'block aspect-poster shrink-0 overflow-hidden rounded-xs bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,var(--color-surface-1)_6px_12px)]',
+        className,
+      )}
+    >
+      {src && <img src={src} alt="" loading="lazy" className="size-full object-cover" />}
+    </span>
+  );
+}
+
+/** "Past Lives 2023": a title (a link to the film) with its year quieter after it. */
+export function FilmTitle({
+  film,
+  className,
+  testId,
+}: {
+  film: Pick<FilmCard, 'id' | 'title' | 'release_year'>;
+  className?: string;
+  testId?: string;
+}) {
+  return (
+    <FilmLink
+      id={film.id}
+      testId={testId}
+      className={cx(
+        // Padding gives the title a 34px tap target without moving the text.
+        // Words break only when one is wider than the row; two lines at most (RR-004).
+        '-my-1.5 line-clamp-2 min-w-0 rounded-xs py-1.5 type-title-m break-words text-text-primary hover:underline',
+        className,
+      )}
+    >
+      {film.title}
+      {film.release_year ? (
+        <span className="font-regular text-text-tertiary"> {film.release_year}</span>
+      ) : null}
+    </FilmLink>
+  );
+}
+
+/** "Hirokazu Kore-eda": a film's directors as person links, in credit order (BG-PROF-04). */
+export function Directors({ film }: { film: Pick<FilmCard, 'directors'> }) {
+  if (film.directors.length === 0) return null;
+  return (
+    <span className="block type-body-m text-text-secondary [overflow-wrap:anywhere]">
+      {film.directors.map((director, index) => (
+        <span key={director.id}>
+          {index > 0 && ', '}
+          <PersonLink id={director.id} className="hover:underline">
+            {director.name}
+          </PersonLink>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** C-LIST card: a four-poster collage, the title (two lines at most) and the film count. */
+export function ListCard({ list, testId }: { list: ListSummary; testId?: string }) {
+  const tiles = [...list.preview.slice(0, 4)];
+  return (
+    <Link
+      to={`/lists/${encodeURIComponent(list.id)}`}
+      data-testid={testId}
+      className="group flex min-w-0 flex-col gap-3 rounded-l bg-surface-1 p-2.5 pb-4 transition-colors duration-fast hover:bg-surface-2"
+    >
+      <span className="grid grid-cols-4 gap-0.5 overflow-hidden rounded-s">
+        {Array.from({ length: 4 }, (_, index) => {
+          const film = tiles[index];
+          return film ? (
+            <Thumb key={film.id} film={film} className="rounded-none" />
+          ) : (
+            <span key={`empty-${index}`} className="aspect-poster bg-surface-2" />
+          );
+        })}
+      </span>
+      <span className="line-clamp-2 px-1 type-title-m text-text-primary [overflow-wrap:anywhere]">
+        {list.title}
+      </span>
+      <Caption className="px-1">
+        {list.film_count} {list.film_count === 1 ? 'film' : 'films'}
+      </Caption>
     </Link>
   );
 }
 
-/** The title and year under a poster. */
-export function FilmCaption({ film }: { film: FilmCard }) {
+/** The head of a shelf, list or diary page: the way back, a red kicker and the title. */
+export function PageHead({
+  back,
+  kicker,
+  title,
+  caption,
+  actions,
+  titleTestId,
+}: {
+  back?: { to: string; label: string };
+  kicker?: string;
+  title: string;
+  caption?: ReactNode;
+  actions?: ReactNode;
+  titleTestId?: string;
+}) {
   return (
-    <p className="mt-1 truncate text-sm" title={film.title}>
-      <span aria-hidden="true">{film.title}</span>
-      {film.release_year != null && (
-        <span className="text-neutral-400"> · {film.release_year}</span>
+    <div className="flex flex-col gap-3">
+      {back && <BackLink to={back.to}>{back.label}</BackLink>}
+      <div className="flex flex-col gap-1">
+        {kicker && <span className="type-mono-s text-accent-text uppercase">{kicker}</span>}
+        <h1
+          data-testid={titleTestId}
+          className="type-display-xl text-text-primary uppercase [overflow-wrap:anywhere]"
+        >
+          {title}
+        </h1>
+      </div>
+      {(caption || actions) && (
+        <div className="flex flex-wrap items-center gap-3">
+          {caption && <Caption>{caption}</Caption>}
+          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
+        </div>
       )}
-    </p>
+    </div>
   );
 }
 
-/** A rating in stars (0.5–5), read by screen readers as "4.5 stars". */
-export function Stars({ rating }: { rating: number }) {
+/** "Load more" under a paged list (30 items a page). */
+export function LoadMore({
+  loading,
+  onClick,
+  testId,
+}: {
+  loading: boolean;
+  onClick: () => void;
+  testId?: string;
+}) {
   return (
-    <span
-      role="img"
-      aria-label={`${rating} stars`}
-      className="font-mono text-xs font-semibold text-accent-text"
-    >
-      {'★'.repeat(Math.floor(rating))}
-      {rating % 1 !== 0 && '½'}
+    <div className="flex justify-center py-4">
+      <button
+        type="button"
+        data-testid={testId}
+        aria-busy={loading || undefined}
+        onClick={onClick}
+        className="inline-flex h-10 items-center rounded-m border border-outline-subtle px-4 type-label-l text-text-primary hover:bg-surface-2"
+      >
+        {loading ? 'Loading…' : 'Load more'}
+      </button>
+    </div>
+  );
+}
+
+/** A pill-shaped native select with a leading icon (sort and filters). */
+export function PillSelect({
+  id,
+  label,
+  icon,
+  value,
+  onChange,
+  options,
+}: {
+  id: string;
+  label: string;
+  icon?: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <span className="relative inline-flex items-center self-start">
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      {icon && (
+        <Icon
+          name={icon}
+          size={18}
+          className="pointer-events-none absolute left-3 text-text-secondary"
+        />
+      )}
+      <select
+        id={id}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className={cx(
+          'h-10 appearance-none rounded-full border border-outline-subtle bg-surface-1 pr-9 type-label-l text-text-primary hover:bg-surface-2',
+          icon ? 'pl-9' : 'pl-4',
+        )}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      <Icon
+        name="expand_more"
+        size={18}
+        className="pointer-events-none absolute right-3 text-text-secondary"
+      />
     </span>
   );
 }
 
 /**
- * A review (FR-08.3), cut to four lines until "Read more". A spoiler review stays hidden behind a
- * veil until the reader chooses to show it. `testId` marks the text once it is shown.
+ * A film row's actions on a phone, in one ⋯ menu (W-DIARY-03.phone, W-LISTS-04.edit-list-phone):
+ * the buttons side by side left the title a few letters wide. Named "Actions: {title}".
  */
-export function ReviewText({
-  review,
-  testId,
-}: {
-  review: Pick<Schemas['ReviewDto'], 'text' | 'spoiler'>;
-  testId?: string;
-}) {
-  const [shown, setShown] = useState(!review.spoiler);
-  const [open, setOpen] = useState(false);
-  const [cut, setCut] = useState(false);
-  const text = useRef<HTMLParagraphElement>(null);
-  useEffect(() => {
-    const box = text.current;
-    if (box && !open) setCut(box.scrollHeight > box.clientHeight + 1);
-  }, [shown, open, review.text]);
-  if (!shown) {
-    return (
-      <button
-        type="button"
-        aria-label="Contains spoilers · show"
-        onClick={() => setShown(true)}
-        className="flex h-16 w-full cursor-pointer items-center justify-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(135deg,var(--color-spoiler-veil)_0_2px,#241b36_2px_9px)] text-sm font-semibold text-spoiler-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
-      >
-        <Icon name="visibility_off" className="size-5" />
-        <span>Contains spoilers</span>
-        <span>· show</span>
-      </button>
-    );
-  }
-  return (
-    <div>
-      <p
-        ref={text}
-        data-testid={testId}
-        className={`max-w-[720px] text-[15px] leading-[22px] whitespace-pre-line ${open ? '' : 'line-clamp-4'}`}
-      >
-        {review.text}
-      </p>
-      {cut && (
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
-          className={`${linkClass} h-8 cursor-pointer text-sm`}
-        >
-          {open ? 'Show less' : 'Read more'}
-        </button>
-      )}
-    </div>
-  );
-}
-
-/** A grid of posters that adapts from 360 px phones to desktop. */
-export function PosterGrid({ children }: { children: ReactNode }) {
-  return <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">{children}</ul>;
-}
-
-export function EmptyState({
+export function RowMenu({
   title,
-  text,
+  entries,
   testId,
 }: {
   title: string;
-  text?: string;
+  entries: MenuEntry[];
   testId?: string;
 }) {
   return (
-    <div data-testid={testId} className="py-10 text-center">
-      <p className="font-semibold">{title}</p>
-      {text && <p className="mt-1 text-sm text-neutral-400">{text}</p>}
-    </div>
-  );
-}
-
-/**
- * The common states of a read: loading, private or missing, failed (with Try again), or the
- * content. `hiddenTestId` marks the private-or-missing text.
- */
-export function LoadState<T>({
-  loaded,
-  hiddenText,
-  hiddenTestId,
-  retry,
-  children,
-}: {
-  loaded: Loaded<T>;
-  hiddenText: string;
-  hiddenTestId?: string;
-  retry: () => void;
-  children: (data: T) => ReactNode;
-}) {
-  switch (loaded.status) {
-    case 'loading':
-      return (
-        <p role="status" className="py-10 text-center text-neutral-400">
-          Loading…
-        </p>
-      );
-    case 'hidden':
-      return <EmptyState title={hiddenText} testId={hiddenTestId} />;
-    case 'failed':
-      return (
-        <div className="py-10 text-center">
-          <p>Couldn&apos;t load this. Check your connection.</p>
-          <button
-            type="button"
-            onClick={retry}
-            className="mt-2 rounded border border-neutral-600 px-3 py-1 hover:bg-neutral-800"
-          >
-            Try again
-          </button>
-        </div>
-      );
-    case 'ready':
-      return <>{children(loaded.data)}</>;
-  }
-}
-
-export function LoadMore({ onClick, busy }: { onClick: () => void; busy: boolean }) {
-  return (
-    <div className="py-6 text-center">
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={busy}
-        className="rounded border border-neutral-600 px-4 py-1.5 hover:bg-neutral-800 disabled:opacity-50"
-      >
-        {busy ? 'Loading…' : 'Load more'}
-      </button>
-    </div>
-  );
-}
-
-/**
- * A modal dialog (`C-DIALOG`): a sheet on phones, centred on wider screens. Escape or the
- * backdrop closes it; focus moves into it when it opens and back when it closes. `testId` is the
- * dialog's design ID.
- */
-export function Dialog({
-  title,
-  testId,
-  onClose,
-  children,
-}: {
-  title: string;
-  testId?: string;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  const titleId = useId();
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>(
-      'input, textarea, select, button:not([data-close])',
-    );
-    first?.focus();
-    return () => previous?.focus();
-  }, []);
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 sm:items-center sm:p-4"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={box}
-        role="dialog"
-        data-testid={testId}
-        aria-modal="true"
-        aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') onClose();
-        }}
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-xl border border-neutral-800 bg-neutral-900 p-5 sm:rounded-xl"
-      >
-        <h2 id={titleId} className="mb-4 text-lg font-semibold">
-          {title}
-        </h2>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** A failure inside a dialog, read out at once. */
-export function ErrorLine({ text, testId }: { text: string | null; testId?: string }) {
-  return text ? (
-    <p
-      role="alert"
-      data-testid={testId}
-      className="rounded bg-red-950 px-3 py-2 text-sm text-red-200"
-    >
-      {text}
-    </p>
-  ) : null;
-}
-
-/**
- * The blue tick of a verified account (FR-03.4), right after the @username. The colour is the design
- * token `verified.tick` (8.0:1 on the page background).
- */
-export function VerifiedTick({ testId }: { testId: string }) {
-  return (
-    <svg
-      role="img"
-      aria-label="Verified account"
-      data-testid={testId}
-      viewBox="0 0 24 24"
-      className="ml-1 inline-block size-4 shrink-0 align-[-0.2em] text-[#5AA9FF]"
-    >
-      <title>Verified account</title>
-      <circle cx="12" cy="12" r="11" fill="currentColor" />
-      <path
-        d="m7 12.5 3.2 3.2L17 9"
-        fill="none"
-        stroke="#0D0A0A"
-        strokeWidth="2.4"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
-}
-
-/** Shows the current toast, read out politely by screen readers. */
-export function Toast({ toast }: { toast: ToastMessage | null }) {
-  const member = useCurrentUser() !== null;
-  if (!toast) return null;
-  return (
-    <p
-      role="status"
-      key={toast.id}
-      className={`fixed inset-x-4 bottom-4 z-40 mx-auto max-w-sm rounded-lg bg-neutral-100 px-4 py-2 text-center text-sm text-neutral-950 shadow-lg ${
-        // Above the bottom bar, which guests do not have.
-        member ? 'max-lg:bottom-[calc(88px+env(safe-area-inset-bottom))]' : ''
-      }`}
-    >
-      {toast.text}
-    </p>
+    <Menu
+      label={`Actions: ${title}`}
+      testId={testId}
+      entries={entries}
+      buttonClassName="grid size-11 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2"
+      button={<Icon name="more_vert" size={22} />}
+    />
   );
 }

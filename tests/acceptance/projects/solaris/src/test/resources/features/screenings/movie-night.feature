@@ -8,7 +8,8 @@ Feature: Movie Night
   it, demo05 is a member), its decided night ${screenings.decidedNightId} and its voting night
   ${screenings.votingNightId} (095_screenings_demo_nights.sql), so run `yarn db:reset` first.
   Each scenario stands on its own, and the join scenario leaves again, so it can run twice. The
-  web date fields take the keys of an en-US Chrome, set for each run by ScreeningDatesHook.
+  web date fields take a day with its time ("15 Jan 2027 20:00"), set for each run by
+  ScreeningDatesHook.
 
   @FR-13.1 @FR-13.2 @FR-13.5
   Scenario: A room member creates a Movie Night and votes on a candidate

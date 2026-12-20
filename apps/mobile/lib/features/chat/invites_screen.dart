@@ -1,335 +1,428 @@
-import 'package:dio/dio.dart';
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../api/generated/solaris_api.dart';
+import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
-import '../../core/test_id.dart';
+import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
-import '../../theme/tokens.g.dart';
-import 'chat_data.dart';
-import 'parts.dart';
+import 'data.dart';
+import 'widgets.dart';
 
-/// M-CHAT-05: a private room's active invite codes, for the owner and room moderators
-/// (FR-11.3). A code is valid for 7 days; Copy and Share send a prepared message, Revoke ends a
-/// code early. A room has at most 10 active codes.
+/// M-CHAT-05 · Invite codes (FR-11.3, owner and room moderators): the active code as a ticket
+/// with the days it has left, Copy and Share, Revoke code (asks first) and New code.
 class InvitesScreen extends StatefulWidget {
-  const InvitesScreen({super.key, required this.id});
+  const InvitesScreen({super.key, required this.roomId});
 
-  final String id;
+  final String roomId;
 
   @override
   State<InvitesScreen> createState() => _InvitesScreenState();
 }
 
 class _InvitesScreenState extends State<InvitesScreen> {
-  static const _id = ScreenIds.invites;
+  static const id = ScreenIds.invites;
 
-  LoadStatus _status = LoadStatus.loading;
-  RoomDetails? _room;
-  final _invites = <Invite>[];
-  bool _creating = false;
+  api.RoomDetails? _room;
+  List<api.Invite>? _invites;
+
+  /// Codes that no longer work (BG-CHAT-08); empty without an answer.
+  List<api.EarlierInvite> _earlier = const [];
+  Object? _error;
+  var _missing = false;
+  var _creating = false;
+  String? _createError;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_status == LoadStatus.loading && _room == null) _load();
+    if (_invites == null && _error == null && !_missing) unawaited(_load());
   }
 
   Future<void> _load() async {
-    final api = AppScope.of(context).api;
-    setState(() => _status = LoadStatus.loading);
+    final chat = AppScope.of(context).api.chat;
+    setState(() => _error = null);
     try {
-      final [
-        room as RoomDetails,
-        invites as List<Invite>,
-      ] = await Future.wait<Object>([
-        api.chat.room(room: widget.id),
-        api.chat.invites(room: widget.id),
-      ]);
+      final room = await chat.room(room: widget.roomId);
+      final invites = await chat.invites(room: widget.roomId);
       if (!mounted) return;
       setState(() {
         _room = room;
-        _invites
-          ..clear()
-          ..addAll(invites)
-          ..sort(_newestFirst);
-        _status = LoadStatus.ready;
+        _invites = [...invites]
+          ..sort((a, b) => b.expiresAt.compareTo(a.expiresAt));
       });
-    } catch (error) {
+      unawaited(_loadEarlier());
+    } on Object catch (error) {
       if (!mounted) return;
-      setState(
-        () => _status = statusOf(error) == 404
-            ? LoadStatus.notFound
-            : LoadStatus.failed,
-      );
+      setState(() {
+        if (isNotFound(error) || apiErrorOf(error).status == 403) {
+          _missing = true;
+        } else {
+          _error = error;
+        }
+      });
     }
   }
 
-  /// Codes are valid for the same time, so the one that ends last is the newest.
-  static int _newestFirst(Invite a, Invite b) =>
-      b.expiresAt.compareTo(a.expiresAt);
+  /// The codes that no longer work; no answer (or the contract placeholder) leaves them out.
+  Future<void> _loadEarlier() async {
+    try {
+      final earlier = await AppScope.of(context).api.chat
+          .earlierInvites(room: widget.roomId);
+      if (mounted) setState(() => _earlier = earlier);
+    } on Object {
+      // Without the list the screen shows the active codes only.
+    }
+  }
 
   Future<void> _create() async {
-    if (_creating) return;
-    final api = AppScope.of(context).api;
-    setState(() => _creating = true);
+    setState(() {
+      _creating = true;
+      _createError = null;
+    });
     try {
-      final invite = await api.chat.createInvite(room: widget.id);
+      final invite = await AppScope.of(context).api.chat
+          .createInvite(room: widget.roomId);
+      if (mounted) setState(() => _invites = [invite, ...?_invites]);
+    } on Object catch (raw) {
       if (!mounted) return;
-      setState(() {
-        _invites
-          ..add(invite)
-          ..sort(_newestFirst);
-      });
-    } on DioException catch (error) {
-      // 409: ten codes are active; 429: twenty codes today. The API says which.
-      if (mounted) showToast(context, errorText(error));
+      final error = apiErrorOf(raw);
+      setState(
+        () => _createError = error.status == 409
+            ? 'This room has as many active codes as it can. Revoke one first.'
+            : errorText(error),
+      );
     } finally {
       if (mounted) setState(() => _creating = false);
     }
   }
 
-  Future<void> _copy(Invite invite) async {
-    final message = inviteMessage(_roomName, invite.code);
-    try {
-      await Clipboard.setData(ClipboardData(text: message));
-      if (mounted) showToast(context, 'Code copied');
-    } on PlatformException {
-      if (mounted) {
-        showToast(
-          context,
-          "Couldn't copy. The code is ${showInviteCode(invite.code)}.",
-        );
-      }
-    }
+  Future<void> _copy(api.Invite invite) async {
+    await Clipboard.setData(ClipboardData(text: invite.code));
+    if (mounted) showToast(context, 'Code copied');
   }
 
-  /// The system share sheet with the prepared message (M-CHAT-05.system-share-sheet). On an iPad
-  /// the sheet points at [button].
-  Future<void> _share(Invite invite, BuildContext button) async {
-    final box = button.findRenderObject() as RenderBox?;
-    final origin = box == null
-        ? null
-        : box.localToGlobal(Offset.zero) & box.size;
-    try {
-      await SharePlus.instance.share(
-        ShareParams(
-          text: inviteMessage(_roomName, invite.code),
-          sharePositionOrigin: origin,
-        ),
-      );
-    } on PlatformException {
-      if (mounted) {
-        showToast(
-          context,
-          "Couldn't open sharing. The code is ${showInviteCode(invite.code)}.",
-        );
-      }
-    }
+  Future<void> _share(api.Invite invite) async {
+    final room = roomName(name: _room?.name);
+    final until = shortDate(localTime(invite.expiresAt));
+    await SharePlus.instance.share(
+      ShareParams(
+        text:
+            'Join $room on Solaris with code ${showCode(invite.code)}: Rooms → Join code. '
+            'Valid until $until.',
+      ),
+    );
   }
 
-  Future<void> _revoke(Invite invite) async {
-    final confirmed = await confirmSheet(
+  Future<void> _revoke(api.Invite invite) async {
+    final sure = await showConfirmation(
       context,
-      screenId: '$_id.revoke-confirmation',
+      id: '$id.revoke',
       title: 'Revoke this code?',
       text: "People who haven't joined yet can't use it.",
-      confirm: 'Revoke',
+      confirmLabel: 'Revoke',
+      confirmIcon: Symbols.link_off_rounded,
     );
-    if (!confirmed || !mounted) return;
-    final api = AppScope.of(context).api;
+    if (!sure || !mounted) return;
     try {
-      await api.chat.revokeInvite(room: widget.id, code: invite.code);
+      await AppScope.of(context).api.chat
+          .revokeInvite(room: widget.roomId, code: invite.code);
       if (!mounted) return;
-      setState(() => _invites.removeWhere((i) => i.code == invite.code));
-    } on DioException catch (error) {
-      if (mounted) showToast(context, errorText(error));
+      setState(
+        () => _invites = _invites
+            ?.where((item) => item.code != invite.code)
+            .toList(),
+      );
+      showToast(context, 'Code revoked');
+      unawaited(_loadEarlier());
+    } on Object catch (raw) {
+      if (mounted) {
+        showToast(context, errorText(apiErrorOf(raw)), kind: ToastKind.error);
+      }
     }
   }
 
-  String get _roomName => roomName(name: _room?.name);
-
   @override
-  Widget build(BuildContext context) => LoadStates(
-    screenId: _id,
-    title: 'Invite codes',
-    status: _status,
-    retry: _load,
-    ready: (context) => _screen(),
-  );
-
-  Widget _screen() {
-    final palette = context.palette;
-    final theme = Theme.of(context).textTheme;
-    final full = _invites.length >= ChatLimits.activeInvites;
-    return Scaffold(
-      appBar: AppBar(title: const Text('Invite codes')),
-      body: _invites.isEmpty
-          ? Center(
-              child: SingleChildScrollView(
-                child: ChatEmpty(
-                  screenId: _id,
-                  icon: Icons.vpn_key_outlined,
-                  title: 'No active codes',
-                  text:
-                      'Make a code and send it to the people you want in '
-                      '$_roomName. It works for 7 days.',
-                  action: _creating ? 'Making a code…' : 'New code',
-                  actionIcon: Icons.add,
-                  onAction: _creating ? null : _create,
-                ),
-              ),
-            )
-          : ListView(
-              padding: const EdgeInsets.all(SolarisSpacing.s4),
+  Widget build(BuildContext context) {
+    if (_missing) return const RoomNotFound(screenId: id);
+    final invites = _invites;
+    final error = _error;
+    final colors = context.colors;
+    final type = context.type;
+    return SolarisScaffold(
+      id: id,
+      appBar: const SolarisAppBar(id: id, title: 'Invite codes'),
+      onRefresh: _load,
+      body: invites == null
+          ? error != null
+                ? ErrorState(id: '$id.error', onRetry: () => unawaited(_load()))
+                : const RowsLoading()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Anyone with an active code can join $_roomName. Codes last '
-                  '7 days.',
-                  style: theme.bodyMedium?.copyWith(
-                    color: palette.textSecondary,
-                  ),
+                  'Anyone with an active code can join ${roomName(name: _room?.name)}. '
+                  'Codes last 7 days.',
+                  style: type.bodyL.copyWith(color: colors.textSecondary),
                 ),
                 const SizedBox(height: SolarisSpacing.s4),
-                for (final invite in _invites) ...[
-                  _CodeCard(
-                    id: '$_id.code.${invite.code.toLowerCase()}',
-                    invite: invite,
-                    onCopy: () => _copy(invite),
-                    onShare: (button) => _share(invite, button),
-                    onRevoke: () => _revoke(invite),
-                  ),
-                  const SizedBox(height: SolarisSpacing.s3),
-                ],
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: TestId(
-                    '$_id.new-code',
-                    child: TextButton.icon(
-                      onPressed: _creating || full ? null : _create,
-                      icon: const Icon(Icons.add),
-                      label: Text(_creating ? 'Making a code…' : 'New code'),
+                if (invites.isEmpty)
+                  EmptyState(
+                    id: '$id.empty',
+                    icon: Symbols.key_rounded,
+                    title: 'No active code',
+                    text: 'Create a code and send it to the people you want here.',
+                  )
+                else ...[
+                  for (final (index, invite) in invites.indexed) ...[
+                    if (index == 1) const SectionLabel('Other active codes'),
+                    _CodeCard(
+                      invite: invite,
+                      primary: index == 0,
+                      onCopy: () => unawaited(_copy(invite)),
+                      onShare: () => unawaited(_share(invite)),
+                      onRevoke: () => unawaited(_revoke(invite)),
                     ),
+                    const SizedBox(height: SolarisSpacing.s3),
+                  ],
+                ],
+                if (_createError case final message?)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: SolarisSpacing.s2),
+                    child: withTestId(
+                      '$id.error',
+                      Text(
+                        message,
+                        style: type.bodyM.copyWith(color: colors.dangerText),
+                      ),
+                    ),
+                  ),
+                Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Button.ghost(
+                    id: '$id.new-code',
+                    label: 'New code',
+                    icon: Symbols.add_rounded,
+                    loading: _creating,
+                    onPressed: _creating ? null : () => unawaited(_create()),
                   ),
                 ),
-                if (full)
-                  Text(
-                    'A room has at most ${ChatLimits.activeInvites} active '
-                    'codes. Revoke one first.',
-                    style: theme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
+                if (_earlier.isNotEmpty) ...[
+                  const SectionLabel('Earlier codes'),
+                  for (final invite in _earlier) _EarlierCode(invite: invite),
+                ],
               ],
             ),
     );
   }
 }
 
+/// One active code: the ticket with its days left, Copy and Share (the first code), Revoke.
 class _CodeCard extends StatelessWidget {
   const _CodeCard({
-    required this.id,
     required this.invite,
+    required this.primary,
     required this.onCopy,
     required this.onShare,
     required this.onRevoke,
   });
 
-  final String id;
-  final Invite invite;
+  final api.Invite invite;
+  final bool primary;
   final VoidCallback onCopy;
-  final void Function(BuildContext button) onShare;
+  final VoidCallback onShare;
   final VoidCallback onRevoke;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final theme = Theme.of(context).textTheme;
-    return TestId(
-      id,
-      child: Material(
-        color: palette.surface1,
-        borderRadius: BorderRadius.circular(SolarisRadius.l),
-        child: Padding(
-          padding: const EdgeInsets.all(SolarisSpacing.s4),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final colors = context.colors;
+    final type = context.type;
+    final days = daysLeft(invite.expiresAt);
+    final codeId = '${ScreenIds.invites}.code.${invite.code.toLowerCase()}';
+    return withTestId(
+      codeId,
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              color: colors.surface1,
+              borderRadius: BorderRadius.circular(SolarisRadius.ticket),
+            ),
+            child: IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(SolarisSpacing.s4),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'ACTIVE CODE',
+                            style: type.monoS.copyWith(
+                              color: colors.accentText,
+                            ),
+                          ),
+                          const SizedBox(height: SolarisSpacing.s2),
+                          FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: AlignmentDirectional.centerStart,
+                            child: Text(
+                              showCode(invite.code),
+                              semanticsLabel: invite.code.split('').join(' '),
+                              style: type.monoS.copyWith(
+                                fontSize: type.displayM.fontSize,
+                                height: 1.1,
+                                letterSpacing: 4,
+                                color: colors.textPrimary,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: SolarisSpacing.s2),
+                          Row(
+                            children: [
+                              Icon(
+                                Symbols.schedule_rounded,
+                                size: 16,
+                                color: colors.textSecondary,
+                              ),
+                              const SizedBox(width: SolarisSpacing.s1),
+                              Flexible(
+                                child: Text(
+                                  days == 1
+                                      ? 'Valid for 1 more day'
+                                      : 'Valid for $days more days',
+                                  style: type.bodyM.copyWith(
+                                    color: colors.textSecondary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  Container(
+                    width: 72,
+                    decoration: BoxDecoration(
+                      border: Border(
+                        left: BorderSide(color: colors.outlineStrong),
+                      ),
+                    ),
+                    child: ExcludeSemantics(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text('$days', style: type.displayL),
+                          Text(
+                            days == 1 ? 'DAY' : 'DAYS',
+                            style: type.monoS.copyWith(
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: SolarisSpacing.s3),
+          Row(
             children: [
-              Text(
-                'ACTIVE CODE',
-                style: theme.labelMedium?.copyWith(color: palette.textTertiary),
-              ),
-              const SizedBox(height: SolarisSpacing.s1),
-              Text(
-                showInviteCode(invite.code),
-                style: SolarisText.monoS.copyWith(
-                  fontSize: theme.headlineMedium?.fontSize,
-                  letterSpacing: SolarisSpacing.s1,
-                  color: palette.textPrimary,
+              Expanded(
+                child: Button.secondary(
+                  id: '$codeId.copy',
+                  label: 'Copy',
+                  icon: Symbols.content_copy_rounded,
+                  onPressed: onCopy,
+                  expand: true,
                 ),
               ),
-              const SizedBox(height: SolarisSpacing.s1),
-              Row(
-                children: [
-                  Icon(
-                    Icons.schedule,
-                    size: SolarisSpacing.s4,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: SolarisSpacing.s1),
-                  Text(
-                    validFor(invite.expiresAt, DateTime.now()),
-                    style: theme.bodySmall?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: SolarisSpacing.s4),
-              Row(
-                children: [
-                  Expanded(
-                    child: TestId(
-                      '$id.copy',
-                      child: OutlinedButton.icon(
-                        onPressed: onCopy,
-                        icon: const Icon(Icons.content_copy),
-                        label: const Text('Copy'),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: SolarisSpacing.s2),
-                  Expanded(
-                    child: TestId(
-                      '$id.share',
-                      child: Builder(
-                        builder: (button) => FilledButton.icon(
-                          onPressed: () => onShare(button),
-                          icon: const Icon(Icons.share),
-                          label: const Text('Share'),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: SolarisSpacing.s2),
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TestId(
-                  '$id.revoke',
-                  child: TextButton.icon(
-                    style: TextButton.styleFrom(
-                      foregroundColor: palette.dangerText,
-                    ),
-                    onPressed: onRevoke,
-                    icon: const Icon(Icons.link_off),
-                    label: const Text('Revoke code'),
+              if (primary) ...[
+                const SizedBox(width: SolarisSpacing.s3),
+                Expanded(
+                  child: Button(
+                    id: '$codeId.share',
+                    label: 'Share',
+                    icon: Symbols.share_rounded,
+                    onPressed: onShare,
+                    expand: true,
                   ),
                 ),
+              ],
+            ],
+          ),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: withTestId(
+              '$codeId.revoke',
+              TextButton.icon(
+                onPressed: onRevoke,
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.dangerText,
+                  minimumSize: const Size(48, 48),
+                ),
+                icon: const Icon(Symbols.link_off_rounded, size: 18),
+                label: const Text('Revoke code'),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// A code that no longer works, struck through: "Revoked 10 Nov" / "Expired 3 Nov"
+/// (BG-CHAT-08, frame M-CHAT-05).
+class _EarlierCode extends StatelessWidget {
+  const _EarlierCode({required this.invite});
+
+  final api.EarlierInvite invite;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final type = context.type;
+    final ended = DateTime.tryParse(invite.endedAt)?.toLocal();
+    final how = invite.ended == api.InviteEnd.revoked ? 'Revoked' : 'Expired';
+    final when = ended == null ? how : '$how ${datedShort(ended)}';
+    return withTestId(
+      '${ScreenIds.invites}.earlier.${invite.code.toLowerCase()}',
+      Semantics(
+        label: 'Code ${invite.code.split('').join(' ')}, $when',
+        excludeSemantics: true,
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 52),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: colors.outlineSubtle)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  showCode(invite.code),
+                  style: type.monoS.copyWith(
+                    fontSize: type.labelL.fontSize,
+                    letterSpacing: 2,
+                    color: colors.textTertiary,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: colors.textTertiary,
+                  ),
+                ),
+              ),
+              Text(
+                when,
+                style: type.bodyM.copyWith(color: colors.textSecondary),
               ),
             ],
           ),

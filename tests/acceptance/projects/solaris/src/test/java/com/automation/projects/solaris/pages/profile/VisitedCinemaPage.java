@@ -35,8 +35,8 @@ public class VisitedCinemaPage {
     public static final Locator WATCHED_TAB = Locator.testId("M-PROFILE-01.tab-watched").web(Locator.css("#tab-watched"));
     public static final Locator LISTS_TAB = Locator.testId("M-PROFILE-01.tab-lists").web(Locator.css("#tab-lists"));
 
-    /** Web only: the first list card of the open Lists tab. */
-    public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
+    /** Web only: the first list card of the lobby's Lists section. */
+    public static final Locator FIRST_LIST = Locator.css("[data-testid='W-PROFILE-01.lists'] a[href^=\"/lists/\"]");
 
     /**
      * The ⋯ "More options" button (W-PROFILE-01.profile-menu, C-SAFETY-MENU), for a signed-in visitor only. The app's

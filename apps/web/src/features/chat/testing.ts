@@ -1,87 +1,24 @@
 import type { Schemas } from '@solaris/api-types';
-import { vi } from 'vitest';
-
-/** One answer of the fake API; it may read the request body, and may wait (see `held`). */
-export type Handler = (body: unknown) => Response | Promise<Response>;
+import { empty, fakeApi, type Handler, json, user } from '../../test/api.ts';
 
 /**
- * A fake API for the chat tests: `fetch` answers from `routes` by "METHOD /path?query" and
- * records each call with its JSON body. An unknown route answers `404`.
+ * Fixtures for the chat tests (ADR 0018: fake API answers). Ada (the signed-in user of
+ * `user()`) owns Slow Cinema Club, is a member of Kadıköy Thursday Screenings and talks with
+ * Deniz in a private conversation.
  */
-export function fakeApi(routes: Record<string, Handler>) {
-  const calls: { key: string; body: unknown }[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const key = `${init.method ?? 'GET'} ${String(input)}`;
-      const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
-      calls.push({ key, body });
-      const route = routes[key];
-      return route ? route(body) : new Response('no such route in the test', { status: 404 });
-    }),
-  );
-  return {
-    calls,
-    /** The keys of the calls, in order. */
-    keys: () => calls.map((call) => call.key),
-    /** The JSON body of the last call to `key`. */
-    bodyOf: (key: string) => calls.filter((call) => call.key === key).at(-1)?.body,
-  };
-}
+export const me = user();
 
-export const json =
-  (body: unknown, status = 200) =>
-  () =>
-    Response.json(body, { status });
-
-export const noContent = () => () => new Response(null, { status: 204 });
-
-/**
- * An answer that waits until `release()`: for requests that finish in a chosen order. The
- * answer itself comes from `answer`, for example `json(page)`.
- */
-export function held(answer: Handler) {
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  return {
-    handler: async (body: unknown) => {
-      await gate;
-      return answer(body);
-    },
-    release: () => release(),
-  };
-}
-
-export const failure =
-  (status: number, code: string, message = code, headers: HeadersInit = {}) =>
-  () =>
-    Response.json({ error: { code, message } }, { status, headers });
-
-export const me: Schemas['Me'] = {
-  id: 'u-ada',
-  email: 'ada@solaris.test',
-  username: 'ada',
-  role: 'user',
-  has_password: true,
-  google_linked: false,
-  passkey_count: 0,
-  country: 'TR',
-  created_at: '2026-11-01T10:00:00Z',
-};
-
-export const ada: Schemas['ChatUser'] = { id: 'u-ada', username: 'ada', verified: false };
+export const ada: Schemas['ChatUser'] = { id: me.id, username: 'ada', verified: false };
 export const deniz: Schemas['ChatUser'] = { id: 'u-deniz', username: 'deniz', verified: true };
-export const cem: Schemas['ChatUser'] = { id: 'u-cem', username: 'cem', verified: false };
+export const selin: Schemas['ChatUser'] = { id: 'u-selin', username: 'selin', verified: false };
 
-export const filmClub: Schemas['MyRoomView'] = {
+export const club: Schemas['MyRoomView'] = {
   id: 'r-club',
   kind: 'private',
   name: 'Slow Cinema Club',
   role: 'owner',
-  members: 4,
-  unread: 3,
+  members: 3,
+  unread: 2,
   muted: false,
 };
 
@@ -90,7 +27,7 @@ export const kadikoy: Schemas['MyRoomView'] = {
   kind: 'public',
   name: 'Kadıköy Thursday Screenings',
   role: 'member',
-  members: 80,
+  members: 64,
   unread: 0,
   muted: false,
 };
@@ -106,12 +43,70 @@ export const withDeniz: Schemas['MyRoomView'] = {
   muted: false,
 };
 
-export const clubDetails: Schemas['RoomDetails'] = {
-  id: 'r-club',
-  kind: 'private',
-  name: 'Slow Cinema Club',
-  description: 'Long takes, Fridays at nine',
-  role: 'owner',
-  members: 4,
-  muted: false,
-};
+export const details = (
+  room: Schemas['MyRoomView'],
+  overrides: Partial<Schemas['RoomDetails']> = {},
+): Schemas['RoomDetails'] => ({
+  id: room.id,
+  kind: room.kind,
+  name: room.name ?? null,
+  description: room.kind === 'direct' ? null : 'Long takes, longer conversations.',
+  role: room.role,
+  members: room.members,
+  muted: room.muted,
+  ...overrides,
+});
+
+let clock = 0;
+/** A text message, `minutes` after 14 Nov 2026 22:00 local time. */
+export function text(
+  id: string,
+  author: Schemas['ChatUser'],
+  body: string,
+  minutes = clock++,
+  overrides: Partial<Schemas['MessageView']> = {},
+): Schemas['MessageView'] {
+  const at = new Date(2026, 10, 14, 22, minutes);
+  return {
+    id,
+    room: 'r-club',
+    author,
+    kind: 'text',
+    body,
+    created_at: at.toISOString(),
+    spoiler: null,
+    spoiler_marked: false,
+    removed: false,
+    card: null,
+    ...overrides,
+  };
+}
+
+export const members: Schemas['MemberView'][] = [
+  { user: ada, role: 'owner', joined_at: '2026-09-01T10:00:00Z' },
+  { user: deniz, role: 'moderator', joined_at: '2026-09-03T10:00:00Z' },
+  { user: selin, role: 'member', joined_at: '2026-10-12T10:00:00Z' },
+];
+
+/**
+ * The answers a room page asks for: my rooms, the room, its newest messages (newest first, as
+ * the API answers), its members and the read mark. `extra` adds or replaces routes.
+ */
+export function chatApi({
+  rooms = [club, kadikoy, withDeniz],
+  room = club,
+  messages = [] as Schemas['MessageView'][],
+  roomMembers = members,
+  extra = {} as Record<string, Handler | Handler[]>,
+} = {}) {
+  const base = `/api/rooms/${encodeURIComponent(room.id)}`;
+  return fakeApi({
+    'GET /api/rooms/mine': json(rooms),
+    'GET /api/notifications/unread': json({ unread: 0 }),
+    [`GET ${base}`]: json(details(room)),
+    [`GET ${base}/messages`]: json([...messages].reverse()),
+    [`GET ${base}/members`]: json(roomMembers),
+    [`POST ${base}/read`]: empty(204),
+    ...extra,
+  });
+}

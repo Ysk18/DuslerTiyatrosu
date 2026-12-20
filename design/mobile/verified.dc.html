@@ -268,7 +268,7 @@ class Component extends DCLogic {
         ar('Verified account'),
         intro('A2','M-VERIFIED-02.intro-full-length · Intro (full length)',{h:'1180px',notes:['The press pass is static; under normal motion a soft light sweeps it once on open (400 ms)','Reduced motion: no sweep']}),
         ar('Apply'),
-        formBase('A3','M-VERIFIED-03.application-form · Application form',{fields:[typesF(0),areaF(DESC),urlF('https://modafilm.org','default',[['ok','Looks good']],'check_circle')],notes:['Type: a radio group of 4 cards, required','Description: multi-line, required, 600 max, counter announced at 50 left','Link: keyboardType url, autofillHints [url], checked when leaving the field']}),
+        formBase('A3','M-VERIFIED-03.application-form · Application form',{fields:[typesF(0),areaF(DESC),urlF('https://modafilm.org','default',[['ok','Looks good']],'check_circle')],notes:['Type: a radio group of 4 cards, required','Description: multi-line, required, 500 max, counter announced at 50 left','Link: keyboardType url, autofillHints [url], checked when leaving the field']}),
         ar('Send application'),
         status('A4','M-VERIFIED-04.pending · Pending','Status',{st:ST.pending,dock:[BTN('Back to settings',{v:'secondary'})],notes:['A summary of what was sent, as a ticket stub "In review"','Only one pending application: Verified account opens this screen, never the form','No withdraw action (not in the rules)']}),
       ]},

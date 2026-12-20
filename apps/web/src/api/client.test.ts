@@ -400,6 +400,78 @@ describe('session', () => {
     expect(getSession()).toEqual({ status: 'anonymous' });
   });
 
+  // UI-159: only a definite 401 (or 404: no auth route yet) means anonymous. A rate limit, an
+  // unreachable server or a server error says nothing about the cookie, so the session stays
+  // unknown, tells the shell it is retrying, and asks again.
+  test.each([
+    [
+      'rate limited',
+      error(429, 'rate_limited', 'too many', { 'Retry-After': '3' }),
+      'rate-limited',
+      3000,
+    ],
+    ['offline', () => Promise.reject(new TypeError('Failed to fetch')), 'offline', 2000],
+    ['a server error', error(503, 'unavailable'), 'offline', 2000],
+  ] as const)(
+    'on startup, %s keeps the session unknown and tries again',
+    async (_name, first, reason, wait) => {
+      vi.useFakeTimers();
+      try {
+        const server = fakeApi({
+          'POST /api/auth/refresh': [first as Handler, json(tokenResponse('t'))],
+        });
+
+        await startSession();
+        const now = Date.now();
+        expect(getSession()).toEqual({
+          status: 'unknown',
+          retrying: { reason, at: now + wait },
+        });
+        expect(getAccessToken()).toBeNull();
+
+        await vi.advanceTimersByTimeAsync(wait);
+
+        expect(server.count('POST /api/auth/refresh')).toBe(2);
+        expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+      } finally {
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  test('on startup, a 401 after a failed try means anonymous', async () => {
+    vi.useFakeTimers();
+    try {
+      fakeApi({
+        'POST /api/auth/refresh': [error(429, 'rate_limited'), error(401, 'unauthorized')],
+      });
+
+      await startSession();
+      expect(getSession().status).toBe('unknown');
+      await vi.advanceTimersByTimeAsync(2000);
+
+      expect(getSession()).toEqual({ status: 'anonymous' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('a login while the startup refresh waits to try again stops the retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = fakeApi({ 'POST /api/auth/refresh': error(429, 'rate_limited') });
+
+      await startSession();
+      startSessionWith(tokenResponse('from-login'));
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(server.count('POST /api/auth/refresh')).toBe(1);
+      expect(getAccessToken()).toBe('from-login');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test('until the startup refresh answers, the session is unknown', async () => {
     let answer!: () => void;
     const answered = new Promise<void>((resolve) => (answer = resolve));
@@ -416,6 +488,49 @@ describe('session', () => {
     await started;
 
     expect(getSession()).toEqual({ status: 'authenticated', user: ada });
+  });
+
+  // A page opened by a reload asks right away; sent before the startup refresh answers it would go
+  // without the token and get the guest's answer (a cinema the user blocked, their own cinema as a
+  // visitor's), which the page keeps.
+  test('a request made while the startup refresh answers waits for it and carries the token', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const server = fakeApi({
+      'POST /api/auth/refresh': async () => {
+        await answered;
+        return Response.json(tokenResponse('t'));
+      },
+      'GET /api/profiles/deniz': json({ username: 'deniz' }),
+    });
+
+    const started = startSession();
+    const lobby = api('/api/profiles/deniz');
+    await Promise.resolve();
+    expect(server.count('GET /api/profiles/deniz')).toBe(0);
+    answer();
+    await started;
+    await lobby;
+
+    const [call] = server.calls('GET /api/profiles/deniz');
+    expect(authorization(call.init)).toBe('Bearer t');
+  });
+
+  test('a request while the startup refresh waits to try again is not held back', async () => {
+    vi.useFakeTimers();
+    try {
+      const server = fakeApi({
+        'POST /api/auth/refresh': [error(503, 'unavailable'), json(tokenResponse('t'))],
+        'GET /api/films': json([]),
+      });
+      await startSession();
+
+      await api('/api/films');
+
+      expect(server.count('GET /api/films')).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('a login that answers before the startup refresh keeps its session', async () => {

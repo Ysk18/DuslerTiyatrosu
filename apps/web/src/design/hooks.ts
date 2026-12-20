@@ -1,0 +1,120 @@
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+
+/**
+ * True while the media query matches, updated when it changes. Without `matchMedia` (old
+ * browsers) it answers as a wide laptop screen with a mouse: `min-width` queries match.
+ */
+export function useMediaQuery(query: string): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof globalThis.matchMedia !== 'function') return () => {};
+      const list = globalThis.matchMedia(query);
+      list.addEventListener?.('change', onChange);
+      return () => list.removeEventListener?.('change', onChange);
+    },
+    () => matches(query),
+    () => matches(query),
+  );
+}
+
+function matches(query: string): boolean {
+  if (typeof globalThis.matchMedia !== 'function') return query.includes('min-width');
+  return globalThis.matchMedia(query).matches;
+}
+
+/**
+ * The layout of the web app by window width (design/tokens breakpoints, C-WEB-SHELL):
+ * - `phone`: under 768 px, app bar + bottom nav, sheets instead of dialogs;
+ * - `tablet`: 768–1023 px, app bar + bottom nav, dialogs;
+ * - `compact`: 1024–1279 px, collapsed 72 px sidebar;
+ * - `wide`: 1280 px and more, open 232 px sidebar.
+ */
+export type Layout = 'phone' | 'tablet' | 'compact' | 'wide';
+
+/**
+ * Runs `retry` when the browser is back online while `failed`: a section that could not load
+ * offline loads again by itself, as the offline banner promises (RR-036).
+ */
+export function useRetryWhenOnline(failed: boolean, retry: () => void) {
+  const latest = useRef(retry);
+  useEffect(() => {
+    latest.current = retry;
+  });
+  useEffect(() => {
+    if (!failed) return;
+    const online = () => latest.current();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [failed]);
+}
+
+export function useLayout(): Layout {
+  const tablet = useMediaQuery('(min-width: 768px)');
+  const laptop = useMediaQuery('(min-width: 1024px)');
+  const wide = useMediaQuery('(min-width: 1280px)');
+  return wide ? 'wide' : laptop ? 'compact' : tablet ? 'tablet' : 'phone';
+}
+
+/** True when the user asked the system for less motion (design/tokens: motion.reduced). */
+export function useReducedMotion(): boolean {
+  return useMediaQuery('(prefers-reduced-motion: reduce)');
+}
+
+/**
+ * A countdown in whole seconds (rate limits, the resend cooldown): `remaining` is 0 when there
+ * is nothing to wait for; `start(seconds)` starts or restarts it.
+ */
+export function useCountdown(initialSeconds = 0): [remaining: number, start: (s: number) => void] {
+  const [until, setUntil] = useState(() =>
+    initialSeconds > 0 ? Date.now() + initialSeconds * 1000 : 0,
+  );
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (until <= Date.now()) return;
+    const timer = setInterval(() => {
+      const at = Date.now();
+      setNow(at);
+      if (at >= until) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [until]);
+
+  const start = (seconds: number) => {
+    const at = Date.now();
+    setNow(at);
+    setUntil(at + seconds * 1000);
+  };
+  return [Math.max(0, Math.ceil((until - now) / 1000)), start];
+}
+
+/**
+ * Whole seconds left until `until` (a `Date.now()` time, or nothing), ticking while it runs; 0
+ * once it has passed.
+ */
+export function useSecondsUntil(until: number | null | undefined): number {
+  const [now, setNow] = useState(() => Date.now());
+  const target = until ?? 0;
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now());
+    const first = setTimeout(tick, 0);
+    if (target <= Date.now()) return () => clearTimeout(first);
+    const timer = setInterval(() => {
+      tick();
+      if (Date.now() >= target) clearInterval(timer);
+    }, 250);
+    return () => {
+      clearTimeout(first);
+      clearInterval(timer);
+    };
+  }, [target]);
+
+  return Math.max(0, Math.ceil((target - now) / 1000));
+}
+
+/** Seconds as `m:ss` ("Try again in 0:42"; design/copy.md, rate limit). */
+export function formatWait(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}

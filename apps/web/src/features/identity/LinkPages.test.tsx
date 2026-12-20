@@ -1,61 +1,49 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { StrictMode } from 'react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
-import { appRoutes } from '../../app/router.tsx';
-import { empty, FakeChannel, failure, fakeApi } from './testing.ts';
+import { failure, fakeApi, json, user } from '../../test/api.ts';
+import { renderApp } from '../../test/render.tsx';
+import SuspendedScreen from './SuspendedScreen.tsx';
 
-/** Renders like `main.tsx`, in StrictMode, so effects run twice as in development. */
-function renderAt(path: string) {
-  const router = createMemoryRouter(appRoutes, { initialEntries: [path] });
-  render(
-    <StrictMode>
-      <RouterProvider router={router} />
-    </StrictMode>,
-  );
-  return router;
-}
-
-beforeEach(() => {
-  signOutLocally();
-  vi.stubGlobal('navigator', { ...navigator, locks: undefined });
-  vi.stubGlobal('BroadcastChannel', FakeChannel);
-});
+const accepted = () => new Response(null, { status: 202 });
 
 afterEach(() => signOutLocally());
 
-describe('W-AUTH-05 · Forgot password', () => {
-  test('sends the link and shows Check your inbox, the same for any e-mail', async () => {
-    const server = fakeApi({ 'POST /api/auth/password/forgot': empty(202) });
-    const router = renderAt('/forgot-password');
+describe('W-AUTH-04 · Check your inbox', () => {
+  test('without an e-mail from the page before, it shows the general ticket and no resend', async () => {
+    renderApp('/register/check-inbox');
 
-    const page = await screen.findByTestId('W-AUTH-05');
-    expect(within(page).getByRole('heading', { name: 'Forgot password?' })).toBeInTheDocument();
-    await userEvent.type(within(page).getByLabelText('E-mail'), 'ada@solaris.test');
-    await userEvent.click(within(page).getByTestId('W-AUTH-05.send-link'));
-
-    const inbox = await screen.findByTestId('W-AUTH-04');
-    expect(router.state.location.pathname).toBe('/forgot-password/sent');
-    expect(inbox).toHaveTextContent(
-      "If there's an account for ada@solaris.test, we sent a link. It works for 30 minutes and opens in your browser.",
-    );
-    expect(server.bodies('POST /api/auth/password/forgot')).toEqual([
-      { email: 'ada@solaris.test' },
-    ]);
-    expect(within(inbox).getByRole('link', { name: 'Back to log in' })).toHaveAttribute(
-      'href',
-      '/login',
-    );
+    expect(await screen.findByTestId('W-AUTH-04')).toHaveTextContent('Check your inbox');
+    expect(screen.getByText('Your e-mail')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-AUTH-04.resend-link')).not.toBeInTheDocument();
   });
 
-  test('a malformed e-mail is caught before sending', async () => {
-    const server = fakeApi({});
-    renderAt('/forgot-password');
+  test('the reset variant says the same for every address and goes back to Log in', async () => {
+    fakeApi({ 'POST /api/auth/password/forgot': accepted });
+    const router = renderApp('/forgot-password');
 
-    await userEvent.type(await screen.findByLabelText('E-mail'), 'ada@');
+    await userEvent.type(await screen.findByTestId('W-AUTH-05.email'), 'nobody@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-05.send-link'));
+
+    const page = await screen.findByTestId('W-AUTH-04');
+    expect(router.state.location.pathname).toBe('/forgot-password/sent');
+    expect(page).toHaveTextContent(
+      "If there's an account for this e-mail, we've sent a link to reset your password.",
+    );
+    expect(page).toHaveTextContent('Link valid for 30 minutes');
+    expect(screen.getByTestId('W-AUTH-04.back-to-log-in')).toHaveAttribute('href', '/login');
+  });
+});
+
+describe('W-AUTH-05 · Forgot password', () => {
+  test('an address that is not an e-mail is explained before anything is sent', async () => {
+    const server = fakeApi({ 'POST /api/auth/password/forgot': accepted });
+    renderApp('/forgot-password');
+
+    await userEvent.type(await screen.findByTestId('W-AUTH-05.email'), 'not-an-email');
     await userEvent.click(screen.getByTestId('W-AUTH-05.send-link'));
 
     expect(await screen.findByTestId('W-AUTH-05.email-error')).toHaveTextContent(
@@ -64,167 +52,270 @@ describe('W-AUTH-05 · Forgot password', () => {
     expect(server.count('POST /api/auth/password/forgot')).toBe(0);
   });
 
-  test('No e-mail? Resend link waits its cooldown, so one click sends one mail', async () => {
-    const server = fakeApi({ 'POST /api/auth/password/forgot': empty(202) });
-    renderAt('/forgot-password');
-    await userEvent.type(await screen.findByLabelText('E-mail'), 'ada@solaris.test');
+  test('a rate limit counts down instead of saying it failed (UI-131)', async () => {
+    fakeApi({
+      'POST /api/auth/password/forgot': failure(429, 'rate_limited', 'x', { 'Retry-After': '30' }),
+    });
+    renderApp('/forgot-password');
+
+    await userEvent.type(await screen.findByTestId('W-AUTH-05.email'), 'ada@solaris.test');
     await userEvent.click(screen.getByTestId('W-AUTH-05.send-link'));
 
-    const resend = await screen.findByTestId('W-AUTH-04.resend-link');
-    expect(resend).toBeDisabled();
-    await userEvent.click(resend);
-    expect(server.count('POST /api/auth/password/forgot')).toBe(1);
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-AUTH-05.send-link')).toHaveTextContent(/Try again in 0:[23]\d/),
+    );
+    expect(screen.queryByTestId('W-AUTH-05.banner')).not.toBeInTheDocument();
   });
 });
 
-describe('W-AUTH-07 · /verify-email', () => {
-  test('posts the token from the fragment once, removes it from the address, and says verified', async () => {
-    const server = fakeApi({ 'POST /api/auth/verify-email': empty(204) });
+describe('W-AUTH-07 · Verify e-mail', () => {
+  test('a good link verifies once, removes the token from the address and offers Log in', async () => {
+    const server = fakeApi({
+      'POST /api/auth/verify-email': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/verify-email#token=abc');
 
-    const router = renderAt('/verify-email#token=tok-123');
-
-    const page = await screen.findByTestId('W-AUTH-07');
-    expect(await within(page).findByRole('heading', { name: "You're verified" })).toBeVisible();
-    expect(server.bodies('POST /api/auth/verify-email')).toEqual([{ token: 'tok-123' }]);
+    expect(await screen.findByText("You're verified")).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/verify-email')).toEqual([{ token: 'abc' }]);
     expect(router.state.location.hash).toBe('');
-    expect(within(page).getByRole('link', { name: 'Log in on the web' })).toHaveAttribute(
-      'href',
-      '/login',
-    );
+    expect(screen.getByTestId('W-AUTH-07.log-in')).toHaveAttribute('href', '/login');
+    expect(screen.queryByTestId('W-SYSTEM-05.header')).not.toBeInTheDocument();
   });
 
-  test('a used or expired link offers a new one, sent to the e-mail the user types', async () => {
+  test('a used or expired link offers a new link and Log in (UI-059)', async () => {
     const server = fakeApi({
       'POST /api/auth/verify-email': failure(422, 'validation', 'invalid or expired link'),
-      'POST /api/auth/verify-email/resend': empty(202),
+      'POST /api/auth/verify-email/resend': accepted,
     });
-    renderAt('/verify-email#token=old');
+    const router = renderApp('/verify-email#token=old');
 
-    const page = await screen.findByTestId('W-AUTH-07');
-    expect(
-      await within(page).findByRole('heading', {
-        name: 'This link has expired or was already used.',
-      }),
-    ).toBeVisible();
-    await userEvent.click(within(page).getByTestId('W-AUTH-07.send-new-link'));
-    await userEvent.type(within(page).getByLabelText('E-mail'), 'grace@solaris.test');
-    await userEvent.click(within(page).getByTestId('W-AUTH-07.send'));
+    expect(await screen.findByText('This link has expired')).toBeInTheDocument();
+    expect(screen.getByText(/This link has expired or was already used\./)).toBeInTheDocument();
+    expect(screen.getByTestId('W-AUTH-07.log-in')).toHaveAttribute('href', '/login');
 
-    expect(await screen.findByTestId('W-AUTH-04')).toHaveTextContent('grace@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-07.send-new-link'));
+    await userEvent.type(screen.getByTestId('W-AUTH-07.email'), 'ece@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-07.send'));
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/register/check-inbox'));
     expect(server.bodies('POST /api/auth/verify-email/resend')).toEqual([
-      { email: 'grace@solaris.test' },
+      { email: 'ece@solaris.test' },
     ]);
   });
 
-  test('without a token it is an expired link, and nothing is sent', async () => {
-    const server = fakeApi({});
-
-    renderAt('/verify-email');
-
-    expect(
-      await screen.findByRole('heading', { name: 'This link has expired or was already used.' }),
-    ).toBeVisible();
-    expect(server.count('POST /api/auth/verify-email')).toBe(0);
-  });
-
-  test('no connection: the page says so and can try the same link again', async () => {
+  test('no connection can try the same link again', async () => {
     const server = fakeApi({
-      'POST /api/auth/verify-email': [failure(503, 'unknown'), empty(204)],
+      'POST /api/auth/verify-email': [
+        failure(503, 'unknown'),
+        () => new Response(null, { status: 204 }),
+      ],
     });
-    renderAt('/verify-email#token=tok-9');
+    renderApp('/verify-email#token=abc');
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await userEvent.click(await screen.findByTestId('W-AUTH-07.try-again'));
 
-    expect(await screen.findByRole('heading', { name: "You're verified" })).toBeVisible();
-    expect(server.bodies('POST /api/auth/verify-email')).toEqual([
-      { token: 'tok-9' },
-      { token: 'tok-9' },
-    ]);
+    expect(await screen.findByText("You're verified")).toBeInTheDocument();
+    expect(server.count('POST /api/auth/verify-email')).toBe(2);
   });
 });
 
-describe('W-AUTH-08 · /reset-password', () => {
-  test('takes the token from the fragment and removes it before anything is typed', async () => {
-    fakeApi({});
+describe('W-AUTH-08 · Reset password', () => {
+  test('without a link token the page says the link expired at once', async () => {
+    renderApp('/reset-password');
 
-    const router = renderAt('/reset-password#token=reset-1');
-
-    const page = await screen.findByTestId('W-AUTH-08');
-    expect(within(page).getByRole('heading', { name: 'Set a new password' })).toBeVisible();
-    expect(
-      within(page).getByText('At least 10 characters. After saving, other devices are logged out.'),
-    ).toBeVisible();
-    expect(router.state.location.hash).toBe('');
-  });
-
-  test('saves the new password and says so', async () => {
-    const server = fakeApi({ 'POST /api/auth/password/reset': empty(204) });
-    renderAt('/reset-password#token=reset-1');
-
-    const field = await screen.findByLabelText('New password');
-    expect(field).toHaveAttribute('autocomplete', 'new-password');
-    await userEvent.type(field, 'projector velvet harbour');
-    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
-
-    expect(await screen.findByRole('heading', { name: 'Password saved' })).toBeVisible();
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Password changed. Other devices were logged out.',
-    );
-    expect(server.bodies('POST /api/auth/password/reset')).toEqual([
-      { token: 'reset-1', new_password: 'projector velvet harbour' },
-    ]);
-    expect(
-      within(screen.getByTestId('W-AUTH-08')).getByRole('link', { name: 'Log in' }),
-    ).toHaveAttribute('href', '/login');
-  });
-
-  test('a short password is caught before sending', async () => {
-    const server = fakeApi({});
-    renderAt('/reset-password#token=reset-1');
-
-    await userEvent.type(await screen.findByLabelText('New password'), 'short');
-    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
-
-    expect(await screen.findByTestId('W-AUTH-08.new-password-error')).toHaveTextContent(
-      'Use at least 10 characters.',
-    );
-    expect(server.count('POST /api/auth/password/reset')).toBe(0);
-  });
-
-  test('a weak password keeps the link usable: the reason is shown under the field', async () => {
-    fakeApi({
-      'POST /api/auth/password/reset': failure(422, 'validation', 'password is too weak'),
-    });
-    renderAt('/reset-password#token=reset-1');
-
-    await userEvent.type(await screen.findByLabelText('New password'), 'aaaaaaaaaaaa');
-    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
-
-    expect(await screen.findByTestId('W-AUTH-08.new-password-error')).toHaveTextContent(
-      'Password is too weak.',
-    );
-    expect(screen.getByLabelText('New password')).toBeInTheDocument();
-  });
-
-  test('an expired link offers a new reset link', async () => {
-    fakeApi({
-      'POST /api/auth/password/reset': failure(422, 'validation', 'invalid or expired link'),
-    });
-    renderAt('/reset-password#token=old');
-
-    await userEvent.type(await screen.findByLabelText('New password'), 'projector velvet harbour');
-    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
-
-    expect(await screen.findByRole('heading', { name: 'This link has expired' })).toBeVisible();
+    expect(await screen.findByText('This link has expired')).toBeInTheDocument();
     expect(screen.getByTestId('W-AUTH-08.send-new-reset-link')).toHaveAttribute(
       'href',
       '/forgot-password',
     );
   });
 
-  test('without a token the link is expired at once', async () => {
-    renderAt('/reset-password');
+  test('a short password is explained and the link stays usable', async () => {
+    const server = fakeApi({});
+    renderApp('/reset-password#token=t1');
 
-    expect(await screen.findByRole('heading', { name: 'This link has expired' })).toBeVisible();
+    await userEvent.type(await screen.findByTestId('W-AUTH-08.new-password'), 'short');
+    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
+
+    expect(await screen.findByTestId('W-AUTH-08.new-password-error')).toHaveTextContent(
+      'Use at least 10 characters.',
+    );
+    expect(screen.getByTestId('W-AUTH-08.save-password')).toBeInTheDocument();
+    expect(server.count('POST /api/auth/password/reset')).toBe(0);
+  });
+
+  test('a new password is saved with the token, and Log in is offered', async () => {
+    const server = fakeApi({
+      'POST /api/auth/password/reset': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password#token=t1');
+    expect(router.state.location.hash).toBe('');
+
+    await userEvent.type(
+      await screen.findByTestId('W-AUTH-08.new-password'),
+      'a much longer password',
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
+
+    expect(await screen.findByText('Password saved')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset')).toEqual([
+      { token: 't1', new_password: 'a much longer password' },
+    ]);
+    expect(screen.getByTestId('W-AUTH-08.log-in')).toHaveAttribute('href', '/login');
+  });
+
+  test('a used link says it expired on open, before the form (BG-ID-03)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/password/reset/check': failure(422, 'validation', 'invalid or expired link'),
+    });
+    renderApp('/reset-password#token=used');
+
+    expect(await screen.findByText('This link has expired')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-AUTH-08.new-password')).not.toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset/check')).toEqual([{ token: 'used' }]);
+  });
+
+  test('a usable link shows the form, with the strength meter (BG-ID-02)', async () => {
+    fakeApi({
+      'POST /api/auth/password/reset/check': () => new Response(null, { status: 204 }),
+      'POST /api/auth/password-strength': json({ score: 3, ok: true, reason: null }),
+    });
+    renderApp('/reset-password#token=t1');
+
+    await userEvent.type(
+      await screen.findByTestId('W-AUTH-08.new-password'),
+      'a much longer password',
+    );
+
+    expect(await screen.findByTestId('W-AUTH-08.new-password-strength')).toHaveTextContent(
+      'Good · 3/4',
+    );
+    expect(screen.getByTestId('W-AUTH-08.password-ok')).toHaveTextContent('Good password');
+  });
+
+  test('a used link says it expired after Save and offers a new one', async () => {
+    fakeApi({
+      'POST /api/auth/password/reset': failure(422, 'validation', 'invalid or expired link'),
+    });
+    renderApp('/reset-password#token=used');
+
+    await userEvent.type(
+      await screen.findByTestId('W-AUTH-08.new-password'),
+      'a much longer password',
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
+
+    expect(await screen.findByTestId('W-AUTH-08.send-new-reset-link')).toBeInTheDocument();
+  });
+});
+
+describe('W-AUTH-06 · Choose your username', () => {
+  test('opened by anyone but a first Google sign-in, it goes on to Home (UI-125)', async () => {
+    fakeApi({});
+    const router = renderApp('/welcome/username', { as: user() });
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
+  test('a guest is asked to log in first', async () => {
+    const router = renderApp('/welcome/username');
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+  });
+});
+
+describe('W-AUTH-09 · Account suspended', () => {
+  test('says the account is suspended and offers only Log out', async () => {
+    fakeApi({ 'POST /api/auth/logout': () => new Response(null, { status: 204 }) });
+    const router = createMemoryRouter(
+      [
+        { path: '/', element: <p>landing</p> },
+        { path: '/x', element: <SuspendedScreen /> },
+      ],
+      { initialEntries: ['/x'] },
+    );
+    render(<RouterProvider router={router} />);
+
+    const page = screen.getByTestId('W-AUTH-09');
+    expect(page).toHaveTextContent('Your account is suspended');
+    expect(page).toHaveTextContent("While your account is suspended, you can't use Solaris.");
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    await userEvent.click(screen.getByTestId('W-AUTH-09.log-out'));
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
+  const suspendedPage = () => {
+    const router = createMemoryRouter([{ path: '/x', element: <SuspendedScreen /> }], {
+      initialEntries: ['/x'],
+    });
+    render(<RouterProvider router={router} />);
+  };
+
+  test('shows the reason and the end date from the suspension notice (BG-ID-04)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/suspension': json({
+        reason: 'Repeated spoilers without spoiler tags in public rooms.',
+        starts_at: '2026-12-01T10:00:00Z',
+        ends_at: '2026-12-24T10:00:00Z',
+      }),
+    });
+    suspendedPage();
+
+    expect(await screen.findByTestId('W-AUTH-09.reason')).toHaveTextContent(
+      'Reason from the Solaris teamRepeated spoilers without spoiler tags in public rooms.',
+    );
+    expect(screen.getByTestId('W-AUTH-09.until')).toHaveTextContent('Until 24 Dec 2026.');
+    // The web proves itself with the refresh cookie: no body.
+    expect(server.calls('POST /api/auth/suspension')[0].init.body).toBeUndefined();
+  });
+
+  test('a suspension without an end reads "Until it\'s lifted."', async () => {
+    fakeApi({
+      'POST /api/auth/suspension': json({ reason: 'Spam.', starts_at: '2026-12-01T10:00:00Z' }),
+    });
+    suspendedPage();
+
+    expect(await screen.findByTestId('W-AUTH-09.until')).toHaveTextContent("Until it's lifted.");
+  });
+
+  test('without a notice the page has no date and no reason card', async () => {
+    const server = fakeApi({ 'POST /api/auth/suspension': failure(404, 'not_found') });
+    suspendedPage();
+
+    await vi.waitFor(() => expect(server.count('POST /api/auth/suspension')).toBe(1));
+    expect(screen.getByTestId('W-AUTH-09')).toHaveTextContent('solaris.sinema@gmail.com');
+    expect(screen.queryByTestId('W-AUTH-09.reason')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-AUTH-09.until')).not.toBeInTheDocument();
+  });
+});
+
+describe('W-AUTH-01 · Landing', () => {
+  test('a guest at the root address sees the landing page, not Home', async () => {
+    fakeApi({ 'POST /api/auth/refresh': failure(401, 'unauthorized') });
+    renderApp('/');
+
+    const page = await screen.findByTestId('W-AUTH-01');
+    expect(page).toHaveTextContent('Every profile is a small cinema');
+    // RR-035: the hero heading's lines are balanced.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-balance');
+    expect(screen.getByTestId('W-AUTH-01.create-account')).toHaveAttribute('href', '/register');
+    expect(screen.getByTestId('W-AUTH-01.log-in')).toHaveAttribute('href', '/login');
+    // No store badges that do nothing (UI-126), no screenshot placeholders (UI-160).
+    expect(page).not.toHaveTextContent('App Store');
+    expect(page).not.toHaveTextContent('APP SCREENSHOT');
+  });
+
+  test('after an account deletion it says so once, then forgets it', async () => {
+    fakeApi({});
+    const router = renderApp('/register');
+    await screen.findByTestId('W-AUTH-03');
+
+    await router.navigate('/', { state: { accountDeleted: true } });
+
+    expect(await screen.findByTestId('W-AUTH-01.toast')).toHaveTextContent(
+      'Your account was deleted.',
+    );
+    await vi.waitFor(() => expect(router.state.location.state).toBeNull());
   });
 });
