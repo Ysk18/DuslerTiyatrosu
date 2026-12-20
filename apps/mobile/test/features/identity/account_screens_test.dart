@@ -406,6 +406,26 @@ void main() {
       expect(find.text('Lowercase a–z, 0–9 and _'), findsOneWidget);
     });
 
+    testWidgets('a verified account (409) is told why it keeps its name '
+        '(SR-34)', (tester) async {
+      const keeps =
+          'A verified account keeps its username. Ask an admin if it needs to change.';
+      await _signedIn(
+        tester,
+        api(
+          routes: {
+            'PATCH /api/users/me/username': (_) =>
+                apiError(409, 'conflict', keeps),
+          },
+        ),
+        at: Paths.changeUsername,
+      );
+      await tester.enterText(byId('$_username.username'), 'festival');
+      await _tap(tester, '$_username.save');
+      expect(find.text(keeps), findsOneWidget);
+      expect(find.text('That username is taken.'), findsNothing);
+    });
+
     testWidgets('a taken username (409) says so', (tester) async {
       await _signedIn(
         tester,
