@@ -6,7 +6,7 @@ Team workflow (not rendered):
   One teammate reviews and approves it before it is merged.
 - Edit only the blocks marked "Owner: <your name>". Every component and use case has its own subsection, so merges do not conflict.
 - Reuse the IDs of the Project Plan (docs/ProjectPlan.md: T-##, D-##, WBS-#.#) and of the Requirements Analysis
-  (docs/RequirementsAnalysis.md on docs/requirements-analysis, version 2.0 of the Requirements Specification: FR-##.#, NFR-##, UC-##.#, UT-##).
+  (docs/RequirementsAnalysis.md on docs/requirements-analysis, version 2.1 of the Requirements Specification: FR-##.#, NFR-##, UC-##.#, UT-##).
   Component IDs (CMP-##) are fixed in Section 2.2: use them everywhere.
 - Diagrams are Mermaid code blocks, as in the earlier reports. Class diagrams: major classes and interfaces (traits), attributes with
   types and visibility (+ pub, ~ pub(crate), - private), operations with parameters and return types, relationships and multiplicities.
@@ -36,7 +36,7 @@ Only one person from each group should submit this report. Under each heading or
 | **Report name** | Design Specification |
 | **Project title** | Solaris |
 | **Group name / number** | Düşler Tiyatrosu |
-| **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
+| **Group members** | Yavuz Selim Kara (150220032), Ahmet Enes Çiğdem (150220079), Ali Eren Çiftçi (150220022), Emre Yazıcı (150220063), Taha Çali (150220050), Mehmet Akif Dündar (150220015) |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
 | **Submission date** | 2026-12-20 |
 | **Document version** | 1.0 |
@@ -56,7 +56,8 @@ Only one person from each group should submit this report. Under each heading or
 | 1.0 | 2026-12-15 | Ali Eren Çiftçi | 3.1.2, 3.1.10, 3.1.14, 3.2.14–3.2.16 | Added | Mobile client, moderation, screenings. |
 | 1.0 | 2026-12-17 | Yavuz Selim Kara | 3.2.2, 3.3.3 | Updated | Deletion sets some foreign keys to null. |
 | 1.0 | 2026-12-19 | Mehmet Akif Dündar | 3.1.3, 3.1.7, 3.2.6, 3.2.7 | Added | API host, catalog, film search, upcoming releases. |
-| 1.0 | 2026-12-19 | Emre Yazıcı | Cover Page, Change Log, 3.3 | Updated | Submission date, Change Log; DFD flows from the other areas. |
+| 1.0 | 2026-12-19 | Emre Yazıcı | Cover Page, Change Log, 3.2.1–3.2.5, 3.3 | Updated | Submission date, Change Log, coverage matrix; DFD flows from the other areas; shorter identity text. |
+| 1.0 | 2026-12-20 | Emre Yazıcı | 1, 3.2.11 | Updated | Review fixes: version 2.1, CMP-07 in UC-10.2. |
 
 ---
 
@@ -66,7 +67,7 @@ Only one person from each group should submit this report. Under each heading or
 
 Solaris is a social film platform where every profile is a small cinema: users log and review films, find film twins, chat, and plan Movie Nights and Film Events, on the web and on mobile.
 
-This document describes how Solaris is built to meet the Requirements Analysis (version 2.0 of the Requirements Specification). Section 2 shows the system architecture and its components; Section 3 the class diagram of each component, a sequence diagram for each use case, and the data flow diagrams updated to the design. The diagrams use the class and operation names of the code, so the design can be traced to the implementation.
+This document describes how Solaris is built to meet the Requirements Analysis (version 2.1 of the Requirements Specification). Section 2 shows the system architecture and its components; Section 3 the class diagram of each component, a sequence diagram for each use case, and the data flow diagrams updated to the design. The diagrams use the class and operation names of the code, so the design can be traced to the implementation.
 
 ---
 
@@ -210,7 +211,7 @@ Describe how the components defined in Section 2 are implemented and how they co
 
 One class diagram for each designed software component: major classes and interfaces, important attributes with data types and visibility, operations with parameters and return types, relationships with multiplicities.
 
-#### 3.1.1 CMP-01 — Web client
+#### 3.1.1 CMP-01: Web client
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
@@ -328,7 +329,7 @@ classDiagram
 
 The browser loads `main.tsx`, which calls `startSession()` (refresh cookie) and serves `appRoutes`: every page sits inside `SuspendedGate` and `Layout`, and protected pages inside `RequireLogin`, which sends guests to `/login?next=…`. Screens call the server only through `api()`: it adds the in-memory access token, refreshes once on `401` (single-flight across tabs) and turns every error body into one `ApiError`. `live.ts` keeps the one WebSocket: it opens while the user is signed in and a screen listens, gets a ticket, and asks listeners to `resync` after each reconnect. Each feature folder exports its routes; its components take generated `Schemas['…']` types from `@solaris/api-types` (`LobbyDto`, `Me`). A `404` loads as `hidden`, so private and missing look alike.
 
-#### 3.1.2 CMP-02 — Mobile client
+#### 3.1.2 CMP-02: Mobile client
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -429,7 +430,7 @@ classDiagram
 
 The app is one Flutter project for iOS and Android. `main.dart` builds the `SessionController`, the generated `SolarisApi` over Dio, the `LiveConnection` and the `NotificationCenter`, and gives them to every screen through `AppScope`; go_router's redirect (`buildRouter(session)`) sends signed-out users to Welcome. Tokens live only in secure storage. `AuthInterceptor` adds the access token, shares one refresh among parallel `401`s and ends the session when the refresh is refused. `ApiError` brings the server's code, message and `Retry-After` to the screen. A screen with live data mixes in `LiveUpdates`: a frame reloads it, a reconnect resyncs over REST. `TestId` puts the design ID on every screen and control a test touches.
 
-#### 3.1.3 CMP-03 — API host
+#### 3.1.3 CMP-03: API host
 
 <!-- Owner: Mehmet Akif Dündar -->
 
@@ -522,7 +523,7 @@ classDiagram
 
 `main` reads `Config`, runs the migrations, builds `AppState`, gives catalog a `TmdbClient` when `TMDB_ACCESS_TOKEN` is set, starts the jobs and serves `app`. `AppState` is the only place where areas meet: it builds every service once, in layer order, and wires the adapters, each implementing the trait one area declares with another area's service (five more serve moderation, chat and notification). `app` mounts every area's router under `/api`, the WebSocket at `/ws`, answers unknown paths `404` and wraps all of it in `RequestLimits`: 1200 requests a minute per client IP, 64 KiB bodies, 30 s per request. `jobs` hands `EventBus` events to recommender, screenings, notification and the hub, and schedules the timed jobs, whose work stays in each crate.
 
-#### 3.1.4 CMP-04 — Kernel
+#### 3.1.4 CMP-04: Kernel
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -585,7 +586,7 @@ classDiagram
 
 The kernel holds the types every component shares. A handler that needs a logged-in user takes an `Actor`, built through `ActorResolver`, which identity implements, so no component parses tokens; `require` answers `Forbidden` for a too-low role. Every failure is an `AppError`, which the API host turns into `{"error": {"code", "message"}}`; `Internal` details are only logged. `EventBus` is an in-process broadcast channel for events published after a commit. Typed ids keep a film id from being passed as a user id. `JsonBody` answers every malformed body with one fixed error (NFR-38).
 
-#### 3.1.5 CMP-05 — Identity: authentication, access and admin
+#### 3.1.5 CMP-05: Identity: authentication, access and admin
 
 <!-- Owner: Emre Yazıcı -->
 
@@ -707,9 +708,9 @@ classDiagram
     SmtpMailer ..|> Mailer
 ```
 
-Operations return `Result<T, AppError>`; the diagram shows `T`. `IdentityService` is the only door to the `identity` schema. As the kernel's `ActorResolver` it turns a bearer token into an `Actor`, reading session, suspension and role in one query, so a role change applies at the next request. `AccessPolicy` is the one implementation of the block, privacy and suspension rules (NFR-03): every area calls it, and hidden data is `NotFound`. Two ports serve higher layers: recommender's `MatchLookup` answers `matches_only`, and an `AccountDeletionStep` (chat's room hand-over) runs inside the deletion transaction (ADR 0023). Every `AdminService` use case requires the Admin role; `Operator` appoints the first Admin from the server only (FR-04.9).
+Operations return `Result<T, AppError>`; the diagram shows `T`. `IdentityService` is the only door to the `identity` schema. As the kernel's `ActorResolver` it turns a bearer token into an `Actor` (session, suspension and role in one query). `AccessPolicy` is the one implementation of the block, privacy and suspension rules (NFR-03): every area calls it, and hidden data is `NotFound`. Two ports serve higher layers: recommender's `MatchLookup` answers `matches_only`, and an `AccountDeletionStep` (chat's room hand-over) runs inside the deletion transaction (ADR 0023). Every `AdminService` use case requires the Admin role; `Operator` appoints the first Admin from the server only (FR-04.9).
 
-#### 3.1.6 CMP-06 — Identity: verified accounts
+#### 3.1.6 CMP-06: Identity: verified accounts
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -771,7 +772,7 @@ classDiagram
 
 Operations return `Result<T, AppError>`; the diagram shows `T`. A user is verified while they have an approved, unrevoked application, so every decision stays in the history. `apply` validates the form (description 20–1000 characters, an `https` link), asks moderation's `LinkCheck` about the domain and allows three applications a day. Partial unique indexes allow one pending application and one live approval per user. Admin operations call `require(Role::Admin)`; nobody decides on their own application. Each decision publishes `VerificationDecided` for notification. `is_verified` answers for many users at once: every screen with a name shows the blue tick (FR-03.4), and chat asks it before opening a public room (FR-03.6).
 
-#### 3.1.7 CMP-07 — Catalog
+#### 3.1.7 CMP-07: Catalog
 
 <!-- Owner: Mehmet Akif Dündar -->
 
@@ -877,7 +878,7 @@ classDiagram
 
 Operations return `Result<T, AppError>`; the diagram shows `T`, and `Pairs` are the raw query pairs. `CatalogService` is the only door to the `catalog` schema: other areas call `summaries`, `release_dates`, `platform_links` and `popular` instead of joining its tables (FR-05.12, FR-05.15). `domain` validates each query and holds the rules, `store` runs the SQL, `http` maps routes to DTOs. Text, genre and year filters read only `films`, matching a substring or a close title (trigram), so typos still find the film (FR-05.5). `film_page` fetches missing details from TMDB within `OnDemandFetch` (5 s, 30 a minute, NFR-41); a failed fetch still returns the stored page (NFR-21). Only `TmdbClient` calls TMDB, at most 20 requests a second, with the server's token (NFR-27).
 
-#### 3.1.8 CMP-08 — Realtime
+#### 3.1.8 CMP-08: Realtime
 
 <!-- Owner: Taha Çali -->
 
@@ -952,7 +953,7 @@ classDiagram
 
 The hub decides who receives a frame and never touches a socket. A client gets a single-use ticket (`POST /api/auth/ws-ticket`, 30 s) and opens `GET /ws?ticket=…`; the API host redeems it with identity, calls `connect`, lets chat `subscribe_rooms`, and pumps each `Outgoing` into the socket as JSON `{"type", "data"}`. `Topic::User` reaches every device of a user (notifications); `Topic::Room`, every connection subscribed to a room (chat, Movie Night updates). `publish` never waits: a connection with 256 frames waiting is dropped (close `1013`), and the client reloads over REST, since every area stores before it publishes. A sixth connection closes the user's oldest (`4008`, NFR-42). `handle_event` closes connections on `UserSuspended` (`4003`) and `SessionsRevoked` (`4001`).
 
-#### 3.1.9 CMP-09 — Profile
+#### 3.1.9 CMP-09: Profile
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
@@ -1144,7 +1145,7 @@ classDiagram
 
 Operations return `Result<T, AppError>`; the diagram shows `T` and a selection of the 40 operations. `ProfileService` is the crate's only door: every write route calls `check_write_limit` first (60 a minute), and reads of another user's data pass identity's `AccessPolicy` (`Scope::Profile`, `Diary`, `Reviews`, `Lists`, `Stats`); hidden data is `NotFound`. `Stars` keeps 0.5–5 stars as half stars, so ratings compare without rounding. Profile and moderation share a layer, so profile declares the `TextScreen` port, which `ModerationTextScreen` (`services/api/src/adapters.rs`) implements; reviews, list texts and display name with bio pass it before they are stored. Files go to a `PhotoStore`: `S3PhotoStore` (Supabase Storage) in production, `MemoryPhotoStore` otherwise. Other crates' ports are implemented by adapters over profile: `ContentSource` (moderation, through `ReviewSource`, `ListSource`, `AboutSource`), `RatingsSource` (recommender), `ReleaseWatchers` (notification); `ProfileCounts` gives admin statistics. Rating changes publish `RatingLogged`.
 
-#### 3.1.10 CMP-10 — Moderation
+#### 3.1.10 CMP-10: Moderation
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -1243,7 +1244,7 @@ classDiagram
 
 Every user text passes `screen` before it is stored. The in-memory `Filter` checks the word lists, phrases and links (`https` only, no blocked domain). A block is refused with its reason, a flag is stored and queued, and `screen` also indexes link hosts for the five-minute scan of newly blocked domains (FR-15.4). Moderation reads no other schema: each area registers a `ContentSource` (e.g. `MovieNightSource`, `MessageSource`) that gives the current text and removes content. Reports keep a content copy (20 an hour). The queue groups reports, flags and spoiler marks per content. `decide` closes an item under a lock, may ask identity to suspend, removes through the source and publishes `ContentRemoved` and `ReportsReviewed`. Moderation implements identity's `LinkCheck`.
 
-#### 3.1.11 CMP-11 — Recommender
+#### 3.1.11 CMP-11: Recommender
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -1332,7 +1333,7 @@ classDiagram
 
 Operations return `Result<T, AppError>`; the diagram shows `T`. Ratings belong to profile, so they arrive through the `RatingsSource` port (the API host's `ProfileRatingsSource`); popular films come from catalog through `PopularFilms`. The engine is pure code: `TasteModel::fit` removes a baseline (mean, user and film biases) and keeps 20 taste dimensions per user and film (truncated SVD). The `Engine` in memory holds this `FilmSpace`, the `TwinIndex` (twins by cosine similarity, computed per request) and the "also liked" lists. `RatingLogged` folds its user into the model at once; the job refits at most hourly, only after changes (FR-09.1), and stores the model, so a restart needs no refit. Requests never refit, which keeps lists under one second (NFR-14). `MatchLookup` answers identity's `RelationshipLookup` with only the pool, avoiding a reference cycle. `Relation` is the state of a user card's button. Thresholds (10 ratings, lists of 20, 30 requests a day) are provisional until Solaris has its own ratings.
 
-#### 3.1.12 CMP-12 — Notification
+#### 3.1.12 CMP-12: Notification
 
 <!-- Owner: Taha Çali -->
 
@@ -1423,7 +1424,7 @@ classDiagram
 
 Notifications are created only from domain events: `handle_event` turns 15 event types into one `Notice` per recipient and ignores the rest. `notify` drops a notice whose actor is the recipient, is suspended, or is blocked with them (FR-12.5). One `INSERT … ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL` stores it, so a repeated event changes nothing (FR-12.6) and another private message only raises `count` (FR-12.7). The row then goes to `Topic::User` as `notification.created` or `notification.updated` with the new counter. Reading and deletions send `notification.read` and `notification.deleted`, so every device's bell stays in step (FR-12.9). Lists have 20 per page and hide blocked and suspended actors when read. The hourly job deletes notices untouched for 90 days (FR-12.8). Release-day reminders use the `ReleaseWatchers` port, which the API host implements with profile's watchlists and catalog's titles.
 
-#### 3.1.13 CMP-13 — Chat
+#### 3.1.13 CMP-13: Chat
 
 <!-- Owner: Taha Çali -->
 
@@ -1541,7 +1542,7 @@ classDiagram
 
 Operations return `Result<T, AppError>`; the diagram shows `T`. A room is public, private or a private conversation (`Direct`), with up to 100 members. `ensure_member` checks membership in the database on every call, so a removed user loses access at once; for a non-member a room is `NotFound`. `send` checks the limit (30 messages a minute), the membership and the length (1 to 2,000 characters), asks moderation's `screen`, stores the message, publishes `MessageSent`, and pushes `chat.message` to the room, skipping members blocked with the author (FR-11.13). Moderation reaches messages and rooms through `MessageSource` and `RoomSource`; identity reaches chat for account deletion and platform counts. Screenings posts its cards with `post_card` and checks members with `RoomAccess`, which holds only the pool and the hub, so no reference cycle forms. `my_rooms` counts unread messages from `read_marks` (FR-11.14).
 
-#### 3.1.14 CMP-14 — Screenings
+#### 3.1.14 CMP-14: Screenings
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -1693,7 +1694,7 @@ Structure for every use case subsection (template 3.2.2):
 | UC-14.1 | Organize a Film Event | FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10 | CMP-01, CMP-02, CMP-03, CMP-07, CMP-10, CMP-12, CMP-13, CMP-14 | Section 3.2.15 |
 | UC-15.1 | Check content when it is posted | FR-15.1–FR-15.4 | CMP-01, CMP-02, CMP-03, CMP-08, CMP-10, CMP-13 | Section 3.2.16 |
 
-#### 3.2.2 UC-01.1 — Register and verify an account
+#### 3.2.2 UC-01.1: Register and verify an account
 
 <!-- Owner: Emre Yazıcı -->
 
@@ -1701,9 +1702,9 @@ Structure for every use case subsection (template 3.2.2):
 |---|---|
 | **Use case ID** | UC-01.1 |
 | **Use case name** | Register and verify an account |
-| **Related Project Plan task(s)** | T-01 / WBS-1.1, WBS-1.2, WBS-1.3 |
+| **Related Project Plan task(s)** | T-01, WBS-1.1, WBS-1.2, WBS-1.3 |
 | **Related functional requirement(s)** | FR-01.1–FR-01.6, FR-01.8, FR-01.17, FR-02.9 |
-| **Actor(s)** | UT-01 — Guest; UT-07 — E-mail service |
+| **Actor(s)** | UT-01: Guest; UT-07: E-mail service |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-05 Identity |
 | **Pre-condition(s)** | The guest is logged out. |
 | **Post-condition(s)** | A verified User account exists; the guest can log in (UC-01.2). |
@@ -1764,9 +1765,9 @@ sequenceDiagram
 
 **Main success flow:** `register` checks the rate limit, the e-mail, the username and the password strength, hashes the password with argon2id and, in one transaction, stores an unverified user and a hashed single-use token valid for 24 hours. After the commit the `Mailer` sends the link; a failed e-mail does not change the `202` (NFR-37). `verify_email` locks the user row, consumes the token and marks the address verified (`204`).
 
-**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). Google sign-up creates a verified account once a username is chosen (W-AUTH-06). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
+**Alternative / exception flows:** A1: malformed input answers `422` naming the field, a taken username `409`; nothing is stored. A verified account's e-mail also gets `202`, and its owner a notice instead of a link, so no answer reveals an account (NFR-04). E1: an unknown, used or expired link answers `422`; `resend_verification` issues a new link and always answers `202`. Accounts unverified after 7 days are deleted hourly (FR-01.5).
 
-##### UC-01.6 — Delete my account
+##### UC-01.6: Delete my account
 
 Actor UT-02 Registered user; FR-01.19, NFR-39; components CMP-01/02, CMP-03, CMP-05, CMP-13. Pre-condition: logged in, not an Admin. Post-condition: the user's data is gone from every area.
 
@@ -1801,7 +1802,7 @@ sequenceDiagram
 
 One transaction deletes the account everywhere or nowhere (NFR-39): every area's foreign keys to `identity.users` cascade, or are set to null where another record outlives the account (moderation items, staff decisions), and chat's `AccountDeletionStep` hands over rooms first. Profile's hourly sweep removes the photo file.
 
-#### 3.2.3 UC-02.1 — Set privacy levels
+#### 3.2.3 UC-02.1: Set privacy levels
 
 <!-- Owner: Emre Yazıcı -->
 
@@ -1809,9 +1810,9 @@ One transaction deletes the account everywhere or nowhere (NFR-39): every area's
 |---|---|
 | **Use case ID** | UC-02.1 |
 | **Use case name** | Set privacy levels |
-| **Related Project Plan task(s)** | T-02 / WBS-2.1, WBS-2.2, WBS-2.3 |
+| **Related Project Plan task(s)** | T-02, WBS-2.1, WBS-2.2, WBS-2.3 |
 | **Related functional requirement(s)** | FR-02.3, FR-02.4, FR-02.5, FR-02.11, FR-02.12 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-05 Identity; CMP-09 Profile and CMP-11 Recommender as callers of `AccessPolicy` |
 | **Pre-condition(s)** | The user is logged in. |
 | **Post-condition(s)** | The new levels are stored and apply to every viewer from the next request. |
@@ -1865,11 +1866,11 @@ sequenceDiagram
     end
 ```
 
-**Main success flow:** `privacy` returns the stored settings, or the defaults (all `public`, ratings used for twins) for a user who never changed them. A change sends only the changed fields as `PrivacyChange`; `change_privacy` checks the limit and upserts the row in one statement. Nothing is cached: `AccessPolicy` reads the levels on every call, applies the stricter of the section's and the profile's level, asks recommender's `RelationshipLookup` for `matches_only`, and answers `NotFound` for hidden content (FR-02.5).
+**Main success flow:** `privacy` returns the stored settings or the defaults. A change sends only the changed fields as `PrivacyChange`; `change_privacy` checks the limit and upserts the row in one statement. Nothing is cached: `AccessPolicy` reads the levels on every call, applies the stricter of the section's and the profile's level, asks recommender's `RelationshipLookup` for `matches_only`, and answers `NotFound` for hidden content (FR-02.5).
 
-**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500`; the single upsert leaves the old levels in place, and the client shows the save-failed state.
+**Alternative / exception flows:** A1: switching off "Use my ratings for film twins" adds the user to `twin_opt_outs`; recommender leaves them out of other users' twin lists and suggestions. E1: an unknown level or field answers `422`, a 61st change in an hour `429`, a failed save `500` and leaves the old levels.
 
-#### 3.2.4 UC-03.1 — Apply for a verified account
+#### 3.2.4 UC-03.1: Apply for a verified account
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -1877,9 +1878,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-03.1 |
 | **Use case name** | Apply for a verified account |
-| **Related Project Plan task(s)** | T-03 / WBS-3.1, WBS-3.2, WBS-3.3 |
+| **Related Project Plan task(s)** | T-03, WBS-3.1, WBS-3.2, WBS-3.3 |
 | **Related functional requirement(s)** | FR-03.1, FR-03.2 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-06 Verified accounts, CMP-10 Moderation |
 | **Pre-condition(s)** | The user is logged in and not verified. |
 | **Post-condition(s)** | A pending application is stored and awaits an admin (UC-04.3). |
@@ -1928,7 +1929,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: a pending application shows its status card instead of the form; a rejected one also shows the reason (FR-03.2). E1: an invalid field, a non-`https` link or a blocked domain answers `422` naming the field and stores nothing. A second pending application answers `409`, a fourth in a day `429`.
 
-##### UC-03.2 — Revoke a blue tick
+##### UC-03.2: Revoke a blue tick
 
 Actor UT-05 Admin; FR-03.5; components CMP-01, CMP-03, CMP-06, CMP-12. Pre-condition: the user is verified. Post-condition: the blue tick is gone and the user may apply again.
 
@@ -1955,7 +1956,7 @@ sequenceDiagram
 
 The approved row is marked revoked, so the history stays; after the commit, notification tells the user the reason.
 
-#### 3.2.5 UC-04.1 — Change a user's role
+#### 3.2.5 UC-04.1: Change a user's role
 
 <!-- Owner: Emre Yazıcı -->
 
@@ -1963,9 +1964,9 @@ The approved row is marked revoked, so the history stays; after the commit, noti
 |---|---|
 | **Use case ID** | UC-04.1 |
 | **Use case name** | Change a user's role |
-| **Related Project Plan task(s)** | T-04 / WBS-4.1, WBS-4.2 |
+| **Related Project Plan task(s)** | T-04, WBS-4.1, WBS-4.2 |
 | **Related functional requirement(s)** | FR-04.1–FR-04.3, FR-04.5, FR-04.8, FR-02.1, FR-02.2 |
-| **Actor(s)** | UT-05 — Admin |
+| **Actor(s)** | UT-05: Admin |
 | **Participating components** | CMP-01 Web client, CMP-03 API host, CMP-05 Identity |
 | **Pre-condition(s)** | The Admin is logged in on the web (the mobile app has no admin screens, FR-04.8). |
 | **Post-condition(s)** | The user has the new role from their next request; their history shows the change. |
@@ -2009,11 +2010,11 @@ sequenceDiagram
     Note over A,DB: the user's next request: resolve() reads the new role
 ```
 
-**Main success flow:** the Admin finds the user through `users` (search, role and status filters) and confirms a role in the dialog. `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
+**Main success flow:** the Admin finds the user through `users` and confirms a role. `change_role` checks the limit and that the target is someone else, locks both rows in id order, reads the Admin's role again under the lock, and writes the role with a `role_changes` row naming the old role, the new one and the Admin (FR-04.5). Access tokens carry no role: `resolve` reads it on every request, so the change applies from the next one (FR-04.3).
 
 **Alternative / exception flows:** A1: cancelling sends nothing. E1: an Admin's own role answers `403`, so an Admin always remains. Two Admins demoting each other at once cannot both succeed: the second finds itself no longer Admin (`403`). An unknown or unverified user answers `404`, a staff role for a suspended user `409`, a 31st change in an hour `429`.
 
-#### 3.2.6 UC-05.1 — Browse and search films
+#### 3.2.6 UC-05.1: Browse and search films
 
 <!-- Owner: Mehmet Akif Dündar -->
 
@@ -2021,9 +2022,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-05.1 |
 | **Use case name** | Browse and search films |
-| **Related Project Plan task(s)** | T-05 / WBS-5.1, WBS-5.2, WBS-5.3, WBS-5.4 |
+| **Related Project Plan task(s)** | T-05, WBS-5.1, WBS-5.2, WBS-5.3, WBS-5.4 |
 | **Related functional requirement(s)** | FR-05.1–FR-05.11, FR-05.13, FR-05.14, FR-08.7 |
-| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest; UT-08 — TMDB API |
+| **Actor(s)** | UT-02: Registered user; UT-01: Guest; UT-08: TMDB API |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile (reviews) |
 | **Pre-condition(s)** | The catalogue is available (the initial import has run). |
 | **Post-condition(s)** | The user knows where to watch the film. |
@@ -2078,7 +2079,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: a country without platforms hides the section (FR-05.11). E1: TMDB down, slow or over budget is only logged; the page shows stored data (NFR-21). An invalid filter answers `422`, an unknown film `404`.
 
-#### 3.2.7 UC-06.1 — Follow upcoming releases
+#### 3.2.7 UC-06.1: Follow upcoming releases
 
 <!-- Owner: Mehmet Akif Dündar -->
 
@@ -2086,9 +2087,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-06.1 |
 | **Use case name** | Follow upcoming releases |
-| **Related Project Plan task(s)** | T-06 / WBS-6.1, WBS-6.2, WBS-6.3 |
+| **Related Project Plan task(s)** | T-06, WBS-6.1, WBS-6.2, WBS-6.3 |
 | **Related functional requirement(s)** | FR-06.1–FR-06.9 |
-| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest; UT-08 — TMDB API |
+| **Actor(s)** | UT-02: Registered user; UT-01: Guest; UT-08: TMDB API |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host (jobs), CMP-07 Catalog, CMP-09 Profile (watchlist), CMP-12 Notification |
 | **Pre-condition(s)** | The daily upcoming sync has run. |
 | **Post-condition(s)** | The film is on the user's watchlist, and the user got one reminder on its release day. |
@@ -2135,7 +2136,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: a moved date replaces the stored one, so the reminder comes on the new day; `release_reminders` is keyed by film, so it comes once (FR-06.8). E1: on the web a guest's bookmark opens Log in and comes back (the mobile app is used logged in). A film only the sync added and nobody uses is deleted 7 days after it leaves the list, or 30 days after its release when it has under 20 votes (FR-06.9).
 
-#### 3.2.8 UC-07.1 — Build my cinema profile
+#### 3.2.8 UC-07.1: Build my cinema profile
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
@@ -2143,9 +2144,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-07.1 |
 | **Use case name** | Build my cinema profile |
-| **Related Project Plan task(s)** | T-07 / WBS-7.1, WBS-7.2, WBS-7.3 |
+| **Related Project Plan task(s)** | T-07, WBS-7.1, WBS-7.2, WBS-7.3 |
 | **Related functional requirement(s)** | FR-07.1–FR-07.4, FR-07.6, FR-07.7, FR-07.9 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-09 Profile, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation (`TextScreen`), CMP-07 Catalog; photo storage (Supabase Storage) |
 | **Pre-condition(s)** | The user is logged in. |
 | **Post-condition(s)** | The texts, photo, favorites and lists are stored; visitors see the cinema as privacy allows. |
@@ -2220,7 +2221,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: with four favorites the dialog refuses a fifth until one is removed; the server answers `422` to five films or a film twice, `404` to an unknown film. E1: a bad or blocked name, bio or list text answers `422` with the reason and stores nothing; a photo over 5 MB, of another type, animated or over 4096 px answers `422`, an eleventh upload in an hour `429`; the old photo stays.
 
-#### 3.2.9 UC-08.1 — Log and review a film
+#### 3.2.9 UC-08.1: Log and review a film
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
@@ -2228,9 +2229,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-08.1 |
 | **Use case name** | Log and review a film |
-| **Related Project Plan task(s)** | T-08 / WBS-8.1, WBS-8.2, WBS-8.3 |
+| **Related Project Plan task(s)** | T-08, WBS-8.1, WBS-8.2, WBS-8.3 |
 | **Related functional requirement(s)** | FR-08.1–FR-08.3, FR-08.6, FR-08.9 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile, CMP-10 Moderation, CMP-11 Recommender |
 | **Pre-condition(s)** | The user is logged in. |
 | **Post-condition(s)** | The entry is in the diary, the film is off the watchlist, and the review, if written, is stored with the entry. |
@@ -2297,7 +2298,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: rating and review are optional; without a rating no event is published. E1: an unreleased film, a date after tomorrow in UTC (so UTC+3 users can log their local today), a malformed date or a bad rating answers `422`, storing nothing; a blocked review answers `422` with the reason. A flagged review is stored and queued for moderators. Unknown film or foreign entry: `404`; review removed by a moderator: `409`; over the limit: `429`.
 
-#### 3.2.10 UC-09.1 — Find a film twin
+#### 3.2.10 UC-09.1: Find a film twin
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -2305,9 +2306,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-09.1 |
 | **Use case name** | Find a film twin |
-| **Related Project Plan task(s)** | T-09 / WBS-9.1, WBS-9.2, WBS-9.3 |
+| **Related Project Plan task(s)** | T-09, WBS-9.1, WBS-9.2, WBS-9.3 |
 | **Related functional requirement(s)** | FR-09.1–FR-09.6 |
-| **Actor(s)** | UT-02 — Registered user (A); another registered user (B) |
+| **Actor(s)** | UT-02: Registered user (A); another registered user (B) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-05 Identity, CMP-06 Verified accounts, CMP-09 Profile, CMP-11 Recommender, CMP-12 Notification |
 | **Pre-condition(s)** | A is logged in and has rated at least 10 films. |
 | **Post-condition(s)** | A and B are matched and can send each other private messages (FR-09.5). |
@@ -2368,7 +2369,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** fewer than 10 ratings answer `TooFewRatings` with the number still needed. If B had already asked A, the match is created at once. A1: a decline is never announced; A still sees "Request sent" and may ask again after 30 days (FR-09.4). E1: the policy is read on every call, so after a block the request and any match leave both lists at once and `approve` answers `404`; the block cannot be detected (FR-09.6). A random or suspended id is never stored.
 
-#### 3.2.11 UC-10.1 — Get film recommendations
+#### 3.2.11 UC-10.1: Get film recommendations
 
 <!-- Owner: Yavuz Selim Kara -->
 
@@ -2376,9 +2377,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-10.1 |
 | **Use case name** | Get film recommendations |
-| **Related Project Plan task(s)** | T-10 / WBS-10.1, WBS-10.2, WBS-10.3 |
+| **Related Project Plan task(s)** | T-10, WBS-10.1, WBS-10.2, WBS-10.3 |
 | **Related functional requirement(s)** | FR-10.1, FR-10.2, FR-10.4 |
-| **Actor(s)** | UT-02 — Registered user; UT-01 — Guest (film page only) |
+| **Actor(s)** | UT-02: Registered user; UT-01: Guest (film page only) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-07 Catalog, CMP-09 Profile, CMP-11 Recommender |
 | **Pre-condition(s)** | The user is logged in (a guest sees only the film page's list). |
 | **Post-condition(s)** | The user picked a film; nothing is stored. |
@@ -2420,9 +2421,9 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: with fewer than 10 known ratings the list is unwatched popular films, with `too_few_ratings` and the ratings still needed. E1: without a model or after a failed read the reason is `unavailable` and the page still works (NFR-22). An unknown film answers `404`. Answers never carry another user's ratings.
 
-##### UC-10.2 — Get group recommendations
+##### UC-10.2: Get group recommendations
 
-Included by UC-13.1 (Plan a Movie Night); FR-10.3; components CMP-14, CMP-11, CMP-09. Screenings has already checked the participants (membership, blocks).
+Included by UC-13.1 (Plan a Movie Night); FR-10.3; components CMP-14, CMP-11, CMP-09, CMP-07. Screenings has already checked the participants (membership, blocks).
 
 ```mermaid
 sequenceDiagram
@@ -2446,7 +2447,7 @@ sequenceDiagram
 
 A film's group score is the participants' mean predicted rating; a film anyone is predicted below 2.5 ranks after every film that suits all. Watched films and films already on the night are left out. `group_scores` scores a given list for vote ties (FR-13.7) and is never shown.
 
-#### 3.2.12 UC-11.1 — Chat in a room
+#### 3.2.12 UC-11.1: Chat in a room
 
 <!-- Owner: Taha Çali -->
 
@@ -2454,9 +2455,9 @@ A film's group score is the participants' mean predicted rating; a film anyone i
 |---|---|
 | **Use case ID** | UC-11.1 |
 | **Use case name** | Chat in a room |
-| **Related Project Plan task(s)** | T-11 / WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
+| **Related Project Plan task(s)** | T-11, WBS-11.1, WBS-11.2, WBS-11.3, WBS-16.6 |
 | **Related functional requirement(s)** | FR-11.8–FR-11.11, FR-11.13–FR-11.15 |
-| **Actor(s)** | UT-02 — Registered user (member) |
+| **Actor(s)** | UT-02: Registered user (member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat, CMP-05 Identity (`AccessPolicy`), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user is logged in and a member of the room; their client has an open `/ws` connection subscribed to the room. |
 | **Post-condition(s)** | The message is stored, and every member online sees it, except members blocked with the author. |
@@ -2511,7 +2512,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: a spoiler tag, optionally with its film, stores the message veiled until "Show spoiler" (FR-11.11). E1: a 31st message in a minute answers `429` with `Retry-After`; a blocked text answers `422` with the reason, and nothing is stored or sent. A flagged text is stored and queued for moderators. A non-member, or a member removed meanwhile, gets `404`.
 
-#### 3.2.13 UC-12.1 — Receive a notification
+#### 3.2.13 UC-12.1: Receive a notification
 
 <!-- Owner: Taha Çali -->
 
@@ -2519,9 +2520,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-12.1 |
 | **Use case name** | Receive a notification |
-| **Related Project Plan task(s)** | T-12 / WBS-12.1, WBS-12.2, WBS-12.3, WBS-16.6 |
+| **Related Project Plan task(s)** | T-12, WBS-12.1, WBS-12.2, WBS-12.3, WBS-16.6 |
 | **Related functional requirement(s)** | FR-12.1–FR-12.3, FR-12.5–FR-12.7, FR-12.9 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-12 Notification, CMP-05 Identity (`AccessPolicy`), CMP-08 Realtime; the area that publishes the event (e.g. CMP-11, CMP-13, CMP-14) |
 | **Pre-condition(s)** | An area stored an action that concerns the user and published its domain event (FR-12.1). |
 | **Post-condition(s)** | One unread notification exists for the event, and the user's open clients show it with the new counter. |
@@ -2572,7 +2573,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: nothing waits for an offline user; the bell and the list load the stored notifications on the next visit. A private message while that conversation's notice is unread raises its `count` (`notification.updated`, FR-12.7). E1: nothing is created from a suspended actor or across a block in either direction (FR-12.5). The same event twice finds the unread row with its key and changes nothing (FR-12.6).
 
-#### 3.2.14 UC-13.1 — Plan a Movie Night
+#### 3.2.14 UC-13.1: Plan a Movie Night
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -2580,9 +2581,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-13.1 |
 | **Use case name** | Plan a Movie Night |
-| **Related Project Plan task(s)** | T-13 / WBS-13.1, WBS-13.2, WBS-13.3 |
+| **Related Project Plan task(s)** | T-13, WBS-13.1, WBS-13.2, WBS-13.3 |
 | **Related functional requirement(s)** | FR-13.1–FR-13.4, FR-13.10–FR-13.12, FR-13.16 |
-| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Actor(s)** | UT-02: Registered user (room member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-14 Screenings, CMP-13 Chat, CMP-10 Moderation, CMP-11 Recommender, CMP-12 Notification |
 | **Pre-condition(s)** | The user is a member of the room, or of a private conversation with a match. |
 | **Post-condition(s)** | The night is in `Voting` with suggested candidates; its card is in the room and the members are notified. |
@@ -2632,7 +2633,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A1: in a private conversation with a match, both users take part at once. E1: invalid times answer `422` naming the field; nothing is stored. A non-member gets `404`, as if the room did not exist. A refused title answers `422` with the filter's reason. If the recommender cannot answer, popular films are suggested; a failed card or notice is logged and does not undo the night.
 
-#### 3.2.15 UC-14.1 — Organize a Film Event
+#### 3.2.15 UC-14.1: Organize a Film Event
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -2640,9 +2641,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-14.1 |
 | **Use case name** | Organize a Film Event |
-| **Related Project Plan task(s)** | T-14 / WBS-14.1, WBS-14.2, WBS-14.3 |
+| **Related Project Plan task(s)** | T-14, WBS-14.1, WBS-14.2, WBS-14.3 |
 | **Related functional requirement(s)** | FR-14.1, FR-14.2, FR-14.6, FR-14.7, FR-14.9, FR-14.10 |
-| **Actor(s)** | UT-02 — Registered user (room member) |
+| **Actor(s)** | UT-02: Registered user (room member) |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-14 Screenings, CMP-13 Chat, CMP-10 Moderation, CMP-07 Catalog, CMP-12 Notification |
 | **Pre-condition(s)** | The user is a member of a room that is not a private conversation. |
 | **Post-condition(s)** | The event and its card are in the room; members can say they are going. |
@@ -2690,7 +2691,7 @@ sequenceDiagram
 
 **Alternative / exception flows:** A private conversation answers `422`. E1: a non-`https` or blocked link answers `422` with the reason; nothing is stored. A non-member gets `404`. A1: the creator or a room moderator changes or cancels the event before it starts; the others going get a notice and their ticket cards follow.
 
-#### 3.2.16 UC-15.1 — Check content when it is posted
+#### 3.2.16 UC-15.1: Check content when it is posted
 
 <!-- Owner: Ali Eren Çiftçi -->
 
@@ -2698,9 +2699,9 @@ sequenceDiagram
 |---|---|
 | **Use case ID** | UC-15.1 |
 | **Use case name** | Check content when it is posted |
-| **Related Project Plan task(s)** | T-15 / WBS-15.1 |
+| **Related Project Plan task(s)** | T-15, WBS-15.1 |
 | **Related functional requirement(s)** | FR-15.1–FR-15.4 |
-| **Actor(s)** | UT-02 — Registered user |
+| **Actor(s)** | UT-02: Registered user |
 | **Participating components** | CMP-01/02 Clients, CMP-03 API host, CMP-13 Chat (or any area that stores text), CMP-10 Moderation, CMP-08 Realtime |
 | **Pre-condition(s)** | The user may post there (here: a member of the room). |
 | **Post-condition(s)** | Only accepted text is stored; doubtful text is also in the moderator queue. |
@@ -2752,7 +2753,7 @@ sequenceDiagram
 
 <!-- Owner: Emre Yazıcı (each member sends the changes of their own process in their PR description) -->
 
-#### 3.3.1 Level 0 — Context Diagram
+#### 3.3.1 Level 0: Context Diagram
 
 ```mermaid
 flowchart LR
@@ -2782,9 +2783,9 @@ flowchart LR
     T -->|"films, people, credits, release dates, watch providers"| S
 ```
 
-Unchanged from the analysis. People use only the REST and WebSocket interface; the E-mail service is the SMTP server behind `SmtpMailer`; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
+Unchanged from the analysis. People use only the REST and WebSocket interface; only the backend calls TMDB (NFR-27); the Operator uses the server program `grant_admin`.
 
-#### 3.3.2 Level 1 — Main System Processes
+#### 3.3.2 Level 1: Main System Processes
 
 ```mermaid
 flowchart LR
@@ -2905,24 +2906,24 @@ flowchart LR
 
 The first diagram shows the processes, stores and entities; the second the flows between processes (solid: calls; thick: the deletion transaction; dashed: events).
 
-| Process ID | Name | Input flows | Output flows | Data stores | FR / UC IDs |
+| Process ID | Name | Input flows | Output flows | Data stores | FR, UC IDs |
 |---|---|---|---|---|---|
-| 1.0 | Manage identity and access | credentials, settings, admin actions, Google claims, matches, counts, suspensions | tokens, admin views, e-mails, access answers, deletion | D1 | FR-01.1–FR-04.9 / UC-01.1–UC-04.4 |
-| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries, film titles | D2 | FR-05.1–FR-06.9 / UC-05.1, UC-06.1 |
-| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts, watchers | D3, D9 | FR-07.1–FR-08.9 / UC-07.1–UC-08.2 |
-| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates and scores, matches | D4 | FR-09.1–FR-10.4 / UC-09.1–UC-10.2 |
-| 5.0 | Run chat rooms | messages, room actions, matches, cards | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18 / UC-11.1–UC-11.5 |
-| 6.0 | Plan nights and events | nights, events, votes, candidates, membership | cards, results, counts | D6 | FR-13.1–FR-14.10 / UC-13.1–UC-14.2 |
-| 7.0 | Moderate content | reports, decisions, texts | queue, removals, suspensions, counts | D7 | FR-15.1–FR-15.12 / UC-15.1–UC-15.3 |
-| 8.0 | Notify users | events, film titles, watchers | notifications | D8 | FR-12.1–FR-12.9 / UC-12.1, UC-12.2 |
+| 1.0 | Manage identity and access | credentials, settings, admin actions, Google claims, matches, counts, suspensions | tokens, admin views, e-mails, access answers, deletion | D1 | FR-01.1–FR-04.9, UC-01.1–UC-04.4 |
+| 2.0 | Maintain the film catalogue | search queries, TMDB data | film pages, Coming Soon, film summaries, film titles | D2 | FR-05.1–FR-06.9, UC-05.1, UC-06.1 |
+| 3.0 | Keep cinemas and diaries | ratings, diary, reviews, lists, photo | cinemas, statistics, ratings, counts, watchers | D3, D9 | FR-07.1–FR-08.9, UC-07.1–UC-08.2 |
+| 4.0 | Match tastes and recommend | match requests, ratings | twins, recommendations, group candidates and scores, matches | D4 | FR-09.1–FR-10.4, UC-09.1–UC-10.2 |
+| 5.0 | Run chat rooms | messages, room actions, matches, cards | messages, live updates, membership, counts | D5 | FR-11.1–FR-11.18, UC-11.1–UC-11.5 |
+| 6.0 | Plan nights and events | nights, events, votes, candidates, membership | cards, results, counts | D6 | FR-13.1–FR-14.10, UC-13.1–UC-14.2 |
+| 7.0 | Moderate content | reports, decisions, texts | queue, removals, suspensions, counts | D7 | FR-15.1–FR-15.12, UC-15.1–UC-15.3 |
+| 8.0 | Notify users | events, film titles, watchers | notifications | D8 | FR-12.1–FR-12.9, UC-12.1, UC-12.2 |
 
 Each process is one area component owning one store (NFR-26). The external flows equal Level 0's, so the levels balance.
 
-#### 3.3.3 Level 2 — process 1.0 Manage identity and access
+#### 3.3.3 Level 2: process 1.0 Manage identity and access
 
 | Parent process | Project Plan subtask | Use cases | Requirements | Reason for decomposition |
 |---|---|---|---|---|
-| 1.0 Manage identity and access | T-01, T-02, T-04 / WBS-1.1, WBS-2.1, WBS-4.1 | UC-01.1–UC-01.6, UC-02.1–UC-02.3, UC-03.1, UC-04.1–UC-04.4 | FR-01.1–FR-02.7, FR-02.9–FR-04.9 | every process depends on its access decisions |
+| 1.0 Manage identity and access | T-01, T-02, T-04, WBS-1.1, WBS-2.1, WBS-4.1 | UC-01.1–UC-01.6, UC-02.1–UC-02.3, UC-03.1, UC-04.1–UC-04.4 | FR-01.1–FR-02.7, FR-02.9–FR-04.9 | every process depends on its access decisions |
 
 ```mermaid
 flowchart LR
@@ -3015,7 +3016,7 @@ flowchart LR
 
 | Diagram / process affected | Change from Requirements Specification | Reason for change | Related requirement or design component |
 |---|---|---|---|
-| Level 1: 1.0 → 3.0–8.0; Level 2: 1.4 | "Deletion steps" to 5.0 became "account deletion" to every area and to D1.3–D1.6 | review (NFR-39); one transaction deletes the user, every area's rows cascade or are set to null | NFR-39, UC-01.6, CMP-05, CMP-13 |
+| Level 1: 1.0 → 3.0–8.0; Level 2: 1.4 | "Deletion steps" to 5.0 became "account deletion" to every area and to D1.3–D1.6 | review (NFR-39); one transaction | NFR-39, UC-01.6, CMP-05, CMP-13 |
 | Level 2: D1.1 → 1.2 | Reversed; Google sign-up writes separately | review; `login` only reads | FR-01.7, FR-01.8 |
 | Level 1: 4.0 → 1.0; Level 2: → 1.6 | Added "mutual matches" | `matches_only` asks recommender's `RelationshipLookup` | FR-02.4, CMP-05, CMP-11 |
 | Level 1: 3.0, 5.0–7.0 → 1.0; Level 2: → 1.7 | Added "platform counts" | each area's `StatsSource` | FR-04.7 |
