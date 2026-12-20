@@ -66,6 +66,27 @@ describe('W-ACCOUNT-01 · Account', () => {
     expect(screen.getByTestId('W-ACCOUNT-01.username')).toHaveTextContent('@ada_l');
   });
 
+  test('a verified account is told why it keeps its username (SR-34)', async () => {
+    openAccount(user(), {
+      'PATCH /api/users/me/username': failure(
+        409,
+        'conflict',
+        'A verified account keeps its username. Ask an admin if it needs to change.',
+      ),
+    });
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.change-username'));
+    const field = screen.getByTestId('W-ACCOUNT-01.new-username');
+    await userEvent.clear(field);
+    await userEvent.type(field, 'festival');
+    await userEvent.click(screen.getByTestId('W-ACCOUNT-01.save-username'));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01.new-username-error')).toHaveTextContent(
+      'A verified account keeps its username. Ask an admin if it needs to change.',
+    );
+    expect(screen.queryByText('That username is taken.')).not.toBeInTheDocument();
+  });
+
   test('a taken username is said under the field', async () => {
     openAccount(user(), { 'PATCH /api/users/me/username': failure(409, 'conflict') });
 

@@ -219,6 +219,35 @@ void main() {
       expect(findText('mert'), findsNothing);
     });
 
+    testWidgets('a request withdrawn in the meantime: a toast, and the lists '
+        'are read again (UI-182)', (tester) async {
+      var withdrawn = false;
+      final app = await openSocial(tester, Paths.twins('requests'), (request) {
+        if (request.path == '/api/matches/requests/$mert/approve') {
+          withdrawn = true;
+          return {
+            'POST /api/matches/requests/$mert/approve': apiError(
+              404,
+              'not_found',
+            ),
+          };
+        }
+        return twinsAnswers(
+          requestsAnswer: withdrawn ? requests(empty: true) : requests(),
+        );
+      });
+      expect(findText('mert'), findsOneWidget);
+      final loads = app.to('/api/matches/requests').length;
+
+      await tapOn(tester, byId('C-RELATION-BUTTON.accept'));
+
+      expect(findText('This request is no longer available.'), findsOneWidget);
+      expect(findText('This request is no longer there.'), findsNothing);
+      expect(findText('mert'), findsNothing);
+      expect(app.to('/api/matches/requests').length, greaterThan(loads));
+      expect(byId('$_id.no-requests'), findsOneWidget);
+    });
+
     testWidgets('no requests', (tester) async {
       await openSocial(
         tester,
