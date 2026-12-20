@@ -52,6 +52,10 @@ jobs:
             ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:sha-${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # New on every run, so the web image's `apk upgrade` layer is never replayed from the
+          # cache with older packages (SEC-OPS-05). The api image has no such step and ignores it.
+          build-args: |
+            APK_UPGRADE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
       # A HIGH or CRITICAL vulnerability that has a fix stops the image before it is pushed
       # (SEC-OPS-05). Ignored ones, each with its reason, are in .trivyignore.
       - name: Scan for known vulnerabilities
