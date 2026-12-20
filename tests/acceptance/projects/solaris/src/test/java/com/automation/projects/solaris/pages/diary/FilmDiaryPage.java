@@ -32,7 +32,10 @@ public class FilmDiaryPage {
 
     public static final Locator RATING = Locator.testId("C-RATING-CONTROL");
 
-    public static final Locator RATING_3_5 = Locator.testId("C-RATING-CONTROL.stars-3-5");
+    public static final Locator RATING_4 = Locator.testId("C-RATING-CONTROL.star-4");
+
+    /** Tapping the chosen 4th star again makes it half (RatingInput has no half-star targets). */
+    public static final Locator RATING_3_5 = Locator.testId("C-RATING-CONTROL.star-4");
 
     /** Removes the current rating; shown only while the film is rated. */
     public static final Locator CLEAR_RATING = Locator.testId("C-RATING-CONTROL.clear");
@@ -72,7 +75,7 @@ public class FilmDiaryPage {
     public static final Locator SHOW_SPOILER = Locator.androidUiAutomator(
                     "new UiSelector().resourceIdMatches(\"C-FILM-REVIEWS.review-.+.show-spoiler\")")
             .ios(Locator.iosPredicate("name BEGINSWITH 'C-FILM-REVIEWS.review-' AND name ENDSWITH '.show-spoiler'"))
-            .web(Locator.xpath(WEB_REVIEWS + "//button[@aria-label='Contains spoilers · show']"));
+            .web(Locator.xpath(WEB_REVIEWS + "//button[starts-with(@aria-label,'Spoiler:')]"));
 
     /** The text of the diary scenarios' review ("Acceptance check …", see {@link DiaryPage#REVIEW_TEXT}). */
     public static final Locator REVIEW_TEXT = Locator.xpath(

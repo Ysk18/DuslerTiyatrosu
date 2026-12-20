@@ -40,12 +40,14 @@ Feature: Privacy settings
     When I tap on "PROFILE_PRIVATE"
     Then I verify page for following items
       | DIARY_EXPLAIN |
-    When I tap on "PREVIEW_VISITOR"
+    When I scroll to "PREVIEW_VISITOR"
+    And I tap on "PREVIEW_VISITOR"
     Then I should be on "ProfilePreviewPage" page
     And I verify page for following items
       | SENTENCE  |
       | NOT_FOUND |
     When I tap on "EXIT"
     Then I should be on "PrivacyPage" page
-    When I tap on "PROFILE_PUBLIC"
+    When I scroll to "PROFILE_PUBLIC"
+    And I tap on "PROFILE_PUBLIC"
     Then I should be on "PrivacyPage" page

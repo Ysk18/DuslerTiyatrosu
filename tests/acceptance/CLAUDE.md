@@ -19,8 +19,9 @@ In this file, paths are relative to `tests/acceptance/` (the framework root).
   elements by text or XPath when a test id can be added to the screen.
 - **Platform tags**: a scenario tagged `@web`, `@android` or `@ios` runs only there
   (`projects/solaris/.../hooks/PlatformTagHook`); untagged runs everywhere.
-- **`@pending` is skipped by default in Solaris** (`cucumber.filter.tags=not @pending` in its
-  `junit-platform.properties`, not in core); `-Dcucumber.filter.tags=...` replaces it, so add `and not @pending`.
+- **`@pending` and `@phone-width` are skipped by default in Solaris** (`cucumber.filter.tags=not @pending and
+not @phone-width` in its `junit-platform.properties`, not in core); `-Dcucumber.filter.tags=...` replaces it, so
+  add `and not @pending`. Run `@phone-width` with `-Dweb.windowSize=390x844`: it checks the phone header.
 - **Runs on the host, not in the dev container**: it drives a real browser and devices; the app under test is
   `yarn dev` in the container (http://localhost:8080; the Android emulator reaches it at 10.0.2.2:8080).
 
@@ -123,7 +124,8 @@ Non-obvious rules (covered by `FrameworkConfigTest`):
 - Flutter on Android (first live run 2026-12-10): `Semantics(identifier:)` (Solaris `TestId`) → Android
   `resource-id` → `Locator.testId` works. A Flutter text field ignores text sent while it has no focus,
   and widgets under the keyboard are not in the accessibility tree: on mobile `ElementActions.type` taps
-  the field first and hides the keyboard after typing. iOS is still unchecked. appium-flutter-driver is
+  the field first and hides the keyboard after typing. On Android that is Back, not Appium's hideKeyboard:
+  it sends Escape first, which closes a Flutter bottom sheet or dialog (2026-12-16). iOS is still unchecked. appium-flutter-driver is
   not supported.
 - `${key}` reads environment variables before `testdata.properties`: `${user}` became `$USER`. Solaris test
   data keys are always prefixed (`login.email`).

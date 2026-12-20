@@ -36,7 +36,8 @@ Feature: Ratings for film twins
     Then I should be on "SettingsPage" page
     When I tap on "PRIVACY"
     Then I should be on "PrivacyPage" page
-    When I tap on "USE_RATINGS_FOR_TWINS"
+    When I scroll to "USE_RATINGS_FOR_TWINS"
+    And I tap on "USE_RATINGS_FOR_TWINS"
     Then I should be on "PrivacyPage" page
     When I tap on "USE_RATINGS_FOR_TWINS"
     Then I should be on "PrivacyPage" page

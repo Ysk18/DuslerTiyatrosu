@@ -18,12 +18,12 @@ public class RoomPage {
     public static final Locator BACK = Locator.accessibilityId("Back");
 
     public static final Locator COMPOSER =
-            Locator.testId("M-CHAT-10.composer").web(Locator.testId("W-CHAT-07.composer"));
+            Locator.testId("M-CHAT-10.composer.field").web(Locator.testId("W-CHAT-07.composer"));
 
-    public static final Locator SEND = Locator.testId("M-CHAT-10.send").web(Locator.testId("W-CHAT-07.send"));
+    public static final Locator SEND = Locator.testId("M-CHAT-10.composer.send").web(Locator.testId("W-CHAT-07.send"));
 
     /** Tags the next message as a spoiler. */
-    public static final Locator SPOILER = Locator.testId("M-CHAT-10.spoiler").web(Locator.testId("W-CHAT-07.spoiler"));
+    public static final Locator SPOILER = Locator.testId("M-CHAT-10.composer.spoiler").web(Locator.testId("W-CHAT-07.spoiler"));
 
     /**
      * deniz's spoiler about Inception, veiled (db/seed/092_chat_demo_acceptance_messages.sql): "Show spoiler" on
@@ -44,11 +44,18 @@ public class RoomPage {
                     + " [data-testid$=\".show-spoiler\"]");
 
     /**
-     * Web only: "Mark as spoiler" on deniz's first message in Acceptance Spoiler Room, shown to the owner and
-     * room moderators (FR-11.17; db/seed/092_chat_demo_acceptance_messages.sql).
+     * Web only: the always-visible ⋯ More button of deniz's first message in Acceptance Spoiler Room
+     * (db/seed/092_chat_demo_acceptance_messages.sql). It opens the message's actions without hover.
+     */
+    public static final Locator MESSAGE_MORE = Locator.testId(
+            "W-CHAT-07.message-01900000-0000-7000-8000-00000000d104.more");
+
+    /**
+     * Web only: "Mark as spoiler" in that message's menu (opened with {@link #MESSAGE_MORE}), shown to the owner
+     * and room moderators (FR-11.17). The hover bar has the same action for mouse users.
      */
     public static final Locator MARK_SPOILER = Locator.css(
-            "[data-testid=\"W-CHAT-07.message-01900000-0000-7000-8000-00000000d104\"] [data-testid=\"W-CHAT-07.mark-spoiler\"]");
+            "[role=\"menu\"] [data-testid=\"W-CHAT-07.menu.mark-spoiler\"]");
 
     /**
      * A message a room moderator marked, veiled as "Marked as spoiler": on the web the one the scenario marks, in

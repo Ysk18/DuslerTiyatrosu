@@ -17,15 +17,19 @@ public class ListPage {
     /** Mobile only: "A list by <username>", which opens the owner's cinema. */
     public static final Locator OWNER = Locator.testId("M-LISTS-04.owner");
 
-    /** Web only: "Report list", shown to a signed-in visitor (not the owner). */
-    public static final Locator REPORT = Locator.testId("W-LISTS-03.report");
+    /** Web only: the ⋯ menu (C-SAFETY-MENU), shown to a signed-in visitor (not the owner). */
+    public static final Locator MORE = Locator.testId("W-LISTS-03.more");
 
-    /** "Add films", "Edit list", "Delete list": the owner only. */
+    /** Web only: "Report list" in the open ⋯ menu. */
+    public static final Locator REPORT = Locator.testId("W-LISTS-03.more.report");
+
+    /** "Add films", "Edit list" (and, in the app, "Delete list"): the owner only. */
     public static final Locator ADD_FILMS =
             Locator.testId("M-LISTS-04.add-films").web(Locator.testId("W-LISTS-03.add-films"));
 
     public static final Locator EDIT = Locator.testId("M-LISTS-04.edit").web(Locator.testId("W-LISTS-03.edit"));
-    public static final Locator DELETE = Locator.testId("M-LISTS-04.delete").web(Locator.testId("W-LISTS-03.delete"));
+    /** Mobile only: the web deletes a list in its editor (ListEditorPage, W-LISTS-04). */
+    public static final Locator DELETE = Locator.testId("M-LISTS-04.delete");
 
     /** The film search field of the add-films sheet (web: "Add films" dialog). */
     public static final Locator SEARCH_FIELD = Locator.testId("M-LISTS-04.add-sheet.query")
@@ -40,21 +44,16 @@ public class ListPage {
     public static final Locator RESULT_INTERSTELLAR = Locator.testId("M-LISTS-04.add-sheet.result-157336")
             .web(Locator.testId("W-LISTS-03.add-dialog.result-157336"));
 
-    /** Web only: "Done" of the add-films dialog. */
-    public static final Locator DONE_ADDING = Locator.testId("W-LISTS-03.add-dialog.done");
+    /** Adds the ticked films at once: the app sheet's "Add 2 films", the web dialog's "Done" (UI-075). */
+    public static final Locator DONE_ADDING = Locator.testId("M-LISTS-04.add-sheet.add")
+            .web(Locator.testId("W-LISTS-03.add-dialog.done"));
 
-    /** A film of the list: the app's row, the web's poster (image, or title frame). */
+    /** A film of the list: the app's row, the web's numbered row (its title links to the film). */
     public static final Locator INCEPTION = Locator.testId("M-LISTS-04.film-27205")
-            .web(Locator.css("article ol [aria-label=\"Inception\"], article ol img[alt=\"Inception\"]"));
+            .web(Locator.css("article ol a[href=\"/film/27205\"]"));
 
     public static final Locator INTERSTELLAR = Locator.testId("M-LISTS-04.film-157336")
-            .web(Locator.css("article ol [aria-label=\"Interstellar\"], article ol img[alt=\"Interstellar\"]"));
-
-    public static final Locator INTERSTELLAR_UP = Locator.testId("M-LISTS-04.film-157336.up")
-            .web(Locator.css("[aria-label=\"Move up: Interstellar\"]"));
-
-    public static final Locator INCEPTION_REMOVE = Locator.testId("M-LISTS-04.film-27205.remove")
-            .web(Locator.css("[aria-label=\"Remove from list: Inception\"]"));
+            .web(Locator.css("article ol a[href=\"/film/157336\"]"));
 
     /** "Delete this list?" → "Delete list". */
     public static final Locator DELETE_CONFIRM = Locator.testId("M-LISTS-04.delete-dialog.confirm")

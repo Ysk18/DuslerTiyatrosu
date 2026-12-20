@@ -41,7 +41,7 @@ public class FavoritesPage {
             .web(Locator.css("[aria-label=\"Remove favorite: Interstellar\"]"));
 
     public static final Locator INTERSTELLAR_UP = Locator.testId("M-PROFILE-05.favorite-157336.up")
-            .web(Locator.css("[aria-label=\"Move up: Interstellar\"]"));
+            .web(Locator.css("[aria-label=\"Move left: Interstellar\"]"));
 
     public static final Locator INCEPTION_REMOVE = Locator.testId("M-PROFILE-05.favorite-27205.remove")
             .web(Locator.css("[aria-label=\"Remove favorite: Inception\"]"));
