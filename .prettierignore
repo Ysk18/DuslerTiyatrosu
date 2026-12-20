@@ -24,9 +24,11 @@ apps/mobile/lib/api/generated/
 # mail clients, kept byte-for-byte like its source.
 crates/identity/src/mail/templates/*.html
 
-# Course documents that live on `main` (Charter, Project Plan, Requirements Specification):
-# written by the whole team in their own layout and merged into `main` directly, so a
-# `develop` → `main` PR leaves them as they are.
+# Course documents that live on `main` (Charter, Project Plan, Requirements Specification,
+# Requirements Analysis, Design Specification): written by the whole team in their own layout
+# and merged into `main` directly, so a `develop` → `main` PR leaves them as they are.
 docs/Charter.md
 docs/ProjectPlan.md
 docs/RequirementsSpec.md
+docs/RequirementsAnalysis.md
+docs/DesignSpec.md
