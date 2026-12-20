@@ -362,8 +362,12 @@ CRITICAL vulnerability that has a fix stops the deploy. Ignored findings, each w
 and the date it was checked, are in `.trivyignore`. Findings without a fix are reported in the
 job log only; on 2026-11-22 that was a denial of service in the JWK parsing of Caddy's ACME
 client (go-jose), which only the certificate authority could trigger. The base images
-(`caddy:2-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, so their fixes
-arrive with the next push to `develop`.
+(`caddy:<CADDY_VERSION>-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, and
+the web image runs `apk upgrade` on every run (the workflow passes a new `APK_UPGRADE_RUN`, so
+the layer cache cannot replay an older upgrade), so their fixes arrive with the next push to
+`develop`. When the released Caddy binary carries a fixed vulnerability in Go or a Go module,
+`infra/docker/web.Dockerfile` rebuilds the same release with `xcaddy` and the fixed versions;
+bump `CADDY_VERSION` and drop the rebuild once a Caddy release has them.
 
 ## Dependency audit
 
