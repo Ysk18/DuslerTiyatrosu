@@ -134,11 +134,11 @@ export function errorText(error: unknown): string {
  * one, the same room from either side. Resolves to the page that shows it.
  */
 export async function openConversation(userId: string): Promise<string> {
-  const membership = await api<Schemas['Membership']>('/api/conversations', {
+  const opened = await api<Schemas['OpenedConversationView']>('/api/conversations', {
     method: 'POST',
     body: { user_id: userId } satisfies Schemas['OpenConversationRequest'],
   });
-  return `/rooms/${encodeURIComponent(membership.room)}`;
+  return `/rooms/${encodeURIComponent(opened.room)}`;
 }
 
 /** The text when "Message" fails: the match is gone or hidden, or one of you is in 100 rooms. */

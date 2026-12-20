@@ -230,7 +230,7 @@ async fn a_member_plans_a_night_adds_a_film_votes_and_reads_it(db: PgPool) {
             Method::POST,
             &format!("/api/movie-nights/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -337,7 +337,7 @@ async fn a_member_creates_an_event_marks_a_ticket_and_sees_the_ticket_card(db: P
             Method::POST,
             &format!("/api/film-events/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -450,7 +450,7 @@ async fn errors_keep_the_error_contract(db: PgPool) {
         Method::POST,
         &format!("/api/movie-nights/{id}/cancel"),
         &ada_token,
-        None,
+        Some(json!({})),
     )
     .await;
     let response = app
@@ -538,4 +538,160 @@ async fn the_creator_picks_the_film_of_a_night_without_a_yes_vote(db: PgPool) {
         .await;
     assert_eq!(seen["state"], "scheduled");
     assert_eq!(seen["winner"]["id"], MATRIX);
+}
+
+// BG-SCR-06: the cancel body carries the creator's note (W-NIGHT-01, M-NIGHT-08)
+
+impl TestApp {
+    /// A night `creator` plans in `room`; returns its id.
+    async fn night(&self, creator_token: &str, room: RoomId) -> String {
+        let (status, night) = self
+            .call(
+                Method::POST,
+                "/api/movie-nights",
+                creator_token,
+                Some(json!({
+                    "room": room,
+                    "starts_at": in_days(2),
+                    "voting_deadline": in_days(1),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{night}");
+        night["id"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cancel_with_a_note(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, cancelled) = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &bob_token,
+            Some(json!({ "note": "Half of us are sick, next week!" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["cancelled"], "creator");
+    assert_eq!(cancelled["cancelled_by_name"], "bob");
+    assert_eq!(cancelled["cancelled_by"]["username"], "bob");
+    assert_eq!(cancelled["cancel_note"], "Half of us are sick, next week!");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_room_moderators_cancel_note_is_422(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    // Ada owns the room but did not plan the night.
+    let refused = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &ada_token,
+            Some(json!({ "note": "Not tonight" })),
+        )
+        .await;
+
+    assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let (_, night) = app
+        .call(
+            Method::GET,
+            &format!("/api/movie-nights/{id}"),
+            &ada_token,
+            None,
+        )
+        .await;
+    assert_eq!(night["state"], "voting");
+}
+
+// BG-SCR-01, BG-SCR-02: my nights and events across my rooms (W-HOME-01, M-HOME-01, UI-010)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, page) = app
+        .call(Method::GET, "/api/movie-nights/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["page"], 1);
+    assert_eq!(page["has_more"], false);
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], id.as_str());
+    assert_eq!(page["items"][0]["me"]["participant"], true);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_refuses_page_0(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+
+    for uri in [
+        "/api/movie-nights/mine?page=0",
+        "/api/film-events/mine?page=0",
+    ] {
+        let refused = app.call(Method::GET, uri, &token, None).await;
+        assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_events_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let (status, event) = app
+        .call(
+            Method::POST,
+            "/api/film-events",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "film": MATRIX,
+                "starts_at": in_days(3),
+                "venue_name": "Atlas 1948",
+                "venue_address": "İstiklal Cd. 131, Beyoğlu",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+
+    let (status, page) = app
+        .call(
+            Method::GET,
+            "/api/film-events/mine?page=1",
+            &ada_token,
+            None,
+        )
+        .await;
+    let (_, not_going) = app
+        .call(Method::GET, "/api/film-events/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(
+        (page["page"].clone(), page["has_more"].clone()),
+        (json!(1), json!(false))
+    );
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], event["id"]);
+    assert_eq!(not_going["items"], json!([]), "Bob is not going");
 }

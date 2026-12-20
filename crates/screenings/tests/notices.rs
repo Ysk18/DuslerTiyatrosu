@@ -199,7 +199,7 @@ async fn a_cancelled_night_tells_the_other_participants(db: PgPool) {
 
     r.world
         .screenings
-        .cancel_night(&r.bob, night)
+        .cancel_night(&r.bob, night, None)
         .await
         .unwrap();
 
@@ -218,7 +218,7 @@ async fn a_night_cancelled_by_a_room_moderator_tells_every_participant(db: PgPoo
     // Ada owns the room and takes no part in the night.
     r.world
         .screenings
-        .cancel_night(&r.ada, night)
+        .cancel_night(&r.ada, night, None)
         .await
         .unwrap();
 
@@ -235,7 +235,7 @@ async fn a_failed_change_tells_nobody(db: PgPool) {
     let mut rx = r.world.listen();
 
     // Cem neither created the night nor moderates the room.
-    assert_forbidden(r.world.screenings.cancel_night(&r.cem, night).await);
+    assert_forbidden(r.world.screenings.cancel_night(&r.cem, night, None).await);
 
     assert_eq!(notices(&mut rx), vec![]);
 }
@@ -299,7 +299,7 @@ async fn a_cancelled_event_tells_the_others_going_but_not_someone_blocked_with_t
 
     r.world
         .screenings
-        .cancel_event(&r.bob, event)
+        .cancel_event(&r.bob, event, None)
         .await
         .unwrap();
 
@@ -556,7 +556,7 @@ async fn a_cancelled_event_sends_no_reminder(db: PgPool) {
     let event = r.event().await;
     r.world
         .screenings
-        .cancel_event(&r.bob, event)
+        .cancel_event(&r.bob, event, None)
         .await
         .unwrap();
     let mut rx = r.world.listen();

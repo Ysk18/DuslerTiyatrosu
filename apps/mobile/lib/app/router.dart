@@ -2,7 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
-import '../api/generated/solaris_api.dart';
+import '../api/generated/solaris_api.dart' hide PrivacyPreview;
 import '../features/account/account_screen.dart';
 import '../features/account/change_password_screen.dart';
 import '../features/account/change_username_screen.dart';

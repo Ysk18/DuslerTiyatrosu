@@ -4,10 +4,14 @@ import 'profile_film_card.dart';
 
 class WatchlistPageDto {
   const WatchlistPageDto({
-    /// Most recently added first.
+    /// In the requested order (most recently added first by default).
     required this.films,
     required this.hasMore,
     required this.page,
+
+    /// Items matching the request's filters, over all pages (with `sort=release` or
+    /// `unreleased=true`, of the 3000 most recently added films at most).
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -17,20 +21,25 @@ class WatchlistPageDto {
         .toList(),
     hasMore: json["has_more"] as bool,
     page: json["page"] as int,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
 
-  /// Most recently added first.
+  /// In the requested order (most recently added first by default).
   final List<ProfileFilmCard> films;
 
   final bool hasMore;
 
   final int page;
 
-  static const _knownKeys = <String>{"films", "has_more", "page"};
+  /// Items matching the request's filters, over all pages (with `sort=release` or
+  /// `unreleased=true`, of the 3000 most recently added films at most).
+  final int total;
+
+  static const _knownKeys = <String>{"films", "has_more", "page", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -40,5 +49,6 @@ class WatchlistPageDto {
     "films": this.films.map((item) => item.toJson()).toList(),
     "has_more": this.hasMore,
     "page": this.page,
+    "total": this.total,
   };
 }

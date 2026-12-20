@@ -4,6 +4,7 @@ import 'dart:convert' as convert;
 
 import 'package:dio/dio.dart' show Dio, Options, ResponseType, CancelToken;
 
+import 'models/cancel_input.dart' as models show CancelInput;
 import 'models/candidate_input.dart' as models show CandidateInput;
 import 'models/film_event.dart' as models show FilmEvent;
 import 'models/film_event_change.dart' as models show FilmEventChange;
@@ -59,6 +60,45 @@ class ScreeningsClient {
       cancelToken: cancelToken,
     );
     return models.FilmEvent.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// One page of the Film Events the caller is going to, across the rooms they can open: not
+  /// cancelled or removed, starting later or at most 36 hours ago, soonest first; 20 a page
+  /// (W-HOME-01, M-HOME-01; BG-SCR-02).
+  Future<models.FilmEventPage> myEvents({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// 1 to 1000; 1 when left out. 20 a page.
+    int? page,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/film-events/mine",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.FilmEventPage.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The caller's ticket cards, the 20 soonest (FR-14.4, SEC-SCR-05).
@@ -182,7 +222,8 @@ class ScreeningsClient {
     return models.FilmEvent.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Cancels a Film Event before it starts (FR-14.6).
+  /// Cancels a Film Event before it starts (FR-14.6), with an optional note. The body is required:
+  /// send `{}` for no note.
   Future<models.FilmEvent> cancelEvent({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -202,6 +243,7 @@ class ScreeningsClient {
 
     /// Film Event id
     required String id,
+    required models.CancelInput body,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
       throw ArgumentError('Invalid path segment.');
@@ -210,12 +252,18 @@ class ScreeningsClient {
       method: "POST",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
       validateStatus: (status) => status != null && (status == 200),
     );
     final response = await _transport.request<dynamic>(
       "/api/film-events/" + Uri.encodeComponent(id) + "/cancel",
       options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
     return models.FilmEvent.fromJson(response.data as Map<String, Object?>);
@@ -414,6 +462,45 @@ class ScreeningsClient {
     return models.MovieNight.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// One page of the open Movie Nights the caller takes part in, across the rooms they can open:
+  /// live first, then by the voting deadline or the start, soonest first; 20 a page (W-HOME-01,
+  /// M-HOME-01; BG-SCR-01).
+  Future<models.MovieNightPage> myNights({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// 1 to 1000; 1 when left out. 20 a page.
+    int? page,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/movie-nights/mine",
+      options: _options,
+      queryParameters: <String, Object?>{if (page != null) "page": page},
+      cancelToken: cancelToken,
+    );
+    return models.MovieNightPage.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// One Movie Night with its candidates; the caller's own votes only (V2).
   Future<models.MovieNight> movieNight({
     Map<String, Object?> extra = const {
@@ -500,7 +587,8 @@ class ScreeningsClient {
     return models.MovieNight.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Cancels a Movie Night that is not live or over (FR-13.10).
+  /// Cancels a Movie Night that is not live or over (FR-13.10), with an optional note. The body is
+  /// required: send `{}` for no note.
   Future<models.MovieNight> cancelNight({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -520,6 +608,7 @@ class ScreeningsClient {
 
     /// Movie Night id
     required String id,
+    required models.CancelInput body,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
       throw ArgumentError('Invalid path segment.');
@@ -528,12 +617,18 @@ class ScreeningsClient {
       method: "POST",
       responseType: ResponseType.json,
       extra: {...?options?.extra, ...extra},
-      headers: {...?options?.headers, 'Accept': "application/json"},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
       validateStatus: (status) => status != null && (status == 200),
     );
     final response = await _transport.request<dynamic>(
       "/api/movie-nights/" + Uri.encodeComponent(id) + "/cancel",
       options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
     return models.MovieNight.fromJson(response.data as Map<String, Object?>);

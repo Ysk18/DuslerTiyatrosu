@@ -29,13 +29,13 @@ An unknown film or person id answers `404 not_found` (UC-05.1 E2). Invalid param
 
 ### 2.1 `GET /api/films`
 
-| Parameter              | Meaning                                                                                                                                                                                                                   |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively. One character matches a whole title, two the start of a word. |
-| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117).                                                 |
-| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                                                                            |
-| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).                                                    |
-| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                                                                    |
+| Parameter              | Meaning                                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively. One character matches a whole title, two the start of a word.   |
+| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117); `genre_match=all` asks for every one (BG-CAT-04). |
+| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                                                                              |
+| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).                                                      |
+| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                                                                      |
 
 Order: with `q`, the best match first (similarity, then popularity); without `q`, the most
 popular first. The answer is `{ films: [FilmCard], page, has_more }`.
@@ -119,6 +119,13 @@ then, or when TMDB fails, they are empty. Only people already in the catalogue a
 `[{ id, name }]`, by name.
 
 ## 3. Platforms (decision)
+
+> **Changed by BG-CAT-08** (`docs/backend-gaps/catalog.md`, decision 4 of `docs/backend-gaps/README.md`,
+> 2026-12-16): the stream / rent / buy grouping is back, so FR-05.7's grouping is met again, and
+> **MUBI** joined the list as the sixth platform (`key` `mubi`, shown last). Each platform is still
+> listed once; its `kinds` say how it is offered (stream, rent, buy) and `logo_path` is the TMDB logo
+> of its main provider. MUBI's search template was checked on the website (2026-12-17). The text below
+> is the first version's decision; other providers are still left out.
 
 **Only five platforms are shown: Netflix, Prime Video, Disney+, Apple TV and HBO Max.** Other
 providers in TMDB's data are left out. There is **no grouping** into stream, rent and buy: the

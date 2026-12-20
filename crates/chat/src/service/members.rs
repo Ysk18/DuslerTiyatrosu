@@ -6,8 +6,9 @@ use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
 use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
 use crate::domain::{
-    self, ACTIVE_INVITES_PER_ROOM, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership,
-    REMOVALS_PAGE, RoomKind, RoomRole,
+    self, ACTIVE_INVITES_PER_ROOM, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX, EarlierInvite,
+    INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, InviteEnd, Member, Membership, REMOVALS_PAGE,
+    Removal, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -16,13 +17,14 @@ impl ChatService {
     /// list (FR-11.16).
     pub async fn member_list(&self, actor: &Actor, room: RoomId) -> Result<Vec<Member>, AppError> {
         self.ensure_member(actor.id, room).await?;
-        store::members_with_roles(&self.db, room.0)
+        store::members_with_roles_and_dates(&self.db, room.0)
             .await?
             .into_iter()
-            .map(|(user, role)| {
+            .map(|(user, role, joined_at)| {
                 Ok(Member {
                     user: UserId(user),
                     role: parse_role(&role)?,
+                    joined_at,
                 })
             })
             .collect()
@@ -42,6 +44,8 @@ impl ChatService {
                 "Leave the room instead of removing yourself.".into(),
             ));
         }
+        // Read before the transaction: never ask another area while holding the room lock.
+        let names = self.identity.usernames(&[actor.id]).await?;
         let mut tx = self.db.begin().await?;
         let actor_role = self.locked_role(&mut tx, room, actor.id).await?;
         if !actor_role.can_moderate() {
@@ -60,14 +64,19 @@ impl ChatService {
             return Err(AppError::Forbidden);
         }
         store::delete_member(&mut *tx, room.0, target.0).await?;
-        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0).await?;
+        let name = names.get(&actor.id).map(String::as_str);
+        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0, name).await?;
         tx.commit().await?;
 
         // Told first, so the removed user's own sockets hear it too (design D17).
         self.push(
             room,
             "chat.member_left",
-            &MemberLeftFrame { room, user: target },
+            &MemberLeftFrame {
+                room,
+                user: target,
+                owner: None,
+            },
         );
         self.hub.leave_room(target, room);
         self.events
@@ -76,22 +85,57 @@ impl ChatService {
     }
 
     /// The users removed from `room`, for the owner and the room moderators, newest first in
-    /// pages of 50 (`page` 0 is the first; design D13).
+    /// pages of 50 (`page` 0 is the first; design D13), each with who removed them
+    /// (BG-CHAT-07).
     pub async fn removed_users(
         &self,
         actor: &Actor,
         room: RoomId,
         page: u32,
-    ) -> Result<Vec<UserId>, AppError> {
+    ) -> Result<Vec<Removal>, AppError> {
         self.require_moderator(actor, room).await?;
-        let users = store::removals(
+        let rows = store::removals(
             &self.db,
             room.0,
             REMOVALS_PAGE,
             i64::from(page) * REMOVALS_PAGE,
         )
         .await?;
-        Ok(users.into_iter().map(UserId).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(user, removed_at, removed_by, removed_by_name)| Removal {
+                user: UserId(user),
+                removed_at,
+                removed_by: removed_by.map(UserId),
+                removed_by_name,
+            })
+            .collect())
+    }
+
+    /// The invite codes of `room` that no longer work, revoked or expired within the last 30
+    /// days, newest first, at most 20 (BG-CHAT-08). Owner and room moderators.
+    pub async fn earlier_invites(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Vec<EarlierInvite>, AppError> {
+        self.require_moderator(actor, room).await?;
+        let rows =
+            store::earlier_invites(&self.db, room.0, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(code, revoked, ended_at)| EarlierInvite {
+                code,
+                room,
+                ended: if revoked {
+                    InviteEnd::Revoked
+                } else {
+                    InviteEnd::Expired
+                },
+                ended_at,
+            })
+            .collect())
     }
 
     /// The owner or a room moderator lets `target` join `room` again (FR-11.5). Lifting a

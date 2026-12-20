@@ -15,8 +15,8 @@ use utoipa::ToSchema;
 
 use crate::{
     ActedFilm, CastMember, CatalogService, FetchClient, FilmCard, FilmCards, FilmPage, Genre,
-    PersonCard, PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, UpcomingRelease, domain,
-    jobs,
+    PersonCard, PersonPage, PlatformLink, UpcomingFilm, UpcomingFilms, UpcomingRelease, WatchKind,
+    domain, jobs,
 };
 
 /// OpenAPI description of the catalog routes. List every handler under `paths(...)` and every
@@ -47,6 +47,7 @@ use crate::{
         ActedFilmDto,
         UpcomingFilmDto,
         UpcomingFilmsDto,
+        WatchKind,
         UpcomingReleaseDto,
     ))
 )]
@@ -87,11 +88,13 @@ impl<S: Send + Sync> FromRequestParts<S> for FetchClient {
     tag = "catalog",
     params(
         ("q" = Option<String>, Query, description = "Title search, at most 100 characters"),
-        ("genre" = Option<String>, Query, description = "Genre id; repeat or comma-separate to require several"),
+        ("genre" = Option<String>, Query, description = "Genre id; repeat or comma-separate to combine several (see `genre_match`)"),
+        ("genre_match" = Option<String>, Query, description = "`any` (default) or `all`: how several genres combine"),
         ("year_from" = Option<i32>, Query, description = "First release year"),
         ("year_to" = Option<i32>, Query, description = "Last release year"),
         ("director" = Option<i64>, Query, description = "Person id of a director"),
         ("actor" = Option<i64>, Query, description = "Person id of an actor"),
+        ("sort" = Option<String>, Query, description = "`relevance` (default), `newest` or `rating`"),
         ("page" = Option<u32>, Query, description = "1 to 50, default 1"),
     ),
     responses(
@@ -126,7 +129,7 @@ pub(crate) async fn search_people(
     Query(query): Query<Vec<(String, String)>>,
 ) -> Result<Json<Vec<PersonCardDto>>, AppError> {
     let text = query_value(&query, "q").unwrap_or_default();
-    let role = domain::CreditRole::parse(query_value(&query, "role"))?;
+    let role = domain::person_role(query_value(&query, "role"))?;
     let people = service.search_people(text, role).await?;
     Ok(Json(people.into_iter().map(Into::into).collect()))
 }
@@ -215,9 +218,9 @@ pub(crate) async fn genres(
     Ok(Json(genres.into_iter().map(Into::into).collect()))
 }
 
-/// "Coming Soon": upcoming films from today (Istanbul) on, month by month, in each month those
-/// with a Turkish date first, nearest first, 20 per page
-/// (FR-06.2–FR-06.5).
+/// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
+/// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+/// date first, then nearest first, then by popularity (UI-053).
 #[utoipa::path(
     get,
     path = "/api/releases/upcoming",
@@ -257,6 +260,8 @@ pub struct FilmCardDto {
     release_year: Option<i32>,
     poster_path: Option<String>,
     genres: Vec<String>,
+    /// In credit order; empty when the film's details are not stored.
+    directors: Vec<DirectorDto>,
 }
 
 impl From<FilmCard> for FilmCardDto {
@@ -268,6 +273,7 @@ impl From<FilmCard> for FilmCardDto {
             release_year: card.release_year,
             poster_path: card.poster_path,
             genres: card.genres,
+            directors: card.directors.into_iter().map(Into::into).collect(),
         }
     }
 }
@@ -278,6 +284,9 @@ pub struct FilmCardsDto {
     page: u32,
     /// Another page follows.
     has_more: bool,
+    /// Films matching the search and filters, all pages together (only the first 50 pages can be
+    /// read).
+    total: u64,
 }
 
 impl From<FilmCards> for FilmCardsDto {
@@ -286,6 +295,7 @@ impl From<FilmCards> for FilmCardsDto {
             films: cards.films.into_iter().map(Into::into).collect(),
             page: cards.page,
             has_more: cards.has_more,
+            total: cards.total,
         }
     }
 }
@@ -367,6 +377,14 @@ pub struct FilmInfoDto {
     genres: Vec<String>,
     runtime_minutes: Option<i32>,
     directors: Vec<DirectorDto>,
+    /// `YYYY-MM-DD`: the Turkish release date when known, else TMDB's primary date; `null` when
+    /// TMDB has neither. Same rule as Coming Soon.
+    #[schema(format = Date)]
+    release_date: Option<String>,
+    /// `release_date` is the Turkish release date (else show "worldwide date").
+    turkish_date: bool,
+    /// `release_date` is after today in Istanbul: show the "Releases in Turkey on …" banner.
+    upcoming: bool,
 }
 
 #[derive(Serialize, ToSchema)]
@@ -375,13 +393,22 @@ pub struct DirectorDto {
     name: String,
 }
 
+impl From<crate::Director> for DirectorDto {
+    fn from(director: crate::Director) -> Self {
+        Self {
+            id: director.id.0,
+            name: director.name,
+        }
+    }
+}
+
 #[derive(Serialize, ToSchema)]
 pub struct FilmDetailsDto {
     overview: String,
     backdrop_path: Option<String>,
     /// Main cast in billing order, at most 15.
     cast: Vec<CastMemberDto>,
-    /// Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+    /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
     /// "Where to watch" (FR-05.11).
     platforms: Vec<PlatformDto>,
 }
@@ -396,12 +423,18 @@ pub struct CastMemberDto {
 
 #[derive(Serialize, ToSchema)]
 pub struct PlatformDto {
-    /// `netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon.
+    /// `netflix`, `prime_video`, `disney_plus`, `apple_tv`, `hbo_max` or `mubi`: picks the icon.
     key: String,
     name: String,
     /// The platform's website on a search for the film (FR-05.8); the mobile app opens the
     /// platform's app on it where it can (FR-05.9).
     search_url: String,
+    /// How the film is offered on this platform in the country, in the order stream, rent, buy; at
+    /// least one. Group the icons by it (a platform can appear in several groups).
+    kinds: Vec<WatchKind>,
+    /// TMDB logo path (`/abc.png`) of the platform's main provider in this country; `null`: use the
+    /// client's own icon for `key`.
+    logo_path: Option<String>,
 }
 
 impl From<FilmPage> for FilmPageDto {
@@ -416,14 +449,10 @@ impl From<FilmPage> for FilmPageDto {
                 poster_path: film.poster_path,
                 genres: film.genres,
                 runtime_minutes: film.runtime_minutes,
-                directors: film
-                    .directors
-                    .into_iter()
-                    .map(|d| DirectorDto {
-                        id: d.id.0,
-                        name: d.name,
-                    })
-                    .collect(),
+                directors: film.directors.into_iter().map(Into::into).collect(),
+                release_date: film.release_date.map(|date| date.to_string()),
+                turkish_date: film.turkish_date,
+                upcoming: domain::is_upcoming(film.release_date, jobs::today_in_istanbul()),
             },
             // The route adds it: it depends on the day.
             upcoming: None,
@@ -454,15 +483,20 @@ impl From<PlatformLink> for PlatformDto {
             key: link.platform.key().to_owned(),
             name: link.platform.name().to_owned(),
             search_url: link.search_url,
+            kinds: link.kinds,
+            logo_path: link.logo_path,
         }
     }
 }
 
-/// The person page. The filmography lists only films whose details are stored.
+/// The person page. The filmography lists every film of the catalogue the person directed or
+/// acted in, newest first, at most 300 each.
 #[derive(Serialize, ToSchema)]
 pub struct PersonPageDto {
     id: i64,
     name: String,
+    /// TMDB's department, for example `Directing` or `Acting`; `null` when TMDB gives none.
+    known_for_department: Option<String>,
     /// Empty until fetched from TMDB, or when TMDB has none in Turkish.
     biography: String,
     profile_path: Option<String>,
@@ -486,6 +520,7 @@ impl From<PersonPage> for PersonPageDto {
         Self {
             id: page.id.0,
             name: page.name,
+            known_for_department: page.known_for_department,
             biography: page.biography,
             profile_path: page.profile_path,
             birthday: page.birthday,

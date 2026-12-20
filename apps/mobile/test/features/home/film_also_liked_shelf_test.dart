@@ -18,12 +18,18 @@ const _pastLives = 666277;
 const _shelf = '${ScreenIds.film}.also-liked';
 
 const _aftersun = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 965150,
   'title': 'Aftersun',
   'release_year': 2022,
   'poster_path': null,
 };
 const _fallenLeaves = {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': 986280,
   'title': 'Fallen Leaves',
   'release_year': 2023,

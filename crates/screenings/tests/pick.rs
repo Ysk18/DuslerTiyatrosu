@@ -7,7 +7,7 @@ mod common;
 use chat::{RoomRole, testing as rooms};
 use common::*;
 use kernel::{Actor, MovieNightId, RoomId};
-use screenings::{MovieNight, NewMovieNight, NightCancelReason, NightState};
+use screenings::{MovieNight, NewMovieNight, NightCancelReason, NightDecision, NightState};
 use sqlx::PgPool;
 use time::{Duration, OffsetDateTime};
 
@@ -241,5 +241,24 @@ async fn outsiders_get_not_found(db: PgPool) {
             .screenings
             .pick_film(&eve, night.id, MATRIX)
             .await,
+    );
+}
+
+// BG-SCR-04: a pick is told apart from a vote (UI-145, W-NIGHT-05, M-NIGHT-05.no-yes-creator-picks)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_pick_is_decided_by_pick_with_zero_yes(db: PgPool) {
+    let night = Unpicked::new(db).await;
+    night
+        .world
+        .screenings
+        .pick_film(&night.bob, night.id, INCEPTION)
+        .await
+        .unwrap();
+
+    let seen = night.seen().await;
+    assert_eq!(
+        (seen.decision, seen.winner_yes),
+        (Some(NightDecision::Pick), Some(0))
     );
 }

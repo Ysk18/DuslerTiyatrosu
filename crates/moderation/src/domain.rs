@@ -654,6 +654,10 @@ fn lower_case_forms(word: &str) -> Vec<String> {
 /// Items per queue page.
 pub const QUEUE_PAGE: usize = 50;
 
+/// The messages before and after a reported one that the item panel shows (BG-STAFF-05,
+/// SEC-MOD-08). A private conversation shows none: its source gives the target only.
+pub const PANEL_AROUND: u8 = 3;
+
 /// Reports one user may send per hour (SEC-MOD-01).
 pub const REPORTS_PER_HOUR: u32 = 20;
 
@@ -666,6 +670,24 @@ pub struct QueueQuery {
     pub kind: Option<ContentKind>,
     /// The id of the last item of the previous page.
     pub after: Option<Uuid>,
+    /// Only items with at least one signal of this source.
+    pub source: Option<QueueSource>,
+    /// Only items with at least one report of this reason.
+    pub report_reason: Option<ReportReason>,
+    /// Only items with at least one filter flag of this reason.
+    pub filter_reason: Option<Reason>,
+}
+
+/// Where a queue item's signals come from (W-MOD-01 Source menu; BG-STAFF-03).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum QueueSource {
+    /// Users' reports.
+    Reports,
+    /// The content filter's flags (words, links, blocked domains).
+    Filter,
+    /// Room moderators' spoiler marks (`user` items, FR-15.12).
+    SpoilerMarks,
 }
 
 /// One page of open items, oldest first.
@@ -674,6 +696,91 @@ pub struct QueuePage {
     pub items: Vec<QueueItem>,
     /// Pass as `after` for the next page; `null` on the last page.
     pub next: Option<Uuid>,
+    /// Open items matching `kind`, `source` and the reasons, all pages together.
+    pub total: u64,
+}
+
+/// A user as the moderation tools show them (W-MOD-01 panel, W-MOD-04 header; BG-STAFF-04,
+/// BG-STAFF-07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ModeratedUser {
+    pub id: Uuid,
+    /// Current username.
+    pub username: String,
+    /// `null`: no display name set, or the profile is hidden from this staff viewer.
+    pub display_name: Option<String>,
+    /// `null`: no photo, or hidden from this staff viewer.
+    pub photo_version: Option<String>,
+    pub role: identity::UserRole,
+    #[serde(with = "time::serde::rfc3339")]
+    pub joined_at: OffsetDateTime,
+    /// Removal decisions about this user's content; on a queue item, the item itself is not
+    /// counted.
+    pub removals: i64,
+    /// Suspensions ever given (from identity).
+    pub suspensions: i64,
+    pub suspended_now: bool,
+}
+
+/// What surrounds an open item's content (W-MOD-01 panel; BG-STAFF-05).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct ItemContext {
+    /// Messages and rooms.
+    pub room: Option<ContextRoomView>,
+    /// Messages: oldest first, the reported one marked `target`. Empty otherwise.
+    pub around: Vec<ContextMessage>,
+    /// Reviews.
+    pub review: Option<ReviewContext>,
+}
+
+/// The room of a message or room item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ContextRoomView {
+    pub id: Uuid,
+    pub kind: ContextRoomKind,
+    /// `null` for a private conversation.
+    pub name: Option<String>,
+}
+
+/// What kind of room a context room is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContextRoomKind {
+    Public,
+    Private,
+    Direct,
+}
+
+/// A message around the reported one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ContextMessage {
+    pub id: Uuid,
+    /// `null`: a card whose creator deleted their account.
+    pub author_id: Option<Uuid>,
+    /// Current username; `null` with `author_id`.
+    pub author_name: Option<String>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub sent_at: OffsetDateTime,
+    /// Plain text; `null` for a card or a deleted message.
+    pub text: Option<String>,
+    pub deleted: bool,
+    pub removed: bool,
+    /// The reported message.
+    pub target: bool,
+}
+
+/// The film, rating and spoiler mark of a reported review.
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub struct ReviewContext {
+    pub diary_entry_id: Uuid,
+    pub film_id: i64,
+    pub film_title: String,
+    pub release_year: Option<i32>,
+    /// Stars of that log (half steps); `null`: not rated.
+    pub rating: Option<f32>,
+    pub spoiler: bool,
+    #[schema(format = Date)]
+    pub watched_on: String,
 }
 
 /// An open queue item: every report and flag on one target (FR-15.5).
@@ -699,17 +806,29 @@ pub struct QueueItem {
     /// The newest report or flag.
     #[serde(with = "time::serde::rfc3339")]
     pub updated_at: OffsetDateTime,
+    /// The author's current username, for links; `null` after the account was deleted.
+    pub author_username: Option<String>,
+    /// `message` and `room` items: the room; `null` for other kinds or when it is gone.
+    pub room: Option<ContextRoomView>,
+    /// `review` items: the diary entry the review belongs to; `null` for other kinds or when
+    /// gone.
+    pub diary_entry_id: Option<Uuid>,
 }
 
 /// A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room
 /// moderators are shown only here, on a staff route (FR-02.8, FR-15.12).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
 pub struct QueueItemDetail {
     pub item: QueueItem,
     pub reports: Vec<QueueReport>,
     pub flags: Vec<QueueFlag>,
     /// Only on a `user` item: the author's counted spoiler marks (FR-15.12).
     pub spoiler_marks: Vec<QueueSpoilerMark>,
+    /// The author now; `null` after the account was deleted (`item.author_name` stays).
+    pub author: Option<ModeratedUser>,
+    /// What surrounds the content, while the item is open: `null` for closed items and for
+    /// kinds without context (users, lists, nights, events).
+    pub context: Option<ItemContext>,
 }
 
 /// One counted spoiler mark of a `user` item's author, as `chat` handed it over (FR-15.12,
@@ -1003,6 +1122,9 @@ pub struct DecisionPage {
     pub decisions: Vec<DecisionEntry>,
     /// Pass as `before` for the next (older) page; `null` on the last page.
     pub next: Option<Uuid>,
+    /// The user whose history this is (W-MOD-04 header). `removals` counts all removal
+    /// decisions.
+    pub user: ModeratedUser,
 }
 
 /// One queue item of a content item, open or closed, with its decision (W-MOD-05).

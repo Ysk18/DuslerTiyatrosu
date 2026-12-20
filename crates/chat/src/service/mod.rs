@@ -14,10 +14,13 @@ mod spoiler_marks;
 
 pub use deletion::AccountDeletion;
 pub(crate) use frames::{
-    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, RoomClosedFrame, SpoilerMarkFrame,
+    ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, ReplyState, ReplyView,
+    RoomClosedFrame, SpoilerMarkFrame,
 };
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};
+
+use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
 use kernel::{Actor, AppError, EventBus, MessageId, Role, RoomId, UserId};
@@ -28,7 +31,10 @@ use serde::Serialize;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::domain::{ItemContent, Membership, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem};
+use crate::domain::{
+    ItemContent, Membership, Reply, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem,
+};
+use crate::photos::ChatPhotos;
 use crate::store;
 use limits::Limits;
 
@@ -46,6 +52,12 @@ pub struct ChatService {
     /// Matches: a private conversation opens only between matched users (FR-11.12).
     recommender: RecommenderService,
     limits: Limits,
+    /// Profile photos on user names (BG-CHAT-01); `None` until [`Self::with_photos`], then every
+    /// `photo_version` is `null`.
+    photos: Option<Arc<dyn ChatPhotos>>,
+    /// Message notices to mark read when a conversation is read (BG-CHAT-14); `None` until
+    /// [`Self::with_notifications`], then chat does not touch notifications.
+    notifications: Option<notification::NotificationService>,
 }
 
 impl ChatService {
@@ -69,7 +81,37 @@ impl ChatService {
             verification,
             recommender,
             limits: Limits::new(),
+            photos: None,
+            notifications: None,
         }
+    }
+
+    /// Sets where the profile photos of user names come from (`ProfileChatPhotos` in
+    /// `services/api`, BG-CHAT-01). Without it every `photo_version` is `null`.
+    pub fn with_photos(mut self, photos: Arc<dyn ChatPhotos>) -> Self {
+        self.photos = Some(photos);
+        self
+    }
+
+    /// Sets the notification service whose message notices reading a conversation marks read
+    /// (BG-CHAT-14). Notification holds no chat, so no reference cycle.
+    pub fn with_notifications(mut self, notifications: notification::NotificationService) -> Self {
+        self.notifications = Some(notifications);
+        self
+    }
+
+    /// The open rooms and private conversations `user` is a member of and can open now: a
+    /// conversation hidden by a block is left out (the same answer `ensure_member` gives room by
+    /// room). At most [`crate::ROOMS_PER_USER`] (100), in no particular order (BG-CHAT-15).
+    pub async fn rooms_of(&self, user: UserId) -> Result<Vec<RoomId>, AppError> {
+        let rooms = store::open_room_ids(&self.db, user.0).await?;
+        let blocked = self.identity.policy().blocked_with(user).await?;
+        Ok(rooms
+            .into_iter()
+            .filter(|(_, other)| other.is_none_or(|other| !blocked.contains(&UserId(other))))
+            .map(|(room, _)| RoomId(room))
+            .take(crate::ROOMS_PER_USER as usize)
+            .collect())
     }
 
     /// Forgets rate-limit keys with no recent attempt. The API's hourly job calls it.
@@ -87,14 +129,26 @@ impl ChatService {
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         let membership = ensure_member(&self.db, user, room).await?;
         if membership.kind == RoomKind::Direct {
-            let policy = self.identity.policy();
-            for other in store::members(&self.db, room.0).await? {
-                if other != user.0 && policy.is_blocked(user, UserId(other)).await? {
-                    return Err(AppError::NotFound);
-                }
-            }
+            self.other_in_conversation(user, room).await?;
         }
         Ok(membership)
+    }
+
+    /// The other member of the private conversation `room`; `None` once their account is being
+    /// deleted. `NotFound` while a block exists between the two, in either direction (FR-11.12).
+    async fn other_in_conversation(
+        &self,
+        user: UserId,
+        room: RoomId,
+    ) -> Result<Option<UserId>, AppError> {
+        let members = store::members(&self.db, room.0).await?;
+        let Some(other) = members.into_iter().map(UserId).find(|m| *m != user) else {
+            return Ok(None);
+        };
+        if self.identity.policy().is_blocked(user, other).await? {
+            return Err(AppError::NotFound);
+        }
+        Ok(Some(other))
     }
 
     /// The users whose messages `actor` does not see: blocked with them in either direction
@@ -140,7 +194,7 @@ impl ChatService {
         }
         if added {
             let item = self.item(item).await?;
-            self.push_item(item, &[]).await;
+            self.push_item(item).await;
         }
         Ok(MessageId(item))
     }
@@ -160,20 +214,44 @@ impl ChatService {
     }
 
     /// Sends a new timeline item as `chat.message`, with its author named like the history
-    /// (design D17). The item is stored already: if the names cannot be read, nothing is sent and
-    /// the clients see it when they reload. No connection of the users in `skip` gets it.
-    async fn push_item(&self, item: TimelineItem, skip: &[UserId]) {
+    /// (design D17). The item is stored already: if the names or the blocks cannot be read,
+    /// nothing is sent and the clients see it when they reload.
+    ///
+    /// One frame goes to everyone, so it shows what any member may see: photos of public profiles
+    /// and no quote of a suspended user. Members blocked with the author of a message, or with the
+    /// author it quotes, get no frame (FR-11.13, SEC-CHAT-11).
+    async fn push_item(&self, item: TimelineItem) {
         let room = item.room;
-        match self.people(item.author).await {
-            Ok(people) => push_except(
-                &self.hub,
-                room,
-                "chat.message",
-                &MessageView::new(item, &people),
-                skip,
-            ),
-            Err(error) => tracing::error!(?error, "could not name the author of a live message"),
+        match self.live_view(item).await {
+            Ok((view, skip)) => push_except(&self.hub, room, "chat.message", &view, &skip),
+            Err(error) => tracing::error!(?error, "could not build a live message"),
         }
+    }
+
+    /// The `chat.message` frame of `item` and the users who must not get it.
+    async fn live_view(&self, item: TimelineItem) -> Result<(MessageView, Vec<UserId>), AppError> {
+        let policy = self.identity.policy();
+        let quoted = item.reply.as_ref().and_then(|reply| reply.author);
+        // A card is shown to everyone, also to those blocked with who posted it (FR-11.15).
+        let author = match item.content {
+            ItemContent::Card { .. } => None,
+            ItemContent::Text { .. } | ItemContent::Deleted => item.author,
+        };
+        let mut skip = Vec::new();
+        for user in author.into_iter().chain(quoted) {
+            skip.extend(policy.blocked_with(user).await?);
+        }
+        let suspended: Vec<Uuid> = match quoted {
+            Some(_) => policy
+                .suspended_now()
+                .await?
+                .into_iter()
+                .map(|user| user.0)
+                .collect(),
+            None => Vec::new(),
+        };
+        let people = self.people(None, item.people()).await?;
+        Ok((MessageView::new(item, &people, &suspended), skip))
     }
 
     /// The stored timeline item `id`.
@@ -215,6 +293,14 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
         author: row.author_id.map(UserId),
         created_at: row.created_at,
         content,
+        reply: row.quoted_id.map(|id| Reply {
+            id: MessageId(id),
+            author: row.quoted_author.map(UserId),
+            body: row.quoted_body,
+            spoiler: row.quoted_spoiler,
+            deleted: row.quoted_deleted,
+            removed: row.quoted_removed,
+        }),
         removed: row.removed,
     })
 }

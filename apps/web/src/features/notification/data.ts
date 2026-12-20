@@ -20,9 +20,11 @@ export function linkOf(notification: Notification): string | null {
       return '/twins?tab=requests';
     case 'match_approved':
       return '/twins?tab=matches';
-    // The room; `spoiler_marked`: a room moderator marked the user's message (FR-11.17).
+    // The room; `spoiler_marked`: a room moderator marked the user's message (FR-11.17);
+    // `room_owner`: the user now owns the room (BG-CHAT-13).
     case 'direct_message':
     case 'room_moderator':
+    case 'room_owner':
     case 'spoiler_marked':
       return `/rooms/${id}`;
     case 'verification_approved':

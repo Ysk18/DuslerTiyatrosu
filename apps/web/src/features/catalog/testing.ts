@@ -10,6 +10,7 @@ export function card(id: number, title: string, year: number, genres: string[] =
     release_year: year,
     poster_path: null,
     genres,
+    directors: [],
   } satisfies Schemas['FilmCardDto'];
 }
 

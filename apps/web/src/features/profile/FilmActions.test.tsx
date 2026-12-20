@@ -27,6 +27,9 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
     poster_path: null,
     genres: ['Drama'],
     directors: [],
+    release_date: null,
+    turkish_date: false,
+    upcoming: false,
   },
   details: null,
 };
@@ -34,6 +37,7 @@ const PAST_LIVES: Schemas['FilmPageDto'] = {
 const NO_REVIEWS: Schemas['FilmReviewsDto'] = {
   average_rating: null,
   rating_count: 0,
+  rating_distribution: [],
   reviews: [],
   page: 1,
   has_more: false,
@@ -51,6 +55,8 @@ const filmState = (change: Partial<Schemas['FilmStateDto']> = {}): Schemas['Film
   rating: null,
   on_watchlist: false,
   logged: false,
+  viewings: 0,
+  lists: [],
   ...change,
 });
 
@@ -64,6 +70,7 @@ function answers(more: Record<string, unknown> = {}) {
       lists: [list('l1', 'Rainy Sunday', 14), list('l2', 'Slow cinema', 1)],
       page: 1,
       has_more: false,
+      total: 2,
     } satisfies Schemas['ListsPageDto'],
     ...more,
   };

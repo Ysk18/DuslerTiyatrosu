@@ -28,8 +28,16 @@ Map<String, Object?> _base({
   'GET /api/auth/me': meAnswer(),
   'GET $_room/members': members ?? _members(),
   'GET $_room/invites': [invite('K7Q2M9XA'), invite('P3WDTN8E', days: 2)],
-  'GET $_room/removals': [user('00000000-0000-4000-8000-0000000000f1', 'reel')],
+  'GET $_room/removals': [
+    removal(user('00000000-0000-4000-8000-0000000000f1', 'reel')),
+  ],
   ...more,
+};
+
+/// A removed user as `/removals` answers them.
+Map<String, Object?> removal(Map<String, Object?> user) => {
+  'user': user,
+  'removed_at': '2026-11-20T18:00:00Z',
 };
 
 void main() {
@@ -435,9 +443,11 @@ void main() {
     testWidgets('50 at a time, Show more reads the next page', (tester) async {
       List<Map<String, Object?>> page(int from, int count) => [
         for (var n = from; n < from + count; n++)
-          user(
-            '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}',
-            'user$n',
+          removal(
+            user(
+              '00000000-0000-4000-8000-${n.toString().padLeft(12, '0')}',
+              'user$n',
+            ),
           ),
       ];
       await pumpChat(

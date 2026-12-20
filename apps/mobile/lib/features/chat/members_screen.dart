@@ -359,7 +359,10 @@ class _RemovedUsersScreenState extends State<RemovedUsersScreen> {
     final api = AppScope.of(context).api;
     setState(() => _status = LoadStatus.loading);
     try {
-      final users = await api.chat.removals(room: widget.id);
+      final users = [
+        for (final removal in await api.chat.removals(room: widget.id))
+          removal.user,
+      ];
       if (!mounted) return;
       setState(() {
         _users
@@ -385,7 +388,13 @@ class _RemovedUsersScreenState extends State<RemovedUsersScreen> {
     final api = AppScope.of(context).api;
     setState(() => _loadingMore = true);
     try {
-      final users = await api.chat.removals(room: widget.id, page: _page + 1);
+      final users = [
+        for (final removal in await api.chat.removals(
+          room: widget.id,
+          page: _page + 1,
+        ))
+          removal.user,
+      ];
       if (!mounted) return;
       setState(() {
         final known = {for (final u in _users) u.id};

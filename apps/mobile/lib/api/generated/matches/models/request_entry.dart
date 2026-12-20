@@ -5,6 +5,10 @@ import 'user_card.dart';
 /// A match request on the Requests tab.
 class RequestEntry {
   const RequestEntry({
+    /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+    /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+    /// twins").
+    this.matchPercent,
     required this.sentAt,
 
     /// A user as every match screen shows them (`C-USER-CHIP`).
@@ -13,6 +17,7 @@ class RequestEntry {
   });
 
   factory RequestEntry.fromJson(Map<String, Object?> json) => RequestEntry(
+    matchPercent: json.containsKey("match_percent") ? json["match_percent"] as int? : null,
     sentAt: DateTime.parse(json["sent_at"] as String).toUtc(),
     user: UserCard.fromJson(json["user"] as Map<String, Object?>),
     additionalProperties: {
@@ -21,18 +26,24 @@ class RequestEntry {
     },
   );
 
+  /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+  /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+  /// twins").
+  final int? matchPercent;
+
   final DateTime sentAt;
 
   /// A user as every match screen shows them (`C-USER-CHIP`).
   final UserCard user;
 
-  static const _knownKeys = <String>{"sent_at", "user"};
+  static const _knownKeys = <String>{"match_percent", "sent_at", "user"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.matchPercent != null) "match_percent": this.matchPercent,
     "sent_at": this.sentAt.toUtc().toIso8601String(),
     "user": this.user.toJson(),
   };

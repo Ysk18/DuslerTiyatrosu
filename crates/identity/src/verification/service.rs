@@ -1,7 +1,10 @@
 //! Use cases of verified accounts (T-03): applying, the admin's decision, revoking, and the
 //! question other areas ask ("is this user verified?").
 
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId, VerificationDecision};
 use serde::{Deserialize, Serialize};
@@ -12,7 +15,10 @@ use uuid::Uuid;
 
 use super::domain::{self, AccountType, ApplicationForm, VerificationStatus};
 use super::store::{self, Row};
-use crate::rate_limit::{KeyedLimit, Quota};
+use crate::{
+    ProfileCards,
+    rate_limit::{KeyedLimit, Quota},
+};
 
 /// Pending applications per page of the admin list.
 pub const PENDING_PAGE_SIZE: u32 = 50;
@@ -64,6 +70,12 @@ pub struct Application {
     /// The Admin's reason for removing the tick, shown to the applicant (W-ADMIN-07); `null`
     /// unless revoked, and for ticks revoked before reasons were kept.
     pub revocation_reason: Option<String>,
+    /// The applicant's display name; `null` when they have none or their profile is hidden from
+    /// this Admin (show `@username`). Admin answers only (BG-STAFF-02).
+    pub display_name: Option<String>,
+    /// The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no
+    /// photo, or hidden from this Admin.
+    pub photo_version: Option<String>,
 }
 
 impl TryFrom<Row> for Application {
@@ -87,6 +99,8 @@ impl TryFrom<Row> for Application {
             registered_at: row.registered_at,
             revoked_at: row.revoked_at,
             revocation_reason: row.revocation_reason,
+            display_name: None,
+            photo_version: None,
         })
     }
 }
@@ -109,6 +123,9 @@ pub struct VerificationService {
     /// Where `VerificationDecided` goes; `services/api` passes the shared bus
     /// ([`Self::with_events`]). Alone, the service publishes to a bus nobody listens to.
     events: EventBus,
+    /// Applicants' display names and photos for the Admin (BG-STAFF-02); `None` in tests that
+    /// build the service alone: the fields stay `null`.
+    profile_cards: Option<Arc<dyn ProfileCards>>,
 }
 
 impl VerificationService {
@@ -121,12 +138,20 @@ impl VerificationService {
             ),
             link_check: None,
             events: EventBus::default(),
+            profile_cards: None,
         }
     }
 
     /// Also refuses links that `check` refuses (moderation's blocked domains).
     pub fn with_link_check(mut self, check: Arc<dyn LinkCheck>) -> Self {
         self.link_check = Some(check);
+        self
+    }
+
+    /// Fills the applicant's display name and photo in the Admin's answers with `cards`
+    /// (profile's lookup, bound in `services/api/src/state.rs`; BG-STAFF-02).
+    pub fn with_profile_cards(mut self, cards: Arc<dyn ProfileCards>) -> Self {
+        self.profile_cards = Some(cards);
         self
     }
 
@@ -185,11 +210,12 @@ impl VerificationService {
     pub async fn pending(&self, actor: &Actor, page: u32) -> Result<Vec<Application>, AppError> {
         actor.require(Role::Admin)?;
         let limit = i64::from(PENDING_PAGE_SIZE);
-        store::pending(&self.db, i64::from(page) * limit, limit)
+        let apps = store::pending(&self.db, i64::from(page) * limit, limit)
             .await?
             .into_iter()
             .map(Application::try_from)
-            .collect()
+            .collect::<Result<Vec<_>, _>>()?;
+        self.with_cards(actor, apps).await
     }
 
     /// One application, whatever its status. Admins only; `404` for an unknown id.
@@ -199,17 +225,18 @@ impl VerificationService {
         id: ApplicationId,
     ) -> Result<Application, AppError> {
         actor.require(Role::Admin)?;
-        store::get(&self.db, id.0)
+        let app = store::get(&self.db, id.0)
             .await?
             .ok_or(AppError::NotFound)?
-            .try_into()
+            .try_into()?;
+        self.with_card(actor, app).await
     }
 
     /// Approves a pending application: the applicant becomes verified (FR-03.3).
     pub async fn approve(&self, actor: &Actor, id: ApplicationId) -> Result<Application, AppError> {
         let app = self.decide(actor, id, "approved", None).await?;
         self.announce(&app, VerificationDecision::Approved, None);
-        Ok(app)
+        Ok(self.decided_with_card(actor, app).await)
     }
 
     /// Rejects a pending application: the applicant stays unverified and may apply again
@@ -226,7 +253,7 @@ impl VerificationService {
             .decide(actor, id, "rejected", reason.as_deref())
             .await?;
         self.announce(&app, VerificationDecision::Rejected, reason);
-        Ok(app)
+        Ok(self.decided_with_card(actor, app).await)
     }
 
     /// Removes `user`'s blue tick (FR-03.5, UC-03.2) with `reason`, which the user sees: trimmed,
@@ -267,8 +294,40 @@ impl VerificationService {
         )))
     }
 
+    /// Pending applications in all, all pages together (BG-STAFF-01). Admins only.
+    pub async fn pending_count(&self, actor: &Actor) -> Result<u64, AppError> {
+        actor.require(Role::Admin)?;
+        let count = store::pending_count(&self.db).await?;
+        u64::try_from(count).map_err(AppError::internal)
+    }
+
+    /// The account type of each verified user among `users` (approved, not revoked); others are
+    /// absent (BG-SOC-01). The same rule as [`Self::is_verified`]. Public like the tick.
+    /// Unbounded here: callers pass the users of one page at most (twin list, a notification page
+    /// of 20), so the `ANY($1)` query stays small (review of #361).
+    pub async fn account_types(
+        &self,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, AccountType>, AppError> {
+        if users.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let corrupt = || AppError::Internal("unknown value in verification_requests".into());
+        store::verified_types(&self.db, users)
+            .await?
+            .into_iter()
+            .map(|(user, account_type)| {
+                Ok((
+                    user,
+                    AccountType::from_db(&account_type).ok_or_else(corrupt)?,
+                ))
+            })
+            .collect()
+    }
+
     /// Those of `users` who are verified: the blue tick (FR-03.4) and public rooms (FR-03.6).
-    /// The tick is public, so no actor is needed.
+    /// The tick is public, so no actor is needed. Like [`Self::account_types`], callers pass the
+    /// users of one page at most.
     pub async fn is_verified(&self, users: &[UserId]) -> Result<HashSet<UserId>, AppError> {
         if users.is_empty() {
             return Ok(HashSet::new());
@@ -277,6 +336,57 @@ impl VerificationService {
             .await?
             .into_iter()
             .collect())
+    }
+
+    /// Fills each application's `display_name` and `photo_version` with one `cards` call as
+    /// `actor` (an Admin; BG-STAFF-02). The lookup applies the profile's privacy for that Admin
+    /// (no staff bypass): a hidden or empty profile leaves both `None`, as does an unbound lookup.
+    async fn with_cards(
+        &self,
+        actor: &Actor,
+        mut apps: Vec<Application>,
+    ) -> Result<Vec<Application>, AppError> {
+        let Some(lookup) = &self.profile_cards else {
+            return Ok(apps);
+        };
+        if apps.is_empty() {
+            return Ok(apps);
+        }
+        let mut users: Vec<UserId> = apps.iter().map(|app| app.user).collect();
+        users.sort_unstable_by_key(|user| user.0);
+        users.dedup();
+        let cards = lookup.cards(actor, &users).await?;
+        for app in &mut apps {
+            if let Some(card) = cards.get(&app.user) {
+                app.display_name = card.display_name.clone();
+                app.photo_version = card.photo_version.clone();
+            }
+        }
+        Ok(apps)
+    }
+
+    /// [`Self::with_cards`] for one application.
+    async fn with_card(&self, actor: &Actor, app: Application) -> Result<Application, AppError> {
+        let mut apps = self.with_cards(actor, vec![app]).await?;
+        apps.pop()
+            .ok_or_else(|| AppError::Internal("an application went missing".into()))
+    }
+
+    /// [`Self::with_card`] for a decision that is already stored and announced: a failed lookup
+    /// is logged and the decision answered without the card, since an error would tell the Admin
+    /// the decision failed and a retry would get a conflict (review of #361).
+    async fn decided_with_card(&self, actor: &Actor, app: Application) -> Application {
+        match self.with_card(actor, app.clone()).await {
+            Ok(app) => app,
+            Err(error) => {
+                tracing::warn!(
+                    application = %app.id.0,
+                    ?error,
+                    "applicant card lookup failed; answering the decision without it"
+                );
+                app
+            }
+        }
     }
 
     /// Tells the other areas about a stored approval or rejection.

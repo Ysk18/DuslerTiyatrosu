@@ -38,6 +38,7 @@ void main() {
   });
 
   MemberView m(String id, String name, RoomRole role) => MemberView(
+    joinedAt: '2026-11-01T10:00:00Z',
     role: role,
     user: ChatUser(id: id, username: name, verified: false),
   );

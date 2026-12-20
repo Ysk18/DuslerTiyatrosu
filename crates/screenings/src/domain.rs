@@ -20,6 +20,8 @@ pub const VENUE_NAME_MAX: usize = 100;
 pub const VENUE_ADDRESS_MAX: usize = 200;
 /// Longest Film Event note, in characters.
 pub const NOTE_MAX: usize = 500;
+/// The longest cancel note of a night or an event (BG-SCR-06).
+pub const CANCEL_NOTE_MAX: usize = 200;
 /// How far ahead a Movie Night can start (N1).
 pub const NIGHT_HORIZON: Duration = Duration::days(180);
 /// How far ahead a Film Event can start (E1).
@@ -160,6 +162,11 @@ fn clean_optional(text: Option<&str>, max: usize, what: &str) -> Result<Option<S
         )));
     }
     Ok(Some(text.to_owned()))
+}
+
+/// BG-SCR-06: the optional note of a cancelled night or event, trimmed; empty means none.
+pub fn clean_cancel_note(note: Option<&str>) -> Result<Option<String>, AppError> {
+    clean_optional(note, CANCEL_NOTE_MAX, "note")
 }
 
 /// Like [`clean_optional`], but an empty text is `Validation`.

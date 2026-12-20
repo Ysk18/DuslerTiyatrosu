@@ -81,6 +81,21 @@ async fn a_conversation_is_hidden_from_both_users_while_a_block_exists(db: PgPoo
     assert_eq!(authors(&h, &bob, conversation).await, [ada.id]);
 }
 
+/// Reading the conversation itself answers like every other call on it (SEC-CHAT-13).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_conversation_is_not_found_when_read_directly(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    identity::testing::block(&db, ada.id, deniz.id).await;
+
+    assert_not_found(h.chat.room(&ada, room).await);
+    assert_not_found(h.chat.room(&deniz, room).await);
+
+    h.identity.unblock(&ada, deniz.id).await.unwrap();
+    assert!(h.chat.room(&deniz, room).await.is_ok());
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_conversation_cannot_be_opened_across_a_block(db: PgPool) {
     let h = harness(&db);

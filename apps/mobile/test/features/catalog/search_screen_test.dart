@@ -15,6 +15,9 @@ import 'package:solaris/theme/solaris_theme.dart';
 import '../../core/api/fake_http.dart';
 
 Map<String, Object?> _card(int id, String title, int year) => {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'original_title': title,
@@ -34,7 +37,7 @@ Map<String, Object?> _page(
   List<Object?> films, {
   bool more = false,
   int n = 1,
-}) => {'films': films, 'page': n, 'has_more': more};
+}) => {'total': 0, 'films': films, 'page': n, 'has_more': more};
 
 const _genres = [
   {'id': 18, 'name': 'Drama'},

@@ -103,6 +103,9 @@ Map<String, Object?> user(String name, {bool verified = false}) => {
 };
 
 Map<String, Object?> film(int id, String title, [int? year]) => {
+  'directors': <Object?>[],
+  'turkish_date': false,
+  'platforms': <Object?>[],
   'id': id,
   'title': title,
   'release_year': year,

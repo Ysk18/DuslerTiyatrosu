@@ -25,6 +25,9 @@ const _filmId = 666277;
 
 final _film = {
   'film': {
+    'turkish_date': false,
+    'platforms': <Object?>[],
+    'upcoming': false,
     'id': _filmId,
     'title': 'Past Lives',
     'original_title': 'Past Lives',
@@ -49,7 +52,13 @@ FakeDiaryApi _api({
   'GET /api/auth/me': (request) => me('ada'),
   'GET /api/profiles/me/films/$_filmId':
       state ??
-      (request) => {'on_watchlist': true, 'rating': 4, 'logged': false},
+      (request) => {
+        'viewings': 0,
+        'lists': <Object?>[],
+        'on_watchlist': true,
+        'rating': 4,
+        'logged': false,
+      },
   'GET /api/films/$_filmId/reviews':
       reviews ??
       (request) => reviewsPage(
@@ -301,7 +310,12 @@ void main() {
     await _pump(
       tester,
       _api(
-        state: (request) => {'on_watchlist': false, 'logged': false},
+        state: (request) => {
+          'viewings': 0,
+          'lists': <Object?>[],
+          'on_watchlist': false,
+          'logged': false,
+        },
         reviews: (request) => reviewsPage([]),
         upcoming: {
           'release_date': '2027-01-30',

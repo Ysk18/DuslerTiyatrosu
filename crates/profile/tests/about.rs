@@ -35,7 +35,7 @@ fn actor(user: UserId, role: Role) -> Actor {
 
 fn about(display_name: &str, bio: Option<&str>) -> About {
     About {
-        display_name: display_name.to_owned(),
+        display_name: Some(display_name.to_owned()),
         bio: bio.map(str::to_owned),
     }
 }
@@ -62,7 +62,11 @@ async fn a_display_name_and_bio_show_in_the_lobby_for_visitors(db: PgPool) {
     assert_eq!(service.about(ada).await.unwrap(), None);
 
     let saved = service
-        .set_about(ada, "  Ada Lovelace ", Some("  Night films.\nTea after.  "))
+        .set_about(
+            ada,
+            Some("  Ada Lovelace "),
+            Some("  Night films.\nTea after.  "),
+        )
         .await
         .unwrap();
     assert_eq!(
@@ -79,17 +83,20 @@ async fn a_display_name_and_bio_show_in_the_lobby_for_visitors(db: PgPool) {
     assert_eq!(lobby_texts(&service, Some(&visitor), &name).await, expected);
 
     // Both are replaced together; a blank bio removes it.
-    let saved = service.set_about(ada, "Ada", Some("   ")).await.unwrap();
+    let saved = service
+        .set_about(ada, Some("Ada"), Some("   "))
+        .await
+        .unwrap();
     assert_eq!(saved, about("Ada", None));
     assert_eq!(
         lobby_texts(&service, Some(&visitor), &name).await,
         (Some("Ada".to_owned()), None)
     );
     service
-        .set_about(ada, "Ada", Some("Back again."))
+        .set_about(ada, Some("Ada"), Some("Back again."))
         .await
         .unwrap();
-    service.set_about(ada, "Ada", None).await.unwrap();
+    service.set_about(ada, Some("Ada"), None).await.unwrap();
     assert_eq!(service.about(ada).await.unwrap(), Some(about("Ada", None)));
 }
 
@@ -101,7 +108,7 @@ async fn names_up_to_50_and_bios_up_to_300_characters_are_saved(db: PgPool) {
     let name_50 = "ğ".repeat(50);
     let bio_300 = "ş".repeat(300);
     service
-        .set_about(ada, &name_50, Some(&bio_300))
+        .set_about(ada, Some(&name_50), Some(&bio_300))
         .await
         .unwrap();
     let kept = Some(about(&name_50, Some(&bio_300)));
@@ -110,13 +117,11 @@ async fn names_up_to_50_and_bios_up_to_300_characters_are_saved(db: PgPool) {
     for (name, bio) in [
         ("ğ".repeat(51), None),
         ("Ada".to_owned(), Some("ş".repeat(301))),
-        ("".to_owned(), None),
-        ("   ".to_owned(), Some("A bio".to_owned())),
         ("Ada\nLovelace".to_owned(), None),
     ] {
         assert!(
             matches!(
-                service.set_about(ada, &name, bio.as_deref()).await,
+                service.set_about(ada, Some(&name), bio.as_deref()).await,
                 Err(AppError::Validation(_))
             ),
             "{name:?} {bio:?}"
@@ -136,7 +141,7 @@ async fn texts_blocked_by_the_filter_store_nothing(db: PgPool) {
     let ada = new_user(&db).await;
     let bob = new_user(&db).await;
     service
-        .set_about(ada, "Ada", Some("Night films."))
+        .set_about(ada, Some("Ada"), Some("Night films."))
         .await
         .unwrap();
 
@@ -145,11 +150,11 @@ async fn texts_blocked_by_the_filter_store_nothing(db: PgPool) {
         ("Ada".to_owned(), Some(format!("All {BLOCKED_WORD}."))),
     ] {
         assert!(matches!(
-            service.set_about(ada, &name, bio.as_deref()).await,
+            service.set_about(ada, Some(&name), bio.as_deref()).await,
             Err(AppError::Validation(_))
         ));
         assert!(matches!(
-            service.set_about(bob, &name, bio.as_deref()).await,
+            service.set_about(bob, Some(&name), bio.as_deref()).await,
             Err(AppError::Validation(_))
         ));
     }
@@ -198,10 +203,10 @@ async fn the_filter_checks_the_name_and_the_bio_as_the_profile(db: PgPool) {
     let ada = new_user(&db).await;
 
     service
-        .set_about(ada, " Ada ", Some(" Night films. "))
+        .set_about(ada, Some(" Ada "), Some(" Night films. "))
         .await
         .unwrap();
-    service.set_about(ada, "Ada", None).await.unwrap();
+    service.set_about(ada, Some("Ada"), None).await.unwrap();
 
     assert_eq!(
         *screen.calls.lock().unwrap(),
@@ -225,7 +230,7 @@ async fn a_hidden_profile_and_its_texts_are_not_found(db: PgPool) {
     let moderator = actor(new_user(&db).await, Role::Moderator);
     let name = username(&db, owner).await;
     service
-        .set_about(owner, "Owner", Some("A bio."))
+        .set_about(owner, Some("Owner"), Some("A bio."))
         .await
         .unwrap();
     suspend(&db, owner).await;
@@ -250,7 +255,10 @@ async fn a_hidden_profile_and_its_texts_are_not_found(db: PgPool) {
 async fn deleting_the_account_removes_the_texts(db: PgPool) {
     let service = common::profile_service(&db, EventBus::default());
     let ada = new_user(&db).await;
-    service.set_about(ada, "Ada", Some("A bio.")).await.unwrap();
+    service
+        .set_about(ada, Some("Ada"), Some("A bio."))
+        .await
+        .unwrap();
 
     sqlx::query("DELETE FROM identity.users WHERE id = $1")
         .bind(ada)
@@ -276,7 +284,10 @@ async fn a_moderators_removal_clears_name_bio_and_photo_file(db: PgPool) {
     let ada = new_user(&db).await;
     let bob = new_user(&db).await;
     for user in [ada, bob] {
-        service.set_about(user, "Name", Some("Bio.")).await.unwrap();
+        service
+            .set_about(user, Some("Name"), Some("Bio."))
+            .await
+            .unwrap();
         service
             .set_photo(user, &photo_samples::png(32, 32, "x"))
             .await
@@ -296,5 +307,93 @@ async fn a_moderators_removal_clears_name_bio_and_photo_file(db: PgPool) {
     assert_eq!(
         service.about(bob).await.unwrap(),
         Some(about("Name", Some("Bio.")))
+    );
+}
+
+/// BG-PROF-06: a bio needs no display name; the lobby then shows the username alone.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_bio_without_a_display_name_is_saved(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    let name = username(&db, ada).await;
+    service
+        .set_about(ada, Some("Ada"), Some("Night films."))
+        .await
+        .unwrap();
+
+    for display_name in [None, Some("   ")] {
+        let saved = service
+            .set_about(ada, display_name, Some(" Night films. "))
+            .await
+            .unwrap();
+        let expected = About {
+            display_name: None,
+            bio: Some("Night films.".to_owned()),
+        };
+        assert_eq!(saved, expected);
+        assert_eq!(service.about(ada).await.unwrap(), Some(expected));
+        assert_eq!(
+            lobby_texts(&service, None, &name).await,
+            (None, Some("Night films.".to_owned()))
+        );
+    }
+}
+
+/// BG-PROF-06: clearing both texts removes the row, as for a user who never set them.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn clearing_both_removes_the_row(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    let name = username(&db, ada).await;
+    service
+        .set_about(ada, Some("Ada"), Some("Night films."))
+        .await
+        .unwrap();
+
+    let saved = service.set_about(ada, Some(" "), None).await.unwrap();
+
+    assert_eq!(
+        saved,
+        About {
+            display_name: None,
+            bio: None
+        }
+    );
+    assert_eq!(service.about(ada).await.unwrap(), None);
+    let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM profile.about WHERE user_id = $1")
+        .bind(ada)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+    assert_eq!(lobby_texts(&service, None, &name).await, (None, None));
+    // Clearing again is fine.
+    service.set_about(ada, None, None).await.unwrap();
+}
+
+/// BG-PROF-06: the filter screens only what is set; nothing set means no screen call.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_filter_screens_only_the_bio_when_no_name(db: PgPool) {
+    let screen = Arc::new(RecordingScreen::default());
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let service = ProfileService::new(
+        db.clone(),
+        EventBus::default(),
+        identity,
+        identity::VerificationService::new(db.clone()),
+        CatalogService::new(db.clone()),
+        screen.clone(),
+    );
+    let ada = new_user(&db).await;
+
+    service
+        .set_about(ada, None, Some(" Night films. "))
+        .await
+        .unwrap();
+    service.set_about(ada, Some(""), None).await.unwrap();
+
+    assert_eq!(
+        *screen.calls.lock().unwrap(),
+        vec![(ada, ProfileText::Profile(ada), "Night films.".to_owned())]
     );
 }

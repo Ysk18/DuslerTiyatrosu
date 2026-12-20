@@ -4,8 +4,11 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, UserId, VerificationDecision};
+use identity::{AccountType, IdentityService, VerificationService};
+use kernel::{
+    Actor, AppError, DomainEvent, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId,
+    VerificationDecision,
+};
 use realtime::{Envelope, Hub, Topic};
 use sqlx::PgPool;
 use time::{Date, Duration, OffsetDateTime, UtcOffset};
@@ -13,10 +16,12 @@ use uuid::Uuid;
 
 use crate::domain::{
     self, CONTENT_KINDS, KEEP_DAYS, NotificationDeletedFrame, NotificationFrame, NotificationKind,
-    NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, UnreadCount,
+    NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, POSTER_MAX,
+    UnreadCount,
 };
 use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
+use crate::subjects::{NoticeSubjects, SubjectOf};
 
 /// The answer to a page outside 1 to [`domain::MAX_PAGE`].
 pub(crate) const PAGE_RULE: &str = "`page` is a whole number from 1 to 1000.";
@@ -31,6 +36,9 @@ pub struct NotificationService {
     hub: Hub,
     /// Who waits for a film released today (FR-06.7); set by `services/api`.
     release_watchers: Option<Arc<dyn ReleaseWatchers>>,
+    /// What a notice's room, night, event, review or list is called (BG-SOC-07); set by
+    /// `services/api`. Without it notices use the generic texts.
+    subjects: Option<Arc<dyn NoticeSubjects>>,
 }
 
 /// A notification for one recipient, before the checks.
@@ -42,9 +50,29 @@ struct Notice {
     target_id: Uuid,
     room: Option<Uuid>,
     detail: Option<String>,
+    about: About,
     event_key: String,
     /// The event's own id when it has one; otherwise the key.
     source: Option<String>,
+}
+
+/// What a notice keeps of its subject (BG-SOC-07, BG-SOC-08).
+#[derive(Debug, Clone, Default)]
+struct About {
+    /// The stored name (`domain::subject`).
+    phrase: Option<String>,
+    film: Option<FilmId>,
+    poster_path: Option<String>,
+}
+
+impl About {
+    fn of_film(film: FilmId, poster_path: Option<String>) -> Self {
+        Self {
+            phrase: None,
+            film: Some(film),
+            poster_path: poster_path.filter(|path| path.chars().count() <= POSTER_MAX),
+        }
+    }
 }
 
 impl Notice {
@@ -62,6 +90,7 @@ impl Notice {
             target_id,
             room: None,
             detail: None,
+            about: About::default(),
             event_key: format!("{}:{target_id}", kind.as_str()),
             source: None,
         }
@@ -81,6 +110,7 @@ impl NotificationService {
             verification,
             hub,
             release_watchers: None,
+            subjects: None,
         }
     }
 
@@ -88,6 +118,13 @@ impl NotificationService {
     /// logged and dropped.
     pub fn with_release_watchers(mut self, watchers: Arc<dyn ReleaseWatchers>) -> Self {
         self.release_watchers = Some(watchers);
+        self
+    }
+
+    /// Sets where the names of a notice's subject come from (BG-SOC-07; `NoticeSubjectsAdapter`
+    /// in `services/api`). Without it, or when a lookup fails, the notice uses the generic text.
+    pub fn with_subjects(mut self, subjects: Arc<dyn NoticeSubjects>) -> Self {
+        self.subjects = Some(subjects);
         self
     }
 
@@ -106,7 +143,6 @@ impl NotificationService {
                 notice.actor = Some(*requester);
                 self.notify(notice).await
             }
-            // `a` asked first; `b` accepted, or asked back (recommender `announce_match`).
             // A pending request was withdrawn (#136): its unread notice goes, so the target is
             // not sent to a request that no longer exists, and their open lists and bells drop
             // it at once (FR-12.9). A read one stays in the history.
@@ -116,10 +152,22 @@ impl NotificationService {
                 self.announce_deleted(deleted).await;
                 Ok(())
             }
+            // `a` asked first; `b` accepted, or asked back (recommender `announce_match`), so
+            // `b`'s notice of the request is answered (BG-SOC-05).
             DomainEvent::MatchApproved { a, b } => {
                 let mut notice = Notice::new(*a, NotificationKind::MatchApproved, "user", b.0);
                 notice.actor = Some(*b);
-                self.notify(notice).await
+                let notified = self.notify(notice).await;
+                // A failed read must not hide a failed notice: it is logged, and the notice's
+                // result is what the caller sees.
+                if let Err(error) = self.read_match_request(*b, *a).await {
+                    tracing::error!(%error, "an answered match request stayed unread");
+                }
+                notified
+            }
+            // Only the target's own notice: the requester never learns of a decline (FR-09.4).
+            DomainEvent::MatchRequestDeclined { requester, target } => {
+                self.read_match_request(*target, *requester).await
             }
             DomainEvent::DirectMessageSent {
                 room,
@@ -142,6 +190,14 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*user, NotificationKind::RoomModerator, "room", room.0);
                 notice.room = Some(room.0);
+                notice.about = self.about(notice.kind, "room", room.0).await;
+                self.notify(notice).await
+            }
+            // The previous owner left or deleted their account (FR-11.7, BG-CHAT-13).
+            DomainEvent::RoomOwnerChanged { room, owner } => {
+                let mut notice = Notice::new(*owner, NotificationKind::RoomOwner, "room", room.0);
+                notice.room = Some(room.0);
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             // FR-11.17: the author learns that their message was marked; the marker is not
@@ -154,6 +210,7 @@ impl NotificationService {
                 let mut notice =
                     Notice::new(*author, NotificationKind::SpoilerMarked, "room", room.0);
                 notice.room = Some(room.0);
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 notice.event_key = spoiler_key(*message);
                 self.notify(notice).await
             }
@@ -170,7 +227,9 @@ impl NotificationService {
                 let deleted = store::delete_of_member(&self.db, user.0, room.0).await?;
                 self.announce_deleted(deleted).await;
                 // No `room`: the notice stays after the room's other notices went.
-                let notice = Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
+                let mut notice =
+                    Notice::new(*user, NotificationKind::RemovedFromRoom, "room", room.0);
+                notice.about = self.about(notice.kind, "room", room.0).await;
                 self.notify(notice).await
             }
             DomainEvent::RoomMemberLeft { room, user } => {
@@ -205,6 +264,7 @@ impl NotificationService {
                     Notice::new(*author, NotificationKind::ContentRemoved, target_kind, *id);
                 notice.event_key = format!("content_removed:{target_kind}:{id}");
                 notice.detail = Some(domain::detail(reason));
+                notice.about = self.about(notice.kind, target_kind, *id).await;
                 self.notify(notice).await
             }
             DomainEvent::ScreeningNotice {
@@ -217,9 +277,14 @@ impl NotificationService {
                     tracing::warn!(kind, "an unknown screening notice; no notification");
                     return Ok(());
                 };
+                if recipients.is_empty() {
+                    return Ok(());
+                }
+                let about = self.about(kind, target_kind, *target).await;
                 for recipient in recipients {
                     let mut notice = Notice::new(*recipient, kind, target_kind, *target);
                     notice.room = Some(room.0);
+                    notice.about = about.clone();
                     self.notify(notice).await?;
                 }
                 Ok(())
@@ -314,6 +379,7 @@ impl NotificationService {
             );
             notice.event_key = key.clone();
             notice.detail = Some(title.clone()).filter(|title| !title.is_empty());
+            notice.about = About::of_film(film, released.poster_path.clone());
             // One watcher's failure does not hold up the others.
             if let Err(error) = self.notify(notice).await {
                 tracing::error!(%error, film = film.0, "a release reminder failed");
@@ -389,6 +455,35 @@ impl NotificationService {
         Ok(())
     }
 
+    /// Called by chat when `actor` reads private conversation `room` (BG-CHAT-14): their unread
+    /// `direct_message` notice of it is marked read, and their other connections get
+    /// `notification.read` with its id and the new counter. Nothing to mark is `Ok`.
+    /// A hidden notice (blocked or suspended author) stays unread, as with `mark_read`.
+    /// The caller has checked the membership.
+    pub async fn mark_conversation_read(
+        &self,
+        actor: &Actor,
+        room: kernel::RoomId,
+    ) -> Result<(), AppError> {
+        let hidden = self.hidden(actor.id).await?;
+        let read = store::mark_read_of_room(&self.db, actor.id.0, room.0, &hidden).await?;
+        if read.is_empty() {
+            return Ok(());
+        }
+        let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
+        for id in read {
+            self.push(
+                actor.id,
+                "notification.read",
+                &NotificationReadFrame {
+                    id: Some(id),
+                    unread,
+                },
+            );
+        }
+        Ok(())
+    }
+
     /// "Mark all as read" (FR-12.4).
     pub async fn mark_all_read(&self, actor: &Actor) -> Result<(), AppError> {
         store::mark_all_read(&self.db, actor.id.0).await?;
@@ -407,6 +502,36 @@ impl NotificationService {
     /// many. The hourly job in `services/api` calls it.
     pub async fn delete_older_than(&self, now: OffsetDateTime) -> Result<u64, AppError> {
         Ok(store::delete_updated_before(&self.db, now - Duration::days(KEEP_DAYS)).await?)
+    }
+
+    /// The name and film a notice of `kind` about `id` keeps (BG-SOC-07, BG-SOC-08), asked once
+    /// per event, never per recipient or per read. Empty, and so the generic text, without the
+    /// port, for a target without a name and when the lookup fails: a missing name never holds
+    /// back the notice.
+    async fn about(&self, kind: NotificationKind, target_kind: &str, id: Uuid) -> About {
+        let Some(subjects) = &self.subjects else {
+            return About::default();
+        };
+        let of = match target_kind {
+            "room" => SubjectOf::Room(RoomId(id)),
+            "movie_night" => SubjectOf::MovieNight(MovieNightId(id)),
+            "film_event" => SubjectOf::FilmEvent(FilmEventId(id)),
+            "review" => SubjectOf::Review(id),
+            "list" => SubjectOf::List(id),
+            _ => return About::default(),
+        };
+        match subjects.subject(of).await {
+            Ok(subject) => About {
+                phrase: domain::subject(kind, target_kind, &subject),
+                ..subject.film.map_or_else(About::default, |film| {
+                    About::of_film(film.id, film.poster_path)
+                })
+            },
+            Err(error) => {
+                tracing::warn!(%error, ?of, "could not read what a notice is about");
+                About::default()
+            }
+        }
     }
 
     /// Checks who caused `notice`, stores it, then delivers it live (UC-12.1).
@@ -432,6 +557,9 @@ impl NotificationService {
             target_id: notice.target_id,
             room: notice.room,
             detail: notice.detail.as_deref(),
+            subject: notice.about.phrase.as_deref(),
+            film: notice.about.film.map(|film| film.0),
+            poster_path: notice.about.poster_path.as_deref(),
             event_key: &notice.event_key,
             source,
             combine: notice.kind == NotificationKind::DirectMessage,
@@ -440,8 +568,12 @@ impl NotificationService {
             Ok(Some(row)) => row,
             // The same event again (FR-12.6).
             Ok(None) => return Ok(()),
-            // The recipient or the actor is gone (account deleted in between).
-            Err(sqlx::Error::Database(error)) if error.is_foreign_key_violation() => {
+            // The recipient or the actor is gone (account deleted in between). A missing film is
+            // a defect instead, so it goes on as an error.
+            Err(sqlx::Error::Database(error))
+                if error.is_foreign_key_violation()
+                    && error.constraint() != Some(store::FILM_KEY) =>
+            {
                 return Ok(());
             }
             Err(error) => return Err(error.into()),
@@ -463,6 +595,33 @@ impl NotificationService {
                 unread,
             },
         );
+        Ok(())
+    }
+
+    /// `recipient` answered `requester`'s match request: their unread notice of it is marked
+    /// read, and their open clients get `notification.read` with the new counter (BG-SOC-05).
+    /// Nothing to mark is `Ok`.
+    async fn read_match_request(
+        &self,
+        recipient: UserId,
+        requester: UserId,
+    ) -> Result<(), AppError> {
+        let read = store::mark_read_match_request(&self.db, recipient.0, requester.0).await?;
+        if read.is_empty() {
+            return Ok(());
+        }
+        let hidden = self.hidden(recipient).await?;
+        let unread = store::unread(&self.db, recipient.0, &hidden).await?;
+        for id in read {
+            self.push(
+                recipient,
+                "notification.read",
+                &NotificationReadFrame {
+                    id: Some(id),
+                    unread,
+                },
+            );
+        }
         Ok(())
     }
 
@@ -510,7 +669,8 @@ impl NotificationService {
         Ok(hidden.into_iter().map(|u| u.0).collect())
     }
 
-    /// The views of `rows`, with the actors' names and blue ticks read once.
+    /// The views of `rows`, with the actors' names and blue ticks (with their account types) read
+    /// once.
     async fn views(&self, rows: Vec<Row>) -> Result<Vec<NotificationView>, AppError> {
         let actors: Vec<UserId> = rows
             .iter()
@@ -518,38 +678,51 @@ impl NotificationService {
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
-        let (names, verified): (HashMap<UserId, String>, HashSet<UserId>) = if actors.is_empty() {
-            Default::default()
-        } else {
-            (
-                self.identity.usernames(&actors).await?,
-                self.verification.is_verified(&actors).await?,
-            )
-        };
+        // One page holds at most 20 rows, so both lookups stay small (BG-SOC-09).
+        let (names, account_types): (HashMap<UserId, String>, HashMap<UserId, AccountType>) =
+            if actors.is_empty() {
+                Default::default()
+            } else {
+                (
+                    self.identity.usernames(&actors).await?,
+                    self.verification.account_types(&actors).await?,
+                )
+            };
         rows.into_iter()
             .map(|row| {
                 let kind = NotificationKind::parse(&row.kind).ok_or_else(|| {
                     AppError::Internal(format!("unknown notification kind {}", row.kind).into())
                 })?;
                 let actor = row.actor_id.map(UserId).and_then(|id| {
-                    names.get(&id).map(|username| NotificationUser {
-                        id,
-                        username: username.clone(),
-                        verified: verified.contains(&id),
+                    names.get(&id).map(|username| {
+                        let account_type = account_types.get(&id).copied();
+                        NotificationUser {
+                            id,
+                            username: username.clone(),
+                            verified: account_type.is_some(),
+                            account_type,
+                        }
                     })
                 });
+                let parts = domain::parts(
+                    kind,
+                    actor.as_ref().map(|a| a.username.as_str()),
+                    row.count,
+                    &row.target_kind,
+                    row.detail.as_deref(),
+                    row.subject.as_deref(),
+                );
                 Ok(NotificationView {
                     id: row.id,
                     kind,
-                    text: domain::text(
-                        kind,
-                        actor.as_ref().map(|a| a.username.as_str()),
-                        row.count,
-                        &row.target_kind,
-                        row.detail.as_deref(),
-                    ),
+                    text: domain::joined(&parts),
+                    parts,
                     actor,
-                    film: (row.target_kind == "film").then(|| release::film_of(row.target_id)),
+                    // Reminders from before the column have their film in the target only.
+                    film: row.film_id.or_else(|| {
+                        (row.target_kind == "film").then(|| release::film_of(row.target_id))
+                    }),
+                    poster_path: row.poster_path,
                     target_kind: row.target_kind,
                     target_id: row.target_id,
                     room: row.room_id,

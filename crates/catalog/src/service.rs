@@ -11,9 +11,9 @@ use tokio::sync::Semaphore;
 use crate::{
     TmdbClient,
     domain::{
-        self, ActedFilm, CastMember, CreditRole, Director, FetchClient, FetchWindow, FilmCard,
-        FilmCards, FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard,
-        PersonPage, UpcomingFilm, UpcomingFilms, UpcomingRelease,
+        self, ActedFilm, CastMember, Director, FetchClient, FetchWindow, FilmCard, FilmCards,
+        FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage,
+        PlatformLink, ProviderOffer, ReleaseDate, UpcomingFilm, UpcomingFilms, UpcomingRelease,
     },
     jobs,
     screen::{AnyText, FilmTextScreen},
@@ -206,40 +206,82 @@ impl CatalogService {
         let rows = store::film_summaries(&self.db, &ids).await?;
         Ok(rows
             .into_iter()
-            .map(
-                |(
-                    id,
-                    title,
-                    original_title,
-                    release_year,
-                    poster_path,
-                    genres,
-                    runtime,
-                    ids,
-                    names,
-                )| {
-                    let directors = ids
-                        .unwrap_or_default()
-                        .into_iter()
-                        .zip(names.unwrap_or_default())
-                        .map(|(id, name)| Director {
-                            id: PersonId(id),
-                            name,
-                        })
-                        .collect();
-                    let summary = FilmSummary {
-                        id: FilmId(id),
-                        title,
-                        original_title,
-                        release_year,
-                        poster_path,
-                        genres,
-                        runtime_minutes: runtime,
-                        directors,
-                    };
-                    (FilmId(id), summary)
-                },
-            )
+            .map(|row| {
+                let directors = row
+                    .director_ids
+                    .unwrap_or_default()
+                    .into_iter()
+                    .zip(row.director_names.unwrap_or_default())
+                    .map(|(id, name)| Director {
+                        id: PersonId(id),
+                        name,
+                    })
+                    .collect();
+                // The one release-date rule of Coming Soon and profile (BG-CAT-01, BG-CAT-12).
+                let release = domain::release_date(row.turkish_date, row.primary_date);
+                let summary = FilmSummary {
+                    id: FilmId(row.id),
+                    title: row.title,
+                    original_title: row.original_title,
+                    release_year: row.release_year,
+                    poster_path: row.poster_path,
+                    genres: row.genres,
+                    runtime_minutes: row.runtime_minutes,
+                    directors,
+                    release_date: release.map(|release| release.date),
+                    turkish_date: release.is_some_and(|release| release.turkish),
+                };
+                (FilmId(row.id), summary)
+            })
+            .collect())
+    }
+
+    /// Release dates of `films` in one query (BG-CAT-12). Films with neither date, and ids not
+    /// in the catalogue, are left out; repeated ids give one entry. Not a page view. At most 1000
+    /// ids per call (`Validation` above; callers pass one page or one watchlist, which is
+    /// bounded).
+    pub async fn release_dates(
+        &self,
+        films: &[FilmId],
+    ) -> Result<HashMap<FilmId, ReleaseDate>, AppError> {
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(store::release_dates(&self.db, &ids)
+            .await?
+            .into_iter()
+            .filter_map(|(id, turkish, primary)| {
+                Some((FilmId(id), domain::release_date(turkish, primary)?))
+            })
+            .collect())
+    }
+
+    /// "Where to watch" of many films in one country, as the film page shows it (BG-CAT-13;
+    /// BG-CAT-08: one entry per platform, `Platform::ALL` order, with kinds and logo). `country`:
+    /// an ISO 3166-1 code; `None` = the catalogue default (`TR`). Films with nothing to show in
+    /// that country (no stored details, no providers, or none of our platforms) are left out.
+    /// Never fetches from TMDB. At most 1000 films (`Validation` above; a Movie Night page names
+    /// at most 220).
+    pub async fn platform_links(
+        &self,
+        films: &[FilmId],
+        country: Option<&str>,
+    ) -> Result<HashMap<FilmId, Vec<PlatformLink>>, AppError> {
+        let country = domain::country(country)?;
+        let ids = domain::batch_ids(films)?;
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let mut films: HashMap<i64, (String, Vec<ProviderOffer>)> = HashMap::new();
+        for (id, title, offer) in store::films_providers(&self.db, &ids, &country).await? {
+            let (_, offers) = films.entry(id).or_insert_with(|| (title, Vec::new()));
+            offers.push(offer);
+        }
+        Ok(films
+            .into_iter()
+            .map(|(id, (title, offers))| (FilmId(id), domain::platform_links(&offers, &title)))
+            .filter(|(_, links)| !links.is_empty())
             .collect())
     }
 
@@ -248,25 +290,17 @@ impl CatalogService {
     pub async fn search_films(&self, query: &[(String, String)]) -> Result<FilmCards, AppError> {
         let search = domain::film_search(query)?;
         let patterns = search.text.as_deref().map(domain::search_patterns);
-        let (db, page, offset) = (self.db.clone(), search.page, search.offset());
-        let mut rows = self
+        let (page, offset) = (search.page, search.offset());
+        let any_genre = search.genre_match == domain::GenreMatch::Any;
+        // The page and the total of every page (BG-CAT-03). They hold one search place, so they
+        // run one after the other: a search never uses more than one connection (SR-26).
+        let db = self.db.clone();
+        let (mut rows, total) = self
             .search(async move {
-                store::search_films(
-                    &db,
-                    &store::FilmSearchRows {
-                        text: search.text.as_deref(),
-                        patterns: patterns.as_ref(),
-                        genres: &search.genres,
-                        year_from: search.year_from,
-                        year_to: search.year_to,
-                        director: search.director.map(|p| p.0),
-                        actor: search.actor.map(|p| p.0),
-                        // One more than a page tells whether another page follows.
-                        limit: domain::FILMS_PER_PAGE + 1,
-                        offset,
-                    },
-                )
-                .await
+                let rows = film_search_rows(&search, patterns.as_ref(), any_genre, offset);
+                let films = store::search_films(&db, &rows).await?;
+                let total = store::count_films(&db, &rows).await?;
+                Ok((films, total))
             })
             .await?;
         let has_more = rows.len() as i64 > domain::FILMS_PER_PAGE && page < domain::MAX_FILM_PAGE;
@@ -275,16 +309,16 @@ impl CatalogService {
             films: rows.into_iter().map(card).collect(),
             page,
             has_more,
+            total: u64::try_from(total).unwrap_or_default(),
         })
     }
 
-    /// People whose name matches `text` (FR-05.5), best match first.
-    /// With a `role` only people credited as that in the catalogue, so each one has films to
-    /// filter by.
+    /// People whose name matches `text` (FR-05.5), best match first; with `role`, only people
+    /// with such a credit, so each one has films to filter by (BG-CAT-05).
     pub async fn search_people(
         &self,
         text: &str,
-        role: Option<CreditRole>,
+        role: Option<domain::PersonRole>,
     ) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
@@ -292,7 +326,7 @@ impl CatalogService {
         let db = self.db.clone();
         let rows = self
             .search(async move {
-                store::search_people(&db, &text, &patterns, domain::PEOPLE_RESULTS, role).await
+                store::search_people(&db, &text, &patterns, role, domain::PEOPLE_RESULTS).await
             })
             .await?;
         Ok(rows
@@ -349,7 +383,7 @@ impl CatalogService {
         film: FilmId,
         today: time::Date,
     ) -> Result<Option<UpcomingRelease>, AppError> {
-        let dates = store::release_dates(&self.db, film.0).await?;
+        let dates = store::film_release_dates(&self.db, film.0).await?;
         Ok(dates.and_then(|(turkish, primary)| domain::upcoming_release(today, turkish, primary)))
     }
 
@@ -391,7 +425,7 @@ impl CatalogService {
                         profile_path,
                     })
                     .collect();
-                let providers = store::film_provider_names(&self.db, film.0, &country).await?;
+                let providers = store::film_providers(&self.db, film.0, &country).await?;
                 Some(FilmDetails {
                     overview,
                     backdrop_path,
@@ -418,12 +452,16 @@ impl CatalogService {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        if row.6 && self.fetch_person_details(person, client).await {
+        // Biography and filmography together; the filmography is refetched after 30 days, and a
+        // failed fetch is not repeated before its wait is over (SR-11).
+        if !(row.details_fetched && row.filmography_fresh)
+            && row.retry_due
+            && self.fetch_person_details(person, client).await
+        {
             row = store::person(&self.db, person.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
         }
-        let (id, name, biography, profile_path, birthday, deathday, _) = row;
 
         let directed = store::person_directed(&self.db, person.0)
             .await?
@@ -433,20 +471,19 @@ impl CatalogService {
         let acted = store::person_acted(&self.db, person.0)
             .await?
             .into_iter()
-            .map(
-                |(id, title, original_title, year, poster, genres, character)| ActedFilm {
-                    film: card((id, title, original_title, year, poster, genres)),
-                    character,
-                },
-            )
+            .map(|row| ActedFilm {
+                film: card(row.card),
+                character: row.character,
+            })
             .collect();
         Ok(PersonPage {
-            id: PersonId(id),
-            name,
-            biography,
-            profile_path,
-            birthday,
-            deathday,
+            id: PersonId(row.id),
+            name: row.name,
+            biography: row.biography,
+            profile_path: row.profile_path,
+            birthday: row.birthday,
+            deathday: row.deathday,
+            known_for_department: row.known_for_department,
             directed,
             acted,
         })
@@ -496,12 +533,34 @@ impl CatalogService {
             let details = tmdb.person(person.0).await?;
             let birthday = details.birthday.as_deref().and_then(domain::date_part);
             let deathday = details.deathday.as_deref().and_then(domain::date_part);
-            store::save_person_details(
+            let credits = details.movie_credits;
+            let films: Vec<store::PersonFilm> = credits
+                .cast
+                .into_iter()
+                .map(|cast| store::PersonFilm {
+                    film_id: cast.id,
+                    role: "cast",
+                    character: cast.character,
+                })
+                .chain(
+                    credits
+                        .crew
+                        .into_iter()
+                        .filter(|crew| crew.job == "Director")
+                        .map(|crew| store::PersonFilm {
+                            film_id: crew.id,
+                            role: "director",
+                            character: None,
+                        }),
+                )
+                .collect();
+            store::save_person_page(
                 &self.db,
                 person.0,
                 details.biography.as_deref().unwrap_or_default(),
                 birthday.as_deref(),
                 deathday.as_deref(),
+                &films,
             )
             .await?;
             Ok::<(), jobs::ImportError>(())
@@ -524,15 +583,45 @@ impl CatalogService {
     }
 }
 
-fn card(
-    (id, title, original_title, release_year, poster_path, genres): store::CardRow,
-) -> FilmCard {
+/// The bound filters of `search`; `patterns` is `domain::search_patterns` of its text.
+fn film_search_rows<'a>(
+    search: &'a domain::FilmSearch,
+    patterns: Option<&'a [String; 2]>,
+    any_genre: bool,
+    offset: i64,
+) -> store::FilmSearchRows<'a> {
+    store::FilmSearchRows {
+        text: search.text.as_deref(),
+        patterns,
+        genres: &search.genres,
+        year_from: search.year_from,
+        year_to: search.year_to,
+        director: search.director.map(|p| p.0),
+        actor: search.actor.map(|p| p.0),
+        any_genre,
+        sort: search.sort,
+        // One more than a page tells whether another page follows.
+        limit: domain::FILMS_PER_PAGE + 1,
+        offset,
+    }
+}
+
+fn card(row: store::CardRow) -> FilmCard {
     FilmCard {
-        id: FilmId(id),
-        title,
-        original_title,
-        release_year,
-        poster_path,
-        genres,
+        id: FilmId(row.id),
+        title: row.title,
+        original_title: row.original_title,
+        release_year: row.release_year,
+        poster_path: row.poster_path,
+        genres: row.genres,
+        directors: row
+            .director_ids
+            .into_iter()
+            .zip(row.director_names)
+            .map(|(id, name)| Director {
+                id: PersonId(id),
+                name,
+            })
+            .collect(),
     }
 }

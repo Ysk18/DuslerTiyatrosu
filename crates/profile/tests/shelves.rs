@@ -198,3 +198,43 @@ async fn hidden_shelves_and_bad_filters_are_refused(db: PgPool) {
         Err(AppError::NotFound)
     ));
 }
+
+/// BG-PROF-03: the shelves' total counts every film on them, not just the page's.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn shelves_total_counts_every_page(db: PgPool) {
+    let (service, owner, name) = setup(&db).await;
+    for id in 1..=31 {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, 'F', 'F')")
+            .bind(10_000 + id)
+            .execute(&db)
+            .await
+            .unwrap();
+        log(&service, owner, FilmId(10_000 + id), "2026-01-01", None).await;
+    }
+
+    for sort in [ShelfSort::Watched, ShelfSort::Rating, ShelfSort::Release] {
+        let first = service
+            .visible_shelves(None, &name, sort, None, 1)
+            .await
+            .unwrap();
+        assert_eq!((first.has_more, first.total), (true, 31), "{sort:?}");
+    }
+}
+
+/// BG-PROF-03: a rewatch is one film on the shelves, so one in the total; the year filter
+/// applies.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn shelves_total_counts_a_rewatch_once(db: PgPool) {
+    let (service, name) = seeded(&db).await;
+
+    let all = service
+        .visible_shelves(None, &name, ShelfSort::Watched, None, 1)
+        .await
+        .unwrap();
+    assert_eq!(all.total, 3);
+    let year = service
+        .visible_shelves(None, &name, ShelfSort::Watched, Some(2026), 1)
+        .await
+        .unwrap();
+    assert_eq!(year.total, 2);
+}

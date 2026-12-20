@@ -97,3 +97,51 @@ async fn a_pending_application_gives_no_tick(db: PgPool) {
 
     assert!(!service.lobby(None, &name).await.unwrap().verified);
 }
+
+/// BG-PROF-02: the lobby names the tick's account type, for every visitor.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn lobby_names_the_account_type_of_a_verified_owner(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let verification = VerificationService::new(db.clone());
+    let admin = admin(&db).await;
+    let club = new_user(&db).await;
+    let name = username(&db, club).await;
+    assert_eq!(service.lobby(None, &name).await.unwrap().account_type, None);
+
+    verify(&verification, &admin, club).await;
+
+    let visitor = actor(new_user(&db).await, Role::User);
+    for viewer in [None, Some(&visitor)] {
+        let lobby = service.lobby(viewer, &name).await.unwrap();
+        assert!(lobby.verified);
+        assert_eq!(lobby.account_type, Some(AccountType::FilmClub));
+    }
+}
+
+/// BG-PROF-02: a revoked tick takes the account type with it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_revoked_tick_has_no_account_type(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let verification = VerificationService::new(db.clone());
+    let admin = admin(&db).await;
+    let club = new_user(&db).await;
+    let name = username(&db, club).await;
+    verify(&verification, &admin, club).await;
+    assert_eq!(
+        service.lobby(None, &name).await.unwrap().account_type,
+        Some(AccountType::FilmClub)
+    );
+
+    verification
+        .revoke(
+            &admin,
+            club,
+            "The club website no longer links to this account.",
+        )
+        .await
+        .unwrap();
+
+    let lobby = service.lobby(None, &name).await.unwrap();
+    assert!(!lobby.verified);
+    assert_eq!(lobby.account_type, None);
+}
