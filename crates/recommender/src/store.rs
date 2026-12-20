@@ -272,9 +272,9 @@ pub(crate) async fn received_requests(
 /// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined, unless
 /// the sender withdrew it (SEC-REC-03). A request also leaves once the pair is matched or the
 /// target has a pending request back (BG-SOC-10): the sender then sees the match or that request,
-/// and neither tells whether their own was declined. That holds since #341: a target who declined
-/// and then sends a request back matches at once, so a pending request back no longer follows
-/// only a decline.
+/// and neither tells whether their own was declined. Since #341 a request back always matches the
+/// pair (after a decline, and while the request is pending), so the request-back clause is only a
+/// guard (choice 82).
 pub(crate) async fn sent_requests(
     db: &PgPool,
     requester: UserId,
