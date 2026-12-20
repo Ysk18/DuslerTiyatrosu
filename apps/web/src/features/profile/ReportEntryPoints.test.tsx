@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
 import { appRoutes } from '../../app/router.tsx';
+import { useFilmReviews } from './filmReviewList.ts';
 import { FilmReviews } from './FilmReviews.tsx';
 import { card, me, reply, sentBody, stubApi } from './testing.ts';
 
@@ -37,11 +38,14 @@ function filmReviews(): Schemas['FilmReviewsDto'] {
   };
 }
 
+function Reviews() {
+  return <FilmReviews filmId={DUNE} reviews={useFilmReviews(DUNE, 0)} />;
+}
+
 function openReviews() {
-  const router = createMemoryRouter(
-    [{ path: '/film/:id', element: <FilmReviews filmId={DUNE} /> }],
-    { initialEntries: [`/film/${DUNE}`] },
-  );
+  const router = createMemoryRouter([{ path: '/film/:id', element: <Reviews /> }], {
+    initialEntries: [`/film/${DUNE}`],
+  });
   render(<RouterProvider router={router} />);
   return screen.findByRole('region', { name: 'Reviews' });
 }

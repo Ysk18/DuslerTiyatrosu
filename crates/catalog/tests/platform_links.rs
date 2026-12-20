@@ -157,7 +157,10 @@ async fn same_answer_as_the_film_page(db: PgPool) {
     seed(&db).await;
     let service = CatalogService::new(db);
     for country in [None, Some("DE")] {
-        let page = service.film_page(INCEPTION, country).await.unwrap();
+        let page = service
+            .film_page(INCEPTION, country, &catalog::FetchClient::default())
+            .await
+            .unwrap();
         let links = service.platform_links(&[INCEPTION], country).await.unwrap();
         assert_eq!(links[&INCEPTION], page.details.unwrap().platforms);
     }

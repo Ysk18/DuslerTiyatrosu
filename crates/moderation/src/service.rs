@@ -332,6 +332,25 @@ impl ModerationService {
         Ok(true)
     }
 
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
+    pub fn allows(&self, text: &str) -> bool {
+        !matches!(
+            self.with_filter(|filter| filter.check(text)),
+            Verdict::Block(_)
+        )
+    }
+
+    /// The word filter alone, for a holder that must not keep the service: catalog's upcoming
+    /// films (SEC-CAT-06). It holds only the shared lists, so a source that holds that holder
+    /// makes no reference cycle; list changes reach it.
+    pub fn text_check(&self) -> TextCheck {
+        TextCheck {
+            filter: self.filter.clone(),
+        }
+    }
+
     /// The link rule alone, for URL fields such as a Film Event's festival and ticket links
     /// (FR-14.1, FR-15.3): only `https://`, and the domain is not on the blocked list.
     pub fn check_link(&self, url: &str) -> Result<(), AppError> {
@@ -1178,6 +1197,25 @@ impl ModerationService {
     /// Runs `check` under the read lock; the lock is released before any `.await`.
     fn with_filter<T>(&self, check: impl FnOnce(&Filter) -> T) -> T {
         check(&self.filter.read().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// [`ModerationService::allows`] without the service ([`ModerationService::text_check`]).
+#[derive(Clone)]
+pub struct TextCheck {
+    filter: Arc<RwLock<Filter>>,
+}
+
+impl TextCheck {
+    /// The same answer as [`ModerationService::allows`].
+    pub fn allows(&self, text: &str) -> bool {
+        !matches!(
+            self.filter
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .check(text),
+            Verdict::Block(_)
+        )
     }
 }
 

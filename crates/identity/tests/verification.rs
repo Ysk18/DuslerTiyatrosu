@@ -999,3 +999,34 @@ async fn a_failed_card_lookup_still_answers_the_stored_decision(db: PgPool) {
     assert_eq!(rejected.status, VerificationStatus::Rejected);
     assert_eq!(rejected.photo_version, None);
 }
+
+/// SR-34 (#287), product owner 2026-12-16: the blue tick was approved for the account under its
+/// name, so a verified account keeps that name. A rename is refused (`409`, nothing changes)
+/// until an Admin revokes the tick; a pending application does not block it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_verified_account_cannot_change_its_username(db: PgPool) {
+    let service = VerificationService::new(db.clone());
+    let (identity, _) = identity::testing::test_service(db.clone());
+    let (user, admin) = (actor(&db, Role::User).await, actor(&db, Role::Admin).await);
+    let app = service.apply(&user, form()).await.unwrap();
+
+    identity
+        .change_username(&user, "kadraj_club")
+        .await
+        .unwrap();
+    service.approve(&admin, app.id).await.unwrap();
+
+    let renamed = identity.change_username(&user, "festival_official").await;
+    assert!(matches!(renamed, Err(AppError::Conflict(_))), "{renamed:?}");
+    assert_eq!(username(&db, user.id).await, "kadraj_club");
+
+    service
+        .revoke(&admin, user.id, "Asked to rename")
+        .await
+        .unwrap();
+    identity
+        .change_username(&user, "festival_official")
+        .await
+        .unwrap();
+    assert_eq!(username(&db, user.id).await, "festival_official");
+}

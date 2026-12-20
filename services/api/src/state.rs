@@ -15,8 +15,9 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource, ProfileChatPhotos,
-    ProfileListSource, ProfileRatingsSource, ProfileReviewSource, WatchlistReleaseWatchers,
+    ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource,
+    ProfileChatPhotos, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+    WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -65,7 +66,6 @@ impl AppState {
         photo_store: Option<S3Settings>,
     ) -> Self {
         let events = EventBus::default();
-        let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
         // Display names and photos on the staff tools' user cards (BG-STAFF-02, -04): one lookup
@@ -76,6 +76,9 @@ impl AppState {
         let moderation = ModerationService::new(db.clone(), identity.clone())
             .with_events(events.clone())
             .with_profile_cards(profile_cards.clone());
+        let catalog = CatalogService::new(db.clone())
+            .with_events(events.clone())
+            .with_text_screen(Arc::new(ModerationFilmScreen(moderation.text_check())));
         // Application links also meet moderation's blocked domains (SEC-VER-02); decisions are
         // published on the shared bus after their commit.
         let verification = VerificationService::new(db.clone())

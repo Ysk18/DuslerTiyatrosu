@@ -5,7 +5,8 @@ import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, expect, test } from 'vitest';
 import { signIn, signOutLocally } from '../../api/session.ts';
-import { FilmReviews } from './FilmReviews.tsx';
+import { useFilmReviews } from './filmReviewList.ts';
+import { FilmReviews, SolarisRating } from './FilmReviews.tsx';
 import { me, reply, requestedPaths, stubApi } from './testing.ts';
 
 const DUNE = 438631;
@@ -47,10 +48,21 @@ function page(
   };
 }
 
+/** The two parts of the film page that share one answer. */
+function Parts({ filmId }: { filmId: number }) {
+  const reviews = useFilmReviews(filmId, 0);
+  return (
+    <>
+      <SolarisRating reviews={reviews} />
+      <FilmReviews filmId={filmId} reviews={reviews} />
+    </>
+  );
+}
+
 function open(filmId = DUNE) {
   const router = createMemoryRouter(
     [
-      { path: '/film/:id', element: <FilmReviews filmId={filmId} /> },
+      { path: '/film/:id', element: <Parts filmId={filmId} /> },
       { path: '/u/:username', element: <p>cinema page</p> },
     ],
     { initialEntries: [`/film/${filmId}`] },
@@ -71,10 +83,9 @@ test('W-FILM-01: the film page shows the Solaris average with its count and the 
 
   const section = await screen.findByRole('region', { name: 'Reviews' });
   expect(section).toHaveAttribute('data-testid', 'W-FILM-01.reviews');
-  expect(await within(section).findByText('4.25')).toBeInTheDocument();
-  expect(within(section).getByTestId('W-FILM-01.average')).toHaveTextContent('4.25');
-  expect(within(section).getByText('12 ratings')).toBeInTheDocument();
-  expect(within(section).getByText('Solaris average')).toBeInTheDocument();
+  const rating = await screen.findByRole('region', { name: 'Solaris rating' });
+  expect(within(rating).getByTestId('W-FILM-01.average')).toHaveTextContent('4.25');
+  expect(within(rating).getByText('12 ratings')).toBeInTheDocument();
 
   const items = within(section).getAllByRole('listitem');
   expect(items).toHaveLength(2);
@@ -133,7 +144,7 @@ test('a spoiler review stays hidden until the reader shows it', async () => {
   expect(await screen.findByText('Contains spoilers')).toBeInTheDocument();
   expect(screen.queryByText('Paul drinks the water.')).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Show spoiler' }));
+  await user.click(screen.getByRole('button', { name: 'Contains spoilers · show' }));
 
   expect(screen.getByText('Paul drinks the water.')).toBeInTheDocument();
 });

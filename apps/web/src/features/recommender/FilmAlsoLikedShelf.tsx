@@ -15,13 +15,10 @@ export default function FilmAlsoLikedShelf({ filmId }: { filmId: number }) {
   );
   if (state.status !== 'ready' || state.data.films.length === 0) return null;
   return (
-    <div className="mt-10">
-      <Shelf
-        title="People who liked this also liked"
-        films={state.data.films}
-        testId="W-FILM-01.also-liked"
-        linked
-      />
-    </div>
+    <Shelf
+      title="People who liked this also liked"
+      films={state.data.films}
+      testId="W-FILM-01.also-liked"
+    />
   );
 }

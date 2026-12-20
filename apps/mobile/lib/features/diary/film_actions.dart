@@ -16,6 +16,7 @@ class WatchlistButton extends StatefulWidget {
     super.key,
     required this.filmId,
     required this.onWatchlist,
+    this.primary = false,
     this.onChanged,
   });
 
@@ -24,6 +25,9 @@ class WatchlistButton extends StatefulWidget {
 
   final int filmId;
   final bool onWatchlist;
+
+  /// The page's main action: a filled button.
+  final bool primary;
   final ValueChanged<bool>? onChanged;
 
   @override
@@ -76,7 +80,7 @@ class _WatchlistButtonState extends State<WatchlistButton> {
     WatchlistButton.id,
     child: TestId(
       '${WatchlistButton.id}.toggle',
-      child: OutlinedButton.icon(
+      child: (widget.primary ? FilledButton.icon : OutlinedButton.icon)(
         onPressed: _busy ? null : _toggle,
         icon: Icon(_on ? Icons.bookmark : Icons.bookmark_add_outlined),
         label: Text(_on ? 'On your watchlist' : 'Add to watchlist'),
@@ -186,12 +190,15 @@ class _RatingControlState extends State<RatingControl> {
 /// The caller's rating and watchlist buttons for one film, loaded from
 /// `GET /api/profiles/me/films/{film_id}`, for the film page (`FilmDiaryActions`).
 class FilmActions extends StatefulWidget {
-  const FilmActions({super.key, required this.filmId});
+  const FilmActions({super.key, required this.filmId, this.unreleased = false});
 
   /// The component's test id; its Try again button is `C-FILM-ACTIONS.retry`.
   static const id = 'C-FILM-ACTIONS';
 
   final int filmId;
+
+  /// Not released yet: no rating, and the watchlist is the main action.
+  final bool unreleased;
 
   @override
   State<FilmActions> createState() => _FilmActionsState();
@@ -256,10 +263,12 @@ class _FilmActionsState extends State<FilmActions> {
         spacing: SolarisSpacing.s4,
         runSpacing: SolarisSpacing.s2,
         children: [
-          RatingControl(filmId: widget.filmId, rating: state.rating),
+          if (!widget.unreleased)
+            RatingControl(filmId: widget.filmId, rating: state.rating),
           WatchlistButton(
             filmId: widget.filmId,
             onWatchlist: state.onWatchlist,
+            primary: widget.unreleased,
           ),
         ],
       );

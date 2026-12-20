@@ -30,5 +30,5 @@ pub use domain::{
 pub use http::{ApiDoc, router};
 pub use service::{
     ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextReview, ContextRoom,
-    ModerationService,
+    ModerationService, TextCheck,
 };

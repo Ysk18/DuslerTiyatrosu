@@ -119,7 +119,7 @@ void main() {
       await pumpScreen(
         tester,
         _answers({
-          '/api/genres': _genres,
+          '/api/releases/upcoming/genres': _genres,
           '/api/releases/upcoming': _page([_longLight, _northbound, _glass]),
         }),
       );
@@ -146,7 +146,7 @@ void main() {
       await pumpScreen(
         tester,
         _answers({
-          '/api/genres': _genres,
+          '/api/releases/upcoming/genres': _genres,
           '/api/releases/upcoming': _page([_northbound, _glass]),
         }),
       );
@@ -164,7 +164,7 @@ void main() {
     final adapter = await pumpScreen(
       tester,
       _answers({
-        '/api/genres': _genres,
+        '/api/releases/upcoming/genres': _genres,
         '/api/releases/upcoming': _page([_longLight, _paper]),
         '/api/releases/upcoming?genre=35': _page([_paper]),
       }),
@@ -194,7 +194,7 @@ void main() {
       final adapter = await pumpScreen(
         tester,
         _answers({
-          '/api/genres': _genres,
+          '/api/releases/upcoming/genres': _genres,
           '/api/releases/upcoming': _page([
             _longLight,
             _northbound,
@@ -231,7 +231,7 @@ void main() {
     await pumpScreen(
       tester,
       _answers({
-        '/api/genres': _genres,
+        '/api/releases/upcoming/genres': _genres,
         '/api/releases/upcoming': _page([_longLight]),
         '/api/releases/upcoming?genre=35': _page([]),
       }),
@@ -255,7 +255,7 @@ void main() {
     var fail = true;
     await pumpScreen(tester, (request) {
       final key = _key(request);
-      if (key == '/api/genres') return json(200, _genres);
+      if (key == '/api/releases/upcoming/genres') return json(200, _genres);
       if (fail) return apiError(500, 'internal');
       return json(200, _page([_northbound]));
     });
@@ -272,7 +272,7 @@ void main() {
     await pumpScreen(
       tester,
       _answers({
-        '/api/genres': _genres,
+        '/api/releases/upcoming/genres': _genres,
         '/api/releases/upcoming': _page([_northbound]),
       }),
     );
@@ -287,7 +287,7 @@ void main() {
     await pumpScreen(
       tester,
       _answers({
-        '/api/genres': _genres,
+        '/api/releases/upcoming/genres': _genres,
         '/api/releases/upcoming': _page([_northbound]),
       }),
       at: '/search',
@@ -338,7 +338,7 @@ void main() {
       final adapter = await pumpScreen(
         tester,
         answers({
-          '/api/genres': _genres,
+          '/api/releases/upcoming/genres': _genres,
           '/api/releases/upcoming': _page([_longLight, _northbound]),
           '/api/profiles/me/films/1': state(false),
           '/api/profiles/me/films/2': state(true),
@@ -401,7 +401,7 @@ void main() {
         tester,
         answers(
           {
-            '/api/genres': _genres,
+            '/api/releases/upcoming/genres': _genres,
             '/api/releases/upcoming': _page([_longLight]),
             '/api/profiles/me/films/1': state(false),
           },
@@ -428,7 +428,7 @@ void main() {
       await pumpScreen(
         tester,
         answers({
-          '/api/genres': _genres,
+          '/api/releases/upcoming/genres': _genres,
           '/api/releases/upcoming': _page([_longLight, _northbound]),
           '/api/profiles/me/films/2': state(false),
         }),
@@ -438,5 +438,27 @@ void main() {
       expect(bookmark(2), findsOneWidget);
       expect(find.text('The Long Light'), findsOneWidget);
     });
+  });
+
+  testWidgets('M-SOON-01: a wide screen shows more than two films in a row', (
+    tester,
+  ) async {
+    final december = [
+      for (var i = 1; i <= 4; i++) _film(i, 'Film $i', '2026-12-0$i'),
+    ];
+    await pumpScreen(
+      tester,
+      _answers({
+        '/api/releases/upcoming/genres': _genres,
+        '/api/releases/upcoming': _page(december),
+      }),
+    );
+    double top(int i) => tester.getTopLeft(find.text('Film $i')).dy;
+    expect(top(2), top(1));
+    expect(top(3), greaterThan(top(1)));
+
+    tester.view.physicalSize = const Size(800, 1600);
+    await tester.pumpAndSettle();
+    expect(top(4), top(1));
   });
 }

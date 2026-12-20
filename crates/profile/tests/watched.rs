@@ -176,3 +176,33 @@ async fn unknown_films_answer_empty_states(db: PgPool) {
     );
     assert_eq!(states[1].rating, Some(3.0));
 }
+
+/// The marks on a person's filmography: the caller's own watched films among the ones asked for.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn watched_among_keeps_the_films_asked_for_that_the_user_watched(db: PgPool) {
+    for film in [DUNE, ARRIVAL, STALKER] {
+        sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, 'F', 'F')")
+            .bind(film)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let service = common::profile_service(&db, EventBus::default());
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    for film in [DUNE, STALKER] {
+        service.rate(ada, film, 4.0).await.unwrap();
+    }
+    service.rate(bob, ARRIVAL, 4.0).await.unwrap();
+
+    assert_eq!(
+        service.watched_among(ada, &[DUNE, ARRIVAL]).await.unwrap(),
+        vec![DUNE]
+    );
+    assert!(service.watched_among(ada, &[]).await.unwrap().is_empty());
+    let too_many = vec![DUNE; 601];
+    assert!(matches!(
+        service.watched_among(ada, &too_many).await,
+        Err(kernel::AppError::Validation(_))
+    ));
+}

@@ -22,9 +22,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `POST /api/diary/{entry_id}/restore`,
   `PUT|DELETE /api/diary/{entry_id}/review`,
   `PUT /api/profiles/me/favorites`, `PUT /api/profiles/me/about`, `PUT|DELETE /api/profiles/me/photo` (raw image body),
-  `GET /api/profiles/me/films/{film_id}`, `GET /api/profiles/me/films?ids=`; visiting, login
-  optional: `GET /api/profiles/{username}`, `/diary`, `/diary/months?year=`, `/shelves`,
-  `/watchlist`, `/lists`, `/photo`, `/stats?year=`, `GET /api/diary/{entry_id}`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
+  `GET /api/profiles/me/films/{film_id}`, `GET /api/profiles/me/films?ids=`,
+  `GET /api/profiles/me/watched?films=`; visiting, login optional: `GET /api/profiles/{username}`,
+  `/diary`, `/diary/months?year=`, `/shelves`, `/watchlist`, `/lists`, `/photo`, `/stats?year=`,
+  `GET /api/diary/{entry_id}`; the film page, login optional: `GET /api/films/{film_id}/reviews?page=`. Lists:
   `POST /api/lists`, `GET|PUT|DELETE /api/lists/{list_id}`, `POST /api/lists/{list_id}/films`,
   `PUT /api/lists/{list_id}/films` (the whole new film list), `DELETE /api/lists/{list_id}/films/{film_id}`,
   `PUT /api/lists/{list_id}/films/{film_id}/position`, `PUT /api/lists/{list_id}/order`.
@@ -126,6 +127,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
   watch date and entry, and the lists that hold the film (BG-PROF-08). `film_states(user,
 &[film])` (BG-PROF-09): the same short state for up to 100 films, three bounded queries.
+- `ProfileService::watched_among(user, films)`: which of at most 600 films the caller rated or
+  logged, for the Watched marks on a person page.
 - `ProfileService::check_write_limit(user)`: every write route calls it first (SEC-PROF-01).
 - `ProfileService::set_favorites(user, &[film])` replaces the ordered list (add, reorder and remove all send the whole list; at most four, no film twice), `favorites(user)` (FR-07.2)
 - `ProfileService::rate(user, film, stars)`, `remove_rating`, `rating_of` (FR-08.2)

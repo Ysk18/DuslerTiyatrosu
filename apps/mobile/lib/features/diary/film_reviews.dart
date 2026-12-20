@@ -22,13 +22,21 @@ enum _Status { loading, ready, hidden, failed }
 /// It is a column without its own scrolling, for the film page's scroll view. The film page
 /// decides where an author's name leads ([onOpenCinema]).
 class FilmReviews extends StatefulWidget {
-  const FilmReviews({super.key, required this.filmId, this.onOpenCinema});
+  const FilmReviews({
+    super.key,
+    required this.filmId,
+    this.unreleased = false,
+    this.onOpenCinema,
+  });
 
   /// The component's test id; inside it `C-FILM-REVIEWS.review-<id>.author`,
   /// `.review-<id>.show-spoiler`, `.review-<id>.edit-in-diary`, `.load-more`, `.retry`.
   static const id = 'C-FILM-REVIEWS';
 
   final int filmId;
+
+  /// The film is not out yet: nobody can log or review it.
+  final bool unreleased;
 
   /// Opens the cinema of a review's author; without it the name is plain text.
   final ValueChanged<String>? onOpenCinema;
@@ -186,9 +194,11 @@ class _FilmReviewsState extends State<FilmReviews> {
         return [
           _Average(average: first.averageRating, count: first.ratingCount),
           if (_reviews.isEmpty)
-            const _Message(
+            _Message(
               title: 'No reviews yet',
-              text: 'Log the film and write the first one.',
+              text: widget.unreleased
+                  ? 'Reviews can be written once it is out.'
+                  : 'Log the film and write the first one.',
             )
           else
             for (final review in _reviews)

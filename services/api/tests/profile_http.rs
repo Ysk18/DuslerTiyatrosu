@@ -192,6 +192,21 @@ async fn a_user_rates_watchlists_logs_and_a_visitor_sees_it(db: PgPool) {
         json!({"rating": 4.0, "on_watchlist": false, "logged": true})
     );
 
+    let (status, watched) = app
+        .get(
+            &format!("/api/profiles/me/watched?films={ARRIVAL},1"),
+            token,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{watched}");
+    assert_eq!(watched, json!({"films": [ARRIVAL]}));
+    for bad in ["", "?films=", "?films=1,x", "?films=-1"] {
+        let (status, _) = app
+            .get(&format!("/api/profiles/me/watched{bad}"), token)
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+
     let edited = app
         .call(
             Method::PUT,

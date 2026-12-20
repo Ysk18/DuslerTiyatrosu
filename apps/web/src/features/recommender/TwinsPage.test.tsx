@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -127,6 +127,132 @@ test('a selected twin shows their detail next to the list', async () => {
     },
   );
   expect(link).toHaveAttribute('aria-current', 'true');
+});
+
+test("the twin detail links to the twin's cinema (UI-029)", async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(list),
+    'GET /api/matches/twins/u-deniz': json({
+      user: deniz,
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [],
+      loved_unseen: [],
+      films_hidden: false,
+    } satisfies Schemas['TwinDetail']),
+  });
+
+  renderAt('/twins/u-deniz');
+
+  const panel = await screen.findByRole('complementary', { name: 'Twin detail' });
+  expect(await within(panel).findByRole('link', { name: 'Visit cinema' })).toHaveAttribute(
+    'href',
+    '/u/deniz',
+  );
+});
+
+test('every poster on the twins page opens its film page (UI-030)', async () => {
+  fakeApi({
+    'GET /api/matches/twins': json(list),
+    'GET /api/matches/twins/u-deniz': json({
+      user: deniz,
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [moonlight],
+      loved_unseen: [stalker],
+      films_hidden: false,
+    } satisfies Schemas['TwinDetail']),
+  });
+
+  renderAt('/twins/u-deniz');
+
+  const cards = await screen.findByRole('list', { name: 'Your film twins' });
+  expect(within(cards).getByRole('link', { name: 'Moonlight (2016)' })).toHaveAttribute(
+    'href',
+    '/film/376867',
+  );
+  const panel = await screen.findByRole('complementary', { name: 'Twin detail' });
+  const unseen = await within(panel).findByRole('list', { name: "They loved, you haven't seen" });
+  expect(within(unseen).getByRole('link', { name: 'Stalker (1979)' })).toHaveAttribute(
+    'href',
+    '/film/1398',
+  );
+});
+
+/** A window narrower than 1280 px, where the detail opens as a sheet (UI-034). */
+function narrowWindow() {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    })),
+  );
+}
+
+const denizDetail = json({
+  user: deniz,
+  match_percent: 87,
+  relation: 'none',
+  shared_favorites: [moonlight],
+  loved_unseen: [stalker],
+  films_hidden: false,
+} satisfies Schemas['TwinDetail']);
+
+test('below 1280 px a selected twin opens as a sheet over the list (UI-034)', async () => {
+  narrowWindow();
+  fakeApi({ 'GET /api/matches/twins': json(list), 'GET /api/matches/twins/u-deniz': denizDetail });
+
+  const router = renderAt('/twins/u-deniz');
+
+  const sheet = await screen.findByRole('dialog', { name: 'Twin detail' });
+  expect(sheet).toHaveAttribute('aria-modal', 'true');
+  expect(await within(sheet).findByRole('heading', { name: /deniz/ })).toBeInTheDocument();
+  expect(screen.queryByRole('complementary', { name: 'Twin detail' })).not.toBeInTheDocument();
+  const close = within(sheet).getByRole('button', { name: 'Close' });
+  expect(close).toHaveFocus();
+
+  fireEvent.click(close);
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(router.state.location.pathname).toBe('/twins');
+});
+
+test('Escape closes the twin sheet', async () => {
+  narrowWindow();
+  fakeApi({ 'GET /api/matches/twins': json(list), 'GET /api/matches/twins/u-deniz': denizDetail });
+
+  const router = renderAt('/twins/u-deniz');
+  await screen.findByRole('dialog', { name: 'Twin detail' });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(router.state.location.pathname).toBe('/twins');
+});
+
+test('Escape on a confirmation inside the sheet closes only the confirmation', async () => {
+  narrowWindow();
+  fakeApi({
+    'GET /api/matches/twins': json({
+      ...list,
+      twins: list.twins.map((twin) => ({ ...twin, relation: 'request_received' as const })),
+    }),
+    'GET /api/matches/twins/u-deniz': denizDetail,
+  });
+
+  const router = renderAt('/twins/u-deniz');
+  const sheet = await screen.findByRole('dialog', { name: 'Twin detail' });
+  await within(sheet).findByRole('heading', { name: /deniz/ });
+  fireEvent.click(within(sheet).getByRole('button', { name: /Decline/ }));
+  await screen.findByRole('dialog', { name: /Decline deniz/ });
+
+  fireEvent.keyDown(document, { key: 'Escape' });
+  await waitFor(() =>
+    expect(screen.queryByRole('dialog', { name: /Decline deniz/ })).not.toBeInTheDocument(),
+  );
+  expect(screen.getByRole('dialog', { name: 'Twin detail' })).toBeInTheDocument();
+  expect(router.state.location.pathname).toBe('/twins/u-deniz');
 });
 
 test('a twin whose diary is private shows no films', async () => {

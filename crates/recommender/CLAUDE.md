@@ -43,7 +43,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
   `for_you(actor)` → `ForYou` also tells the caller's predicted ratings, rating count and
-  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms` and
+  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms`, without the films of
+  Home's other shelf (`because_you_liked`, UI-118), and
   `also_liked_films(film)` → `FilmCard`s are the same lists with a card per film (needs
   `.with_film_summaries(catalog)`); `also_liked_films` is `NotFound` for a film the catalog
   does not know. `because_you_liked(actor)` → Home's liked film and its list without watched
@@ -56,7 +57,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   counts, never another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
   `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
-  `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
+  `GET /api/matches/relation/{user_id}` → `RelationView` (the caller's `Relation` to any visible
+  user, for a profile's button), `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
   `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
@@ -72,7 +74,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
-  (what each listed user's button shows, `Relation`), `matches(actor)`,
+  (what each listed user's button shows, `Relation`), `relation(actor, other)` (one user, checked
+  visible: `NotFound` when hidden, `Validation` for the actor's own id), `matches(actor)`,
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
@@ -83,7 +86,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
   (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
-exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
+exclude, limit)` → `Recommendations` (a participant's watched films are left out only when every
+  other participant may see their diary, choice 76, SR-15); `group_scores(participants, films)` →
   `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
 
 ## Design decisions

@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use catalog::CatalogService;
+use catalog::{CatalogService, FilmTextScreen};
 use chat::{ChatPhotos, RoomNames};
 use kernel::{Actor, AppError, FilmId, UserId};
 use moderation::{
@@ -54,6 +54,18 @@ impl TextScreen for ModerationTextScreen {
             },
         };
         self.moderation.screen(author, target, text).await
+    }
+}
+
+/// `catalog`'s screen for upcoming films from TMDB, by the same filter (SEC-CAT-06). It holds
+/// only the word lists, not the `ModerationService`: moderation's review source holds catalog,
+/// and the service would close a reference cycle that keeps the state alive.
+#[derive(Clone)]
+pub struct ModerationFilmScreen(pub moderation::TextCheck);
+
+impl FilmTextScreen for ModerationFilmScreen {
+    fn allows(&self, text: &str) -> bool {
+        self.0.allows(text)
     }
 }
 

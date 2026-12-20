@@ -29,13 +29,13 @@ An unknown film or person id answers `404 not_found` (UC-05.1 E2). Invalid param
 
 ### 2.1 `GET /api/films`
 
-| Parameter              | Meaning                                                                                                                                                                |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively.            |
-| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **every** selected genre.                                       |
-| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                         |
-| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note). |
-| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                 |
+| Parameter              | Meaning                                                                                                                                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `q`                    | Optional text, trimmed, at most 100 characters. Matches the title or the original title, by substring or by trigram similarity (typos), case-insensitively. One character matches a whole title, two the start of a word.   |
+| `genre`                | Optional TMDB genre id; repeat it or comma-separate (`28,878`), at most 10. A film matches when it has **any** selected genre (changed 2026-12-15 to the design, UI-117); `genre_match=all` asks for every one (BG-CAT-04). |
+| `year_from`, `year_to` | Optional release years (primary release date); one of them gives an open range, both equal give a single year.                                                                                                              |
+| `director`, `actor`    | Optional person id. Matches films where the person has a `Director` crew credit / a cast credit. Covers only films whose details are stored (requirements, T-05 note).                                                      |
+| `page`                 | 1 to 50, default 1. 20 films per page.                                                                                                                                                                                      |
 
 Order: with `q`, the best match first (similarity, then popularity); without `q`, the most
 popular first. The answer is `{ films: [FilmCard], page, has_more }`.
@@ -43,9 +43,15 @@ popular first. The answer is `{ films: [FilmCard], page, has_more }`.
 `FilmCard`: `id`, `title`, `original_title`, `release_year`, `poster_path`, `genres` (names).
 It reads only `catalog.films`, so it works for every film in the catalogue (FR-05.13).
 
+**Load (amended 2026-12-15, SR-26, #279).** One or two characters are in nearly every title and the
+trigram indexes do not help there, hence the rule above (on 100,000 films `q=a` took about 250 ms,
+a normal word 9 ms). At most 3 searches (films and people together) run at once, so they never
+take all 10 connections of the API; one that gets no place within 2 seconds answers
+`429 rate_limited`. One address may search 600 times a minute (`services/api/src/limits.rs`).
+
 ### 2.2 `GET /api/people`
 
-`q` is required (trimmed, 1 to 100 characters). At most 20 people, the best match first, then
+`q` is required (trimmed, 1 to 100 characters) and matches names like `q` in §2.1. At most 20 people, the best match first, then
 the most popular. `PersonCard`: `id`, `name`, `profile_path`, `known_for_department`.
 
 ### 2.3 `GET /api/films/{id}?country=TR`
@@ -76,11 +82,21 @@ instead of an error when:
 - TMDB does not answer within **5 seconds** (the import client's retries would wait up to a
   minute; the request does not);
 - TMDB fails or does not know the film;
-- more than **30 films per minute** were already fetched this way (all users together, kept in
-  memory). This stops anyone from making us download the whole catalogue (security pass: abuse
-  limit), keeps us inside TMDB's rate limit and bounds the database growth. Provisional number.
+- **30 fetches** were already started this minute by all users together, or **10** by this client
+  (an IPv4 address or an IPv6 /64; kept in memory). This keeps us inside TMDB's rate limit, and
+  one client cannot use up the fetches of everyone. Provisional numbers;
+- the last fetch of this film failed less than **10 minutes** ago, or TMDB answered less than
+  **a day** ago that it does not know the film (`catalog.films.details_retry_at`).
 
 A later opening tries again. Opening a film with stored details never calls TMDB.
+
+**Clean-up.** The limits bound the rate of the fetches, not their total: 30 a minute are 43,200 a
+day. Every hour `jobs::evict_unviewed_details` trims non-permanent details not viewed for 30
+days, and those viewed longest ago while more than **10,000** films have them, with the people
+left without credits. Trimming deletes the overview, backdrop, cast, other crew and providers. The
+runtime and the directors stay, one small row per film: profile's yearly statistics (FR-08.8) and the
+end of a Movie Night read them through `summaries` long after anyone opened the page. (Amended 2026-12-15, SR-11, #264: before that the clean-up was not built,
+failures were not remembered and the 30 fetches were not shared out.)
 
 **Views.** Opening a film with non-permanent details sets `last_viewed_at` to now, at most once
 a day per film (`UPDATE ... WHERE last_viewed_at < now() - interval '1 day'`), so the clean-up
@@ -94,7 +110,7 @@ person is in the catalogue only through stored credits, so the filmography lists
 details are stored (requirements, T-05 note).
 
 The film credits carry no biography or dates, so the person page fetches them from TMDB
-(`/person/{id}`) the first time it is opened, with the same timeout and per-minute budget as the
+(`/person/{id}`) the first time it is opened, with the same timeout, limits and wait after a failure as the
 film details, and stores them once (`catalog.people.details_fetched_at`, new migration). Until
 then, or when TMDB fails, they are empty. Only people already in the catalogue are fetched.
 

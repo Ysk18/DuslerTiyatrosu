@@ -15,6 +15,7 @@ pub fn spawn(state: &AppState) {
     recompute_twins(state);
     screenings_steps(state);
     sync_upcoming(state);
+    evict_film_details(state);
     scan_linked_content(state);
 }
 
@@ -58,6 +59,22 @@ fn sync_upcoming(state: &AppState) {
     });
 }
 
+/// Film details nobody opened for 30 days or over the cap (SR-11), every hour from startup:
+/// catalog trims them to the runtime and the directors, so details fetched on demand cannot fill the database.
+fn evict_film_details(state: &AppState) {
+    let catalog = state.catalog.clone();
+    tokio::spawn(async move {
+        let mut ticks = interval(std::time::Duration::from_secs(60 * 60));
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
+        loop {
+            ticks.tick().await;
+            if let Err(error) = catalog.evict_unviewed_details().await {
+                tracing::error!(%error, "film details clean-up failed; retrying within the hour");
+            }
+        }
+    });
+}
+
 /// Forwards domain events to the areas that react to them.
 fn forward_events(state: &AppState) {
     let mut events = state.events.subscribe();
@@ -66,12 +83,7 @@ fn forward_events(state: &AppState) {
     tokio::spawn(async move {
         loop {
             match events.recv().await {
-                Ok(event) => {
-                    handle(&recommender, &event).await;
-                    if let Err(error) = screenings.handle_event(&event).await {
-                        tracing::error!(%error, ?event, "screenings could not handle an event");
-                    }
-                }
+                Ok(event) => forward(&recommender, &screenings, &event).await,
                 // Dropped events: the recommender cannot tell whose ratings they were, so it
                 // marks its model changed and the next due refit reads every rating.
                 // Screenings has no catch-up yet: a dropped room event leaves a member on a
@@ -86,9 +98,19 @@ fn forward_events(state: &AppState) {
     });
 }
 
-async fn handle(recommender: &recommender::RecommenderService, event: &DomainEvent) {
+/// Hands one event to the recommender and to screenings. A failure logs the error only, never
+/// the event: it names users and what they did, such as the film a user rated (SR-40, #293).
+/// Public for `tests/event_logs.rs`.
+pub async fn forward(
+    recommender: &recommender::RecommenderService,
+    screenings: &screenings::ScreeningsService,
+    event: &DomainEvent,
+) {
     if let Err(error) = recommender.handle_event(event).await {
-        tracing::error!(%error, ?event, "recommender could not handle an event");
+        tracing::error!(%error, "recommender could not handle an event");
+    }
+    if let Err(error) = screenings.handle_event(event).await {
+        tracing::error!(%error, "screenings could not handle an event");
     }
 }
 

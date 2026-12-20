@@ -30,6 +30,7 @@ import 'models/photo_saved.dart' as models show PhotoSaved;
 import 'models/rate_request.dart' as models show RateRequest;
 import 'models/review_request.dart' as models show ReviewRequest;
 import 'models/shelves_page_dto.dart' as models show ShelvesPageDto;
+import 'models/watched_films_dto.dart' as models show WatchedFilmsDto;
 import 'models/watchlist_page_dto.dart' as models show WatchlistPageDto;
 import 'models/year_stats_dto.dart' as models show YearStatsDto;
 
@@ -966,6 +967,44 @@ class ProfileClient {
       options: _options,
       cancelToken: cancelToken,
     );
+  }
+
+  /// Which of the given films the caller watched (rated or logged), for the marks on a person's
+  /// filmography.
+  Future<models.WatchedFilmsDto> watchedFilms({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.
+    String? films,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/me/watched",
+      options: _options,
+      queryParameters: <String, Object?>{if (films != null) "films": films},
+      cancelToken: cancelToken,
+    );
+    return models.WatchedFilmsDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The lobby of a cinema (FR-07.1, FR-07.8). Login is optional.

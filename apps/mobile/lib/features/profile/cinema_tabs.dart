@@ -105,8 +105,16 @@ class _ShelvesTabState extends State<ShelvesTab> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    ProfilePoster(film: item.film, width: width),
-                    FilmCaption(film: item.film),
+                    FilmLink(
+                      film: item.film,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          ProfilePoster(film: item.film, width: width),
+                          FilmCaption(film: item.film),
+                        ],
+                      ),
+                    ),
                     if (rating != null) Stars(rating: rating),
                   ],
                 ),
@@ -209,23 +217,35 @@ class _DiaryRow extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ProfilePoster(film: film, width: SolarisSize.posterSWidth),
+            // The title beside it is the button a screen reader hears.
+            ExcludeSemantics(
+              child: FilmLink(
+                film: film,
+                child: ProfilePoster(
+                  film: film,
+                  width: SolarisSize.posterSWidth,
+                ),
+              ),
+            ),
             const SizedBox(width: SolarisSpacing.s3),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text.rich(
-                    TextSpan(
-                      text: film.title,
-                      style: text.titleSmall,
-                      children: [
-                        if (year != null)
-                          TextSpan(
-                            text: ' · $year',
-                            style: TextStyle(color: palette.textSecondary),
-                          ),
-                      ],
+                  FilmLink(
+                    film: film,
+                    child: Text.rich(
+                      TextSpan(
+                        text: film.title,
+                        style: text.titleSmall,
+                        children: [
+                          if (year != null)
+                            TextSpan(
+                              text: ' · $year',
+                              style: TextStyle(color: palette.textSecondary),
+                            ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: SolarisSpacing.s1),
@@ -329,8 +349,16 @@ class _WatchlistTabState extends State<WatchlistTab> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                ProfilePoster(film: film, width: width),
-                FilmCaption(film: film),
+                FilmLink(
+                  film: film,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      ProfilePoster(film: film, width: width),
+                      FilmCaption(film: film),
+                    ],
+                  ),
+                ),
                 if (widget.own)
                   TestId(
                     '$screen.watchlist-${film.id}.remove',

@@ -6,15 +6,18 @@ use std::{
 
 use kernel::{AppError, DomainEvent, EventBus, FilmId, PersonId};
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 
 use crate::{
     TmdbClient,
     domain::{
-        self, ActedFilm, CastMember, Director, FilmCard, FilmCards, FilmDetails, FilmPage,
-        FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage, PlatformLink, ProviderOffer,
-        ReleaseDate, UpcomingFilm, UpcomingFilms,
+        self, ActedFilm, CastMember, Director, FetchClient, FetchWindow, FilmCard, FilmCards,
+        FilmDetails, FilmPage, FilmSummary, Genre, OnDemandFetch, PersonCard, PersonPage,
+        PlatformLink, ProviderOffer, ReleaseDate, UpcomingFilm, UpcomingFilms, UpcomingRelease,
     },
-    jobs, store,
+    jobs,
+    screen::{AnyText, FilmTextScreen},
+    store,
 };
 
 /// Use cases of the catalog area. Other crates reach catalog data only through this type.
@@ -24,10 +27,14 @@ pub struct CatalogService {
     /// `None`: no TMDB access token, so pages show only what is stored (NFR-21).
     tmdb: Option<TmdbClient>,
     on_demand: OnDemandFetch,
-    /// Window of [`domain::take_fetch`], shared by every clone.
-    fetches: Arc<Mutex<(Instant, u32)>>,
+    /// The fetches started this minute, shared by every clone.
+    fetches: Arc<Mutex<FetchWindow>>,
+    /// Places for the searches that run at once ([`Self::search`]), shared by every clone.
+    searches: Arc<Semaphore>,
     /// Where `ReleaseUpcoming` goes; `services/api` passes the shared bus ([`Self::with_events`]).
     events: EventBus,
+    /// Checks the text of upcoming films ([`Self::with_text_screen`]).
+    screen: Arc<dyn FilmTextScreen>,
 }
 
 impl CatalogService {
@@ -36,9 +43,18 @@ impl CatalogService {
             db,
             tmdb: None,
             on_demand: OnDemandFetch::default(),
-            fetches: Arc::new(Mutex::new((Instant::now(), 0))),
+            fetches: Arc::new(Mutex::new(FetchWindow::new(Instant::now()))),
+            searches: Arc::new(Semaphore::new(domain::MAX_CONCURRENT_SEARCHES)),
             events: EventBus::default(),
+            screen: Arc::new(AnyText),
         }
+    }
+
+    /// Keeps films whose text `screen` refuses off "Coming Soon" (SEC-CAT-06); `services/api`
+    /// passes moderation's filter. Without it nothing is refused.
+    pub fn with_text_screen(mut self, screen: Arc<dyn FilmTextScreen>) -> Self {
+        self.screen = screen;
+        self
     }
 
     /// Publishes catalog's events (`ReleaseUpcoming`) on `events`, the bus other areas listen
@@ -119,6 +135,15 @@ impl CatalogService {
         })
     }
 
+    /// The genres that "Coming Soon" has films for on `today`, by name: its genre chips (FR-06.4).
+    pub async fn upcoming_genres(&self, today: time::Date) -> Result<Vec<Genre>, AppError> {
+        Ok(store::upcoming_genres(&self.db, today)
+            .await?
+            .into_iter()
+            .map(|(id, name)| Genre { id, name })
+            .collect())
+    }
+
     /// Runs the upcoming sync (WBS-6.1, [`jobs::upcoming_sync`]) when TMDB is configured and
     /// no run succeeded in the last [`domain::UPCOMING_SYNC_EVERY_HOURS`] hours. Checked every
     /// hour, so a run missed by a restart or a TMDB outage is retried within the hour. `today`
@@ -133,7 +158,15 @@ impl CatalogService {
         if store::upcoming_synced_within(&self.db, domain::UPCOMING_SYNC_EVERY_HOURS).await? {
             return Ok(None);
         }
-        jobs::upcoming_sync(&self.db, tmdb, today).await.map(Some)
+        jobs::upcoming_sync(&self.db, tmdb, today, self.screen.as_ref())
+            .await
+            .map(Some)
+    }
+
+    /// Trims the film details nobody opened for [`domain::DETAILS_KEEP_DAYS`] days and those
+    /// over [`domain::MAX_ON_DEMAND_DETAILS`] ([`jobs::evict_unviewed_details`], SR-11). `services/api` runs it every hour.
+    pub async fn evict_unviewed_details(&self) -> Result<jobs::EvictionReport, jobs::ImportError> {
+        jobs::evict_unviewed_details(&self.db).await
     }
 
     /// The most popular released films, most popular first: the list recommendations fall back
@@ -154,7 +187,8 @@ impl CatalogService {
     /// Summaries of `films` in one lookup (FR-05.12): what other areas use instead of reading
     /// the `catalog` tables, for example profile's yearly statistics (FR-08.8). Films that are
     /// not in the catalogue are left out; repeated ids give one entry. Runtime and directors are
-    /// `None` / empty when the film's details are not stored (FR-05.14).
+    /// `None` / empty when the film's details were never stored (FR-05.14); the clean-up of
+    /// details nobody opens keeps both.
     pub async fn summaries(
         &self,
         films: &[FilmId],
@@ -255,39 +289,32 @@ impl CatalogService {
     /// request's query pairs; see [`domain::film_search`].
     pub async fn search_films(&self, query: &[(String, String)]) -> Result<FilmCards, AppError> {
         let search = domain::film_search(query)?;
-        let pattern = search.text.as_deref().map(domain::contains_pattern);
-        let rows = store::FilmSearchRows {
-            text: search.text.as_deref(),
-            pattern: pattern.as_deref(),
-            genres: &search.genres,
-            year_from: search.year_from,
-            year_to: search.year_to,
-            director: search.director.map(|p| p.0),
-            actor: search.actor.map(|p| p.0),
-            any_genre: search.genre_match == domain::GenreMatch::Any,
-            sort: search.sort,
-            // One more than a page tells whether another page follows.
-            limit: domain::FILMS_PER_PAGE + 1,
-            offset: search.offset(),
-        };
-        // The page and the total of every page (BG-CAT-03), side by side.
-        let (mut rows, total) = tokio::try_join!(
-            store::search_films(&self.db, &rows),
-            store::count_films(&self.db, &rows)
-        )?;
-        let has_more =
-            rows.len() as i64 > domain::FILMS_PER_PAGE && search.page < domain::MAX_FILM_PAGE;
+        let patterns = search.text.as_deref().map(domain::search_patterns);
+        let (page, offset) = (search.page, search.offset());
+        let any_genre = search.genre_match == domain::GenreMatch::Any;
+        // The page and the total of every page (BG-CAT-03). They hold one search place, so they
+        // run one after the other: a search never uses more than one connection (SR-26).
+        let db = self.db.clone();
+        let (mut rows, total) = self
+            .search(async move {
+                let rows = film_search_rows(&search, patterns.as_ref(), any_genre, offset);
+                let films = store::search_films(&db, &rows).await?;
+                let total = store::count_films(&db, &rows).await?;
+                Ok((films, total))
+            })
+            .await?;
+        let has_more = rows.len() as i64 > domain::FILMS_PER_PAGE && page < domain::MAX_FILM_PAGE;
         rows.truncate(domain::FILMS_PER_PAGE as usize);
         Ok(FilmCards {
             films: rows.into_iter().map(card).collect(),
-            page: search.page,
+            page,
             has_more,
             total: u64::try_from(total).unwrap_or_default(),
         })
     }
 
     /// People whose name matches `text` (FR-05.5), best match first; with `role`, only people
-    /// with such a credit (BG-CAT-05).
+    /// with such a credit, so each one has films to filter by (BG-CAT-05).
     pub async fn search_people(
         &self,
         text: &str,
@@ -295,9 +322,13 @@ impl CatalogService {
     ) -> Result<Vec<PersonCard>, AppError> {
         let text = domain::search_text(text)?
             .ok_or_else(|| AppError::Validation("q is required".to_owned()))?;
-        let pattern = domain::contains_pattern(&text);
-        let rows =
-            store::search_people(&self.db, &text, &pattern, role, domain::PEOPLE_RESULTS).await?;
+        let patterns = domain::search_patterns(&text);
+        let db = self.db.clone();
+        let rows = self
+            .search(async move {
+                store::search_people(&db, &text, &patterns, role, domain::PEOPLE_RESULTS).await
+            })
+            .await?;
         Ok(rows
             .into_iter()
             .map(
@@ -311,6 +342,31 @@ impl CatalogService {
             .collect())
     }
 
+    /// Runs a search query when one of the [`domain::MAX_CONCURRENT_SEARCHES`] places is free, or
+    /// refuses it after [`domain::SEARCH_WAIT`] (SR-26). The query runs in its own task, which
+    /// holds the place: when the caller goes away, PostgreSQL still finishes the query and the
+    /// connection stays busy, so the place must stay taken too.
+    async fn search<T: Send + 'static>(
+        &self,
+        query: impl Future<Output = sqlx::Result<T>> + Send + 'static,
+    ) -> Result<T, AppError> {
+        let place = Arc::clone(&self.searches).acquire_owned();
+        let Ok(Ok(place)) = tokio::time::timeout(domain::SEARCH_WAIT, place).await else {
+            tracing::warn!("search refused: every place is taken");
+            return Err(AppError::RateLimited {
+                retry_after_secs: domain::SEARCH_WAIT.as_secs(),
+            });
+        };
+        let task = tokio::spawn(async move {
+            let rows = query.await;
+            drop(place);
+            rows
+        });
+        Ok(task
+            .await
+            .map_err(|error| AppError::Internal(Box::new(error)))??)
+    }
+
     /// Every genre, by name, for the filter menu (FR-05.6).
     pub async fn genres(&self) -> Result<Vec<Genre>, AppError> {
         Ok(store::genres(&self.db)
@@ -320,22 +376,35 @@ impl CatalogService {
             .collect())
     }
 
+    /// The release of `film` that is still ahead on `today`; `None` when it is out, has no known
+    /// date or is not in the catalogue. Profile asks before a log or a rating.
+    pub async fn upcoming_release(
+        &self,
+        film: FilmId,
+        today: time::Date,
+    ) -> Result<Option<UpcomingRelease>, AppError> {
+        let dates = store::film_release_dates(&self.db, film.0).await?;
+        Ok(dates.and_then(|(turkish, primary)| domain::upcoming_release(today, turkish, primary)))
+    }
+
     /// The film page with "Where to watch" for `country` (FR-05.3, FR-05.7, FR-05.11). Missing
     /// details are fetched from TMDB on the first opening (FR-05.14); when that is not possible
-    /// right now the page has `details: None` instead of an error (NFR-21).
+    /// right now the page has `details: None` instead of an error (NFR-21), and a fetch that
+    /// failed is not repeated for a while ([`jobs::ImportError::retry_minutes`], SR-11).
+    /// `client` is who opens it: each has a share of the fetches (SEC-CAT-01).
     pub async fn film_page(
         &self,
         film: FilmId,
         country: Option<&str>,
+        client: &FetchClient,
     ) -> Result<FilmPage, AppError> {
         let country = domain::country(country)?;
-        let (exists, has_details) = store::film_state(&self.db, film.0).await?;
-        if !exists {
-            return Err(AppError::NotFound);
-        }
-        if !has_details {
+        let needs_details = store::film_needs_details(&self.db, film.0)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if needs_details {
             // On failure the page is shown without details (NFR-21).
-            self.fetch_film_details(film).await;
+            self.fetch_film_details(film, client).await;
         }
 
         let summary = self
@@ -373,14 +442,21 @@ impl CatalogService {
     }
 
     /// The person page (FR-05.4). The biography and dates are fetched from TMDB the first time
-    /// the page is opened; until then they are empty.
-    pub async fn person_page(&self, person: PersonId) -> Result<PersonPage, AppError> {
+    /// the page is opened, within the same limits as [`Self::film_page`]; until then they are
+    /// empty.
+    pub async fn person_page(
+        &self,
+        person: PersonId,
+        client: &FetchClient,
+    ) -> Result<PersonPage, AppError> {
         let Some(mut row) = store::person(&self.db, person.0).await? else {
             return Err(AppError::NotFound);
         };
-        // Biography and filmography together; the filmography is refetched after 30 days.
+        // Biography and filmography together; the filmography is refetched after 30 days, and a
+        // failed fetch is not repeated before its wait is over (SR-11).
         if !(row.details_fetched && row.filmography_fresh)
-            && self.fetch_person_details(person).await
+            && row.retry_due
+            && self.fetch_person_details(person, client).await
         {
             row = store::person(&self.db, person.0)
                 .await?
@@ -413,43 +489,44 @@ impl CatalogService {
         })
     }
 
-    /// Whether an on-demand TMDB fetch may start now: a TMDB client is configured and the
-    /// shared per-minute budget is not used up.
-    fn may_fetch(&self) -> bool {
+    /// Whether an on-demand TMDB fetch may start now for `client`: a TMDB client is configured
+    /// and neither the shared per-minute budget nor this client's share is used up.
+    fn may_fetch(&self, client: &FetchClient) -> bool {
         if self.tmdb.is_none() {
             return false;
         }
         let Ok(mut window) = self.fetches.lock() else {
             return false;
         };
-        let (next, allowed) =
-            domain::take_fetch(*window, Instant::now(), self.on_demand.per_minute);
-        *window = next;
-        allowed
+        window.take(client, Instant::now(), &self.on_demand)
     }
 
     /// Fetches and stores a film's details as non-permanent. `true` when they are stored now.
-    async fn fetch_film_details(&self, film: FilmId) -> bool {
-        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch()) else {
+    async fn fetch_film_details(&self, film: FilmId, client: &FetchClient) -> bool {
+        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch(client)) else {
             return false;
         };
         let fetch = jobs::import_details(&self.db, tmdb, film.0, false);
-        match tokio::time::timeout(self.on_demand.timeout, fetch).await {
-            Ok(Ok(_)) => true,
+        let wait = match tokio::time::timeout(self.on_demand.timeout, fetch).await {
+            Ok(Ok(_)) => return true,
             Ok(Err(error)) => {
                 tracing::warn!(film = film.0, %error, "film details could not be fetched");
-                false
+                error.retry_minutes()
             }
             Err(_) => {
                 tracing::warn!(film = film.0, "film details fetch timed out");
-                false
+                domain::RETRY_FAILED_FETCH_MINUTES
             }
+        };
+        if let Err(error) = store::film_retry_after(&self.db, film.0, wait).await {
+            tracing::error!(film = film.0, %error, "failed fetch not recorded");
         }
+        false
     }
 
     /// Fetches and stores a person's biography and dates. `true` when they are stored now.
-    async fn fetch_person_details(&self, person: PersonId) -> bool {
-        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch()) else {
+    async fn fetch_person_details(&self, person: PersonId, client: &FetchClient) -> bool {
+        let (Some(tmdb), true) = (&self.tmdb, self.may_fetch(client)) else {
             return false;
         };
         let fetch = async {
@@ -488,17 +565,44 @@ impl CatalogService {
             .await?;
             Ok::<(), jobs::ImportError>(())
         };
-        match tokio::time::timeout(self.on_demand.timeout, fetch).await {
-            Ok(Ok(())) => true,
+        let wait = match tokio::time::timeout(self.on_demand.timeout, fetch).await {
+            Ok(Ok(())) => return true,
             Ok(Err(error)) => {
                 tracing::warn!(person = person.0, %error, "person details could not be fetched");
-                false
+                error.retry_minutes()
             }
             Err(_) => {
                 tracing::warn!(person = person.0, "person details fetch timed out");
-                false
+                domain::RETRY_FAILED_FETCH_MINUTES
             }
+        };
+        if let Err(error) = store::person_retry_after(&self.db, person.0, wait).await {
+            tracing::error!(person = person.0, %error, "failed fetch not recorded");
         }
+        false
+    }
+}
+
+/// The bound filters of `search`; `patterns` is `domain::search_patterns` of its text.
+fn film_search_rows<'a>(
+    search: &'a domain::FilmSearch,
+    patterns: Option<&'a [String; 2]>,
+    any_genre: bool,
+    offset: i64,
+) -> store::FilmSearchRows<'a> {
+    store::FilmSearchRows {
+        text: search.text.as_deref(),
+        patterns,
+        genres: &search.genres,
+        year_from: search.year_from,
+        year_to: search.year_to,
+        director: search.director.map(|p| p.0),
+        actor: search.actor.map(|p| p.0),
+        any_genre,
+        sort: search.sort,
+        // One more than a page tells whether another page follows.
+        limit: domain::FILMS_PER_PAGE + 1,
+        offset,
     }
 }
 

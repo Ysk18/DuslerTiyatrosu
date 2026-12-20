@@ -308,6 +308,8 @@ pub struct DiscoverFilm {
     pub title: String,
     pub original_title: String,
     #[serde(default)]
+    pub overview: String,
+    #[serde(default)]
     pub original_language: String,
     #[serde(default)]
     pub release_date: Option<String>,

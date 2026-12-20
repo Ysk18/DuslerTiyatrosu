@@ -43,8 +43,12 @@ final _film = {
 /// The page's vertical scroll view.
 final _page = find.byType(Scrollable).first;
 
-FakeDiaryApi _api({FakeRoute? reviews, FakeRoute? state}) => FakeDiaryApi({
-  'GET /api/films/$_filmId': (request) => _film,
+FakeDiaryApi _api({
+  FakeRoute? reviews,
+  FakeRoute? state,
+  Map<String, Object>? upcoming,
+}) => FakeDiaryApi({
+  'GET /api/films/$_filmId': (request) => {..._film, 'upcoming': upcoming},
   'GET /api/auth/me': (request) => me('ada'),
   'GET /api/profiles/me/films/$_filmId':
       state ??
@@ -126,6 +130,24 @@ Future<void> _scrollTo(WidgetTester tester, Finder finder) =>
     tester.scrollUntilVisible(finder, 200, scrollable: _page);
 
 void main() {
+  testWidgets(
+    'without a backdrop, Log this film is on the first screen of a small phone',
+    (tester) async {
+      await _pump(tester, _api());
+
+      // _pump shows 360 x 800; the smallest supported phone is 740 high.
+      expect(
+        tester.getBottomLeft(byId('${ScreenIds.film}.log-film')).dy,
+        lessThan(740),
+      );
+      // No empty band above the poster either.
+      expect(
+        tester.getTopLeft(byId('${ScreenIds.film}.title')).dy,
+        lessThan(260),
+      );
+    },
+  );
+
   testWidgets(
     'a signed-in viewer sees their rating, watchlist button and Log this film',
     (tester) async {
@@ -278,6 +300,63 @@ void main() {
     await _pump(tester, api);
 
     expect(find.text('Nothing here'), findsOneWidget);
-    expect(api.calls, ['GET /api/films/$_filmId']);
+    // The account is read for its country (FR-05.10).
+    expect(api.calls, ['GET /api/auth/me', 'GET /api/films/$_filmId']);
+  });
+
+  testWidgets('a film that is not out has its date and only the watchlist', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(
+        state: (request) => {
+          'viewings': 0,
+          'lists': <Object?>[],
+          'on_watchlist': false,
+          'logged': false,
+        },
+        reviews: (request) => reviewsPage([]),
+        upcoming: {
+          'release_date': '2027-01-30',
+          'turkish_date': true,
+          'released': false,
+        },
+      ),
+    );
+
+    expect(byId('${ScreenIds.film}.release'), findsOneWidget);
+    expect(find.text('Releases in Turkey on Sat 30 Jan 2027'), findsOneWidget);
+    expect(byId('${ScreenIds.film}.log-film'), findsNothing);
+    expect(byId('C-RATING-CONTROL'), findsNothing);
+    expect(
+      find.ancestor(
+        of: find.text('Add to watchlist'),
+        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
+      ),
+      findsOneWidget,
+    );
+    final empty = find.text('Reviews can be written once it is out.');
+    await _scrollTo(tester, empty);
+    expect(empty, findsOneWidget);
+  });
+
+  testWidgets('a film that is out abroad can be logged before Turkey', (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      _api(
+        upcoming: {
+          'release_date': '2027-01-30',
+          'turkish_date': true,
+          'released': true,
+        },
+      ),
+    );
+
+    expect(byId('${ScreenIds.film}.release'), findsOneWidget);
+    expect(byId('${ScreenIds.film}.log-film'), findsOneWidget);
+    expect(byId('C-RATING-CONTROL'), findsOneWidget);
   });
 }

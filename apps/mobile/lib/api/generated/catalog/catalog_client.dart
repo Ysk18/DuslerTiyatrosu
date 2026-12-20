@@ -26,7 +26,7 @@ class CatalogClient {
     /// Genre id; repeat or comma-separate to combine several (see `genre_match`)
     String? genre,
 
-    /// `any` or `all` (default): how several genres combine
+    /// `any` (default) or `all`: how several genres combine
     String? genreMatch,
 
     /// First release year
@@ -127,7 +127,8 @@ class CatalogClient {
         .toList();
   }
 
-  /// People whose name matches, at most 20 (FR-05.5).
+  /// People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in
+  /// the catalogue, for the Director and Actor filters (FR-05.6).
   Future<List<models.PersonCardDto>> searchPeople({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -136,7 +137,7 @@ class CatalogClient {
     /// Name search, 1 to 100 characters
     required String q,
 
-    /// `director` or `actor`: only people with such a credit
+    /// `director` or `actor`; everyone without it
     String? role,
   }) async {
     final _options = (options ?? Options()).copyWith(
@@ -185,8 +186,8 @@ class CatalogClient {
   }
 
   /// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
-  /// (Turkish when known, else worldwide), nearest first; on one day Turkish-dated films first, then
-  /// by popularity.
+  /// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+  /// date first, then nearest first, then by popularity (UI-053).
   Future<models.UpcomingFilmsDto> upcoming({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -215,5 +216,28 @@ class CatalogClient {
       cancelToken: cancelToken,
     );
     return models.UpcomingFilmsDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The genres "Coming Soon" has films for, by name (FR-06.4).
+  Future<List<models.GenreDto>> upcomingGenres({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/releases/upcoming/genres",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return (response.data as List<Object?>)
+        .map((item) => models.GenreDto.fromJson(item as Map<String, Object?>))
+        .toList();
   }
 }

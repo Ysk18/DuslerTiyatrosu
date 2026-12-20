@@ -20,11 +20,11 @@ mod matches;
 
 use matches::{
     __path_approve_request, __path_decline_request, __path_match_list, __path_match_requests,
-    __path_send_request, __path_twin_detail, __path_twin_list, __path_withdraw_request,
-    approve_request, decline_request, match_list, match_requests, send_request, twin_detail,
-    twin_list, withdraw_request,
+    __path_relation, __path_send_request, __path_twin_detail, __path_twin_list,
+    __path_withdraw_request, approve_request, decline_request, match_list, match_requests,
+    relation, send_request, twin_detail, twin_list, withdraw_request,
 };
-pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
+pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest, RelationView};
 
 /// OpenAPI description of the recommender routes. List every handler under `paths(...)` and every
 /// request/response type under `components(schemas(...))`; `services/api` merges it.
@@ -36,6 +36,7 @@ pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
         because_you_liked,
         twin_list,
         twin_detail,
+        relation,
         match_requests,
         send_request,
         withdraw_request,
@@ -63,7 +64,8 @@ pub use matches::{MatchRequestResult, MatchRequestSent, NewMatchRequest};
         MatchEntry,
         NewMatchRequest,
         MatchRequestSent,
-        MatchRequestResult
+        MatchRequestResult,
+        RelationView
     ))
 )]
 pub struct ApiDoc;
@@ -80,6 +82,7 @@ pub fn router(service: RecommenderService) -> Router {
         .route("/matches", get(match_list))
         .route("/matches/twins", get(twin_list))
         .route("/matches/twins/{user_id}", get(twin_detail))
+        .route("/matches/relation/{user_id}", get(relation))
         .route("/matches/requests", get(match_requests).post(send_request))
         .route("/matches/requests/{user_id}", delete(withdraw_request))
         .route("/matches/requests/{user_id}/approve", post(approve_request))

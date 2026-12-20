@@ -1,6 +1,7 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/app/screen_ids.dart';
@@ -75,11 +76,25 @@ Future<FakeAdapter> pumpHome(
   );
   final dio = Dio(BaseOptions(baseUrl: 'http://solaris.test'))
     ..httpClientAdapter = adapter;
+  final router = GoRouter(
+    routes: [
+      GoRoute(path: '/', builder: (_, _) => const HomeScreen()),
+      GoRoute(
+        path: '/film/:id',
+        builder: (_, state) =>
+            Scaffold(body: Text('film page ${state.pathParameters['id']}')),
+      ),
+    ],
+  );
+  addTearDown(router.dispose);
   await tester.pumpWidget(
     AppScope(
       session: SessionController(MemoryTokenStore(null)),
       api: SolarisApi(dio),
-      child: MaterialApp(theme: SolarisTheme.dark(), home: const HomeScreen()),
+      child: MaterialApp.router(
+        theme: SolarisTheme.dark(),
+        routerConfig: router,
+      ),
     ),
   );
   await tester.pumpAndSettle();
@@ -287,6 +302,19 @@ void main() {
     expect(find.bySemanticsLabel('Aftersun (2022)'), findsOneWidget);
     // The liked film is the title, not a tile.
     expect(find.bySemanticsLabel(RegExp('^Past Lives')), findsNothing);
+
+    // Every film opens its page, the liked one from the title (UI-002).
+    for (final (tile, film) in [
+      (byId('$forYou.36095'), 36095),
+      (byId('$alsoLiked.965150'), 965150),
+      (find.text('PEOPLE WHO LIKED PAST LIVES ALSO LIKED'), 666277),
+    ]) {
+      await tester.tap(tile);
+      await tester.pumpAndSettle();
+      expect(find.text('film page $film'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets('no liked film, or a failed request: no also-liked shelf', (

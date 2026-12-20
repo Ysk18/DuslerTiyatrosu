@@ -398,13 +398,22 @@ class _FilmRow extends StatelessWidget {
                 style: SolarisText.monoS.copyWith(color: palette.textTertiary),
               ),
             ),
-            ProfilePoster(film: film, width: SolarisSpacing.s10),
-            const SizedBox(width: SolarisSpacing.s3),
             Expanded(
-              child: Text(
-                year == null ? film.title : '${film.title} · $year',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
+              child: FilmLink(
+                film: film,
+                child: Row(
+                  children: [
+                    ProfilePoster(film: film, width: SolarisSpacing.s10),
+                    const SizedBox(width: SolarisSpacing.s3),
+                    Expanded(
+                      child: Text(
+                        year == null ? film.title : '${film.title} · $year',
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
             if (actions != null) ...[

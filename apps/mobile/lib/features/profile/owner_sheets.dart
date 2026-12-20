@@ -31,6 +31,7 @@ Future<ProfileFilmCard?> pickFilm(
   String label = 'Search films',
 }) => showModalBottomSheet<ProfileFilmCard>(
   context: context,
+  useRootNavigator: true,
   isScrollControlled: true,
   showDragHandle: true,
   builder: (_) =>
@@ -178,6 +179,7 @@ Future<bool> editListTexts(
 }) async {
   final saved = await showModalBottomSheet<bool>(
     context: context,
+    useRootNavigator: true,
     isScrollControlled: true,
     showDragHandle: true,
     builder: (_) => _ListTextsSheet(

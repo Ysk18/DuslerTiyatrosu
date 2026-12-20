@@ -55,6 +55,8 @@ void main() {
       expect(find.text('2'), findsOneWidget);
       expect(byId('M-LISTS-04.add-films'), findsNothing);
       expect(byId('M-LISTS-04.film-265177.remove'), findsNothing);
+
+      await expectOpensFilm(tester, find.text('Winter Sleep · 2014'), 265177);
     },
   );
 

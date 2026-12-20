@@ -1,6 +1,6 @@
 //! Pure business rules of the catalog area: plain Rust, no database, HTTP or async.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use kernel::{AppError, FilmId, PersonId};
 use serde::Serialize;
@@ -113,6 +113,15 @@ pub const UPCOMING_SYNC_EVERY_HOURS: i32 = 24;
 pub const UPCOMING_DROP_DAYS: i64 = 7;
 /// A released film the sync added is decided on this many days after its release (§5).
 pub const UPCOMING_KEEP_AFTER_RELEASE_DAYS: i64 = 30;
+/// Details fetched when a page was opened (`permanent = false`) are trimmed after this many
+/// days without a view (`film_details.last_viewed_at`; SR-11, #264).
+pub const DETAILS_KEEP_DAYS: i32 = 30;
+/// At most this many films keep details fetched when a page was opened: the clean-up trims
+/// those viewed longest ago first, so one visitor opening every film cannot fill the database
+/// (SR-11; provisional number, as many as the permanent top films).
+pub const MAX_ON_DEMAND_DETAILS: i64 = 10_000;
+/// Films whose details one transaction of that clean-up trims, so no run holds locks long.
+pub const DETAILS_EVICTION_BATCH: i64 = 500;
 
 /// What the clean-up does with a film the upcoming sync added that is off tonight's list
 /// (design §5).
@@ -318,6 +327,11 @@ pub fn keeps_crew_credit(job: &str) -> bool {
 
 /// Longest search text, in characters after trimming.
 pub const SEARCH_MAX_CHARS: usize = 100;
+/// Searches of films and people that run at once; the API has 10 database connections for
+/// everything, so slow searches never take them all (SR-26; provisional number).
+pub const MAX_CONCURRENT_SEARCHES: usize = 3;
+/// How long a search waits for its turn before it is refused.
+pub const SEARCH_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// Film cards per page of `GET /api/films`.
 pub const FILMS_PER_PAGE: i64 = 20;
 /// Last page of `GET /api/films`, so a search can never walk the whole catalogue.
@@ -374,14 +388,14 @@ impl FilmSort {
     }
 }
 
-/// How several genre filters combine (BG-CAT-04). `All` by default, so older clients keep their
-/// meaning.
+/// How several genre filters combine (BG-CAT-04). `Any` by default, the design's any-of
+/// (UI-117, decided 2026-12-15); `all` asks for every genre.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GenreMatch {
     /// A film matches with any one of the genres.
+    #[default]
     Any,
     /// A film matches only with every one of the genres.
-    #[default]
     All,
 }
 
@@ -405,10 +419,10 @@ pub enum PersonRole {
     Actor,
 }
 
-/// Reads the `role` parameter of `GET /api/people`: absent is no filter.
+/// Reads the `role` parameter of `GET /api/people`: absent or empty is no filter.
 pub fn person_role(value: Option<&str>) -> Result<Option<PersonRole>, AppError> {
     match value.map(str::trim) {
-        None => Ok(None),
+        None | Some("") => Ok(None),
         Some("director") => Ok(Some(PersonRole::Director)),
         Some("actor") => Ok(Some(PersonRole::Actor)),
         Some(_) => Err(invalid("role must be director or actor")),
@@ -523,18 +537,23 @@ pub fn parse_id(value: &str) -> Option<i64> {
     value.parse::<i64>().ok().filter(|id| *id > 0)
 }
 
-/// A `LIKE`/`ILIKE` pattern that finds `text` anywhere, with `\`, `%` and `_` taken literally.
-pub fn contains_pattern(text: &str) -> String {
-    let mut pattern = String::with_capacity(text.len() + 2);
-    pattern.push('%');
+/// The two `ILIKE` patterns of a search, either of which may match, with `\`, `%` and `_` in
+/// `text` taken literally. Text of three or more characters is found anywhere. Shorter text is in
+/// nearly every title and no trigram index helps, so "anywhere" would read the whole table
+/// (SR-26): one character matches a whole title or name, two the start of a word.
+pub fn search_patterns(text: &str) -> [String; 2] {
+    let mut literal = String::with_capacity(text.len());
     for c in text.chars() {
         if matches!(c, '\\' | '%' | '_') {
-            pattern.push('\\');
+            literal.push('\\');
         }
-        pattern.push(c);
+        literal.push(c);
     }
-    pattern.push('%');
-    pattern
+    match text.chars().count() {
+        0 | 1 => [literal.clone(), literal],
+        2 => [format!("{literal}%"), format!("% {literal}%")],
+        _ => [format!("%{literal}%"), format!("%{literal}%")],
+    }
 }
 
 /// The "Where to watch" country: an ISO 3166-1 code of two capital letters, [`DEFAULT_COUNTRY`]
@@ -614,6 +633,31 @@ pub struct UpcomingFilm {
     pub release_date: time::Date,
     /// `release_date` is the Turkish date (FR-06.3).
     pub turkish_date: bool,
+}
+
+/// The release of a film that is still ahead in Turkey, or, without a Turkish date, anywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UpcomingRelease {
+    pub date: time::Date,
+    /// `date` is the Turkish date (FR-06.3).
+    pub turkish_date: bool,
+    /// The film is already out elsewhere, so people may have seen it.
+    pub released: bool,
+}
+
+/// What is ahead for a film with these dates on `today`; `None` when it is out, also when no
+/// date is known. A film counts as out on its release day.
+pub fn upcoming_release(
+    today: time::Date,
+    turkish: Option<time::Date>,
+    primary: Option<time::Date>,
+) -> Option<UpcomingRelease> {
+    let date = turkish.or(primary).filter(|date| *date > today)?;
+    Some(UpcomingRelease {
+        date,
+        turkish_date: turkish.is_some(),
+        released: primary.is_some_and(|date| date <= today),
+    })
 }
 
 /// One page of "Coming Soon".
@@ -880,11 +924,13 @@ fn percent_encode(text: &str) -> String {
 }
 
 /// On-demand TMDB fetches when a page is opened (FR-05.14): how long one may take, and how many
-/// all users together may start per minute (design §2.3; provisional numbers).
+/// all users together and one client may start per minute (design §2.3; provisional numbers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OnDemandFetch {
     pub timeout: std::time::Duration,
     pub per_minute: u32,
+    /// One client's share of `per_minute`, so nobody uses it up for everyone (SR-11).
+    pub per_client: u32,
 }
 
 impl Default for OnDemandFetch {
@@ -892,26 +938,64 @@ impl Default for OnDemandFetch {
         Self {
             timeout: std::time::Duration::from_secs(5),
             per_minute: 30,
+            per_client: 10,
         }
     }
 }
 
-/// A fixed one-minute window: `(window start, fetches started in it)`. Returns the new state
-/// and whether one more fetch may start at `now`.
-pub fn take_fetch(
-    state: (std::time::Instant, u32),
-    now: std::time::Instant,
-    per_minute: u32,
-) -> ((std::time::Instant, u32), bool) {
-    let (start, used) = if now.duration_since(state.0) >= std::time::Duration::from_secs(60) {
-        (now, 0)
-    } else {
-        state
-    };
-    if used < per_minute {
-        ((start, used + 1), true)
-    } else {
-        ((start, used), false)
+/// After a failed on-demand fetch the page does not ask TMDB again for this long (SR-11). Short,
+/// so pages fill soon after an outage.
+pub const RETRY_FAILED_FETCH_MINUTES: i32 = 10;
+/// The same after TMDB answered that it does not know the film or person: a day.
+pub const RETRY_UNKNOWN_MINUTES: i32 = 24 * 60;
+
+/// Who opened a page, as the key of their share of the on-demand fetches. `services/api` sets it
+/// from the visitor's address (identity's `ClientIp`, a crate of the same layer). The default is
+/// a caller whose address is not known: they all share one client's budget.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
+pub struct FetchClient(String);
+
+impl FetchClient {
+    pub fn new(key: impl Into<String>) -> Self {
+        Self(key.into())
+    }
+}
+
+/// The on-demand fetches started in a fixed one-minute window, in total and per client. It holds
+/// at most `per_minute` clients: only a fetch that may start is counted.
+#[derive(Debug)]
+pub struct FetchWindow {
+    start: std::time::Instant,
+    total: u32,
+    by_client: HashMap<FetchClient, u32>,
+}
+
+impl FetchWindow {
+    pub fn new(now: std::time::Instant) -> Self {
+        Self {
+            start: now,
+            total: 0,
+            by_client: HashMap::new(),
+        }
+    }
+
+    /// Whether `client` may start one more fetch at `now`; counts it when so.
+    pub fn take(
+        &mut self,
+        client: &FetchClient,
+        now: std::time::Instant,
+        limits: &OnDemandFetch,
+    ) -> bool {
+        if now.duration_since(self.start) >= std::time::Duration::from_secs(60) {
+            *self = Self::new(now);
+        }
+        let used = self.by_client.get(client).copied().unwrap_or(0);
+        if self.total >= limits.per_minute || used >= limits.per_client {
+            return false;
+        }
+        self.total += 1;
+        self.by_client.insert(client.clone(), used + 1);
+        true
     }
 }
 
@@ -1100,9 +1184,15 @@ mod tests {
     }
 
     #[test]
-    fn contains_pattern_escapes_like_wildcards() {
-        assert_eq!(contains_pattern("nolan"), "%nolan%");
-        assert_eq!(contains_pattern("50%_off\\"), "%50\\%\\_off\\\\%");
+    fn search_patterns_escape_like_wildcards_and_narrow_short_text() {
+        assert_eq!(search_patterns("nolan"), ["%nolan%", "%nolan%"]);
+        assert_eq!(
+            search_patterns("50%_off\\"),
+            ["%50\\%\\_off\\\\%", "%50\\%\\_off\\\\%"]
+        );
+        assert_eq!(search_patterns("up"), ["up%", "% up%"]);
+        assert_eq!(search_patterns("şu"), ["şu%", "% şu%"]);
+        assert_eq!(search_patterns("%"), ["\\%", "\\%"]);
     }
 
     #[test]
@@ -1314,11 +1404,11 @@ mod tests {
     }
 
     #[test]
-    fn genre_match_defaults_to_all() {
-        assert_eq!(search(&[]).unwrap().genre_match, GenreMatch::All);
+    fn genre_match_defaults_to_any() {
+        assert_eq!(search(&[]).unwrap().genre_match, GenreMatch::Any);
         assert_eq!(
-            search(&[("genre_match", "any")]).unwrap().genre_match,
-            GenreMatch::Any
+            search(&[("genre_match", "all")]).unwrap().genre_match,
+            GenreMatch::All
         );
     }
 
@@ -1389,15 +1479,25 @@ mod tests {
     }
 
     #[test]
-    fn fetch_window_allows_per_minute_then_resets() {
+    fn fetch_window_allows_per_minute_and_per_client_then_resets() {
         let start = std::time::Instant::now();
         let minute = std::time::Duration::from_secs(60);
-        let (state, first) = take_fetch((start, 0), start, 2);
-        let (state, second) = take_fetch(state, start, 2);
-        let (state, third) = take_fetch(state, start + minute / 2, 2);
-        assert!(first && second && !third);
-        let (state, later) = take_fetch(state, start + minute, 2);
-        assert!(later);
-        assert_eq!(state.1, 1);
+        let limits = OnDemandFetch {
+            per_minute: 3,
+            per_client: 2,
+            ..OnDemandFetch::default()
+        };
+        let [ada, ben, cem] = ["a", "b", "c"].map(FetchClient::new);
+        let mut window = FetchWindow::new(start);
+        assert!(window.take(&ada, start, &limits));
+        assert!(window.take(&ada, start, &limits));
+        assert!(!window.take(&ada, start, &limits), "Ada's share is used");
+        assert!(window.take(&ben, start, &limits));
+        assert!(
+            !window.take(&cem, start + minute / 2, &limits),
+            "the budget of everyone is used"
+        );
+        assert!(window.take(&ada, start + minute, &limits));
+        assert_eq!((window.total, window.by_client.len()), (1, 1));
     }
 }

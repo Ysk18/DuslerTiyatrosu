@@ -100,6 +100,56 @@ void main() {
       expect(byId(badge), findsNothing);
     });
 
+    // The create and join screens put the room in their own place, so Back skips them (UI-090).
+    for (final (name, button, screen, route) in [
+      ('created', 'create', ScreenIds.createRoom, 'POST /api/rooms'),
+      ('joined', 'join-code', ScreenIds.joinWithCode, 'POST /api/invites/join'),
+    ]) {
+      testWidgets('a room just $name is in the list on the way back', (
+        tester,
+      ) async {
+        final rooms = <Object>[];
+        await pumpChat(
+          tester,
+          '/rooms',
+          answers({
+            'GET /api/rooms/mine': (RequestOptions _) => json(200, rooms),
+            route: (RequestOptions _) {
+              rooms.add(myRoom(roomId, 'Slow Cinema Club'));
+              return name == 'created'
+                  ? json(201, details(role: 'owner'))
+                  : json(200, {
+                      'room': roomId,
+                      'kind': 'private',
+                      'role': 'member',
+                    });
+            },
+            ..._roomPage(),
+          }),
+        );
+        expect(find.text('No rooms yet'), findsOneWidget);
+
+        await tester.tap(byId('${ScreenIds.rooms}.$button'));
+        await tester.pumpAndSettle();
+        if (name == 'created') {
+          await tester.enterText(byId('$screen.name'), 'Slow Cinema Club');
+        } else {
+          await tester.enterText(byId('$screen.code'), 'K7Q2M9XA');
+        }
+        await tester.pump();
+        await tester.tap(
+          byId(name == 'created' ? '$screen.create' : '$screen.join'),
+        );
+        await tester.pumpAndSettle();
+        expect(byId(ScreenIds.room), findsOneWidget);
+
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(byId('${ScreenIds.rooms}.room.$roomId'), findsOneWidget);
+        expect(find.text('No rooms yet'), findsNothing);
+      });
+    }
+
     testWidgets('no rooms yet leads to Discover', (tester) async {
       await pumpChat(
         tester,

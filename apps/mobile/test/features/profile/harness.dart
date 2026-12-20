@@ -80,6 +80,12 @@ Future<void> pumpAt(WidgetTester tester, String location, FakeApi api) async {
           body: Text('Diary of ${state.uri.queryParameters['user']}'),
         ),
       ),
+      // The film page is the catalogue's; here it only shows which film opened.
+      GoRoute(
+        path: Routes.film,
+        builder: (context, state) =>
+            Scaffold(body: Text('Film page ${state.pathParameters['id']}')),
+      ),
       ...profileRoutes(),
     ],
   );
@@ -93,6 +99,17 @@ Future<void> pumpAt(WidgetTester tester, String location, FakeApi api) async {
       ),
     ),
   );
+  await settle(tester);
+}
+
+/// Taps [film] and expects the page of film [id], then goes back.
+Future<void> expectOpensFilm(WidgetTester tester, Finder film, int id) async {
+  await tester.ensureVisible(film);
+  await tester.pumpAndSettle();
+  await tester.tap(film);
+  await settle(tester);
+  expect(find.text('Film page $id'), findsOneWidget);
+  await tester.binding.handlePopRoute();
   await settle(tester);
 }
 

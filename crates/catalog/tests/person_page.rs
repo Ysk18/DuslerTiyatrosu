@@ -83,7 +83,10 @@ async fn filmography_lists_catalogue_films_without_details(db: PgPool) {
     let service = service(db, &server);
 
     for _ in 0..2 {
-        let page = service.person_page(PersonId(525)).await.unwrap();
+        let page = service
+            .person_page(PersonId(525), &catalog::FetchClient::default())
+            .await
+            .unwrap();
         assert_eq!(page.biography, "English director.");
         assert_eq!(directed(&page), ["Following"]);
         assert_eq!(acted(&page), [("Memento", Some("Cameo"))]);
@@ -97,7 +100,10 @@ async fn films_outside_the_catalogue_are_left_out(db: PgPool) {
     mock_nolan(&server, 1).await;
     let service = service(db.clone(), &server);
 
-    service.person_page(PersonId(525)).await.unwrap();
+    service
+        .person_page(PersonId(525), &catalog::FetchClient::default())
+        .await
+        .unwrap();
 
     let stored: Vec<(i64, String)> = sqlx::query_as(
         "SELECT film_id, role FROM catalog.person_films WHERE person_id = 525
@@ -124,8 +130,14 @@ async fn refetch_after_30_days(db: PgPool) {
     mock_nolan(&server, 2).await;
     let service = service(db.clone(), &server);
 
-    service.person_page(PersonId(525)).await.unwrap();
-    service.person_page(PersonId(525)).await.unwrap();
+    service
+        .person_page(PersonId(525), &catalog::FetchClient::default())
+        .await
+        .unwrap();
+    service
+        .person_page(PersonId(525), &catalog::FetchClient::default())
+        .await
+        .unwrap();
     sqlx::query(
         "UPDATE catalog.people SET filmography_fetched_at = now() - interval '31 days'
          WHERE id = 525",
@@ -133,7 +145,10 @@ async fn refetch_after_30_days(db: PgPool) {
     .execute(&db)
     .await
     .unwrap();
-    service.person_page(PersonId(525)).await.unwrap();
+    service
+        .person_page(PersonId(525), &catalog::FetchClient::default())
+        .await
+        .unwrap();
     // `expect(2)` is checked when the server drops.
 }
 
@@ -155,7 +170,10 @@ async fn tmdb_down_shows_stored_filmography(db: PgPool) {
         .await;
     let service = service(db, &server);
 
-    let page = service.person_page(PersonId(525)).await.unwrap();
+    let page = service
+        .person_page(PersonId(525), &catalog::FetchClient::default())
+        .await
+        .unwrap();
     assert_eq!(page.biography, "Stored.");
     assert_eq!(directed(&page), ["Following"]);
 }
@@ -175,7 +193,10 @@ async fn an_answer_without_movie_credits_still_counts_as_fetched(db: PgPool) {
     let service = service(db, &server);
 
     for _ in 0..2 {
-        let page = service.person_page(PersonId(525)).await.unwrap();
+        let page = service
+            .person_page(PersonId(525), &catalog::FetchClient::default())
+            .await
+            .unwrap();
         assert_eq!(page.biography, "Short.");
         assert!(page.directed.is_empty());
     }

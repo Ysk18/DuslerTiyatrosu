@@ -255,6 +255,18 @@ pub fn plan_refresh(candidates: &[CandidateState]) -> Refresh {
     }
 }
 
+/// C3 and SR-15 (#268): whether the suggestions may be asked again for `group` (the participants
+/// who count). Two or more participants, or the night's creator alone. A participant left
+/// alone who did not create the night would otherwise get their own personal list, which the
+/// rest of the room then reads; their list stays as it was.
+pub fn may_refresh(group: &[UserId], creator: Option<UserId>) -> bool {
+    match group {
+        [] => false,
+        [only] => Some(*only) == creator,
+        _ => true,
+    }
+}
+
 /// C3 step 3: the recommender's answers to add, in order, without films already kept, without
 /// repeats and at most `plan.ask`.
 pub fn take_suggestions(plan: &Refresh, answers: &[FilmId]) -> Vec<FilmId> {
@@ -777,6 +789,23 @@ mod tests {
         let taken = take_suggestions(&plan, &[film(2), film(3), film(3), film(9), film(4)]);
         assert_eq!(taken, [film(3), film(9)]);
         assert!(take_suggestions(&Refresh { ask: 0, ..plan }, &[film(5)]).is_empty());
+    }
+
+    #[test]
+    fn only_two_participants_or_the_creator_alone_refresh() {
+        let creator = UserId(Uuid::from_u128(1));
+        let other = UserId(Uuid::from_u128(2));
+        assert!(may_refresh(&[creator, other], Some(creator)));
+        assert!(may_refresh(
+            &[other, UserId(Uuid::from_u128(3))],
+            Some(creator)
+        ));
+        assert!(may_refresh(&[creator], Some(creator)));
+        // A match left alone would see their own personal list (SR-15, #268).
+        assert!(!may_refresh(&[other], Some(creator)));
+        // The creator deleted their account (`created_by` is null).
+        assert!(!may_refresh(&[other], None));
+        assert!(!may_refresh(&[], Some(creator)));
     }
 
     // V2

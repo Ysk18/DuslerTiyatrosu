@@ -968,3 +968,33 @@ async fn two_deletes_at_once_give_one_success_and_one_not_found(db: PgPool) {
     assert_eq!(trash_rows(&db).await, 1);
     service.restore_entry(user, id).await.unwrap();
 }
+
+/// Nobody has seen a film before its first release, in Turkey or anywhere (FR-08.1, FR-08.2).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_film_that_is_not_released_yet_is_refused(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let ada = new_user(&db).await;
+    sqlx::query("UPDATE catalog.films SET release_date = current_date + 30 WHERE id = $1")
+        .bind(DUNE)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let refused = profile
+        .log_film(ada, log(DUNE, &days_from_today(&db, 0).await))
+        .await;
+    assert!(
+        matches!(refused, Err(AppError::Validation(_))),
+        "{refused:?}"
+    );
+
+    sqlx::query("UPDATE catalog.films SET release_date = current_date - 30 WHERE id = $1")
+        .bind(DUNE)
+        .execute(&db)
+        .await
+        .unwrap();
+    profile
+        .log_film(ada, log(DUNE, &days_from_today(&db, 0).await))
+        .await
+        .unwrap();
+}

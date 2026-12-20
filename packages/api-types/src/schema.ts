@@ -1069,6 +1069,27 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/matches/relation/{user_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where the caller stands with one user (FR-09.4): the relation button on a profile
+     *     (W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the
+     *     request and match lists.
+     */
+    get: operations['relation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/matches/requests': {
     parameters: {
       query?: never;
@@ -1609,7 +1630,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** People whose name matches, at most 20 (FR-05.5). */
+    /**
+     * People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in
+     *     the catalogue, for the Director and Actor filters (FR-05.6).
+     */
     get: operations['search_people'];
     put?: never;
     post?: never;
@@ -1730,6 +1754,26 @@ export interface paths {
     post?: never;
     /** Removes the caller's profile photo; the lobby shows the default image. Harmless without one. */
     delete: operations['remove_photo'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/profiles/me/watched': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Which of the given films the caller watched (rated or logged), for the marks on a person's
+     *     filmography.
+     */
+    get: operations['watched_films'];
+    put?: never;
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1974,10 +2018,27 @@ export interface paths {
     };
     /**
      * "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
-     *     (Turkish when known, else worldwide), nearest first; on one day Turkish-dated films first, then
-     *     by popularity.
+     *     (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
+     *     date first, then nearest first, then by popularity (UI-053).
      */
     get: operations['upcoming'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/releases/upcoming/genres': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** The genres "Coming Soon" has films for, by name (FR-06.4). */
+    get: operations['upcoming_genres'];
     put?: never;
     post?: never;
     delete?: never;
@@ -3293,6 +3354,7 @@ export interface components {
     FilmPageDto: {
       details?: components['schemas']['FilmDetailsDto'] | null;
       film: components['schemas']['FilmInfoDto'];
+      upcoming?: components['schemas']['UpcomingReleaseDto'] | null;
     };
     /** @description A review on the film page. With `spoiler`, show the text only after the reader chooses to. */
     FilmReviewDto: {
@@ -4731,6 +4793,10 @@ export interface components {
      * @enum {string}
      */
     Relation: 'none' | 'request_sent' | 'request_received' | 'matched';
+    /** @description Answer of `GET /api/matches/relation/{user_id}`. */
+    RelationView: {
+      relation: components['schemas']['Relation'];
+    };
     /** @description A user removed from the room (FR-11.5; BG-CHAT-07). */
     RemovalView: {
       /** @description RFC 3339 UTC. */
@@ -5133,6 +5199,15 @@ export interface components {
       /** Format: int32 */
       page: number;
     };
+    /** @description Show `release_date` as "Releases in Turkey on …" when `turkish_date` (FR-06.3). */
+    UpcomingReleaseDto: {
+      /** @description `YYYY-MM-DD` */
+      release_date: string;
+      /** @description Already out in another country: it can be logged and rated. `false`: it cannot yet. */
+      released: boolean;
+      /** @description `release_date` is the Turkish release date, else the primary one. */
+      turkish_date: boolean;
+    };
     /** @description A user as every match screen shows them (`C-USER-CHIP`). */
     UserCard: {
       account_type?: components['schemas']['AccountType'] | null;
@@ -5208,6 +5283,10 @@ export interface components {
      * @enum {string}
      */
     WatchKind: 'stream' | 'rent' | 'buy';
+    WatchedFilmsDto: {
+      /** @description The films asked about that the caller rated or logged. */
+      films: number[];
+    };
     WatchlistPageDto: {
       /** @description In the requested order (most recently added first by default). */
       films: components['schemas']['ProfileFilmCard'][];
@@ -7686,7 +7765,7 @@ export interface operations {
         q?: string;
         /** @description Genre id; repeat or comma-separate to combine several (see `genre_match`) */
         genre?: string;
-        /** @description `any` or `all` (default): how several genres combine */
+        /** @description `any` (default) or `all`: how several genres combine */
         genre_match?: string;
         /** @description First release year */
         year_from?: number;
@@ -8420,6 +8499,50 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  relation: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Any other user */
+        user_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The relation */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RelationView'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found`: no such user, or hidden from the caller */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: the caller's own id */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -9972,7 +10095,7 @@ export interface operations {
       query: {
         /** @description Name search, 1 to 100 characters */
         q: string;
-        /** @description `director` or `actor`: only people with such a credit */
+        /** @description `director` or `actor`; everyone without it */
         role?: string;
       };
       header?: never;
@@ -10268,6 +10391,43 @@ export interface operations {
       };
       /** @description `rate_limited` */
       429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  watched_films: {
+    parameters: {
+      query?: {
+        /** @description TMDB movie ids, comma-separated (`27205,157336`), 1 to 600. */
+        films?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The watched ones */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WatchedFilmsDto'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: no film ids, a bad one, or too many */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -10893,6 +11053,26 @@ export interface operations {
           [name: string]: unknown;
         };
         content?: never;
+      };
+    };
+  };
+  upcoming_genres: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Genres */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GenreDto'][];
+        };
       };
     };
   };

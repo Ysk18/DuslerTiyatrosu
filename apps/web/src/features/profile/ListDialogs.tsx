@@ -108,7 +108,7 @@ export function AddFilmsDialog({
   async function add(film: FilmResult) {
     setError(null);
     try {
-      await api(`/api/lists/${encodeURIComponent(listId)}/films`, {
+      await api(paths.listFilms(listId), {
         method: 'POST',
         body: { film_id: film.id },
       });
