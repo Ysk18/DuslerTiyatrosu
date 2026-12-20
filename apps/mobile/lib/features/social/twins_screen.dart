@@ -137,10 +137,17 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
   api.Relation _relationOf(String userId, api.Relation fallback) =>
       _changed[userId] ?? fallback;
 
+  /// The toast for an answer to a request that was withdrawn in the meantime (UI-182).
+  static const _goneText = 'This request is no longer available.';
+
+  /// Runs [call] for [user]'s relation button. With [answering] (Accept, Decline), a `404` means
+  /// the request was withdrawn in the meantime (UI-182): a toast says so, the row leaves the
+  /// lists and they are read again, instead of an error under the row.
   Future<void> _run(
     api.UserCard user,
-    Future<api.Relation> Function() call,
-  ) async {
+    Future<api.Relation> Function() call, {
+    bool answering = false,
+  }) async {
     setState(() {
       _busy = user.id;
       _errors.remove(user.id);
@@ -159,7 +166,13 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
         );
       }
     } on Object catch (error) {
-      if (mounted) {
+      if (!mounted) return;
+      if (answering && isNotFound(error)) {
+        showToast(context, _goneText, kind: ToastKind.info);
+        setState(() => _changed[user.id] = api.Relation.none);
+        _moved(user, api.Relation.none);
+        unawaited(_load(quiet: true));
+      } else {
         setState(() => _errors[user.id] = relationError(error, user.username));
       }
     } finally {
@@ -211,7 +224,7 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
       await _api.matches.approveRequest(userId: user.id);
       unawaited(_clearNotice(user.id));
       return api.Relation.matched;
-    }),
+    }, answering: true),
   );
 
   Future<void> _withdraw(api.UserCard user) async {
@@ -250,7 +263,7 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
       await _api.matches.declineRequest(userId: user.id);
       unawaited(_clearNotice(user.id));
       return api.Relation.none;
-    });
+    }, answering: true);
   }
 
   /// Marks the "Match request from {name}" notice read once it is answered here (UI-157).
