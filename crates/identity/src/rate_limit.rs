@@ -167,9 +167,18 @@ pub enum Rule {
     /// before the lookup and refunded after a rotation, so successful rotations never count
     /// (SR-07, ADR 0035).
     RefreshPerIp,
+    /// Password changes per user, counted once the current password is right (each one mails
+    /// E-04); wrong ones count in [`Rule::ConfirmFailuresPerSession`] instead (SR-01, ADR 0038).
     PasswordChangePerUser,
     UsernameChangePerUser,
-    AccountDeletePerUser,
+    /// Wrong passwords (or Google confirmations) of one session, together for a password change,
+    /// an account deletion and a staff role change: counted before the check, given back when it
+    /// is right. Per session, so a session someone else holds cannot keep the owner out (SR-01,
+    /// ADR 0038).
+    ConfirmFailuresPerSession,
+    /// The same failures of every session of a user: the ceiling across sessions, above what one
+    /// session can reach (ADR 0038). Counted and refunded with [`Rule::ConfirmFailuresPerSession`].
+    ConfirmFailuresPerUser,
     WebHandoffPerUser,
     WebHandoffRedeemPerIp,
     WsTicketPerUser,
@@ -187,8 +196,12 @@ pub enum Rule {
     PrivacyChangePerUser,
     /// Google sign-ins per IP (spec §12: with refresh; passkey login is not built, ADR 0032).
     GooglePerIp,
-    /// Linking and unlinking Google per user (auth-google).
-    GoogleLinkPerUser,
+    /// Google link attempts per session, every one (SR-01, ADR 0038): repeats and junk tokens of
+    /// one session cost no other session anything. Unlink has no rule of its own.
+    GoogleLinkPerSession,
+    /// New Google links per user (they send E-05): counted just before the link is written, given
+    /// back when the write fails, so repeats and refusals never count (SR-01, ADR 0038).
+    GoogleNewLinkPerUser,
     /// Username availability checks per IP (BG-ID-01).
     UsernameCheckPerIp,
     /// Password strength previews per IP (BG-ID-02).
@@ -196,7 +209,7 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 22] = [
+    const ALL: [Rule; 24] = [
         Rule::LoginPerIp,
         Rule::LoginFailuresPerEmailIp,
         Rule::LoginFailuresPerEmail,
@@ -206,7 +219,8 @@ impl Rule {
         Rule::RefreshPerIp,
         Rule::PasswordChangePerUser,
         Rule::UsernameChangePerUser,
-        Rule::AccountDeletePerUser,
+        Rule::ConfirmFailuresPerSession,
+        Rule::ConfirmFailuresPerUser,
         Rule::WebHandoffPerUser,
         Rule::WebHandoffRedeemPerIp,
         Rule::WsTicketPerUser,
@@ -216,7 +230,8 @@ impl Rule {
         Rule::BlockPerUser,
         Rule::PrivacyChangePerUser,
         Rule::GooglePerIp,
-        Rule::GoogleLinkPerUser,
+        Rule::GoogleLinkPerSession,
+        Rule::GoogleNewLinkPerUser,
         Rule::UsernameCheckPerIp,
         Rule::PasswordStrengthPerIp,
     ];
@@ -238,10 +253,11 @@ impl Rule {
                 Quota::new(5, Duration::from_secs(15 * 60)),
             ),
             Rule::UsernameChangePerUser => ("username_change_per_user", Quota::per_day(5)),
-            Rule::AccountDeletePerUser => (
-                "account_delete_per_user",
+            Rule::ConfirmFailuresPerSession => (
+                "confirm_failures_per_session",
                 Quota::new(5, Duration::from_secs(15 * 60)),
             ),
+            Rule::ConfirmFailuresPerUser => ("confirm_failures_per_user", Quota::per_hour(50)),
             Rule::WebHandoffPerUser => ("web_handoff_per_user", Quota::per_minute(10)),
             Rule::WebHandoffRedeemPerIp => ("web_handoff_redeem_per_ip", Quota::per_minute(30)),
             Rule::WsTicketPerUser => ("ws_ticket_per_user", Quota::per_minute(30)),
@@ -251,7 +267,8 @@ impl Rule {
             Rule::BlockPerUser => ("block_per_user", Quota::per_hour(30)),
             Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
             Rule::GooglePerIp => ("google_per_ip", Quota::per_minute(30)),
-            Rule::GoogleLinkPerUser => ("google_link_per_user", Quota::per_hour(10)),
+            Rule::GoogleLinkPerSession => ("google_link_per_session", Quota::per_hour(10)),
+            Rule::GoogleNewLinkPerUser => ("google_new_link_per_user", Quota::per_hour(10)),
             Rule::UsernameCheckPerIp => ("username_check_per_ip", Quota::per_minute(60)),
             Rule::PasswordStrengthPerIp => ("password_strength_per_ip", Quota::per_minute(60)),
         }

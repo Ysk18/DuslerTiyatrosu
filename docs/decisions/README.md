@@ -19,7 +19,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0012](0012-task-branches.md)                                    | Task branches with part branches; task PRs wait for review                      | Accepted                                           |
 | [0013](0013-authentication-and-sessions.md)                      | Own auth: JWT + rotating refresh, verified e-mail, Google (passkeys: 0032)      | Accepted, amended by 0021, 0027, 0032 and 0037     |
 | [0014](0014-email-delivery.md)                                   | E-mail over SMTP: Mailpit in dev, Gmail then Resend                             | Accepted (passkey items: see 0032)                 |
-| [0015](0015-rate-limiting-and-client-ip.md)                      | Keyed in-memory rate limits; client IP from trusted Caddy only                  | Accepted, amended by 0021 and 0035                 |
+| [0015](0015-rate-limiting-and-client-ip.md)                      | Keyed in-memory rate limits; client IP from trusted Caddy only                  | Accepted, amended by 0021, 0035 and 0038           |
 | [0016](0016-closed-kernel.md)                                    | Kernel changes need an ADR (events and ids stay free)                           | Accepted                                           |
 | [0017](0017-same-layer-ports.md)                                 | Same-layer crates talk through ports and adapters in `services/api`             | Accepted                                           |
 | [0018](0018-web-unit-tests.md)                                   | Unit tests for web code with Vitest, jsdom and Testing Library                  | Proposed, amended by 0024                          |
@@ -31,7 +31,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0024](0024-acceptance-tests.md)                                 | Acceptance tests with Cucumber, Selenium and Appium in `tests/acceptance/`      | Proposed                                           |
 | [0025](0025-staging-on-azure.md)                                 | Staging on a pay-as-you-go Azure VM                                             | Accepted, amended by 0031 (passkey note: see 0032) |
 | [0026](0026-admin-statistics-port.md)                            | Admin statistics through an identity port that each area implements             | Proposed                                           |
-| [0027](0027-link-google-without-password.md)                     | Connecting Google asks for no password; every link sends a notice e-mail        | Accepted, amended by 0037                          |
+| [0027](0027-link-google-without-password.md)                     | Connecting Google asks for no password; every link sends a notice e-mail        | Accepted, amended by 0037 and 0038                 |
 | [0028](0028-limits-for-every-request.md)                         | Limits for every request (per-IP budget, JSON body, timeout); CSP and COOP      | Accepted, amends 0015, partly amended by 0030      |
 | [0029](0029-design-source-in-the-repository.md)                  | The repository's copy of the design is the source; frames are edited here       | Accepted, supersedes part of 0019                  |
 | [0030](0030-longer-time-limit-for-uploads.md)                    | Uploads get 120 s instead of the 30 s request limit (`UPLOAD_ROUTES`)           | Accepted, amends part of 0028                      |
@@ -41,7 +41,8 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0034](0034-host-locked-refresh-cookie.md)                       | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)        | Accepted, amends 0013                              |
 | [0035](0035-identity-limits-count-failures.md)                   | Identity limits count failures, per e-mail and address (SR-10, SR-07)           | Accepted, amends 0015                              |
 | [0036](0036-handoff-sessions-and-deletion-cooling-off.md)        | App-bound hand-off sessions; no account switch; 30-day hold after deletion      | Accepted, amends 0020 and 0021                     |
-| [0037](0037-staff-role-confirmation-and-verify-with-password.md) | Staff role changes and e-mail verification need the password (SR-08, SR-04)     | Accepted, amends 0013 and 0027                     |
+| [0037](0037-staff-role-confirmation-and-verify-with-password.md) | Staff role changes and e-mail verification need the password (SR-08, SR-04)     | Accepted, amends 0013 and 0027, amended by 0038    |
+| [0038](0038-undo-an-unwanted-google-link.md)                     | Reset removes the Google link; Disconnect ends other sessions (SR-01)           | Accepted, amends 0015, 0027 and 0037               |
 
 ## Writing a new record
 

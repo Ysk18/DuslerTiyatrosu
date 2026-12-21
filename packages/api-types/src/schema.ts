@@ -272,7 +272,10 @@ export interface paths {
      *     one again changes nothing and sends nothing.
      */
     post: operations['link_google'];
-    /** Removes the caller's Google account. Needs a password, so the user can still log in. */
+    /**
+     * Removes the caller's Google account and ends every other session of the account (this one
+     *     stays). Needs a password, so the user can still log in.
+     */
     delete: operations['unlink_google'];
     options?: never;
     head?: never;
@@ -6299,7 +6302,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Unlinked (also when nothing was linked) */
+      /** @description Unlinked and every other session ended (also when nothing was linked; then no session ends) */
       204: {
         headers: {
           [name: string]: unknown;

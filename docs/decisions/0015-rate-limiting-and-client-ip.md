@@ -2,7 +2,9 @@
 
 - **Status:** Accepted, amended by [0021](0021-auth-additions.md) and
   [0035](0035-identity-limits-count-failures.md) (login failures count per e-mail and address,
-  with a ceiling per e-mail; the per-IP auth rules count only failures or fit a classroom)
+  with a ceiling per e-mail; the per-IP auth rules count only failures or fit a classroom) and
+  [0038](0038-undo-an-unwanted-google-link.md) (wrong passwords on change and deletion count per
+  session, with a ceiling per user)
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc
 

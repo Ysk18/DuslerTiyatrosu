@@ -62,22 +62,26 @@ impl IdentityService {
     }
 
     /// Needs the current password (`Unauthorized` when wrong, or when the account has none:
-    /// Google-only accounts set one through the reset flow). Ends every other session and sends
-    /// the "password changed" mail (E-04). `Unauthorized`, nothing changed, when a reset or
-    /// another change committed while the password was checked.
+    /// Google-only accounts set one through the reset flow). Wrong ones count per session with a
+    /// ceiling per user (`count_confirmation`, SR-01, ADR 0038); changes with the right one count
+    /// per user (`PasswordChangePerUser`), so only who knows the password can use that up. Ends
+    /// every other session and sends the "password changed" mail (E-04). `Unauthorized`, nothing
+    /// changed, when a reset or another change committed while the password was checked.
     pub async fn change_password(
         &self,
         actor: &Actor,
         current: String,
         new: String,
     ) -> Result<(), AppError> {
-        self.inner
-            .limits
-            .check(Rule::PasswordChangePerUser, &actor.id.to_string())?;
         let user = self.current_user(actor).await?;
+        let attempt = self.count_confirmation(actor)?;
         if !verify_password(current, user.password_hash.clone()).await? {
             return Err(AppError::Unauthorized);
         }
+        attempt.succeeded();
+        self.inner
+            .limits
+            .check(Rule::PasswordChangePerUser, &actor.id.to_string())?;
         let email = stored_email(&user)?;
         check_password(&new, &email, &parse_username(&user.username)?)?;
         let hash = hash_password(new).await?;

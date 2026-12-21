@@ -232,6 +232,30 @@ pub(crate) async fn revoke_all(
     .await
 }
 
+/// Revokes every live session of `user` but `keep` and the app session `keep` came from (its
+/// parent, ADR 0036: revoking it would end `keep` too); returns the revoked ids. A session with no
+/// parent keeps only itself.
+pub(crate) async fn revoke_others(
+    conn: &mut PgConnection,
+    user: Uuid,
+    reason: &str,
+    now: OffsetDateTime,
+    keep: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "UPDATE identity.sessions SET revoked_at = $3, revoked_reason = $2
+          WHERE user_id = $1 AND revoked_at IS NULL AND id <> $4
+            AND id IS DISTINCT FROM (SELECT parent_id FROM identity.sessions WHERE id = $4)
+         RETURNING id",
+    )
+    .bind(user)
+    .bind(reason)
+    .bind(now)
+    .bind(keep)
+    .fetch_all(conn)
+    .await
+}
+
 /// The session and user a refresh token belongs to, in any state.
 pub(crate) async fn session_of_refresh(
     conn: &mut PgConnection,

@@ -111,14 +111,15 @@ pub(crate) async fn link_google(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Removes the caller's Google account. Needs a password, so the user can still log in.
+/// Removes the caller's Google account and ends every other session of the account (this one
+/// stays). Needs a password, so the user can still log in.
 #[utoipa::path(
     delete,
     path = "/api/auth/google/link",
     tag = "auth",
     security(("bearer" = [])),
     responses(
-        (status = 204, description = "Unlinked (also when nothing was linked)"),
+        (status = 204, description = "Unlinked and every other session ended (also when nothing was linked; then no session ends)"),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`account_suspended`"),
         (status = 409, description = "`conflict`: no password set"),

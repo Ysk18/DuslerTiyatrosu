@@ -249,6 +249,34 @@ async fn sixth_attempt_in_15_minutes_is_rate_limited(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_confirmations_of_another_session_do_not_block_deletion(db: PgPool) {
+    // SR-01 (#254, ADR 0038): counted per session, so someone else's session cannot hold the
+    // owner's way out at `429`.
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let ada = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for _ in 0..5 {
+        let result = svc
+            .delete_account(&mallory, with_password("wrong horse battery staple"))
+            .await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc
+        .delete_account(&mallory, with_password("wrong horse battery staple"))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+
+    svc.delete_account(&ada, with_password(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(user_count(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn delete_cascades_to_sessions_tokens_and_suspensions(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     let id = register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;

@@ -96,13 +96,16 @@ fn identity_rules_have_the_spec_quotas() {
         (Rule::RefreshPerIp, 30),
         (Rule::PasswordChangePerUser, 5),
         (Rule::UsernameChangePerUser, 5),
-        (Rule::AccountDeletePerUser, 5),
+        (Rule::ConfirmFailuresPerSession, 5),
+        (Rule::ConfirmFailuresPerUser, 50),
         (Rule::WebHandoffPerUser, 10),
         (Rule::WebHandoffRedeemPerIp, 30),
         (Rule::WsTicketPerUser, 30),
         (Rule::ForgotPerEmail, 3),
         (Rule::ForgotPerIp, 30),
         (Rule::ResetPerIp, 30),
+        (Rule::GoogleLinkPerSession, 10),
+        (Rule::GoogleNewLinkPerUser, 10),
     ];
     for (rule, quota) in cases {
         for _ in 0..quota {

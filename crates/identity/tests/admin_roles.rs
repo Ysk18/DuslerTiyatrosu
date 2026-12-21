@@ -443,8 +443,9 @@ async fn the_admins_password_confirms_every_direction(db: PgPool) {
     }
 }
 
-/// Wrong confirmations are counted like deletion's: five in 15 minutes per Admin, then even the
-/// right password waits. A right one does not count.
+/// Wrong confirmations are counted like deletion's: five in 15 minutes per session, then even
+/// the right password waits there. A right one does not count. Another session of the same Admin
+/// has its own budget, so a session someone else holds cannot block the Admin's (SR-01).
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn wrong_confirmations_are_limited(db: PgPool) {
     let admin = staff(&db, Role::Admin).await;
@@ -468,9 +469,16 @@ async fn wrong_confirmations_are_limited(db: PgPool) {
         Err(AppError::RateLimited { .. })
     ));
     assert_eq!(role_of(&db, user).await, "user");
+    let other_session = Actor {
+        session: SessionId(Uuid::now_v7()),
+        ..admin
+    };
+    svc.change_role(&other_session, user, Role::Moderator, confirmed())
+        .await
+        .unwrap();
     // Another Admin has their own budget.
     let other = staff(&db, Role::Admin).await;
-    svc.change_role(&other, user, Role::Moderator, confirmed())
+    svc.change_role(&other, user, Role::User, confirmed())
         .await
         .unwrap();
 }

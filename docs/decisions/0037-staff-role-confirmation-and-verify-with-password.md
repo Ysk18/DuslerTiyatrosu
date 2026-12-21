@@ -1,6 +1,7 @@
 # 0037. Staff role changes need the Admin's password; verifying an e-mail needs the account's password
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0038](0038-undo-an-unwanted-google-link.md) (wrong
+  confirmations count per session, with a ceiling per user, not per Admin: SR-01)
 - **Date:** 2026-12-21
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (D4 verification, D8 Google auto-link
