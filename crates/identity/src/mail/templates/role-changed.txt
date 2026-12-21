@@ -1,0 +1,19 @@
+A staff role changed
+
+Hi {{username}},
+
+@{{admin}} changed the role of @{{target}} on Solaris.
+
+From {{old_role}} to {{new_role}}
+Changed on: {{changed_at}}
+
+Every Admin and @{{target}} get this e-mail. If you expected this change, there's nothing else to do.
+
+If you didn't expect it
+
+Tell another Admin now. An Admin can change the role back on the user's page in the admin panel, where the history shows who made each change.
+
+--
+You get this e-mail because a staff role changed on Solaris. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema

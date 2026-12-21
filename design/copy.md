@@ -302,7 +302,7 @@ frames still show another one; align them by editing the `.dc.html` pages (ADR 0
 | Notifications empty state: app prototype vs. W-NOTIF-02.all-caught-up | "Match requests, replies and reminders will appear here." / "Match requests, Movie Nights, events and release reminders will show up here." | one sentence for both, under **You're all caught up**                                     |
 | M-SAFETY-03, W-SAFETY-01 (unblock)                                    | … conversations and invitations won't come back.                                                                                            | nothing after "… as your privacy settings allow." (decision 6: they come back on unblock) |
 | W-ADMIN-08, W-ADMIN-03 (toasts)                                       | Undo                                                                                                                                        | no Undo (decisions are final; see `open-questions.md`)                                    |
-| E-01 to E-05 (footer)                                                 | `{{support_text}}`                                                                                                                          | nothing (no support line)                                                                 |
+| E-01 to E-06 (footer)                                                 | `{{support_text}}`                                                                                                                          | nothing (no support line)                                                                 |
 
 ## E-MAILS
 
@@ -313,12 +313,13 @@ frames still show another one; align them by editing the `.dc.html` pages (ADR 0
 | [E-03](email/reset.html)         | Reset your Solaris password                  | Choose a new password. The link works for 30 minutes and only once.                                     |
 | [E-04](email/changed.html)       | Your Solaris password was changed            | Changed on {{changed_at}}. Your other sessions were logged out.                                         |
 | [E-05](email/google-linked.html) | Google was connected to your Solaris account | {{google_email}} can now log in to your account. If this wasn't you, disconnect it in Account settings. |
+| [E-06](email/role-changed.html)  | A staff role changed on Solaris              | @{{target}} is now {{new_role}}. If you didn't expect this, tell another Admin.                         |
 
 Sender: **Solaris Team**, from the address in `MAIL_FROM`. There is no support line.
 
 HTML headings keep "e‑mail" together with a non-breaking hyphen (U+2011, `e&#8209;mail` in the templates): "Someone tried to sign up with your e‑mail" (E-02) and "Verify your e‑mail" (E-01). Subjects, preheaders and the plain-text bodies keep the plain hyphen.
 
-Placeholders: `{{username}}`, `{{action_url}}`, `{{expires_in}}` ("24 hours" / "30 minutes"), `{{changed_at}}`, `{{login_url}}`, `{{reset_url}}`; E-05 also `{{google_email}}` (the connected Google address), `{{linked_at}}` and `{{account_url}}` (Account settings). `{{changed_at}}` and `{{linked_at}}` are written in Europe/Istanbul time with the zone, for example "19 Nov 2026, 14:05 (Istanbul time, UTC+3)".
+Placeholders: `{{username}}`, `{{action_url}}`, `{{expires_in}}` ("24 hours" / "30 minutes"), `{{changed_at}}`, `{{login_url}}`, `{{reset_url}}`; E-05 also `{{google_email}}` (the connected Google address), `{{linked_at}}` and `{{account_url}}` (Account settings); E-06 also `{{target}}` (the user whose role changed), `{{old_role}}` and `{{new_role}}` (User, Moderator or Admin), `{{admin}}` (the deciding Admin) and `{{changed_at}}`. `{{changed_at}}` and `{{linked_at}}` are written in Europe/Istanbul time with the zone, for example "19 Nov 2026, 14:05 (Istanbul time, UTC+3)".
 
 ### E-01 body (plain text, identical wording in HTML)
 
@@ -444,6 +445,32 @@ If you can't log in any more, reset your password:
 
 --
 You get this e-mail because of an action on your Solaris account. Solaris will never ask for your password by e-mail.
+
+Solaris · every profile is a small cinema
+```
+
+### E-06 body (plain text, identical wording in HTML)
+
+Sent after every staff role change an Admin confirmed (to or from Moderator or Admin, ADR 0037), to every Admin and to the user, after the change is saved. Not sent when nothing changed or the change was refused. It carries no link and no token.
+
+```
+A staff role changed
+
+Hi {{username}},
+
+@{{admin}} changed the role of @{{target}} on Solaris.
+
+From {{old_role}} to {{new_role}}
+Changed on: {{changed_at}}
+
+Every Admin and @{{target}} get this e-mail. If you expected this change, there's nothing else to do.
+
+If you didn't expect it
+
+Tell another Admin now. An Admin can change the role back on the user's page in the admin panel, where the history shows who made each change.
+
+--
+You get this e-mail because a staff role changed on Solaris. Solaris will never ask for your password by e-mail.
 
 Solaris · every profile is a small cinema
 ```

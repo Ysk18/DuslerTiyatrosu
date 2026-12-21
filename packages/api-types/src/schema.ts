@@ -110,8 +110,11 @@ export interface paths {
     };
     get?: never;
     /**
-     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
-     *     already have changes nothing and is also `204`.
+     * Gives another user a role (FR-04.3). It applies from their next request. Every change is
+     *     confirmed in the same request with the acting Admin's password (or, without one, a fresh
+     *     Google ID token), and afterwards every Admin and the user get the e-mail "A staff role
+     *     changed on Solaris" (ADR 0037). Giving the role they already have changes nothing, sends
+     *     nothing and is also `204`.
      */
     put: operations['change_role'];
     post?: never;
@@ -2946,8 +2949,15 @@ export interface components {
       current_password: string;
       new_password: string;
     };
-    /** @description The role to give. */
+    /** @description The role to give, confirmed like account deletion (ADR 0037). */
     ChangeRoleRequest: {
+      /**
+       * @description A Google ID token of the acting Admin's own Google account, issued within the last 10
+       *     minutes, for an Admin without a password: sign in with Google again to confirm.
+       */
+      google_id_token?: string | null;
+      /** @description The acting Admin's current password (Admins with a password). */
+      password?: string | null;
       role: components['schemas']['UserRole'];
     };
     ChangeUsernameRequest: {
@@ -5700,14 +5710,14 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: unknown role or malformed body */
+      /** @description `validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body */
       422: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After` */
+      /** @description `rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes */
       429: {
         headers: {
           [name: string]: unknown;

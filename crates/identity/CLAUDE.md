@@ -23,7 +23,7 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
-  password, notice e-mail)
+  password, notice e-mail), 0037 (staff role changes and e-mail verification need the password)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -119,7 +119,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `log_in_mobile` (an app session, the only kind that issues hand-off codes), `link_token`,
   `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
   `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
-  `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
+  `opt_out_of_twins(db, user)`, `set_password(db, user, password)`, `Matches` (a `RelationshipLookup`: bind it with
   `svc.bind_relationships(Arc::new(matches.clone()))`, then `matches.add(a, b)`),
   `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
@@ -169,7 +169,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in
   `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
   `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
-  `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,
+  `users(actor, UserQuery)`, `user`, `change_role(actor, user, role, Confirmation)` (→ `RoleChange`;
+  the acting Admin's password or fresh Google token as for deletion, 5 wrong per 15 minutes; E-06
+  to every Admin and the user after commit; ADR 0037), `suspend`,
   `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
   from the hourly job. `IdentityService::suspend` stays the moderation queue's door
   (`origin = moderation_queue`); the panel records `admin_panel`.
@@ -241,6 +243,8 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account. Registered
   deletion steps of other areas run in the same transaction, before the delete (ADR 0023).
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
+  Every role change is confirmed like account deletion (`Confirmation`, `confirm_credential`)
+  and mails E-06 to every Admin and the user (ADR 0037).
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not

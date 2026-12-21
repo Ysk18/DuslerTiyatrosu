@@ -2,9 +2,16 @@
 
 import 'user_role.dart';
 
-/// The role to give.
+/// The role to give, confirmed like account deletion (ADR 0037).
 class ChangeRoleRequest {
   const ChangeRoleRequest({
+    /// A Google ID token of the acting Admin's own Google account, issued within the last 10
+    /// minutes, for an Admin without a password: sign in with Google again to confirm.
+    this.googleIdToken,
+
+    /// The acting Admin's current password (Admins with a password).
+    this.password,
+
     /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
     /// /api/admin/users/{id}/role`).
     required this.role,
@@ -14,14 +21,31 @@ class ChangeRoleRequest {
     if (json.keys.any((key) => !_knownKeys.contains(key))) {
       throw ArgumentError('Unexpected JSON property.');
     }
-    return ChangeRoleRequest(role: UserRole.fromJson(json["role"]));
+    return ChangeRoleRequest(
+      googleIdToken: json.containsKey("google_id_token")
+          ? json["google_id_token"] as String?
+          : null,
+      password: json.containsKey("password") ? json["password"] as String? : null,
+      role: UserRole.fromJson(json["role"]),
+    );
   }
+
+  /// A Google ID token of the acting Admin's own Google account, issued within the last 10
+  /// minutes, for an Admin without a password: sign in with Google again to confirm.
+  final String? googleIdToken;
+
+  /// The acting Admin's current password (Admins with a password).
+  final String? password;
 
   /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
   /// /api/admin/users/{id}/role`).
   final UserRole role;
 
-  static const _knownKeys = <String>{"role"};
+  static const _knownKeys = <String>{"google_id_token", "password", "role"};
 
-  Map<String, Object?> toJson() => {"role": this.role.toJson()};
+  Map<String, Object?> toJson() => {
+    if (this.googleIdToken != null) "google_id_token": this.googleIdToken,
+    if (this.password != null) "password": this.password,
+    "role": this.role.toJson(),
+  };
 }

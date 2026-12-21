@@ -300,7 +300,7 @@
     "/api/admin/users/{id}/role": {
       "put": {
         "tags": ["admin"],
-        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Every change is\nconfirmed in the same request with the acting Admin's password (or, without one, a fresh\nGoogle ID token), and afterwards every Admin and the user get the e-mail \"A staff role\nchanged on Solaris\" (ADR 0037). Giving the role they already have changes nothing, sends\nnothing and is also `204`.",
         "operationId": "change_role",
         "parameters": [
           {
@@ -341,10 +341,10 @@
             "description": "`conflict`: a staff role for a suspended user"
           },
           "422": {
-            "description": "`validation`: unknown role or malformed body"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"
           },
           "429": {
-            "description": "`rate_limited`, with `Retry-After`"
+            "description": "`rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes"
           }
         },
         "security": [
@@ -7992,9 +7992,17 @@
       },
       "ChangeRoleRequest": {
         "type": "object",
-        "description": "The role to give.",
+        "description": "The role to give, confirmed like account deletion (ADR 0037).",
         "required": ["role"],
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token of the acting Admin's own Google account, issued within the last 10\nminutes, for an Admin without a password: sign in with Google again to confirm."
+          },
+          "password": {
+            "type": ["string", "null"],
+            "description": "The acting Admin's current password (Admins with a password)."
+          },
           "role": {
             "$ref": "#/components/schemas/UserRole"
           }

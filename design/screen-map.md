@@ -583,6 +583,7 @@ Transactional e-mail
 | [E-03](email/reset.html#E-03)         | Reset your Solaris password                  | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.12           |
 | [E-04](email/changed.html#E-04)       | Your Solaris password was changed            | —                                                                                                                             | —       | Sent by the backend | —       | FR-01.12, FR-01.13 |
 | [E-05](email/google-linked.html#E-05) | Google was connected to your Solaris account | A Google account was linked: Connect in Account settings, or a Google sign-in that auto-linked an existing account (ADR 0027) | —       | Sent by the backend | —       | FR-01.8, FR-01.15  |
+| [E-06](email/role-changed.html#E-06)  | A staff role changed on Solaris              | An Admin changed a staff role (to or from Moderator or Admin): sent to every Admin and the user after the change (ADR 0037)   | —       | Sent by the backend | —       | FR-04.3            |
 
 ## Requirements without a screen
 

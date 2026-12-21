@@ -375,9 +375,10 @@ const CHANGES: [(Role, Role); 6] = [
 /// and nobody is mailed, whatever the direction.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_role_change_without_confirmation_changes_nothing(db: PgPool) {
-    let admin = staff(&db, Role::Admin).await;
     let (svc, mailer) = admin_service_and_mailer(&db);
     for (from, to) in CHANGES {
+        // Each with their own Admin: five wrong confirmations use up an Admin's 15 minutes.
+        let admin = staff(&db, Role::Admin).await;
         let user = staff(&db, from).await.id;
         let result = svc
             .change_role(&admin, user, to, Confirmation::default())
@@ -395,9 +396,10 @@ async fn a_role_change_without_confirmation_changes_nothing(db: PgPool) {
 /// A wrong password is refused with deletion's answer, and the role stays.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_wrong_password_changes_nothing(db: PgPool) {
-    let admin = staff(&db, Role::Admin).await;
     let (svc, mailer) = admin_service_and_mailer(&db);
     for (from, to) in CHANGES {
+        // Each with their own Admin: five wrong confirmations use up an Admin's 15 minutes.
+        let admin = staff(&db, Role::Admin).await;
         let user = staff(&db, from).await.id;
         let result = svc
             .change_role(&admin, user, to, password("not the password at all"))
@@ -409,6 +411,7 @@ async fn a_wrong_password_changes_nothing(db: PgPool) {
         assert!(changes_of(&db, user).await.is_empty());
     }
     // A Google token does not stand in for the password of an account that has one.
+    let admin = staff(&db, Role::Admin).await;
     let user = testing::user(&db).await;
     let google = Confirmation {
         password: None,

@@ -43,6 +43,7 @@ pub use rate_limit::{
     ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies, ip_limit_key,
 };
 pub use relationships::RelationshipLookup;
+pub use service::Confirmation;
 pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, Country, DeleteAccountInput, GoogleSignIn,
     GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PasswordStrength,

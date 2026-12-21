@@ -8099,6 +8099,19 @@
   "title": "Google was connected to your Solaris account"
  },
  {
+  "id": "E-06",
+  "full": "E-06",
+  "screen": "A staff role changed on Solaris",
+  "state": null,
+  "flowStep": false,
+  "platform": "email",
+  "area": "EMAIL",
+  "device": "",
+  "path": "email/role-changed.html",
+  "frame": "",
+  "title": "A staff role changed on Solaris"
+ },
+ {
   "id": "W-VERIFIED-02",
   "full": "W-VERIFIED-02.reapply-after-rejection",
   "screen": "Verification form",

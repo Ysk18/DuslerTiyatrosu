@@ -1,5 +1,5 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
-//! (identity auth spec §11.4 and §13; templates E-01 to E-05 of `design/email/`).
+//! (identity auth spec §11.4 and §13; templates E-01 to E-06 of `design/email/`).
 
 use std::sync::{
     Arc, Mutex,
@@ -205,6 +205,13 @@ const GOOGLE_LINKED: Template = Template {
     html: include_str!("mail/templates/google-linked.html"),
 };
 
+const ROLE_CHANGED: Template = Template {
+    id: "role-changed",
+    subject: "A staff role changed on Solaris",
+    text: include_str!("mail/templates/role-changed.txt"),
+    html: include_str!("mail/templates/role-changed.html"),
+};
+
 fn render(template: &Template, to: &str, values: &[(&str, &str)]) -> Mail {
     let fill = |body: &str, escape: bool| {
         values.iter().fold(body.to_owned(), |body, (key, value)| {
@@ -319,6 +326,33 @@ pub fn google_linked_mail(
             ("linked_at", &linked_at),
             ("account_url", account_url),
             ("reset_url", reset_url),
+        ],
+    )
+}
+
+/// E-06: an Admin changed a staff role (ADR 0037). Sent to every Admin and to the user after the
+/// change committed; `username` is the recipient, `target` the user whose role changed, `admin`
+/// the deciding Admin, the roles their labels ("User", "Moderator", "Admin"). No link, no token.
+pub fn role_changed_mail(
+    to: &str,
+    username: &str,
+    target: &str,
+    old_role: &str,
+    new_role: &str,
+    admin: &str,
+    changed_at: OffsetDateTime,
+) -> Mail {
+    let changed_at = istanbul_time(changed_at);
+    render(
+        &ROLE_CHANGED,
+        to,
+        &[
+            ("username", username),
+            ("target", target),
+            ("old_role", old_role),
+            ("new_role", new_role),
+            ("admin", admin),
+            ("changed_at", &changed_at),
         ],
     )
 }
@@ -481,7 +515,7 @@ mod tests {
             assert!(body.contains("User"), "{body}");
             assert!(body.contains("Moderator"), "{body}");
             assert!(body.contains("19 Nov 2026, 14:05 (Istanbul time, UTC+3)"));
-            assert!(body.contains("tell another Admin"), "{body}");
+            assert!(body.contains("Tell another Admin now."), "{body}");
         }
         assert!(mail.text.contains("Hi ece,"));
     }
