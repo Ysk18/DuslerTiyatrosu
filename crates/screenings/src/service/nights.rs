@@ -231,7 +231,14 @@ impl ScreeningsService {
                 kind: ContentKind::MovieNight,
                 id: id.0,
             };
-            self.moderation.screen(actor.id, target, title).await?;
+            // SR-02: in a private conversation a flag copies nothing into the staff queue.
+            if membership.kind == RoomKind::Direct {
+                self.moderation
+                    .screen_private(actor.id, target, title)
+                    .await?;
+            } else {
+                self.moderation.screen(actor.id, target, title).await?;
+            }
         }
         let name = self.username(actor).await?;
         let mut taking_part = vec![actor.id];

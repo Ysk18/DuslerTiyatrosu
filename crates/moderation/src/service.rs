@@ -223,6 +223,23 @@ impl ModerationService {
         self.record_links(author, target, text).await
     }
 
+    /// [`Self::screen`] for a private conversation's message (SR-02, #255): a blocked text is
+    /// refused the same way, but a flag stores nothing and the links are not indexed, so no
+    /// word-list entry or blocked domain copies private text into the queue. Staff get such a
+    /// message only through a member's report.
+    pub async fn screen_private(
+        &self,
+        author: UserId,
+        target: ContentRef,
+        text: &str,
+    ) -> Result<(), AppError> {
+        let _ = (author, target);
+        match self.with_filter(|filter| filter.check(text)) {
+            Verdict::Block(reason) => Err(blocked(reason)),
+            Verdict::Allow | Verdict::Flag(_) => Ok(()),
+        }
+    }
+
     /// FR-15.4 (linked content design L1): the link hosts of a text that is being stored, so a
     /// domain blocked later finds it. A text without a link costs no query.
     async fn record_links(
@@ -309,7 +326,20 @@ impl ModerationService {
             store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
             return Ok(false);
         };
-        let snapshot = match self.source(kind)?.snapshot(system, id).await {
+        let source = self.source(kind)?;
+        // SR-02: a private conversation's message is never copied into the queue by a scan (its
+        // link may be in the index from before `screen_private`).
+        if kind == ContentKind::Message
+            && source
+                .context(id, 0)
+                .await?
+                .and_then(|context| context.room)
+                .is_some_and(|room| room.kind == crate::domain::ContextRoomKind::Direct)
+        {
+            store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
+            return Ok(false);
+        }
+        let snapshot = match source.snapshot(system, id).await {
             Ok(snapshot) => snapshot,
             Err(AppError::NotFound) => {
                 store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;

@@ -227,7 +227,42 @@ pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
             WordList::En => default_lower(word),
         })
         .collect();
+    if lowered.iter().all(|word| too_common(word)) {
+        return Err(AppError::Validation(
+            "This entry is too common: it would match almost every text. Use a longer word or a phrase with one."
+                .into(),
+        ));
+    }
     Ok(lowered.join(" "))
+}
+
+/// The fewest characters a word needs to stand alone as an entry (SR-02).
+pub const ENTRY_MIN_WORD_CHARS: usize = 3;
+
+/// Words in nearly every Turkish or English text, film talk included, lower case. An entry of
+/// only these (or of words under [`ENTRY_MIN_WORD_CHARS`]) would flag almost every private
+/// message into the queue or refuse almost every text (SR-02, #255).
+const COMMON_WORDS: &[&str] = &[
+    // Turkish
+    "acaba", "ama", "ancak", "artık", "aslında", "bana", "bazı", "belki", "ben", "beni", "benim",
+    "bile", "bir", "biraz", "birçok", "biri", "birkaç", "biz", "bize", "bizi", "bizim", "böyle",
+    "bu", "buna", "bunu", "bunun", "burada", "bütün", "çok", "çünkü", "daha", "değil", "diye",
+    "film", "filmi", "filmin", "gece", "gibi", "göre", "hem", "hep", "hepsi", "her", "hiç", "için",
+    "ile", "ise", "işte", "kadar", "kendi", "kim", "kimse", "mı", "mi", "mu", "mü", "nasıl", "ne",
+    "neden", "nerede", "o", "olan", "olarak", "oldu", "olduğu", "olsun", "on", "ona", "onu",
+    "onun", "orada", "öyle", "sadece", "sana", "sen", "seni", "senin", "siz", "size", "sizi",
+    "şey", "şimdi", "şu", "şunu", "tamam", "tüm", "var", "ve", "veya", "ya", "yani", "yok",
+    "zaten", // English
+    "about", "after", "all", "also", "and", "any", "are", "because", "been", "but", "can", "could",
+    "did", "does", "film", "films", "for", "from", "get", "good", "had", "has", "have", "her",
+    "him", "his", "how", "just", "like", "more", "movie", "movies", "night", "not", "now", "one",
+    "only", "our", "out", "really", "see", "she", "some", "than", "that", "the", "their", "them",
+    "then", "there", "they", "this", "too", "very", "was", "watch", "were", "what", "when",
+    "which", "who", "will", "with", "would", "yes", "you", "your",
+];
+
+fn too_common(word: &str) -> bool {
+    word.chars().count() < ENTRY_MIN_WORD_CHARS || COMMON_WORDS.contains(&word)
 }
 
 /// W3: a blocked domain as staff type it: `example.com` or `*.example.com`, without scheme,

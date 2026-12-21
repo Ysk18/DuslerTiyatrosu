@@ -39,7 +39,15 @@ impl ChatService {
             kind: ContentKind::Message,
             id,
         };
-        self.moderation.screen(actor.id, target, text).await?;
+        // SR-02: a private conversation's text is refused by a block like any other, but a
+        // flag copies nothing into the staff queue; staff see it only when a member reports it.
+        if membership.kind == RoomKind::Direct {
+            self.moderation
+                .screen_private(actor.id, target, text)
+                .await?;
+        } else {
+            self.moderation.screen(actor.id, target, text).await?;
+        }
 
         let spoiler = message
             .spoiler

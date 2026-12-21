@@ -361,7 +361,7 @@ async fn a_list_holds_at_most_2000_entries(db: PgPool) {
 
     conflict(
         w.moderation
-            .add_word(&deniz, word(WordList::En, "one more", WordAction::Flag))
+            .add_word(&deniz, word(WordList::En, "spam more", WordAction::Flag))
             .await,
     );
     w.moderation
