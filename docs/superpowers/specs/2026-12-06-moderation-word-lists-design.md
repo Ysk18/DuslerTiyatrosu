@@ -31,7 +31,8 @@ snapshot (ADR 0020): the screens show who added an entry.
   punctuation between them (`free tickets`, `Free-Tickets!`). Single words match as before.
 - **W3. A domain** is entered without a scheme, path, port or user info: `example.com`, or
   `*.example.com` (the same entry). It is lower-cased, needs a dot, and each label has letters,
-  digits or `-` (punycode allowed). Anything else: `Enter a domain like example.com, without
+  digits or `-` (punycode allowed; a Unicode or fullwidth spelling is stored in the ASCII form
+  browsers resolve, UTS-46, so `bücher.example` is `xn--bcher-kva.example`, SR-49). Anything else: `Enter a domain like example.com, without
 https:// or a path.` A domain blocks its subdomains (the filter already does).
 - **W4. Limits.** At most 2,000 entries per word list and 2,000 blocked domains (`Conflict` past
   that), so a list loads in one answer and the filter stays small (NFR-31).

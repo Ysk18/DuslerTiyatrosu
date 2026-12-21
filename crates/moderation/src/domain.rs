@@ -231,14 +231,19 @@ pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
 }
 
 /// W3: a blocked domain as staff type it: `example.com` or `*.example.com`, without scheme,
-/// path, port or user info. Lower-cased; punycode (`xn--…`) for other scripts.
+/// path, port or user info. Stored in the ASCII form browsers resolve (UTS-46, SR-49):
+/// lower case, `bücher.example` as `xn--bcher-kva.example`, fullwidth letters as ASCII.
 pub fn parse_domain(input: &str) -> Result<String, AppError> {
     let refused = || {
         AppError::Validation("Enter a domain like example.com, without https:// or a path.".into())
     };
-    let lowered = input.trim().to_lowercase();
-    let domain = lowered.strip_prefix("*.").unwrap_or(&lowered);
-    let domain = domain.strip_suffix('.').unwrap_or(domain);
+    let trimmed = input.trim();
+    let domain = trimmed.strip_prefix("*.").unwrap_or(trimmed);
+    if domain.contains(['/', ':', '@', '%']) || domain.contains(char::is_whitespace) {
+        return Err(refused());
+    }
+    let ascii = to_ascii_host(domain).ok_or_else(refused)?;
+    let domain = ascii.strip_suffix('.').unwrap_or(&ascii);
     if domain.is_empty() || domain.len() > 253 || !domain.contains('.') {
         return Err(refused());
     }
@@ -436,7 +441,13 @@ impl Filter {
             return Err(Reason::InsecureLink);
         }
         let rest = url.strip_prefix("https://").ok_or(Reason::InsecureLink)?;
-        self.check_host(&host(rest))
+        self.check_host(&host(rest).ok_or(Reason::InsecureLink)?)?;
+        // A user part shows one name and opens another: `https://tickets.example@evil.example`.
+        let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(Reason::InsecureLink);
+        }
+        Ok(())
     }
 
     /// The link rule alone over a whole text, without the word lists. Used for report comments,
@@ -459,7 +470,7 @@ impl Filter {
             if &before[scheme_start..] != "https" {
                 return Err(Reason::InsecureLink);
             }
-            self.check_host(&host(&token[at + 3..]))?;
+            self.check_host(&host(&token[at + 3..]).ok_or(Reason::InsecureLink)?)?;
         }
         for scheme in UNSAFE_SCHEMES {
             if starts_at_word(&token, scheme).next().is_some() {
@@ -467,7 +478,7 @@ impl Filter {
             }
         }
         for at in starts_at_word(&token, "www.") {
-            self.check_host(&host(&token[at..]))?;
+            self.check_host(&host(&token[at..]).ok_or(Reason::InsecureLink)?)?;
         }
         Ok(())
     }
@@ -502,10 +513,10 @@ pub fn link_hosts(text: &str) -> Vec<String> {
     for token in text.split_whitespace() {
         let token = token.to_lowercase();
         for (at, _) in token.match_indices("://") {
-            add(host(&token[at + 3..]));
+            add(host(&token[at + 3..]).unwrap_or_default());
         }
         for at in starts_at_word(&token, "www.") {
-            add(host(&token[at..]));
+            add(host(&token[at..]).unwrap_or_default());
         }
     }
     hosts
@@ -536,23 +547,48 @@ fn starts_at_word<'a>(token: &'a str, needle: &'a str) -> impl Iterator<Item = u
     })
 }
 
+/// Characters UTS-46 removes from a host name (soft hyphen, zero-width space, word joiner,
+/// variation selectors, byte order mark, …): `bl\u{AD}ocked.example` opens `blocked.example`,
+/// so they do not end the host (SR-49). The zero-width joiners are kept for the conversion to
+/// judge.
+fn kept_in_host(c: char) -> bool {
+    matches!(c,
+        '\u{AD}' | '\u{34F}' | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200D}'
+        | '\u{2060}' | '\u{2064}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 /// The host of a URL without its scheme, as a browser opens it: no path, query, user info or
-/// port. A backslash ends the host as `/` does, `%xx` is decoded, other dots become `.`, and
-/// characters that cannot be in a host (`)`, `,`, `"`) end it.
-fn host(rest: &str) -> String {
+/// port. A backslash ends the host as `/` does, `%xx` is decoded, and characters that cannot be
+/// in a host (`)`, `,`, `"`) end it. The result is the ASCII form browsers resolve (UTS-46,
+/// SR-49): fullwidth letters and other dots mapped, ignored characters dropped, other scripts
+/// as punycode. `None` when the host is not a valid name, which browsers refuse to open.
+fn host(rest: &str) -> Option<String> {
     let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     let host_port = authority.rsplit('@').next().unwrap_or_default();
     let raw: &str = host_port
         .split(|c: char| {
-            !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '%') || OTHER_DOTS.contains(&c))
+            !(c.is_alphanumeric()
+                || matches!(c, '.' | '-' | '_' | '%')
+                || OTHER_DOTS.contains(&c)
+                || kept_in_host(c))
         })
         .next()
         .unwrap_or_default();
-    percent_decode(raw)
-        .replace(OTHER_DOTS, ".")
-        .to_lowercase()
-        .trim_end_matches('.')
-        .to_owned()
+    let decoded = percent_decode(raw).replace(OTHER_DOTS, ".");
+    if decoded.is_empty() {
+        return Some(String::new());
+    }
+    to_ascii_host(&decoded).map(|ascii| ascii.trim_end_matches('.').to_owned())
+}
+
+/// UTS-46 ToASCII as the URL standard runs it (forbidden code points refused); `None` when it
+/// fails or the name is empty.
+fn to_ascii_host(name: &str) -> Option<String> {
+    idna::domain_to_ascii_cow(name.as_bytes(), idna::AsciiDenyList::URL)
+        .ok()
+        .map(|ascii| ascii.into_owned())
+        .filter(|ascii| !ascii.is_empty())
 }
 
 /// Decodes `%xx` escapes; an invalid escape is kept as it is.
