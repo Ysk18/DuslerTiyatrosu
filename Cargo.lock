@@ -1992,6 +1992,7 @@ dependencies = [
  "catalog",
  "hex",
  "hmac 0.13.0",
+ "http-body-util",
  "identity",
  "kernel",
  "reqwest",

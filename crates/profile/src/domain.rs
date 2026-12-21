@@ -137,6 +137,13 @@ pub const WRITES_PER_MINUTE: u32 = 60;
 /// Provisional — to be reconsidered later.
 pub const PHOTO_UPLOADS_PER_HOUR: u32 = 10;
 
+/// SR-13: photo uploads read at the same time on one API instance, all users together. Each
+/// may buffer up to 5 MB (plus the cleaned copy), so four keep uploads under about 40 MB on the
+/// 1 GiB staging VM (ADR 0031) however many accounts send at once. One more is refused at once
+/// (`RateLimited`, retry after a second) instead of waiting, so no request sits on an unread
+/// body holding a connection and the 120 s upload timeout.
+pub const MAX_CONCURRENT_PHOTO_UPLOADS: usize = 4;
+
 /// Items per page of a profile list (diary, watchlist).
 pub const PAGE_SIZE: i64 = 30;
 

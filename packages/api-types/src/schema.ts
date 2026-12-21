@@ -10357,7 +10357,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`: too many writes, or more than 10 photos in an hour */
+      /** @description `rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second) */
       429: {
         headers: {
           [name: string]: unknown;

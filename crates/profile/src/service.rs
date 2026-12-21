@@ -9,6 +9,7 @@ use identity::{AccessPolicy, IdentityService, KeyedLimit, Quota, Scope, Verifica
 use kernel::{Actor, AppError, DomainEvent, EventBus, FilmId, UserId};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
 use crate::{
@@ -326,6 +327,16 @@ pub struct ProfileService {
     photos: Arc<dyn PhotoStore>,
     /// SEC-PROF-06: photo uploads per user, on top of the write limit.
     photo_limit: KeyedLimit,
+    /// SR-13: places for uploads being read, shared by every clone.
+    upload_places: Arc<Semaphore>,
+}
+
+/// A started photo upload (SR-13): its place among the
+/// [`domain::MAX_CONCURRENT_PHOTO_UPLOADS`] and its counted photo slot. Take it with
+/// [`ProfileService::start_photo_upload`] before reading the body; dropping it frees the place.
+pub struct PhotoUpload {
+    user: UserId,
+    _place: OwnedSemaphorePermit,
 }
 
 impl ProfileService {
@@ -353,6 +364,7 @@ impl ProfileService {
                 "profile_photo_per_user",
                 Quota::per_hour(domain::PHOTO_UPLOADS_PER_HOUR),
             ),
+            upload_places: Arc::new(Semaphore::new(domain::MAX_CONCURRENT_PHOTO_UPLOADS)),
         }
     }
 
@@ -1350,10 +1362,46 @@ impl ProfileService {
     /// new [`Lobby::photo_version`]. The file type is judged by its bytes and its metadata is
     /// removed first (SEC-PROF-06).
     ///
-    /// - `RateLimited`: over [`domain::PHOTO_UPLOADS_PER_HOUR`] uploads in an hour.
+    /// - `RateLimited`: over [`domain::PHOTO_UPLOADS_PER_HOUR`] uploads in an hour, or
+    ///   [`domain::MAX_CONCURRENT_PHOTO_UPLOADS`] uploads already running.
     /// - `Validation`: over 5 MB, not a JPEG, PNG or WebP, broken, animated or too many pixels.
     pub async fn set_photo(&self, user: UserId, upload: &[u8]) -> Result<String, AppError> {
+        let started = self.start_photo_upload(user)?;
+        self.save_photo(started, upload).await
+    }
+
+    /// Starts a photo upload of `user` before its body is read (SR-13): takes one of the
+    /// [`domain::MAX_CONCURRENT_PHOTO_UPLOADS`] places, then counts one of the user's photos an
+    /// hour. Refused by either: `RateLimited`, and nothing is counted for a missing place.
+    pub fn start_photo_upload(&self, user: UserId) -> Result<PhotoUpload, AppError> {
+        let place = self
+            .upload_places
+            .clone()
+            .try_acquire_owned()
+            .map_err(|_| {
+                tracing::info!(
+                    limit = "profile_photo_uploads_at_once",
+                    "rate limit refused"
+                );
+                AppError::RateLimited {
+                    retry_after_secs: 1,
+                }
+            })?;
         self.photo_limit.check(&user.0.to_string())?;
+        Ok(PhotoUpload {
+            user,
+            _place: place,
+        })
+    }
+
+    /// Saves the body of a started upload as its user's photo; see [`Self::set_photo`]. The place
+    /// is freed when this returns.
+    pub async fn save_photo(
+        &self,
+        started: PhotoUpload,
+        upload: &[u8],
+    ) -> Result<String, AppError> {
+        let user = started.user;
         let photo = domain::photo::check_photo(upload)?;
         let key = format!("{}.{}", Uuid::now_v7(), photo.format.extension());
         let size = i32::try_from(photo.bytes.len()).map_err(AppError::internal)?;

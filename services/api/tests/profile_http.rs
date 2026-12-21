@@ -1092,7 +1092,10 @@ async fn upload_body(
         .unwrap();
     let status = response.status();
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
-    (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
 }
 
 /// SR-13 (SEC-PROF-01, SEC-PROF-06): a user over the photo limit is refused before the body is
