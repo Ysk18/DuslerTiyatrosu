@@ -1238,6 +1238,39 @@ mod tests {
         assert!(word_key(WordList::En, "one two three four").is_ok());
     }
 
+    #[test]
+    fn an_entry_of_only_common_or_very_short_words_is_refused() {
+        // SR-02 (#255): such an entry would copy almost every private message into the queue
+        // (flag) or refuse almost every text (block).
+        for (list, entry) in [
+            (WordList::Tr, "bir"),
+            (WordList::Tr, "Ve"),
+            (WordList::Tr, "ve bu"),
+            (WordList::Tr, "film"),
+            (WordList::Tr, "am"),
+            (WordList::En, "the"),
+            (WordList::En, "You"),
+            (WordList::En, "to the"),
+            (WordList::En, "movie"),
+            (WordList::En, "ok"),
+        ] {
+            let refused = word_key(list, entry);
+            assert!(
+                matches!(&refused, Err(AppError::Validation(message)) if message.contains("too common")),
+                "{entry}: {refused:?}"
+            );
+        }
+        for (list, entry) in [
+            (WordList::Tr, "kumar"),
+            (WordList::Tr, "bir kumar sitesi"),
+            (WordList::Tr, "sik"),
+            (WordList::En, "free tickets"),
+            (WordList::En, "casino"),
+        ] {
+            assert!(word_key(list, entry).is_ok(), "{entry}");
+        }
+    }
+
     // Blocked domains (W3)
 
     #[test]
