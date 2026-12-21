@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useCurrentUser, useSession } from '../../api/session.ts';
+import { useKept } from '../../app/kept.ts';
 
 /** A TMDB id from an address segment: digits only, so `/film/past-lives` is not sent to the API. */
 export function parseId(raw: string | null | undefined): number | null {
@@ -17,17 +18,25 @@ export type Loaded<T> =
 /**
  * Reads `path` with `api()` and keeps its state; `null` means there is nothing to read
  * (`not-found` at once). The second value loads it again ("Try again"). A `404` is
- * `not-found`: the page shows C-NOT-FOUND, whether the thing is missing or hidden.
+ * `not-found`: the page shows C-NOT-FOUND, whether the thing is missing or hidden. With
+ * `keep`, Back shows the answer the page had, without asking again.
  */
-export function useApi<T>(path: string | null): [Loaded<T>, () => void] {
+export function useApi<T>(
+  path: string | null,
+  { keep: keeps = false }: { keep?: boolean } = {},
+): [Loaded<T>, () => void] {
+  const { read, keep } = useKept();
   const [attempt, setAttempt] = useState(0);
   // The answer is kept with the request it belongs to, so a new path or a retry shows
   // `loading` until its own answer arrives.
   const key = `${path}#${attempt}`;
   const [result, setResult] = useState<{ key: string; state: Loaded<T> } | null>(null);
+  const answered = result?.key === key;
+  const kept = keeps && path !== null && !answered ? read<Loaded<T>>(path) : undefined;
+  if (kept) setResult({ key, state: kept });
 
   useEffect(() => {
-    if (path === null) return;
+    if (path === null || answered) return;
     const controller = new AbortController();
     api<T>(path, { signal: controller.signal })
       .then((data) => setResult({ key, state: { status: 'ok', data } }))
@@ -40,11 +49,17 @@ export function useApi<T>(path: string | null): [Loaded<T>, () => void] {
         setResult({ key, state });
       });
     return () => controller.abort();
-  }, [path, key]);
+  }, [path, key, answered]);
+
+  useEffect(() => {
+    if (keeps && path !== null && result?.key === key && result.state.status === 'ok') {
+      keep(path, result.state);
+    }
+  }, [keeps, path, key, result, keep]);
 
   const retry = useCallback(() => setAttempt((n) => n + 1), []);
   if (path === null) return [{ status: 'not-found' }, retry];
-  return [result?.key === key ? result.state : { status: 'loading' }, retry];
+  return [answered ? result.state : { status: 'loading' }, retry];
 }
 
 /** The signed-in user's name, `null` for a guest (and while the session is still unknown). */

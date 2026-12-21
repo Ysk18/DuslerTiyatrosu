@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
+import { useKept, useKeptPlace } from '../../app/kept.ts';
 import { loginPath } from '../../auth/next.ts';
 import {
   Button,
@@ -50,8 +51,9 @@ const upcomingPath = (genre: number | null, page: number) => {
 /**
  * W-SOON-01 · Coming soon (FR-06.2–FR-06.6), open to guests: the films released from today,
  * nearest first, grouped by month, as a poster wall or a list. One genre filters (kept in the
- * address); a film without a Turkish date carries "Worldwide date". The bookmark adds the film
- * to the watchlist (a guest goes to Log in).
+ * address). A film without a Turkish date carries "Worldwide
+ * date". The bookmark adds the film to the watchlist (a guest goes to Log in). Back shows the
+ * same films at the same place.
  */
 export default function ComingSoonScreen() {
   const [params, setParams] = useSearchParams();
@@ -60,9 +62,10 @@ export default function ComingSoonScreen() {
   const genreParam = params.get('genre');
   const genre = genreParam && /^\d{1,10}$/.test(genreParam) ? Number(genreParam) : null;
   const view: View = params.get('view') === 'list' ? 'list' : 'wall';
-  const [genres] = useApi<Genre[]>('/api/genres');
+  const [genres] = useApi<Genre[]>('/api/genres', { keep: true });
   const { reel, loadMore, retry } = useReel(genre);
   const states = useWatchlistStates(member, reel.status === 'ok' ? reel.films : []);
+  useKeptPlace();
 
   function update(next: { genre?: number | null; view?: View }) {
     const merged = new URLSearchParams(params);
@@ -192,15 +195,21 @@ export default function ComingSoonScreen() {
   );
 }
 
-/** The films of the chosen genre, page by page. */
+/** The films of the chosen genre, page by page. Back shows every page that was loaded. */
 function useReel(genre: number | null) {
+  const first = upcomingPath(genre, 1);
+  const { read, keep } = useKept();
   const [attempt, setAttempt] = useState(0);
   const key = `${genre}#${attempt}`;
   const [result, setResult] = useState<{ key: string; reel: Reel } | null>(null);
+  const answered = result?.key === key;
+  const kept = answered ? undefined : read<Reel>(first);
+  if (kept) setResult({ key, reel: kept });
 
   useEffect(() => {
+    if (answered) return;
     const controller = new AbortController();
-    api<Page>(upcomingPath(genre, 1), { signal: controller.signal })
+    api<Page>(first, { signal: controller.signal })
       .then((page) =>
         setResult({
           key,
@@ -217,9 +226,16 @@ function useReel(genre: number | null) {
         if (!controller.signal.aborted) setResult({ key, reel: { status: 'error' } });
       });
     return () => controller.abort();
-  }, [genre, key]);
+  }, [first, key, answered]);
 
-  const reel: Reel = result?.key === key ? result.reel : { status: 'loading' };
+  useEffect(() => {
+    if (result?.key === key && result.reel.status === 'ok') {
+      // A next page still on its way is asked again.
+      keep(first, { ...result.reel, more: 'idle' });
+    }
+  }, [first, key, result, keep]);
+
+  const reel: Reel = answered ? result.reel : { status: 'loading' };
 
   function loadMore() {
     if (reel.status !== 'ok' || !reel.hasMore || reel.more === 'loading') return;
