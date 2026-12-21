@@ -643,8 +643,10 @@ class AuthClient {
   }
 
   /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-  /// `Origin` to be this site.
-  Future<models.TokenResponse> redeemWebHandoff({
+  /// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+  /// is then `401` and the browser keeps its session; a code of the same user is `204` and starts
+  /// no second session (SR-09).
+  Future<models.TokenResponse?> redeemWebHandoff({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
     Options? options,
@@ -660,7 +662,7 @@ class AuthClient {
           if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
         'Accept': "application/json",
       },
-      validateStatus: (status) => status != null && (status == 200),
+      validateStatus: (status) => status != null && (status == 200 || status == 204),
     );
     final response = await _transport.request<dynamic>(
       "/api/auth/web-handoff/redeem",
@@ -668,6 +670,9 @@ class AuthClient {
       data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
+    if (response.statusCode == 204) {
+      return null;
+    }
     return models.TokenResponse.fromJson(response.data as Map<String, Object?>);
   }
 

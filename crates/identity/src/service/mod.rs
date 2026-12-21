@@ -37,7 +37,7 @@ pub use notice::{SuspensionNotice, SuspensionProof};
 pub use privacy::{PreviewViewer, PrivacyChange, PrivacyPreview, PrivacySettings};
 pub use sessions::{IssuedTokens, LoginInput, Me, SessionClient, UserRole};
 pub use settings::Country;
-pub use ws::{WebHandoff, WsTicket};
+pub use ws::{HandoffRedeemed, WebHandoff, WsTicket};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
 #[derive(Clone)]

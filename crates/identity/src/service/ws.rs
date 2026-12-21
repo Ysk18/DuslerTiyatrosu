@@ -27,6 +27,15 @@ pub struct WsTicket {
     pub expires_in: i64,
 }
 
+/// What redeeming a hand-off code did (SR-09).
+#[derive(Debug)]
+pub enum HandoffRedeemed {
+    /// A new web session for a browser that was not logged in.
+    Started(IssuedTokens),
+    /// The browser is already logged in as the code's user: it keeps its session.
+    AlreadySignedIn,
+}
+
 /// `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct WebHandoff {
@@ -104,14 +113,39 @@ impl IdentityService {
         })
     }
 
-    /// Exchanges a hand-off code for a **new** session (the browser is another device).
-    /// Errors: `Unauthorized` (unknown, used, expired, issuing session ended), `AccountSuspended`.
+    /// Exchanges a hand-off code for a **new** session (the browser is another device), for a
+    /// browser that is not logged in. See [`Self::redeem_web_handoff_as`].
     pub async fn redeem_web_handoff(
         &self,
         code: &str,
         user_agent: Option<&str>,
         ip: IpAddr,
     ) -> Result<IssuedTokens, AppError> {
+        match self
+            .redeem_web_handoff_as(None, code, user_agent, ip)
+            .await?
+        {
+            HandoffRedeemed::Started(tokens) => Ok(tokens),
+            HandoffRedeemed::AlreadySignedIn => Err(AppError::internal(
+                "an anonymous redeem cannot find the browser signed in",
+            )),
+        }
+    }
+
+    /// Redeems a hand-off code for `caller`, the browser's own session when it is logged in
+    /// (its bearer). The code is used up in every case. A logged-in browser is never switched to
+    /// another account (SR-09, ADR 0036): a code of another user is `Unauthorized`, the answer
+    /// of an unknown code, and the browser keeps its session; a code of the same user starts no
+    /// second session (`AlreadySignedIn`). Without a caller, a **new** web session whose parent
+    /// is the issuing app session (ADR 0036). Errors: `Unauthorized` (unknown, used, expired,
+    /// issuing session ended, another user's), `AccountSuspended`.
+    pub async fn redeem_web_handoff_as(
+        &self,
+        caller: Option<&Actor>,
+        code: &str,
+        user_agent: Option<&str>,
+        ip: IpAddr,
+    ) -> Result<HandoffRedeemed, AppError> {
         self.inner
             .limits
             .check(Rule::WebHandoffRedeemPerIp, &ip_limit_key(ip))?;
@@ -121,6 +155,13 @@ impl IdentityService {
             .redeem(code, self.now())
             .ok_or(AppError::Unauthorized)?;
         self.check_session(actor.id, actor.session).await?;
+        if let Some(caller) = caller {
+            return if caller.id == actor.id {
+                Ok(HandoffRedeemed::AlreadySignedIn)
+            } else {
+                Err(AppError::Unauthorized)
+            };
+        }
         let mut conn = self.inner.db.acquire().await?;
         let user = users::find_by_id(&mut conn, actor.id.0)
             .await?
@@ -136,5 +177,6 @@ impl IdentityService {
             SessionProof::IssuingSession(actor.session),
         )
         .await
+        .map(HandoffRedeemed::Started)
     }
 }

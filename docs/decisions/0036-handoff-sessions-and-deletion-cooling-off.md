@@ -5,7 +5,8 @@
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0021](0021-auth-additions.md) (point 2, the web hand-off code: the web session it
   makes); the rest of 0021 stays
-- **Findings:** SR-27 of the 2026-12 security review (#280); `docs/security.md` SEC-ID-05
+- **Findings:** SR-27 (#280) and SR-09 (#262) of the 2026-12 security review;
+  `docs/security.md` SEC-ID-05, SEC-WEB-11
 - **Design:** identity auth spec, sections 7.2, 8.6 and 32
 
 ## Context
@@ -18,6 +19,11 @@ issued the code.
 The user tapped a statistics card, not a login form, and nothing lists sessions. Someone who logs
 into the app on a shared phone, opens the statistics and logs out of the app leaves the phone's
 browser logged in as them for weeks (SR-27).
+
+The redeem's only CSRF defence was the `Origin` check, and the site's own page makes the request:
+any page could send a logged-in victim to `/stats#code=<a code of the attacker's account>`. The
+web page logged the victim out first and then redeemed the code, so the victim went on using the
+attacker's account, where the attacker could read everything they did (login CSRF, SR-09).
 
 ## Decision
 
@@ -33,6 +39,10 @@ browser logged in as them for weeks (SR-27).
    absolute end or deleted, so an app session that simply expires ends the browser's session too.
 3. **A password change made in that browser detaches it.** The change ends every other session,
    the app's too; the browser proved the password, so it stays logged in as an ordinary session.
+4. **A logged-in browser is never switched to another account by a link.** The web page no
+   longer logs out before the redeem; the redeem carries the browser's bearer. A code of another
+   user is `401` (the answer of an expired code; the code is used up and the browser keeps its
+   session); a code of the same user is `204` and starts no second session.
 
 ## Consequences
 
@@ -43,6 +53,10 @@ browser logged in as them for weeks (SR-27).
 - One more `EXISTS` on the parent row in the per-request session check, only for sessions with a
   parent (an indexed primary-key lookup).
 - The clean-up deletes an ended parent with its children (`ON DELETE CASCADE`); they ended with it.
+- A hand-off link can no longer log a browser out or plant an account in a logged-in one. A
+  browser that is not logged in can still be signed in to the link's account (accepted: it has
+  no session of its own to lose).
+- The redeem route answers a new `204`; the web is its only client.
 
 ## Alternatives considered
 
@@ -53,3 +67,7 @@ browser logged in as them for weeks (SR-27).
   know to look.
 - **Revoke children only, without the check in `session_access`:** an app session that expires
   is never revoked, so its children would live on.
+- **"Continue as @name?" before redeeming in a logged-in browser:** needs new copy and a design
+  frame, and a user can still click through; refusing keeps the browser as it was.
+- **End the browser's old session inside the redeem and switch it:** closes the forced logout
+  only, not the planting.

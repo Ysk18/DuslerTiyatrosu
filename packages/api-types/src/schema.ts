@@ -571,7 +571,9 @@ export interface paths {
     put?: never;
     /**
      * The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-     *     `Origin` to be this site.
+     *     `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+     *     is then `401` and the browser keeps its session; a code of the same user is `204` and starts
+     *     no second session (SR-09).
      */
     post: operations['redeem_web_handoff'];
     delete?: never;
@@ -6876,7 +6878,14 @@ export interface operations {
           'application/json': components['schemas']['TokenResponse'];
         };
       };
-      /** @description `unauthorized`: unknown, used or expired code, or foreign `Origin` */
+      /** @description The bearer is already the code's user: that session stays, no other starts */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin` */
       401: {
         headers: {
           [name: string]: unknown;

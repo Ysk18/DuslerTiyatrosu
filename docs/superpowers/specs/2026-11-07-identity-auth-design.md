@@ -600,9 +600,11 @@ sequenceDiagram
     A-->>App: {code, expires_in: 60}
     App->>B: open PUBLIC_BASE_URL/stats#code=…
     B->>B: read code from location.hash, remove it from the address
-    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked)
-    alt unknown / used / expired
-        A-->>B: 401 → the page shows "log in first" (W-STATS-01)
+    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked; Bearer if logged in)
+    alt unknown / used / expired, or another user than the Bearer's
+        A-->>B: 401 → "log in first" (W-STATS-01), or a logged-in browser's own statistics
+    else the Bearer's own code
+        A-->>B: 204 (the browser keeps its session)
     else suspended
         A-->>B: 403 account_suspended
     else ok
@@ -631,7 +633,13 @@ sequenceDiagram
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
-    cannot plant a session.
+    cannot redeem a code itself. That alone does not stop a foreign page from **sending the
+    browser to** `/stats#code=<its own code>`, which the site's page redeems (login CSRF, SR-09).
+    So a logged-in browser sends its Bearer with the redeem: a code of another user is `401`
+    (used up; the browser keeps its session and its cookie), the same user's code is `204`
+    without a second session (ADR 0036). The page never logs out before redeeming. A browser
+    that is not logged in can still be signed in to the link's account (accepted: it has no
+    session to lose).
   - Limit: `RefreshPerIp`-style, 30 per minute per IP.
 - **Issue route:** Bearer, limit `WebHandoffPerUser`, 10 per minute per user _(designer's
   call)_.
@@ -1584,9 +1592,11 @@ passkey row and `.google-only-no-passkeys`, W-ACCOUNT-03); `design/screen-map.md
 [ADR 0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md), from the 2026-12
 security review.
 
-| Choice                                                                                                                                                                                                   | Why                                                                                                                                                    |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280) | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                             |
-| `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                          | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree |
-| A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                           | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                |
-| Logout locks the user row, then the session, before it revokes the session and its children                                                                                                              | The order of a refresh and of a reuse revocation (parent before children), so a logout racing a reuse of the same session waits instead of deadlocking |
+| Choice                                                                                                                                                                                                                          | Why                                                                                                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280)                        | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                                                              |
+| `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                                                 | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree                                  |
+| A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                                                  | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                                                 |
+| The redeem takes the browser's Bearer (`Option<Actor>`): another user's code is `401`, the same user's `204` (`HandoffRedeemed::AlreadySignedIn`, no second session); the web no longer logs out before redeeming (SR-09, #262) | A page could send a logged-in victim to `/stats#code=<attacker's code>`: the victim was logged out and then signed in to the attacker's account, where everything they did was readable |
+| `redeemHandoffCode()` refreshes an access token that expires within a minute before the redeem; `/stats` sends a logged-in browser whose code was refused to its own statistics                                                 | A stale Bearer would be a `401` that looks like an expired code; there is no new text for the refusal (the login page would only send the user back)                                    |
+| Logout locks the user row, then the session, before it revokes the session and its children                                                                                                                                     | The order of a refresh and of a reuse revocation (parent before children), so a logout racing a reuse of the same session waits instead of deadlocking                                  |
