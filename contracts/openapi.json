@@ -809,11 +809,11 @@
       },
       "delete": {
         "tags": ["auth"],
-        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "summary": "Removes the caller's Google account and ends every other session of the account (this one\nstays). Needs a password, so the user can still log in.",
         "operationId": "unlink_google",
         "responses": {
           "204": {
-            "description": "Unlinked (also when nothing was linked)"
+            "description": "Unlinked and every other session ended (also when nothing was linked; then no session ends)"
           },
           "401": {
             "description": "`unauthorized`"

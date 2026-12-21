@@ -150,7 +150,8 @@ class AuthClient {
     );
   }
 
-  /// Removes the caller's Google account. Needs a password, so the user can still log in.
+  /// Removes the caller's Google account and ends every other session of the account (this one
+  /// stays). Needs a password, so the user can still log in.
   Future<void> unlinkGoogle({
     Map<String, Object?> extra = const {
       "openapi.security": [
