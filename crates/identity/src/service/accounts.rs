@@ -11,7 +11,7 @@ use crate::{
     domain::{check_password, parse_email, parse_username},
     mail::{already_registered_mail, verify_email_mail},
     password::hash_password,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
         unique_violation, users,
@@ -34,7 +34,7 @@ impl IdentityService {
     /// another account; `Validation` for malformed input or a weak password.
     pub async fn register(&self, input: RegisterInput) -> Result<(), AppError> {
         let limits = &self.inner.limits;
-        limits.check(Rule::RegisterPerIp, &input.ip.to_string())?;
+        limits.check(Rule::RegisterPerIp, &ip_limit_key(input.ip))?;
         let email = parse_email(&input.email)?;
         let username = parse_username(&input.username)?;
         check_password(&input.password, &email, &username)?;
@@ -66,6 +66,13 @@ impl IdentityService {
                 ))
                 .await;
             }
+            return Ok(());
+        }
+        // A verification mail spends the address's resend budget too, so registering the same
+        // address again and again cannot flood its inbox (SR-32, #285). Over it, nothing changes:
+        // the pending account and the link it was sent stay as they are.
+        if limits.check(Rule::ResendPerEmail, &email.key()).is_err() {
+            tx.rollback().await?;
             return Ok(());
         }
         if let Some(pending) = pending {
@@ -136,7 +143,7 @@ impl IdentityService {
     pub async fn resend_verification(&self, email: &str, ip: IpAddr) -> Result<(), AppError> {
         let email = parse_email(email)?;
         let limits = &self.inner.limits;
-        if limits.check(Rule::ResendPerIp, &ip.to_string()).is_err()
+        if limits.check(Rule::ResendPerIp, &ip_limit_key(ip)).is_err()
             || limits.check(Rule::ResendPerEmail, &email.key()).is_err()
         {
             return Ok(());

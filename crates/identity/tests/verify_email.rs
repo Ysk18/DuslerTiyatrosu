@@ -98,7 +98,8 @@ async fn resend_over_the_limit_is_silent(db: PgPool) {
             .await
             .unwrap();
     }
-    assert_eq!(mailer.sent().len() - before, 3);
+    // The registration's own verification mail spent the first of the three (SR-32).
+    assert_eq!(mailer.sent().len() - before, 2);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

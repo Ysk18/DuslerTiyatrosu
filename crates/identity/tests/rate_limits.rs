@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use identity::{KeyedLimit, Quota, RateLimiter, Rule};
+use identity::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, ip_limit_key};
 use kernel::AppError;
 
 fn retry_after(result: Result<(), AppError>) -> u64 {
@@ -137,4 +137,18 @@ fn refunding_the_last_attempt_forgets_the_key() {
     assert_eq!(limit.tracked_keys(), 0);
     limit.refund("never-seen");
     assert_eq!(limit.tracked_keys(), 0);
+}
+
+#[test]
+fn limit_keys_group_ipv6_by_64_and_unmap_ipv4() {
+    // One key for identity's per-IP rules and the global budget of services/api (SR-35).
+    let key = |ip: &str| ip_limit_key(ip.parse().unwrap());
+    assert_eq!(key("198.51.100.7"), "198.51.100.7");
+    assert_ne!(key("198.51.100.7"), key("198.51.100.8"));
+    assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
+    assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
+    assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::/64");
+    assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+    let client = ClientIp("2001:db8:1:2::1".parse().unwrap());
+    assert_eq!(client.limit_key(), key("2001:db8:1:2::1"));
 }

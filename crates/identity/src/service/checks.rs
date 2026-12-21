@@ -9,6 +9,7 @@ use kernel::{Actor, AppError};
 use crate::{
     Rule,
     domain::{check_username, password_strength},
+    rate_limit::ip_limit_key,
     store::{
         email_tokens::{self, Kind},
         users,
@@ -80,7 +81,7 @@ impl IdentityService {
     ) -> Result<UsernameAvailability, AppError> {
         self.inner
             .limits
-            .check(Rule::UsernameCheckPerIp, &ip.to_string())?;
+            .check(Rule::UsernameCheckPerIp, &ip_limit_key(ip))?;
         let not = |reason| UsernameAvailability {
             available: false,
             reason: Some(reason),
@@ -109,7 +110,7 @@ impl IdentityService {
     ) -> Result<PasswordStrength, AppError> {
         self.inner
             .limits
-            .check(Rule::PasswordStrengthPerIp, &ip.to_string())?;
+            .check(Rule::PasswordStrengthPerIp, &ip_limit_key(ip))?;
         // Hints only: no format check, just the caps register would apply.
         let email = input.email.as_deref().map(str::trim).unwrap_or_default();
         if email.chars().count() > EMAIL_HINT_MAX_CHARS {
@@ -138,7 +139,9 @@ impl IdentityService {
     /// kind); the same `Validation` as `reset_password` otherwise (BG-ID-03). It never consumes,
     /// extends or invalidates the token, and shares the reset limit (30 a minute per IP).
     pub async fn check_reset_link(&self, token: &str, ip: IpAddr) -> Result<(), AppError> {
-        self.inner.limits.check(Rule::ResetPerIp, &ip.to_string())?;
+        self.inner
+            .limits
+            .check(Rule::ResetPerIp, &ip_limit_key(ip))?;
         let mut conn = self.inner.db.acquire().await?;
         // Read only: `reset_password` alone uses the link up.
         email_tokens::find_valid(

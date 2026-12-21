@@ -13,7 +13,7 @@ use super::{
     sessions::{IssuedTokens, SessionClient, SessionProof},
 };
 use crate::{
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{sessions, users},
 };
 
@@ -114,7 +114,7 @@ impl IdentityService {
     ) -> Result<IssuedTokens, AppError> {
         self.inner
             .limits
-            .check(Rule::WebHandoffRedeemPerIp, &ip.to_string())?;
+            .check(Rule::WebHandoffRedeemPerIp, &ip_limit_key(ip))?;
         let actor = self
             .inner
             .handoff_codes

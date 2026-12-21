@@ -5,7 +5,7 @@ use kernel::{Actor, AppError};
 use serde::Serialize;
 use utoipa::ToSchema;
 
-use super::{IdentityService, sessions::Me};
+use super::{IdentityService, resolver::session_access, sessions::Me};
 use crate::{
     domain::{Email, check_password, parse_country, parse_email, parse_username},
     mail::password_changed_mail,
@@ -63,7 +63,8 @@ impl IdentityService {
 
     /// Needs the current password (`Unauthorized` when wrong, or when the account has none:
     /// Google-only accounts set one through the reset flow). Ends every other session and sends
-    /// the "password changed" mail (E-04).
+    /// the "password changed" mail (E-04). `Unauthorized`, nothing changed, when a reset or
+    /// another change committed while the password was checked.
     pub async fn change_password(
         &self,
         actor: &Actor,
@@ -83,7 +84,20 @@ impl IdentityService {
         let now = self.now();
         // One transaction: the new password and the end of every other session go together.
         let mut tx = self.inner.db.begin().await?;
-        users::set_password_hash(&mut tx, user.id, &hash, now).await?;
+        // User first, as reset and account deletion do. A reset or another change that committed
+        // since the check above has ended this session or replaced the verified hash: the change
+        // then fails instead of undoing it (SR-31, #284).
+        if !users::lock(&mut tx, user.id).await? {
+            return Err(AppError::Unauthorized);
+        }
+        session_access(&mut tx, actor.id, actor.session, now).await?;
+        let verified = user
+            .password_hash
+            .as_deref()
+            .ok_or(AppError::Unauthorized)?;
+        if !users::change_password_hash(&mut tx, user.id, verified, &hash, now).await? {
+            return Err(AppError::Unauthorized);
+        }
         let revoked = sessions::revoke_all(
             &mut tx,
             user.id,

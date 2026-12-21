@@ -172,7 +172,10 @@ storing personal data).
 
 **E-mail** (D1): trimmed, at most 254 characters, exactly one `@`, non-empty local part, domain
 containing a dot, no whitespace. Stored as entered (citext compares case-insensitively). A pure
-function in `domain.rs`, no extra crate _(designer's call)_.
+function in `domain.rs`, no extra crate _(designer's call)_. Only a bare address (addr-spec): no
+control characters and none of `<>()[],;:\"`, a local part of at most 64 characters, and lettre
+must read it as an address; mail goes to exactly that address, never to a mailbox parsed from it
+(SR-32, #285).
 
 **Username** (D1): 3–30 characters of `[a-z0-9_]`, stored lowercase. Reserved names are
 rejected: `admin`, `administrator`, `api`, `auth`, `me`, `mod`, `moderator`, `root`, `settings`,
@@ -212,6 +215,8 @@ whether an account exists.
   someone's address cannot flood their inbox _(designer's call)_.
 - E-mail belongs to an **unverified** account → that pending account is deleted and replaced by
   the new registration (unverified accounts hold no data), and a new verification link is sent.
+  Its mail, like that of a new e-mail, spends the resend budget of the address (3 per hour); over
+  it the answer is the same `202` and nothing changes (SR-32, #285).
 - Username taken by another account → `409 conflict`. Usernames are public, so this leaks nothing.
   A username held by the pending account that this registration replaces counts as free (the
   user lost the first mail and registers again) _(designer's call)_.
@@ -984,7 +989,8 @@ Other crates add `identity = { workspace = true, features = ["test-util"] }` und
 window (the timestamps of the last attempts per key; ADR 0021 explains why not `governor`). A use
 case calls `limits.check(Rule::LoginPerIp, ip)?` at its start; on refusal it returns
 `AppError::RateLimited { retry_after_secs }` (rounded up). Keys are normalised (lowercased
-e-mail); only a well-formed e-mail becomes a key, and `peek` never stores one, so junk input
+e-mail; an IP through `ip_limit_key`, which counts an IPv6 client by its /64 as the budget for
+every request does, SR-35); only a well-formed e-mail becomes a key, and `peek` never stores one, so junk input
 cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 
 | Rule                           | Key           | Limit                                                                                                                                                     |

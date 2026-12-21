@@ -16,7 +16,7 @@ use crate::{
     GoogleIdentity,
     domain::{google_username_base, parse_email, parse_username, username_candidate},
     mail::google_linked_mail,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{oauth, suspensions, unique_violation, users},
 };
 
@@ -87,7 +87,7 @@ impl IdentityService {
     ) -> Result<GoogleSignIn, AppError> {
         self.inner
             .limits
-            .check(Rule::GooglePerIp, &input.ip.to_string())?;
+            .check(Rule::GooglePerIp, &ip_limit_key(input.ip))?;
         let google = self.verify_google(&input.id_token).await?;
         // A concurrent first sign-in of the same Google account can win an insert; the second
         // try then finds its link.

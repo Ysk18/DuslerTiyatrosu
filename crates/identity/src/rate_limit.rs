@@ -1,7 +1,7 @@
 //! Keyed rate limits and the client IP (identity auth spec §11.5 and §12; ADR 0015, 0021).
 //!
 //! Any crate that depends on identity uses [`KeyedLimit`] for its own rules and [`ClientIp`] to
-//! key them by the caller's address. A refusal is `AppError::RateLimited { retry_after_secs }`
+//! key them by the caller's address, through [`ClientIp::limit_key`] ([`ip_limit_key`]). A refusal is `AppError::RateLimited { retry_after_secs }`
 //! (`429` + `Retry-After`).
 
 use std::{
@@ -290,6 +290,20 @@ impl Default for RateLimiter {
     }
 }
 
+/// The key every per-IP limit counts a caller by, identity's rules and the global request budget
+/// of `services/api` alike (SR-35, #288): an IPv4 address, or the /64 of an IPv6 address (one
+/// host usually owns a whole /64, so single addresses would give it endless budgets). An
+/// IPv4-mapped IPv6 address counts as the IPv4 address.
+pub fn ip_limit_key(ip: IpAddr) -> String {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => ip.to_string(),
+        IpAddr::V6(ip) => {
+            let [a, b, c, d, ..] = ip.segments();
+            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
+        }
+    }
+}
+
 /// `TRUSTED_PROXIES` as a request extension; `services/api` adds it to `/api`.
 #[derive(Debug, Clone, Default)]
 pub struct TrustedProxies(Arc<[IpNet]>);
@@ -309,6 +323,13 @@ impl TrustedProxies {
 /// state. Without `ConnectInfo` (tests) it is `127.0.0.1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClientIp(pub IpAddr);
+
+impl ClientIp {
+    /// The key of a per-IP limit for this caller ([`ip_limit_key`]).
+    pub fn limit_key(self) -> String {
+        ip_limit_key(self.0)
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for ClientIp {
     type Rejection = AppError;

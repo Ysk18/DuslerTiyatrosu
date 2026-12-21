@@ -48,6 +48,7 @@ async fn register_with_a_verified_email_sends_a_notice_and_creates_nothing(db: P
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn attempt_notices_share_the_resend_budget(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
+    // The verification mail of the registration spent the first of the three (SR-32).
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     for n in 0..4u8 {
         let mut input = input("ada@solaris.test", &format!("other_{n}"));
@@ -59,7 +60,30 @@ async fn attempt_notices_share_the_resend_budget(db: PgPool) {
         .iter()
         .filter(|m| m.template == "attempt")
         .count();
-    assert_eq!(attempts, 3);
+    assert_eq!(attempts, 2);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn verification_mails_from_register_share_the_resend_budget(db: PgPool) {
+    // SR-32 (#285): registering a pending or unknown address again and again sent a
+    // verification mail every time; it now spends the address's resend budget (SEC-ID-06).
+    let (svc, mailer) = test_service(db.clone());
+    for n in 0..5u8 {
+        let mut input = input("ada@solaris.test", "ada");
+        input.ip = ip(10 + n);
+        svc.register(input).await.unwrap();
+    }
+    let verifications = mailer
+        .sent()
+        .iter()
+        .filter(|m| m.template == "verify")
+        .count();
+    assert_eq!(verifications, 3);
+    // A resend within the hour finds the budget spent too.
+    svc.resend_verification("ada@solaris.test", ip(40))
+        .await
+        .unwrap();
+    assert_eq!(mailer.sent().len(), 3);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -165,6 +189,30 @@ async fn sixth_registration_per_hour_from_one_ip_is_rate_limited(db: PgPool) {
         matches!(result, Err(AppError::RateLimited { .. })),
         "{result:?}"
     );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn registrations_from_one_ipv6_64_share_one_budget(db: PgPool) {
+    // SR-35 (#288): one host owns its whole /64, so the per-IP rules count the /64, as the
+    // global budget does; a single address per registration must not get a fresh budget.
+    let (svc, _) = test_service(db.clone());
+    let v6 = |host: u16| std::net::IpAddr::from([0x2001, 0xdb8, 1, 2, 0, 0, 0, host]);
+    for n in 0..5u16 {
+        let mut input = input(&format!("u{n}@solaris.test"), &format!("user_{n}"));
+        input.ip = v6(n + 1);
+        svc.register(input).await.unwrap();
+    }
+    let mut sixth = input("u5@solaris.test", "user_5");
+    sixth.ip = v6(0xffff);
+    let result = svc.register(sixth).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // The next /64 has its own budget.
+    let mut other = input("u6@solaris.test", "user_6");
+    other.ip = std::net::IpAddr::from([0x2001, 0xdb8, 1, 3, 0, 0, 0, 1]);
+    svc.register(other).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

@@ -160,6 +160,29 @@ async fn eleventh_login_in_a_minute_is_rate_limited(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn logins_from_one_ipv6_64_share_one_budget(db: PgPool) {
+    // SR-35 (#288): rotating addresses inside one /64 does not give a fresh login budget.
+    let (svc, _) = verified(&db).await;
+    let v6 = |host: u16| std::net::IpAddr::from([0x2001, 0xdb8, 1, 2, 0, 0, 0, host]);
+    for n in 0..10u16 {
+        let mut input = login_input("ada@solaris.test", PASSWORD);
+        input.ip = v6(n + 1);
+        svc.login(input).await.unwrap();
+    }
+    let mut eleventh = login_input("ada@solaris.test", PASSWORD);
+    eleventh.ip = v6(0xffff);
+    let result = svc.login(eleventh).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // IPv4 keeps one budget per address.
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn five_failures_throttle_that_email_only(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
