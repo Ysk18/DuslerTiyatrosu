@@ -7514,6 +7514,32 @@
   "title": "Change role"
  },
  {
+  "id": "W-ADMIN-04",
+  "full": "W-ADMIN-04.wrong-password",
+  "screen": "Change role dialog",
+  "state": "wrong-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "ADMIN",
+  "device": "",
+  "path": "web/admin.dc.html",
+  "frame": "D7",
+  "title": "Change role · wrong password"
+ },
+ {
+  "id": "W-ADMIN-04",
+  "full": "W-ADMIN-04.confirm-with-google",
+  "screen": "Change role dialog",
+  "state": "confirm-with-google",
+  "flowStep": false,
+  "platform": "web",
+  "area": "ADMIN",
+  "device": "",
+  "path": "web/admin.dc.html",
+  "frame": "D8",
+  "title": "Change role · Admin without a password"
+ },
+ {
   "id": "W-ADMIN-05",
   "full": "W-ADMIN-05.suspend-7-days",
   "screen": "Suspend dialog",
