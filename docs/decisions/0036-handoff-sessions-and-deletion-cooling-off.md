@@ -7,7 +7,7 @@
   makes) and [0020](0020-account-deletion.md) ("its e-mail address and username are free at
   once"); the rest of both stays
 - **Findings:** SR-27 (#280), SR-09 (#262) and SR-29 (#282) of the 2026-12 security review;
-  `docs/security.md` SEC-ID-05, SEC-WEB-11, SEC-ID-04
+  `docs/security.md` SEC-ID-05, SEC-WEB-12, SEC-ID-04
 - **Design:** identity auth spec, sections 6.1, 7.2, 8.6 and 32
 
 ## Context
