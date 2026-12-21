@@ -90,6 +90,49 @@ async fn the_per_ip_limit_answers_429_with_retry_after(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// The accepted residual of SEC-OPS-09 (SR-54, #307): the budget is taken before the login is
+/// checked, so a signed-in user is refused once someone else behind the same address used it up.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_signed_in_user_behind_an_exhausted_address_gets_429(db: PgPool) {
+    let mut config = testing::test_config();
+    config.trusted_proxies = parse_trusted_proxies(None).unwrap();
+    let mailer = Arc::new(MemoryMailer::default());
+    let mut state = AppState::new(db, config, mailer.clone());
+    state.request_limits = RequestLimits::new(tight());
+    testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
+    let app = api::app(state);
+    let (ada, neighbour) = ("198.51.100.7:4000", "198.51.100.7:5000");
+    let login = Request::post("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-client", "mobile");
+    let credentials = json!({"email": "ada@solaris.test", "password": PASSWORD}).to_string();
+    let (status, _, tokens) = send(&app, login, ada, Body::from(credentials)).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let me = async |peer: &str| {
+        let request = Request::get("/api/auth/me").header(header::AUTHORIZATION, &bearer);
+        send(&app, request, peer, Body::empty()).await
+    };
+
+    let (status, _, body) = me(ada).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Someone else behind the address, without a login, takes the last request of the budget.
+    let (status, _, _) = health(&app, neighbour, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, headers, body) = me(ada).await;
+    assert_rate_limited(status, &headers, &body);
+    // The same login still works from another address.
+    let (status, _, body) = me("198.51.100.8:4000").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_spoofed_x_real_ip_from_an_untrusted_peer_gets_no_fresh_budget(db: PgPool) {
     let app = api::app(state(db, None, tight()));
