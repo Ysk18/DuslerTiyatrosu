@@ -9863,7 +9863,7 @@
           "passkey_count": {
             "type": "integer",
             "format": "int64",
-            "description": "Always `0` until auth-passkey."
+            "description": "Always `0`: passkeys are not built (ADR 0032)."
           },
           "password_changed_at": {
             "type": ["string", "null"],

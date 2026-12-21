@@ -3807,7 +3807,7 @@ export interface components {
       id: string;
       /**
        * Format: int64
-       * @description Always `0` until auth-passkey.
+       * @description Always `0`: passkeys are not built (ADR 0032).
        */
       passkey_count: number;
       /**

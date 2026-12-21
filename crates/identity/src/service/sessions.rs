@@ -94,7 +94,7 @@ pub struct Me {
     /// The linked Google account's address, shown in the account settings; `null` when none is
     /// linked. It may differ from `email`, the account's own address.
     pub google_email: Option<String>,
-    /// Always `0` until auth-passkey.
+    /// Always `0`: passkeys are not built (ADR 0032).
     pub passkey_count: i64,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
