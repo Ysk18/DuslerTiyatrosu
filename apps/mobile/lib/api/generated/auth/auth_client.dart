@@ -643,7 +643,9 @@ class AuthClient {
   }
 
   /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-  /// `Origin` to be this site.
+  /// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+  /// is then `401` and the browser keeps its session; a code of the same user starts no second
+  /// session and answers a new access token for the bearer's own session, without a cookie (SR-09).
   Future<models.TokenResponse> redeemWebHandoff({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,

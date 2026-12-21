@@ -106,6 +106,9 @@ impl IdentityService {
             Some(actor.session.0),
         )
         .await?;
+        // The caller proved the password: a browser session a hand-off code made no longer ends
+        // with the app session just revoked (ADR 0036).
+        sessions::detach(&mut tx, actor.session.0).await?;
         tx.commit().await?;
         if !revoked.is_empty() {
             self.publish_revoked(actor.id, revoked);
@@ -139,7 +142,10 @@ impl IdentityService {
         let username = parse_username(username)?;
         let taken = || AppError::Conflict("that username is taken".to_owned());
         let mut tx = self.inner.db.begin().await?;
-        if users::username_taken(&mut tx, username.as_str(), Some(actor.id.0)).await? {
+        // Another account's, or a deleted account's in the last 30 days (SR-29, ADR 0036).
+        if users::username_taken(&mut tx, username.as_str(), Some(actor.id.0)).await?
+            || self.username_held(&mut tx, username.as_str()).await?
+        {
             return Err(taken());
         }
         if let Err(error) =

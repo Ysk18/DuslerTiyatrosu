@@ -37,7 +37,8 @@ pub enum UsernameProblem {
     InvalidFormat,
     /// One of the reserved usernames.
     Reserved,
-    /// Another account has it (verified or still waiting for its e-mail check).
+    /// Another account has it (verified or still waiting for its e-mail check), or an account
+    /// deleted in the last 30 days had it (SR-29).
     Taken,
 }
 
@@ -92,7 +93,9 @@ impl IdentityService {
         };
         let mut conn = self.inner.db.acquire().await?;
         let except = actor.map(|actor| actor.id.0);
-        if users::username_taken(&mut conn, username.as_str(), except).await? {
+        if users::username_taken(&mut conn, username.as_str(), except).await?
+            || self.username_held(&mut conn, username.as_str()).await?
+        {
             return Ok(not(UsernameProblem::Taken));
         }
         Ok(UsernameAvailability {

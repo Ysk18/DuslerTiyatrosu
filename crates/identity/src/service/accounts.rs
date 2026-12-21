@@ -14,9 +14,10 @@ use crate::{
     rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
-        unique_violation, users,
+        tombstones, unique_violation, users,
     },
     tokens::{hash_opaque, new_opaque_token},
+    tombstone::held_since,
 };
 
 /// Verification links work for 24 hours.
@@ -31,7 +32,9 @@ pub struct RegisterInput {
 
 impl IdentityService {
     /// `Ok` for every e-mail case (no enumeration); `Conflict` when the username belongs to
-    /// another account; `Validation` for malformed input or a weak password.
+    /// another account or to one deleted in the last 30 days; `Validation` for malformed input or
+    /// a weak password. An address whose account was deleted in the last 30 days gets the same
+    /// `Ok` and nothing is created or sent (SR-29, ADR 0036).
     pub async fn register(&self, input: RegisterInput) -> Result<(), AppError> {
         let limits = &self.inner.limits;
         limits.check(Rule::RegisterPerIp, &ip_limit_key(input.ip))?;
@@ -50,7 +53,9 @@ impl IdentityService {
             .map(|user| user.id);
         // Checked first: a taken username is 409 whatever the e-mail, so the answer never tells
         // whether the e-mail has a verified account.
-        if users::username_taken(&mut tx, username.as_str(), pending).await? {
+        if users::username_taken(&mut tx, username.as_str(), pending).await?
+            || self.username_held(&mut tx, username.as_str()).await?
+        {
             return Err(AppError::Conflict("that username is taken".to_owned()));
         }
         if let Some(user) = existing.filter(|user| user.email_verified_at.is_some()) {
@@ -66,6 +71,13 @@ impl IdentityService {
                 ))
                 .await;
             }
+            return Ok(());
+        }
+        // Deleted in the last 30 days (SR-29): the answer of an address with an account, but no
+        // mail, as the account it would point to is gone.
+        let email_hash = self.tombstone_hasher().email(&email.key());
+        if tombstones::email_held(&mut tx, &email_hash, held_since(now)).await? {
+            tx.rollback().await?;
             return Ok(());
         }
         // A verification mail spends the address's resend budget too, so registering the same

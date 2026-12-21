@@ -37,7 +37,7 @@ async fn count(db: &PgPool, sql: &str, user: uuid::Uuid) -> i64 {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
+async fn delete_removes_the_user(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
@@ -51,7 +51,7 @@ async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
         svc.login(login_input("ada@solaris.test", PASSWORD)).await,
         Err(AppError::Unauthorized)
     ));
-    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    // The e-mail and username wait 30 days (SR-29, ADR 0036; `deletion_cooling_off.rs`).
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

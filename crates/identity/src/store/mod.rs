@@ -11,6 +11,7 @@ pub(crate) mod privacy;
 pub(crate) mod role_changes;
 pub(crate) mod sessions;
 pub(crate) mod suspensions;
+pub(crate) mod tombstones;
 pub(crate) mod users;
 
 /// The constraint a unique violation (23505) hit, if that is what `error` is.

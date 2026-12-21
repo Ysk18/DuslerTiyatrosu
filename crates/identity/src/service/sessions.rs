@@ -241,6 +241,9 @@ impl IdentityService {
         let Some(stored) = users::lock_for_new_session(&mut tx, user.id).await? else {
             return Err(AppError::Unauthorized);
         };
+        // A hand-off code's session lives only as long as the app session that issued it
+        // (ADR 0036); a login has no parent.
+        let mut parent = None;
         match proof {
             SessionProof::PasswordHash(verified) => {
                 if stored.as_deref() != Some(verified.as_str()) {
@@ -249,6 +252,7 @@ impl IdentityService {
             }
             SessionProof::IssuingSession(issuer) => {
                 session_access(&mut tx, user.user_id(), issuer, now).await?;
+                parent = Some(issuer.0);
             }
             SessionProof::GoogleLink(subject) => {
                 if oauth::user_of(&mut tx, &subject).await? != Some(user.id) {
@@ -264,6 +268,7 @@ impl IdentityService {
             session_end,
             user_agent,
             client.as_str(),
+            parent,
         )
         .await?;
         sessions::insert_refresh_token(
@@ -321,11 +326,12 @@ impl IdentityService {
             .ok_or(AppError::Unauthorized)?;
 
         if row.used_at.is_some() {
+            // With the web sessions its hand-off codes made (ADR 0036).
             let revoked = sessions::revoke(&mut tx, row.session_id, "refresh_reuse", now).await?;
             tx.commit().await?;
             tracing::warn!(session = %row.session_id, "refresh token reuse; session revoked");
-            if revoked {
-                self.publish_revoked(UserId(row.user_id), vec![row.session_id]);
+            if !revoked.is_empty() {
+                self.publish_revoked(UserId(row.user_id), revoked);
             }
             return Err(AppError::Unauthorized);
         }
@@ -366,8 +372,8 @@ impl IdentityService {
         })
     }
 
-    /// Ends the session of `refresh_token`. Idempotent: no token, an unknown one or an already
-    /// ended session is still `Ok`.
+    /// Ends the session of `refresh_token`, and the web sessions its hand-off codes made (ADR
+    /// 0036). Idempotent: no token, an unknown one or an already ended session is still `Ok`.
     pub async fn logout(&self, refresh_token: Option<&str>) -> Result<(), AppError> {
         let Some(token) = refresh_token else {
             return Ok(());
@@ -378,10 +384,17 @@ impl IdentityService {
         else {
             return Ok(());
         };
+        // User → session first, the order of a refresh: the revocation below then takes the
+        // children after their parent, as a reuse revocation does, so the two cannot deadlock.
+        if !users::lock_against_delete(&mut tx, user).await?
+            || !sessions::lock(&mut tx, session).await?
+        {
+            return Ok(());
+        }
         let revoked = sessions::revoke(&mut tx, session, "logout", self.now()).await?;
         tx.commit().await?;
-        if revoked {
-            self.publish_revoked(UserId(user), vec![session]);
+        if !revoked.is_empty() {
+            self.publish_revoked(UserId(user), revoked);
         }
         Ok(())
     }

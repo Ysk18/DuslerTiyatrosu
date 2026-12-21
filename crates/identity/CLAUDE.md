@@ -23,7 +23,8 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
-  password, notice e-mail)
+  password, notice e-mail), 0036 (hand-off sessions end with the app session; a deleted account's e-mail and username wait
+  30 days)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -39,7 +40,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 
 - Schema `identity`: `users`, `sessions`, `refresh_tokens`, `email_tokens`, `suspensions`
   (auth-core); `oauth_identities` (auth-google); `privacy_settings` (six sections + `use_ratings_for_twins`), `blocks`
-  (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03). Reports are
+  (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03); `deletion_tombstones`
+  (ADR 0036). Reports are
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
   `TR` by default; #75).
@@ -48,7 +50,7 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
-  for 7 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
+  for 7 days, delete deletion tombstones older than 30 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
 - Events: publishes `UserBlocked`, `UserSuspended`, `SessionsRevoked` (also on account
   deletion), and `VerificationDecided` after each approval, rejection and revocation
   (`VerificationService::with_events`; nothing for a refused or lost decision); listens to nothing
@@ -238,7 +240,11 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - E-mail verification is mandatory before login; there is no bypass flag in any environment.
 - Account deletion deletes the `users` row (ADR 0020). Every FK to `users` is `ON DELETE CASCADE`
   and indexed, except columns recording what a user did to someone else (`*_by`): those are
-  `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account. Registered
+  `SET NULL` with a `*_by_name` snapshot. The deletion stores a tombstone of keyed hashes of the
+  e-mail and username (`tombstone.rs`, ADR 0036): for 30 days register, Google sign-up, the
+  username check, a username change and a Google sign-up's generated name treat them as taken; a
+  new path that takes an e-mail or username checks `store::tombstones` too. An Admin cannot delete
+  their account. Registered
   deletion steps of other areas run in the same transaction, before the delete (ADR 0023).
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
@@ -253,6 +259,10 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
 /api/auth/google` calls `google_sign_in_from(client, input)`, so a Google sign-in in the app
   can issue hand-off codes too.
+- A redeemed hand-off code's web session records the issuing app session as `sessions.parent_id`
+  (ADR 0036): `sessions::revoke` revokes a session with its children, and `session_access` ends a
+  child whose parent is revoked, expired or gone. A new path that revokes one session uses
+  `sessions::revoke` and publishes every id it returns.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all

@@ -1334,7 +1334,7 @@
     "/api/auth/web-handoff/redeem": {
       "post": {
         "tags": ["auth"],
-        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site.",
+        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site. A browser that is logged in sends its bearer: a code of another user\nis then `401` and the browser keeps its session; a code of the same user starts no second\nsession and answers a new access token for the bearer's own session, without a cookie (SR-09).",
         "operationId": "redeem_web_handoff",
         "requestBody": {
           "content": {
@@ -1348,7 +1348,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logged in on the web",
+            "description": "Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1358,7 +1358,7 @@
             }
           },
           "401": {
-            "description": "`unauthorized`: unknown, used or expired code, or foreign `Origin`"
+            "description": "`unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin`"
           },
           "403": {
             "description": "`account_suspended`"

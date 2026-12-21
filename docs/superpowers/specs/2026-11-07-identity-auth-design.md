@@ -12,7 +12,9 @@
   [0016](../../decisions/0016-closed-kernel.md) (kernel changes need an ADR),
   [0020](../../decisions/0020-account-deletion.md) (account deletion),
   [0021](../../decisions/0021-auth-additions.md) (first Admin, web hand-off code, privacy
-  additions; amends 0013)
+  additions; amends 0013), [0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md)
+  (hand-off sessions end with the app session, a link never switches a logged-in browser, a
+  deleted account's e-mail and username wait 30 days; amends 0020 and 0021; section 32)
 - **Security register:** every measure below is listed in [`docs/security.md`](../../security.md)
 - **Passkeys are not built** ([ADR 0032](../../decisions/0032-passkeys-not-built.md), section 31):
   everything below about passkeys describes FR-01.16 (a Could) as designed, not as built.
@@ -287,7 +289,8 @@ failed` with the step's name only; the account and its sessions stay, and the us
   - Records about other people keep a name snapshot and `SET NULL` (section 5): moderation's
     report snapshots, #66's verification decisions, `suspended_by`, `lifted_by`, `changed_by`.
     They show "<name> (deleted)".
-  - The e-mail address and username are free at once.
+  - The e-mail address and username wait 30 days (ADR 0036, section 32; until 2026-12 they were
+    free at once): the transaction stores a tombstone of their hashes and the deletion time.
 - **After commit:** publish `SessionsRevoked { user, sessions }`. The hub closes the sockets.
   Then run the steps' `AfterCommit` work (their frames and events), in registration order.
   Open ws tickets and hand-off codes die, because redemption re-checks the session (sections
@@ -385,8 +388,8 @@ request.
   no grace window; clients must make refreshes single-flight (section 20).
 - **Refresh also checks** the session is alive and the user is not suspended (`403
 account_suspended`) and still verified.
-- **Logout** revokes the session the refresh token belongs to (idempotent: `204` even without a
-  valid token) and clears the cookie. **Log out of all devices** revokes every session of the
+- **Logout** revokes the session the refresh token belongs to, and the web sessions its hand-off
+  codes made (section 8.6; idempotent: `204` even without a valid token), and clears the cookie. **Log out of all devices** revokes every session of the
   user. **Password reset** revokes every session. **Password change** revokes every session
   except the current one _(designer's call: the user stays logged in where they changed it)_;
   the current session is `actor.session`.
@@ -599,9 +602,11 @@ sequenceDiagram
     A-->>App: {code, expires_in: 60}
     App->>B: open PUBLIC_BASE_URL/stats#code=…
     B->>B: read code from location.hash, remove it from the address
-    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked)
-    alt unknown / used / expired
-        A-->>B: 401 → the page shows "log in first" (W-STATS-01)
+    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked; Bearer if logged in)
+    alt unknown / used / expired, or another user than the Bearer's
+        A-->>B: 401 → "log in first" (W-STATS-01), or a logged-in browser's own statistics
+    else the Bearer's own code
+        A-->>B: 200 TokenResponse, no cookie (a new access token for the Bearer's own session)
     else suspended
         A-->>B: 403 account_suspended
     else ok
@@ -615,7 +620,9 @@ sequenceDiagram
   `Actor` and its expiry. Redeeming removes it.
 - **Redemption** re-checks that the issuing session is alive and the user not suspended. It then
   creates a **new** session, because the browser is another device; the web session never shares
-  the app's refresh family.
+  the app's refresh family. **The new session's parent is the issuing app session** (ADR 0036,
+  section 32): it ends when the app session is revoked (logout, refresh reuse, logout-all,
+  reset, deletion) or reaches its end, and `session_access` treats it as ended from then on.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
 - **Only the app's sessions issue codes** (fixes the known vulnerability of the auth-core
@@ -628,7 +635,14 @@ sequenceDiagram
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
-    cannot plant a session.
+    cannot redeem a code itself. That alone does not stop a foreign page from **sending the
+    browser to** `/stats#code=<its own code>`, which the site's page redeems (login CSRF, SR-09).
+    So a logged-in browser sends its Bearer with the redeem: a code of another user is `401`
+    (used up; the browser keeps its session and its cookie), the same user's code starts no
+    second session and answers `200` with a new access token for the Bearer's session and no
+    cookie (ADR 0036; one success status per route, `services/api/tests/openapi.rs`). The page never logs out before redeeming. A browser
+    that is not logged in can still be signed in to the link's account (accepted: it has no
+    session to lose).
   - Limit: `RefreshPerIp`-style, 30 per minute per IP.
 - **Issue route:** Bearer, limit `WebHandoffPerUser`, 10 per minute per user _(designer's
   call)_.
@@ -1575,3 +1589,20 @@ this design that stay unbuilt:
 The design frames stay (W-AUTH-02's passkey button and `.passkey-not-recognised`, W-ACCOUNT-01's
 passkey row and `.google-only-no-passkeys`, W-ACCOUNT-03); `design/screen-map.md` marks them
 "not built (ADR 0032)".
+
+## 32. Hand-off sessions and the security review (2026-12-21)
+
+[ADR 0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md), from the 2026-12
+security review.
+
+| Choice                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280)                                                                                                | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                                                                                                                            |
+| `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                                                                                                                         | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree                                                                                                |
+| A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                                                                                                                          | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                                                                                                               |
+| The redeem takes the browser's Bearer (`Option<Actor>`): another user's code is `401`; the same user's starts no second session (`HandoffRedeemed::Kept`: `200` with a new access token for the Bearer's session, no cookie); the web no longer logs out before redeeming (SR-09, #262)                 | A page could send a logged-in victim to `/stats#code=<attacker's code>`: the victim was logged out and then signed in to the attacker's account, where everything they did was readable                                                               |
+| `redeemHandoffCode()` refreshes an access token that expires within a minute before the redeem; `/stats` sends a logged-in browser whose code was refused to its own statistics                                                                                                                         | A stale Bearer would be a `401` that looks like an expired code; there is no new text for the refusal (the login page would only send the user back)                                                                                                  |
+| Deletion stores a tombstone (`identity.deletion_tombstones`): HMAC-SHA-256 of the lowercased e-mail and username under a key derived from `JWT_SECRET` (label `solaris/identity/deletion-tombstone/v1`), and the time; nothing else (SR-29, #282)                                                       | A reported user deleted the account and registered again minutes later as the same address and name, without the blocks and the history; a keyed hash, so a copy of the table alone cannot be checked against a list of addresses, with no new secret |
+| For 30 days: register with the address answers `202` and creates and sends nothing; a Google sign-up with it is `409 conflict` (`NOT_VOUCHED`); the username is `taken` for the availability check, register (`409`), a username change (`409`) and a Google sign-up's generated name (the next number) | The answers an existing account gets, so nothing new is revealed; no mail, because "you already have an account" would be wrong                                                                                                                       |
+| The hourly clean-up deletes tombstones older than 30 days (`CleanupReport::tombstones`); the review's sanction summary is not built                                                                                                                                                                     | Nothing personal is kept longer than the hold needs                                                                                                                                                                                                   |
+| Logout locks the user row, then the session, before it revokes the session and its children                                                                                                                                                                                                             | The order of a refresh and of a reuse revocation (parent before children), so a logout racing a reuse of the same session waits instead of deadlocking                                                                                                |

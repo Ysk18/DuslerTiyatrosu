@@ -1,7 +1,8 @@
 //! F3: deleting an account reaches every area's data (WBS-17.3; plan
 //! `docs/testing/integration-tests.md`; FR-01.7, ADR 0023). After `DELETE /api/auth/account`
 //! the user's cinema, reviews and ratings are gone from every page, no table in any area still
-//! holds the user's id, and a new account with the freed username starts empty.
+//! holds the user's id, and a new account with the username, free again after 30 days (SR-29),
+//! starts empty.
 
 mod common;
 
@@ -189,7 +190,19 @@ async fn a_deleted_account_leaves_no_data_in_any_area(db: PgPool) {
         assert_eq!(hers[0]["author_id"], Value::Null, "{kind}: {items:?}");
     }
 
-    // Bob, whom she had blocked, sees the new "ada": an empty cinema, not the old one.
+    // "ada" waits 30 days (SR-29, ADR 0036); then Bob, whom she had blocked, sees the new
+    // "ada": an empty cinema, not the old one.
+    let taken = app
+        .get("/api/users/username-available?username=ada", None)
+        .await;
+    expect(&taken, StatusCode::OK);
+    assert_eq!(taken.1["reason"], "taken", "{}", taken.1);
+    sqlx::query(
+        "UPDATE identity.deletion_tombstones SET deleted_at = deleted_at - interval '31 days'",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
     let _new_ada = app.user("ada").await;
     let lobby = app.get("/api/profiles/ada", bob.bearer()).await;
     expect(&lobby, StatusCode::OK);

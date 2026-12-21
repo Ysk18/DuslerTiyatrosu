@@ -13,12 +13,12 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::transport::{
-    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, clear_refresh_cookies, cookie,
-    refresh_token_from, require_site_origin, token_response,
+    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, access_only_response,
+    clear_refresh_cookies, cookie, refresh_token_from, require_site_origin, token_response,
 };
 use crate::{
-    ClientIp, IdentityService, LoginInput, PasswordStrength, PasswordStrengthInput, RegisterInput,
-    SuspensionNotice, SuspensionProof, WebHandoff, WsTicket,
+    ClientIp, HandoffRedeemed, IdentityService, LoginInput, PasswordStrength,
+    PasswordStrengthInput, RegisterInput, SuspensionNotice, SuspensionProof, WebHandoff, WsTicket,
 };
 
 pub(crate) fn router() -> Router<IdentityService> {
@@ -301,15 +301,17 @@ pub(crate) struct RedeemHandoffRequest {
 }
 
 /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-/// `Origin` to be this site.
+/// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+/// is then `401` and the browser keeps its session; a code of the same user starts no second
+/// session and answers a new access token for the bearer's own session, without a cookie (SR-09).
 #[utoipa::path(
     post,
     path = "/api/auth/web-handoff/redeem",
     tag = "auth",
     request_body = RedeemHandoffRequest,
     responses(
-        (status = 200, description = "Logged in on the web", body = TokenResponse),
-        (status = 401, description = "`unauthorized`: unknown, used or expired code, or foreign `Origin`"),
+        (status = 200, description = "Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie)", body = TokenResponse),
+        (status = 401, description = "`unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin`"),
         (status = 403, description = "`account_suspended`"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
@@ -317,14 +319,27 @@ pub(crate) struct RedeemHandoffRequest {
 pub(crate) async fn redeem_web_handoff(
     State(service): State<IdentityService>,
     ClientIp(ip): ClientIp,
+    caller: Option<Actor>,
     headers: HeaderMap,
     JsonBody(body): JsonBody<RedeemHandoffRequest>,
 ) -> Result<Response, AppError> {
     require_site_origin(&service, &headers)?;
-    let tokens = service
-        .redeem_web_handoff(&body.code, user_agent(&headers).as_deref(), ip)
-        .await?;
-    Ok(token_response(tokens, Transport::Web))
+    match service
+        .redeem_web_handoff_as(
+            caller.as_ref(),
+            &body.code,
+            user_agent(&headers).as_deref(),
+            ip,
+        )
+        .await?
+    {
+        HandoffRedeemed::Started(tokens) => Ok(token_response(*tokens, Transport::Web)),
+        HandoffRedeemed::Kept {
+            access_token,
+            expires_in,
+            user,
+        } => Ok(access_only_response(access_token, expires_in, *user)),
+    }
 }
 
 #[derive(Deserialize, ToSchema)]

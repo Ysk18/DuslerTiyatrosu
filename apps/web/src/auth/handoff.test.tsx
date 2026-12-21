@@ -13,7 +13,7 @@ import {
 } from '../api/session.ts';
 import { appRoutes } from '../app/router.tsx';
 import { redeemHandoffCode } from './handoff.ts';
-import { FakeChannel, failure, fakeApi, json, tokenResponse, user } from '../test/api.ts';
+import { FakeChannel, empty, failure, fakeApi, json, tokenResponse, user } from '../test/api.ts';
 
 /** Like `main.tsx`: StrictMode runs effects twice, and the code must still be sent once. */
 function renderAt(path: string) {
@@ -75,25 +75,39 @@ describe('redeemHandoffCode', () => {
     expect(getAccessToken()).toBe('web-1');
   });
 
-  test('a browser that is already logged in ends its old session on the server first', async () => {
-    const order: string[] = [];
-    fakeApi({
-      'POST /api/auth/logout': () => {
-        order.push('logout');
-        return new Response(null, { status: 204 });
-      },
-      'POST /api/auth/web-handoff/redeem': () => {
-        order.push('redeem');
-        return Response.json(tokenResponse('web-2'));
-      },
+  // SR-09 (#262): a link from someone else's app must not log this browser out or plant
+  // their session in it.
+  test('a logged-in browser sends its session with the code and never logs out first', async () => {
+    const server = fakeApi({
+      'POST /api/auth/logout': empty(204),
+      // The same user: a new access token for this session, no cookie.
+      'POST /api/auth/web-handoff/redeem': json(
+        tokenResponse('fresh', user({ username: 'grace' })),
+      ),
     });
     startSessionWith(tokenResponse('old', user({ username: 'grace' })));
 
     await expect(redeemHandoffCode('code-2')).resolves.toBe('signed-in');
 
-    expect(order).toEqual(['logout', 'redeem']);
-    expect(getAccessToken()).toBe('web-2');
-    expect(getSession()).toEqual({ status: 'authenticated', user: user() });
+    expect(server.count('POST /api/auth/logout')).toBe(0);
+    const [{ init }] = server.calls('POST /api/auth/web-handoff/redeem');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer old');
+    expect(getAccessToken()).toBe('fresh');
+    expect(getSession()).toEqual({ status: 'authenticated', user: user({ username: 'grace' }) });
+  });
+
+  test("another user's code is refused and the browser keeps its own session", async () => {
+    const server = fakeApi({
+      'POST /api/auth/logout': empty(204),
+      'POST /api/auth/web-handoff/redeem': failure(401, 'unauthorized'),
+    });
+    startSessionWith(tokenResponse('old', user({ username: 'grace' })));
+
+    await expect(redeemHandoffCode('someone-elses')).resolves.toBe('expired');
+
+    expect(server.count('POST /api/auth/logout')).toBe(0);
+    expect(getAccessToken()).toBe('old');
+    expect(getSession()).toEqual({ status: 'authenticated', user: user({ username: 'grace' }) });
   });
 
   test('a guest browser has no old session to end', async () => {
@@ -164,6 +178,23 @@ describe('/stats, opened from the app (FR-01.20)', () => {
 
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/u/grace'));
     expect(router.state.location.search).toBe('?tab=stats');
+  });
+
+  test("a logged-in browser opened with another user's code stays logged in as itself", async () => {
+    const server = fakeApi({
+      ...cinema,
+      'GET /api/profiles/grace': failure(404, 'not_found'),
+      'POST /api/auth/web-handoff/redeem': failure(401, 'unauthorized'),
+    });
+    startSessionWith(tokenResponse('old', user({ username: 'grace' })));
+
+    const router = renderAt('/stats#code=someone-elses');
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/u/grace'));
+    expect(router.state.location.search).toBe('?tab=stats');
+    expect(router.state.location.hash).toBe('');
+    expect(server.count('POST /api/auth/logout')).toBe(0);
+    expect(getAccessToken()).toBe('old');
   });
 
   test('a suspended account gets the suspended screen', async () => {
