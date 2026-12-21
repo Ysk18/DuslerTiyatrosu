@@ -10,11 +10,12 @@ use utoipa::ToSchema;
 
 use super::{
     IdentityService,
-    sessions::{IssuedTokens, SessionClient, SessionProof},
+    sessions::{IssuedTokens, Me, SessionClient, SessionProof},
 };
 use crate::{
     rate_limit::{Rule, ip_limit_key},
     store::{sessions, users},
+    tokens::{ACCESS_TOKEN_SECS, issue_access_token},
 };
 
 const WS_TICKET_SECS: i64 = 30;
@@ -31,9 +32,14 @@ pub struct WsTicket {
 #[derive(Debug)]
 pub enum HandoffRedeemed {
     /// A new web session for a browser that was not logged in.
-    Started(IssuedTokens),
-    /// The browser is already logged in as the code's user: it keeps its session.
-    AlreadySignedIn,
+    Started(Box<IssuedTokens>),
+    /// The browser is already logged in as the code's user: it keeps its session (and its
+    /// refresh cookie) and gets a new access token for it, as after a refresh.
+    Kept {
+        access_token: String,
+        expires_in: i64,
+        user: Box<Me>,
+    },
 }
 
 /// `POST /api/auth/web-handoff`: open `/stats#code=…` within 60 seconds.
@@ -125,8 +131,8 @@ impl IdentityService {
             .redeem_web_handoff_as(None, code, user_agent, ip)
             .await?
         {
-            HandoffRedeemed::Started(tokens) => Ok(tokens),
-            HandoffRedeemed::AlreadySignedIn => Err(AppError::internal(
+            HandoffRedeemed::Started(tokens) => Ok(*tokens),
+            HandoffRedeemed::Kept { .. } => Err(AppError::internal(
                 "an anonymous redeem cannot find the browser signed in",
             )),
         }
@@ -136,7 +142,7 @@ impl IdentityService {
     /// (its bearer). The code is used up in every case. A logged-in browser is never switched to
     /// another account (SR-09, ADR 0036): a code of another user is `Unauthorized`, the answer
     /// of an unknown code, and the browser keeps its session; a code of the same user starts no
-    /// second session (`AlreadySignedIn`). Without a caller, a **new** web session whose parent
+    /// second session (`Kept`: a new access token for the caller's own session). Without a caller, a **new** web session whose parent
     /// is the issuing app session (ADR 0036). Errors: `Unauthorized` (unknown, used, expired,
     /// issuing session ended, another user's), `AccountSuspended`.
     pub async fn redeem_web_handoff_as(
@@ -155,18 +161,26 @@ impl IdentityService {
             .redeem(code, self.now())
             .ok_or(AppError::Unauthorized)?;
         self.check_session(actor.id, actor.session).await?;
-        if let Some(caller) = caller {
-            return if caller.id == actor.id {
-                Ok(HandoffRedeemed::AlreadySignedIn)
-            } else {
-                Err(AppError::Unauthorized)
-            };
+        if caller.is_some_and(|caller| caller.id != actor.id) {
+            return Err(AppError::Unauthorized);
         }
         let mut conn = self.inner.db.acquire().await?;
         let user = users::find_by_id(&mut conn, actor.id.0)
             .await?
             .ok_or(AppError::Unauthorized)?;
         drop(conn);
+        if let Some(caller) = caller {
+            return Ok(HandoffRedeemed::Kept {
+                access_token: issue_access_token(
+                    &self.inner.config.jwt_secret,
+                    caller.id,
+                    caller.session,
+                    self.now(),
+                ),
+                expires_in: ACCESS_TOKEN_SECS,
+                user: Box::new(Me::from(&user)),
+            });
+        }
         // Re-checked under the user row lock, so a reset or logout-all racing this redeem cannot
         // leave the new web session alive. The browser's session is a web one: it cannot issue
         // codes itself.
@@ -177,6 +191,6 @@ impl IdentityService {
             SessionProof::IssuingSession(actor.session),
         )
         .await
-        .map(HandoffRedeemed::Started)
+        .map(|tokens| HandoffRedeemed::Started(Box::new(tokens)))
     }
 }

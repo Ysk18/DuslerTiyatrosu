@@ -606,7 +606,7 @@ sequenceDiagram
     alt unknown / used / expired, or another user than the Bearer's
         A-->>B: 401 → "log in first" (W-STATS-01), or a logged-in browser's own statistics
     else the Bearer's own code
-        A-->>B: 204 (the browser keeps its session)
+        A-->>B: 200 TokenResponse, no cookie (a new access token for the Bearer's own session)
     else suspended
         A-->>B: 403 account_suspended
     else ok
@@ -638,8 +638,9 @@ sequenceDiagram
     cannot redeem a code itself. That alone does not stop a foreign page from **sending the
     browser to** `/stats#code=<its own code>`, which the site's page redeems (login CSRF, SR-09).
     So a logged-in browser sends its Bearer with the redeem: a code of another user is `401`
-    (used up; the browser keeps its session and its cookie), the same user's code is `204`
-    without a second session (ADR 0036). The page never logs out before redeeming. A browser
+    (used up; the browser keeps its session and its cookie), the same user's code starts no
+    second session and answers `200` with a new access token for the Bearer's session and no
+    cookie (ADR 0036; one success status per route, `services/api/tests/openapi.rs`). The page never logs out before redeeming. A browser
     that is not logged in can still be signed in to the link's account (accepted: it has no
     session to lose).
   - Limit: `RefreshPerIp`-style, 30 per minute per IP.
@@ -1599,7 +1600,7 @@ security review.
 | A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280)                                                                                                | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                                                                                                                            |
 | `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                                                                                                                         | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree                                                                                                |
 | A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                                                                                                                          | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                                                                                                               |
-| The redeem takes the browser's Bearer (`Option<Actor>`): another user's code is `401`, the same user's `204` (`HandoffRedeemed::AlreadySignedIn`, no second session); the web no longer logs out before redeeming (SR-09, #262)                                                                         | A page could send a logged-in victim to `/stats#code=<attacker's code>`: the victim was logged out and then signed in to the attacker's account, where everything they did was readable                                                               |
+| The redeem takes the browser's Bearer (`Option<Actor>`): another user's code is `401`; the same user's starts no second session (`HandoffRedeemed::Kept`: `200` with a new access token for the Bearer's session, no cookie); the web no longer logs out before redeeming (SR-09, #262)                 | A page could send a logged-in victim to `/stats#code=<attacker's code>`: the victim was logged out and then signed in to the attacker's account, where everything they did was readable                                                               |
 | `redeemHandoffCode()` refreshes an access token that expires within a minute before the redeem; `/stats` sends a logged-in browser whose code was refused to its own statistics                                                                                                                         | A stale Bearer would be a `401` that looks like an expired code; there is no new text for the refusal (the login page would only send the user back)                                                                                                  |
 | Deletion stores a tombstone (`identity.deletion_tombstones`): HMAC-SHA-256 of the lowercased e-mail and username under a key derived from `JWT_SECRET` (label `solaris/identity/deletion-tombstone/v1`), and the time; nothing else (SR-29, #282)                                                       | A reported user deleted the account and registered again minutes later as the same address and name, without the blocks and the history; a keyed hash, so a copy of the table alone cannot be checked against a list of addresses, with no new secret |
 | For 30 days: register with the address answers `202` and creates and sends nothing; a Google sign-up with it is `409 conflict` (`NOT_VOUCHED`); the username is `taken` for the availability check, register (`409`), a username change (`409`) and a Google sign-up's generated name (the next number) | The answers an existing account gets, so nothing new is revealed; no mail, because "you already have an account" would be wrong                                                                                                                       |

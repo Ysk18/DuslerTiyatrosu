@@ -13,8 +13,8 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::transport::{
-    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, clear_refresh_cookies, cookie,
-    refresh_token_from, require_site_origin, token_response,
+    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, access_only_response,
+    clear_refresh_cookies, cookie, refresh_token_from, require_site_origin, token_response,
 };
 use crate::{
     ClientIp, HandoffRedeemed, IdentityService, LoginInput, PasswordStrength,
@@ -302,16 +302,15 @@ pub(crate) struct RedeemHandoffRequest {
 
 /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
 /// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
-/// is then `401` and the browser keeps its session; a code of the same user is `204` and starts
-/// no second session (SR-09).
+/// is then `401` and the browser keeps its session; a code of the same user starts no second
+/// session and answers a new access token for the bearer's own session, without a cookie (SR-09).
 #[utoipa::path(
     post,
     path = "/api/auth/web-handoff/redeem",
     tag = "auth",
     request_body = RedeemHandoffRequest,
     responses(
-        (status = 200, description = "Logged in on the web", body = TokenResponse),
-        (status = 204, description = "The bearer is already the code's user: that session stays, no other starts"),
+        (status = 200, description = "Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie)", body = TokenResponse),
         (status = 401, description = "`unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin`"),
         (status = 403, description = "`account_suspended`"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
@@ -334,8 +333,12 @@ pub(crate) async fn redeem_web_handoff(
         )
         .await?
     {
-        HandoffRedeemed::Started(tokens) => Ok(token_response(tokens, Transport::Web)),
-        HandoffRedeemed::AlreadySignedIn => Ok(StatusCode::NO_CONTENT.into_response()),
+        HandoffRedeemed::Started(tokens) => Ok(token_response(*tokens, Transport::Web)),
+        HandoffRedeemed::Kept {
+            access_token,
+            expires_in,
+            user,
+        } => Ok(access_only_response(access_token, expires_in, *user)),
     }
 }
 

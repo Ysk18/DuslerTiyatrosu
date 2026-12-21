@@ -638,7 +638,8 @@ async fn redeem_refuses_another_users_code_and_keeps_the_callers_session(db: PgP
 }
 
 /// SR-09 (#262): the browser is already logged in as the code's user: the redeem succeeds
-/// without a second session, and the browser keeps the one it has.
+/// without a second session, and the browser keeps the one it has (a new access token for it,
+/// no cookie: one success status per operation, `openapi.rs`).
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn redeem_by_the_same_user_keeps_the_browsers_session(db: PgPool) {
     let app = TestApp::new(db.clone());
@@ -661,9 +662,24 @@ async fn redeem_by_the_same_user_keeps_the_browsers_session(db: PgPool) {
             Some(json!({"code": code})),
         )
         .await;
-    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
     assert!(headers.get(header::SET_COOKIE).is_none());
+    assert!(body.get("refresh_token").is_none());
+    assert_eq!(body["user"]["username"], "ada");
     assert_eq!(sessions().await, before, "no second session");
+    let me = Request::get("/api/auth/me")
+        .header(
+            "authorization",
+            format!("Bearer {}", body["access_token"].as_str().unwrap()),
+        )
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = app.send(me).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the new access token is for the same session"
+    );
 
     let (status, _, _) = app
         .post(

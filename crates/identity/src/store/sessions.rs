@@ -75,9 +75,8 @@ const PARENT_ALIVE: &str = "(s.parent_id IS NULL OR EXISTS (
 
 /// What every token resolution and refresh needs, in one indexed query (spec §7.1, §7.2): the
 /// user's current role, whether the session is alive (not revoked, not past its absolute end, its
-/// parent alive if it has one),
-/// whether the e-mail is still verified and whether the user is suspended. `None` when the session
-/// does not exist for that user (or the user was deleted).
+/// parent alive if it has one), whether the e-mail is still verified and whether the user is
+/// suspended. `None` when the session does not exist for that user (or the user was deleted).
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct SessionState {
     pub(crate) role: String,

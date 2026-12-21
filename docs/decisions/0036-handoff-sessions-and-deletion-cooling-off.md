@@ -48,7 +48,8 @@ history are gone, and staff see a new account (SR-29).
 4. **A logged-in browser is never switched to another account by a link.** The web page no
    longer logs out before the redeem; the redeem carries the browser's bearer. A code of another
    user is `401` (the answer of an expired code; the code is used up and the browser keeps its
-   session); a code of the same user is `204` and starts no second session.
+   session); a code of the same user starts no second session and answers a new access token for
+   the browser's own session, without a cookie.
 5. **A deleted account's e-mail address and username wait 30 days.** The deletion stores a
    tombstone in the same transaction (`identity.deletion_tombstones`): HMAC-SHA-256 hashes of the
    lowercased address and username under a key derived from `JWT_SECRET`, and the deletion time;
@@ -73,7 +74,8 @@ history are gone, and staff see a new account (SR-29).
 - A hand-off link can no longer log a browser out or plant an account in a logged-in one. A
   browser that is not logged in can still be signed in to the link's account (accepted: it has
   no session of its own to lose).
-- The redeem route answers a new `204`; the web is its only client.
+- The redeem route's `200` may now come without a cookie (the same user's code); the web is its
+  only client.
 - A deleted user cannot come back as the same address and name for 30 days. After that, or with
   another address and name, they still can; blocks and sanction history do not carry over.
 - A user who deletes by mistake cannot register again with that address for 30 days, and gets no
