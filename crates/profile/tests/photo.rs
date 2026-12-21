@@ -12,7 +12,9 @@ use identity::{
     testing::{block, set_privacy, suspend},
 };
 use kernel::{Actor, AppError, EventBus, Role, SessionId, UserId};
-use profile::{MemoryPhotoStore, PHOTO_MAX_BYTES, ProfileService, photo_samples};
+use profile::{
+    MAX_CONCURRENT_PHOTO_UPLOADS, MemoryPhotoStore, PHOTO_MAX_BYTES, ProfileService, photo_samples,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -183,6 +185,45 @@ async fn uploads_are_limited_per_hour(db: PgPool) {
         service.set_photo(ada, &photo).await.unwrap();
     }
 
+    assert!(matches!(
+        service.set_photo(ada, &photo).await,
+        Err(AppError::RateLimited { .. })
+    ));
+}
+
+/// SR-13: at most `MAX_CONCURRENT_PHOTO_UPLOADS` uploads are read at once on this server; one
+/// more is `RateLimited` without using a photo slot, and a finished upload frees its place.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn concurrent_uploads_are_capped(db: PgPool) {
+    let (service, _) = service(&db);
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    let photo = photo_samples::png(10, 10, "x");
+
+    let started: Vec<_> = (0..MAX_CONCURRENT_PHOTO_UPLOADS)
+        .map(|_| service.start_photo_upload(bob).unwrap())
+        .collect();
+    assert!(matches!(
+        service.start_photo_upload(ada),
+        Err(AppError::RateLimited { .. })
+    ));
+    assert!(matches!(
+        service.set_photo(ada, &photo).await,
+        Err(AppError::RateLimited { .. })
+    ));
+
+    // A finished upload frees its place.
+    let mut started = started.into_iter();
+    let first = started.next().unwrap();
+    service.save_photo(first, &photo).await.unwrap();
+    let upload = service.start_photo_upload(ada).unwrap();
+    drop(started);
+    service.save_photo(upload, &photo).await.unwrap();
+
+    // The two refusals used none of ada's ten photos an hour: nine more pass.
+    for _ in 0..9 {
+        service.set_photo(ada, &photo).await.unwrap();
+    }
     assert!(matches!(
         service.set_photo(ada, &photo).await,
         Err(AppError::RateLimited { .. })
