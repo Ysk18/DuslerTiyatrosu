@@ -131,10 +131,22 @@ pub(crate) fn set_refresh_cookie(token: &str) -> HeaderValue {
     .expect("base64url tokens are valid header values")
 }
 
-pub(crate) fn clear_refresh_cookie() -> HeaderValue {
-    HeaderValue::from_static(
-        "__Host-solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
-    )
+/// Expires the refresh cookie, and the cookie of its old name (`solaris_refresh`,
+/// `Path=/api/auth`, before ADR 0033), which may still hold a working token.
+pub(crate) fn clear_refresh_cookies(response: &mut Response) {
+    let headers = response.headers_mut();
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            "__Host-solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+        ),
+    );
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            "solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=0",
+        ),
+    );
 }
 
 /// Body of `refresh` and `logout` for the mobile app.

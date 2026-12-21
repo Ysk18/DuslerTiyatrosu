@@ -38,7 +38,8 @@ Max-Age=2592000`, without `Domain`. Browsers accept a `__Host-` cookie only from
 
 - The planting in SR-51 is closed on staging and on any host name we share with others.
 - The cookie travels with every request to the site, which adds about 70 bytes per request.
-- Old `solaris_refresh` cookies stay in browsers until they expire (30 days); nothing reads them.
+- Old `solaris_refresh` cookies stay in browsers until they expire (30 days) or the user logs
+  out: logout and account deletion also expire the old name. Nothing reads them.
 - Production still needs a bought domain (ADR 0014, ADR 0025): the prefix fixes the cookie, not
   the shared site for other purposes.
 
