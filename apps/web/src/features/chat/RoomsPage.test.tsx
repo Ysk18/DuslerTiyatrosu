@@ -1001,6 +1001,22 @@ describe('W-CHAT-07 last message in the list', () => {
       expect(screen.queryByTestId('W-CHAT-07.room-r-club.unread')).not.toBeInTheDocument();
     });
 
+    test('a busy open room does not keep the list waiting', async () => {
+      const { server, socket } = await open([{ ...club, unread: 0 }, kadikoy]);
+      server.rooms = [club, { ...kadikoy, unread: 1 }];
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+
+      // A message every 300 ms, so the room is never quiet for the usual 400 ms.
+      for (let i = 0; i < 8; i++) {
+        await act(async () => {
+          socket.receive({ type: 'chat.message', data: text(`m-${i}`, selin, 'and then', 40 + i) });
+          await vi.advanceTimersByTimeAsync(300);
+        });
+      }
+
+      expect(screen.getByTestId('W-CHAT-07.room-r-kadikoy.unread')).toHaveTextContent('1');
+    });
+
     test('a message in the open room does not hide the count of another room', async () => {
       const { server, socket } = await open([{ ...club, unread: 0 }, kadikoy]);
       // Kadıköy was read here a moment ago: the new message must count again.
