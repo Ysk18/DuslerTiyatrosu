@@ -138,8 +138,9 @@ pub const WRITES_PER_MINUTE: u32 = 60;
 pub const PHOTO_UPLOADS_PER_HOUR: u32 = 10;
 
 /// SR-13: photo uploads read at the same time on one API instance, all users together. Each
-/// may buffer up to 5 MB (plus the cleaned copy), so four keep uploads under about 40 MB on the
-/// 1 GiB staging VM (ADR 0031) however many accounts send at once. One more is refused at once
+/// may hold about 15 MB for a moment (the received chunks, the one buffer they are copied into
+/// and the cleaned copy, up to 5 MB each), so four keep uploads under about 60 MB on the 1 GiB
+/// staging VM (ADR 0031) however many accounts send at once. One more is refused at once
 /// (`RateLimited`, retry after a second) instead of waiting, so no request sits on an unread
 /// body holding a connection and the 120 s upload timeout.
 pub const MAX_CONCURRENT_PHOTO_UPLOADS: usize = 4;
