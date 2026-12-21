@@ -51,7 +51,7 @@ const upcomingPath = (genre: number | null, page: number) => {
 /**
  * W-SOON-01 · Coming soon (FR-06.2–FR-06.6), open to guests: the films released from today,
  * nearest first, grouped by month, as a poster wall or a list. One genre filters (kept in the
- * address). A film without a Turkish date carries "Worldwide
+ * address); only genres with films are offered. A film without a Turkish date carries "Worldwide
  * date". The bookmark adds the film to the watchlist (a guest goes to Log in). Back shows the
  * same films at the same place.
  */
@@ -62,7 +62,7 @@ export default function ComingSoonScreen() {
   const genreParam = params.get('genre');
   const genre = genreParam && /^\d{1,10}$/.test(genreParam) ? Number(genreParam) : null;
   const view: View = params.get('view') === 'list' ? 'list' : 'wall';
-  const [genres] = useApi<Genre[]>('/api/genres', { keep: true });
+  const [genres] = useApi<Genre[]>('/api/releases/upcoming/genres', { keep: true });
   const { reel, loadMore, retry } = useReel(genre);
   const states = useWatchlistStates(member, reel.status === 'ok' ? reel.films : []);
   useKeptPlace();
