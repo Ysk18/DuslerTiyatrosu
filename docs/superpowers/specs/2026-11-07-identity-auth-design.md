@@ -223,18 +223,23 @@ whether an account exists.
   A username held by the pending account that this registration replaces counts as free (the
   user lost the first mail and registers again) _(designer's call)_.
 
-**Verification:** `POST /api/auth/verify-email {token}` sets `email_verified_at`, marks the token
-used, answers `204`; the user then logs in (the link may be opened on another device than the
-one that registered). Invalid, used or expired token → `422 validation` ("invalid or expired
-link"). `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
+**Verification** (ADR 0037, SR-04): `POST /api/auth/verify-email {token, password}` sets
+`email_verified_at`, marks the token used, answers `204`; the user then logs in (the link may be
+opened on another device than the one that registered). The password must be the account's: it is
+checked like a login and spends login's limits (10 a minute per IP, 5 wrong per address in 15
+minutes); wrong → `401` and the link stays usable. Invalid, used or expired token → `422
+validation` ("invalid or expired link"). Opening the link verifies nothing: the page asks
+`POST /api/auth/verify-email/check {token}` for the username and the creation time (`200`; same
+`422`; the 30-a-minute per-IP budget of the reset check), shows them and asks for the password. `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
 only when the account exists and is unverified (older `verify_email` tokens of that user are
 invalidated). A job deletes accounts still unverified after 7 days, so nobody can squat an
 e-mail or username.
 
-**Residual risk accepted:** someone registers with another person's e-mail and that person
-clicks the unexpected verification link. The verification e-mail says "if you did not create
-this account, ignore this e-mail"; the real owner can always take the account over with a
-password reset.
+**Pre-registration (SR-04, ADR 0037):** someone registers with another person's e-mail. Opening
+the link, by the person or by a mail scanner, no longer verifies it: verifying needs the password
+the registrant chose, so a verified account's password was always given by someone holding the
+mailbox. The verification e-mail says "if you did not create this account, ignore this e-mail";
+the account is deleted after 7 days. Google auto-link (D8) therefore needs no extra step.
 
 ### 6.1 Account deletion (FR-01.19, UC-01.6; ADR 0020)
 
@@ -438,9 +443,12 @@ sequenceDiagram
         A-->>W: 202
     end
     U->>W: opens the link
-    W->>A: POST /api/auth/verify-email {token}
-    A->>DB: token valid, unused, not expired → mark used, set email_verified_at
-    A-->>W: 204, user logs in
+    W->>A: POST /api/auth/verify-email/check {token}
+    A-->>W: 200 {username, created_at} (nothing verified)
+    U->>W: password, Verify
+    W->>A: POST /api/auth/verify-email {token, password}
+    A->>DB: token valid, unused, not expired; password right → mark used, set email_verified_at
+    A-->>W: 204, user logs in (wrong password: 401, the link stays usable)
 ```
 
 ### 8.2 Login, using the API, refresh
@@ -678,7 +686,8 @@ Confirmed with the web shell (#46, Q4/Q5):
 | Route                                              | Auth                        | Request                                      | Success                                   | Errors                                                                                       | Session           |
 | -------------------------------------------------- | --------------------------- | -------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------- |
 | `POST /auth/register`                              | —                           | `{email, username, password}`                | `202`                                     | `409` username taken, `422`, `429`                                                           | auth-core         |
-| `POST /auth/verify-email`                          | —                           | `{token}`                                    | `204`                                     | `422` invalid/expired                                                                        | auth-core         |
+| `POST /auth/verify-email`                          | —                           | `{token, password}` (ADR 0037)               | `204`                                     | `401` wrong password, `422` invalid/expired, `429`                                           | auth-core         |
+| `POST /auth/verify-email/check`                    | —                           | `{token}`                                    | `200 {username, created_at}`              | `422` invalid/expired, `429`                                                                 | ADR 0037          |
 | `POST /auth/verify-email/resend`                   | —                           | `{email}`                                    | `202` always                              | `422` malformed e-mail                                                                       | auth-core         |
 | `POST /auth/login`                                 | —                           | `{email, password}`                          | `200 TokenResponse` (+ cookie)            | `401`, `403 email_not_verified`, `403 account_suspended`, `429`                              | auth-core         |
 | `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                            | `200 TokenResponse` (+ cookie)            | `401`, `403 account_suspended`, `429`                                                        | auth-core         |

@@ -238,6 +238,10 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   and role in one query. Refresh token: random, SHA-256 stored, rotated on every use, any reuse
   revokes the session; 30 days sliding, 90 days absolute.
 - E-mail verification is mandatory before login; there is no bypass flag in any environment.
+  Verifying needs the link's token **and the account's password** (`verify_email(VerifyEmailInput)`,
+  login's `LoginPerIp` + `LoginFailuresPerEmail`; wrong `401`, the link stays usable);
+  `check_verify_link` (`POST /api/auth/verify-email/check`) gives only the username and creation
+  time for the page, without verifying (ADR 0037, SR-04).
 - Account deletion deletes the `users` row (ADR 0020). Every FK to `users` is `ON DELETE CASCADE`
   and indexed, except columns recording what a user did to someone else (`*_by`): those are
   `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account. Registered

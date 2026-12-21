@@ -3,14 +3,14 @@
 use std::net::IpAddr;
 
 use kernel::AppError;
-use time::Duration;
+use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
 use super::IdentityService;
 use crate::{
     domain::{check_password, parse_email, parse_username},
     mail::{already_registered_mail, verify_email_mail},
-    password::hash_password,
+    password::{hash_password, verify_password},
     rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
@@ -21,6 +21,21 @@ use crate::{
 
 /// Verification links work for 24 hours.
 pub(crate) const VERIFY_LINK_LIFETIME: Duration = Duration::hours(24);
+
+/// What the verify page sends (ADR 0037): the link's token and the account's password.
+pub struct VerifyEmailInput {
+    pub token: String,
+    pub password: String,
+    pub ip: IpAddr,
+}
+
+/// The account a valid verification link is for, shown before the password is asked: the
+/// username and when the account was created, nothing else (`check_verify_link`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyLink {
+    pub username: String,
+    pub created_at: OffsetDateTime,
+}
 
 pub struct RegisterInput {
     pub email: String,
@@ -117,25 +132,80 @@ impl IdentityService {
         Ok(())
     }
 
-    /// Marks the e-mail verified. Unknown, used or expired link → `Validation`.
-    pub async fn verify_email(&self, token: &str) -> Result<(), AppError> {
+    /// Marks the e-mail verified when the link's token and the account's password are both
+    /// right, so whoever verifies holds the mailbox and the credential (ADR 0037, SR-04).
+    ///
+    /// - `LoginPerIp` first; unknown, used or expired link → `Validation` ("invalid or expired
+    ///   link").
+    /// - The password is checked like a login and spends the same failure budget of the address
+    ///   (`LoginFailuresPerEmail`: counted before, given back when right): wrong or empty →
+    ///   `Unauthorized`, and the link stays usable.
+    /// - Then, in one transaction: user row lock, the token used up, `email_verified_at` set.
+    pub async fn verify_email(&self, input: VerifyEmailInput) -> Result<(), AppError> {
+        let limits = &self.inner.limits;
+        limits.check(Rule::LoginPerIp, &ip_limit_key(input.ip))?;
         let now = self.now();
         let invalid = || AppError::Validation("invalid or expired link".to_owned());
-        let hash = hash_opaque(token);
+        let hash = hash_opaque(&input.token);
+        let user = {
+            let mut conn = self.inner.db.acquire().await?;
+            let Some(id) =
+                email_tokens::find_valid(&mut conn, Kind::VerifyEmail, &hash, now).await?
+            else {
+                return Err(invalid());
+            };
+            users::find_by_id(&mut conn, id)
+                .await?
+                .ok_or_else(invalid)?
+        };
+        // Login's failure key of the address, so the link gives no extra guesses.
+        let failure_key = parse_email(&user.email)
+            .map(|email| email.key())
+            .unwrap_or_else(|_| user.email.to_lowercase());
+        limits.check(Rule::LoginFailuresPerEmail, &failure_key)?;
+        if !verify_password(input.password, user.password_hash.clone()).await? {
+            return Err(AppError::Unauthorized);
+        }
+        limits.refund(Rule::LoginFailuresPerEmail, &failure_key);
+
         let mut tx = self.inner.db.begin().await?;
         // User row first, then the token: the lock order of account deletion (spec §22).
-        let user = email_tokens::find_valid(&mut tx, Kind::VerifyEmail, &hash, now)
-            .await?
-            .ok_or_else(invalid)?;
-        if !users::lock(&mut tx, user).await? {
+        if !users::lock(&mut tx, user.id).await? {
             return Err(invalid());
         }
-        if email_tokens::consume(&mut tx, Kind::VerifyEmail, &hash, now).await? != Some(user) {
+        if email_tokens::consume(&mut tx, Kind::VerifyEmail, &hash, now).await? != Some(user.id) {
             return Err(invalid());
         }
-        users::mark_verified(&mut tx, user, now).await?;
+        users::mark_verified(&mut tx, user.id, now).await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The account a verification link is for, without using the link up or verifying
+    /// (W-AUTH-07 shows it before asking for the password): the username and the creation time.
+    /// An invalid, used or expired link is `Validation`, as for `verify_email`. Shares the per-IP
+    /// budget of the other anonymous link checks (`ResetPerIp`, 30 a minute).
+    pub async fn check_verify_link(&self, token: &str, ip: IpAddr) -> Result<VerifyLink, AppError> {
+        self.inner
+            .limits
+            .check(Rule::ResetPerIp, &ip_limit_key(ip))?;
+        let invalid = || AppError::Validation("invalid or expired link".to_owned());
+        let mut conn = self.inner.db.acquire().await?;
+        let id = email_tokens::find_valid(
+            &mut conn,
+            Kind::VerifyEmail,
+            &hash_opaque(token),
+            self.now(),
+        )
+        .await?
+        .ok_or_else(invalid)?;
+        let user = users::find_by_id(&mut conn, id)
+            .await?
+            .ok_or_else(invalid)?;
+        Ok(VerifyLink {
+            username: user.username,
+            created_at: user.created_at,
+        })
     }
 
     /// Always `Ok` for a well-formed e-mail; sends a new link only to an unverified account and

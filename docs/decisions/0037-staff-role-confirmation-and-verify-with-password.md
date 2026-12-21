@@ -18,6 +18,14 @@ nobody. A few minutes with an Admin's token (or the refresh cookie) were enough 
 attacker's own account a permanent Admin; the victim changing the password, logging out
 everywhere or disconnecting Google does not take a role back.
 
+**Verification (SR-04).** ADR 0013 (D4) treats a verified address as proof that the mailbox owner
+owns the account, and D8 auto-links a Google sign-in with that address to it. But verifying took
+only the link's token, and the web page posted it as soon as it opened. Whoever registered set the
+password; whoever (or whatever: a mail gateway that opens links) opened the link made the account
+verified. Registering an address again replaces its pending account, so the newest, expected mail
+in a victim's inbox can be the attacker's. After verification the attacker's password stayed
+valid, and a Google auto-link merged the owner into that account without removing it.
+
 ## Decision
 
 1. **Every role change is confirmed in the same request**, in every direction (to or from
@@ -37,7 +45,26 @@ everywhere or disconnecting Google does not take a role back.
    user, naming the user, the old and new role, the deciding Admin and the time. It carries no
    link and no token. Nothing is sent when nothing changed (same role) or the change was refused.
    As for E-05, a mail failure is logged and does not undo the change (ADR 0014, NFR-37).
-4. **Linking Google to a staff account is not changed here.** The review suggested that a staff
+4. **Verifying needs the link and the account's password.** `POST /api/auth/verify-email` takes
+   `{token, password}`. The password is checked like a login and spends login's failure budget of
+   the address (5 wrong in 15 minutes, `LoginFailuresPerEmail`) and its per-IP limit; a wrong one
+   is `401` and the link stays usable, an invalid link is `422` as before. Opening the link does
+   nothing: `POST /api/auth/verify-email/check {token}` answers only the username and the
+   account's creation time (shares the 30-a-minute per-IP budget of the reset check), and the page
+   W-AUTH-07 shows them and asks for the password before a button verifies. A verified account
+   is therefore one whose password was given by someone holding the mailbox.
+5. **Google auto-link stays as it is.** D8 links a Google sign-in to the verified account with
+   the same address, when Google vouches for the address. With point 4, the password on such an
+   account was proven by the mailbox holder at verification, and the Google account proves the
+   same mailbox, so both credentials belong to the same person; the pre-registration takeover of
+   SR-04 (paths A, B and C) needs an attacker-set password to survive verification, which point 4
+   stops. Refusing auto-link with `409` (the issue's alternative) would only add a step for every
+   owner. Accounts verified before this change keep their state; on the course's databases they
+   are the seed and staging demo accounts, whose passwords the team set. A password reset also
+   verifies (SEC-65) and replaces the password, which proves the mailbox as well.
+6. **The app has no verification screen.** The link in E-01 opens the web page (the app has no
+   deep links), so only W-AUTH-07 changes.
+7. **Linking Google to a staff account is not changed here.** The review suggested that a staff
    account must give its password to link Google (ADR 0027's residual for staff). It needs a
    password field in the Connect flow of both clients (web W-ACCOUNT-01 and the app's account
    screen) and their design frames, and it touches the Google service that another fix of the
@@ -54,8 +81,18 @@ everywhere or disconnecting Google does not take a role back.
   (frames D1, D7, D8 in `design/web/admin.dc.html`; texts in `design/copy.md`). The acceptance
   scenario types the seeded Admin's password.
 - Mail volume: at most 30 changes an hour per Admin, times the number of Admins plus one.
+- Verifying costs the user one more step (typing the password they chose minutes ago); a user
+  who forgot it uses "Forgot password?", whose reset also verifies the address.
+- A mail scanner or a stranger who opens the link verifies nothing and learns only the username
+  and the creation time, which the mailbox holder may see anyway.
 
 ## Alternatives considered
+
+- **A button on the verify page without a password** (the issue's minimum). Stops scanners, but
+  not the owner who verifies the attacker's account by clicking the newest mail.
+- **Auto-link removes the password and every session of the account.** Needed only while a
+  verified account's password can come from someone else; after point 4 it would log the owner
+  out of every device on their first Google sign-in.
 
 - **Confirm only changes to or from Admin.** Moderators can suspend users and hide content; a
   silent Moderator is also worth stealing, and one rule is simpler to test and to explain.

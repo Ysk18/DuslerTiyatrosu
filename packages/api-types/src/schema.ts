@@ -518,8 +518,33 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Verifies the e-mail address with the token from the link. */
+    /**
+     * Verifies the e-mail address with the token from the link and the account's password, so
+     *     whoever verifies holds both the mailbox and the credential (ADR 0037). Opening the link does
+     *     nothing by itself: the page asks for the password first.
+     */
     post: operations['verify_email'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/verify-email/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Whose account a verification link verifies: the username and when it was created, nothing
+     *     else. The token travels in the body, never in the URL; the link is not used up and nothing is
+     *     verified (ADR 0037).
+     */
+    post: operations['check_verify_link'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5280,7 +5305,22 @@ export interface components {
      * @enum {string}
      */
     VerificationStatus: 'pending' | 'approved' | 'rejected' | 'revoked';
+    VerifyCheckRequest: {
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
+    };
+    /** @description The account a verification link is for (W-AUTH-07 shows it before asking for the password). */
+    VerifyCheckResponse: {
+      /**
+       * Format: date-time
+       * @description When the account was created (RFC 3339).
+       */
+      created_at: string;
+      username: string;
+    };
     VerifyEmailRequest: {
+      /** @description The account's password, as set at registration (ADR 0037). */
+      password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
     };
@@ -6778,8 +6818,60 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `unauthorized`: wrong password; the link stays usable */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or no password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` (login's limits: 10 a minute per IP, 5 wrong passwords per address in 15 minutes) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  check_verify_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyCheckRequest'];
+      };
+    };
+    responses: {
+      /** @description The link is valid now */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VerifyCheckResponse'];
+        };
+      };
       /** @description `validation`: invalid, used or expired link */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
