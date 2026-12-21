@@ -541,6 +541,131 @@ mod tests {
         assert!(check_photo(&samples::png(PHOTO_MAX_SIDE, PHOTO_MAX_SIDE, "x")).is_ok());
     }
 
+    /// A JPEG segment: marker, big-endian length (with itself), data.
+    fn segment(marker: u8, data: &[u8]) -> Vec<u8> {
+        let mut out = vec![0xFF, marker];
+        out.extend_from_slice(&((data.len() + 2) as u16).to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    }
+
+    /// A progressive-style JPEG: two scans with `between` in the middle and `trailer` after EOI.
+    fn two_scan_jpeg(between: &[u8], trailer: &[u8]) -> Vec<u8> {
+        let mut file = vec![0xFF, 0xD8];
+        file.extend(segment(0xE0, b"JFIF\0\x01\x01\0\0\x01\0\x01\0\0"));
+        file.extend(segment(0xC2, &[8, 0, 10, 0, 10, 1, 1, 0x11, 0]));
+        file.extend(segment(0xDA, &[1, 1, 0, 0, 0x3F, 0]));
+        // Scan data with a stuffed FF00 followed by D9, a restart marker and fill bytes.
+        file.extend_from_slice(&[0x11, 0xFF, 0x00, 0xD9, 0x22, 0xFF, 0xD0, 0x33, 0xFF, 0xFF]);
+        file.extend_from_slice(between);
+        file.extend(segment(0xDA, &[1, 1, 0, 0, 0x3F, 0]));
+        file.extend_from_slice(&[0x44, 0x55, 0xFF, 0xD9]);
+        file.extend_from_slice(trailer);
+        file
+    }
+
+    #[test]
+    fn data_after_the_end_of_a_jpeg_is_removed() {
+        let mut file = samples::jpeg(10, 10, "x");
+        file.extend_from_slice(b"\xFF\xD8motion photo video");
+        let photo = check_photo(&file).unwrap();
+        assert!(!contains(&photo.bytes, "motion photo video"));
+        assert!(
+            photo
+                .bytes
+                .ends_with(&[0x12, 0x34, 0xFF, 0x00, 0x56, 0xFF, 0xD9])
+        );
+    }
+
+    #[test]
+    fn segments_between_scans_follow_the_drop_list() {
+        let mut between = segment(0xFE, b"comment 41.0N");
+        between.extend(segment(0xE1, b"Exif\0\0GPS 41.0N"));
+        between.extend(segment(0xC4, b"\x00huffman table"));
+        let file = two_scan_jpeg(&between, b"trailer 41.0N");
+        let photo = check_photo(&file).unwrap();
+        assert_eq!((photo.width, photo.height), (10, 10));
+        assert!(!contains(&photo.bytes, "41.0N"));
+        // The table between the scans and both scans' data stay, stuffing and restarts included.
+        assert!(contains(&photo.bytes, "huffman table"));
+        let first_scan = [0x11, 0xFF, 0x00, 0xD9, 0x22, 0xFF, 0xD0, 0x33];
+        assert!(
+            photo
+                .bytes
+                .windows(first_scan.len())
+                .any(|w| w == first_scan)
+        );
+        assert!(photo.bytes.ends_with(&[0x44, 0x55, 0xFF, 0xD9]));
+        assert_eq!(check_photo(&photo.bytes).unwrap().bytes, photo.bytes);
+    }
+
+    #[test]
+    fn only_an_icc_profile_app2_is_kept() {
+        let mut file = samples::jpeg(10, 10, "x");
+        let mut app2 = segment(0xE2, b"ICC_PROFILE\0\x01\x01colour data");
+        app2.extend(segment(0xE2, b"MPF\0MM\0\x2Asecond image index"));
+        file.splice(2..2, app2);
+        let photo = check_photo(&file).unwrap();
+        assert!(contains(&photo.bytes, "colour data"));
+        assert!(!contains(&photo.bytes, "second image index"));
+    }
+
+    #[test]
+    fn a_jpeg_scan_without_its_end_is_refused() {
+        let file = samples::jpeg(10, 10, "x");
+        assert_eq!(refused(&file[..file.len() - 2]), UNREADABLE);
+    }
+
+    /// An extended WebP: a VP8X canvas of `canvas` and `frame` as its image chunk.
+    fn webp_with(canvas: (u32, u32), kind: &[u8; 4], frame: &[u8]) -> Vec<u8> {
+        let mut vp8x = vec![0, 0, 0, 0];
+        vp8x.extend_from_slice(&(canvas.0 - 1).to_le_bytes()[..3]);
+        vp8x.extend_from_slice(&(canvas.1 - 1).to_le_bytes()[..3]);
+        let mut body = b"WEBP".to_vec();
+        for (kind, data) in [(b"VP8X", vp8x.as_slice()), (kind, frame)] {
+            body.extend_from_slice(kind);
+            body.extend_from_slice(&(data.len() as u32).to_le_bytes());
+            body.extend_from_slice(data);
+            if data.len() % 2 == 1 {
+                body.push(0);
+            }
+        }
+        let mut file = b"RIFF".to_vec();
+        file.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        file.extend(body);
+        file
+    }
+
+    fn vp8l(width: u32, height: u32) -> Vec<u8> {
+        let mut data = vec![0x2F];
+        data.extend_from_slice(&((width - 1) | (height - 1) << 14).to_le_bytes());
+        data.extend_from_slice(&[0, 0, 0]);
+        data
+    }
+
+    fn vp8(width: u16, height: u16) -> Vec<u8> {
+        let mut data = vec![0, 0, 0, 0x9D, 0x01, 0x2A];
+        data.extend_from_slice(&width.to_le_bytes());
+        data.extend_from_slice(&height.to_le_bytes());
+        data.extend_from_slice(&[0, 0]);
+        data
+    }
+
+    #[test]
+    fn a_webp_frame_must_match_its_canvas() {
+        assert!(check_photo(&webp_with((10, 10), b"VP8L", &vp8l(10, 10))).is_ok());
+        assert!(check_photo(&webp_with((10, 10), b"VP8 ", &vp8(10, 10))).is_ok());
+        // A small canvas hiding a frame over the pixel limit, and any other mismatch.
+        assert_eq!(
+            refused(&webp_with((10, 10), b"VP8L", &vp8l(PHOTO_MAX_SIDE * 2, 10))),
+            UNREADABLE
+        );
+        assert_eq!(
+            refused(&webp_with((10, 10), b"VP8 ", &vp8(10, 11))),
+            UNREADABLE
+        );
+    }
+
     #[test]
     fn animated_images_are_refused_for_now() {
         let mut png = samples::png(10, 10, "x");
