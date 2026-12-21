@@ -237,6 +237,29 @@ pub(crate) async fn replace_password_hash(
     Ok(replaced.rows_affected() == 1)
 }
 
+/// A password change: replaces the hash only if it is still `old`, the one the change verified,
+/// and records the change time. `false` when it was not replaced (a reset or another change
+/// committed meanwhile).
+pub(crate) async fn change_password_hash(
+    conn: &mut PgConnection,
+    id: Uuid,
+    old: &str,
+    new: &str,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let replaced = sqlx::query(
+        "UPDATE identity.users SET password_hash = $3, updated_at = $4, password_changed_at = $4
+          WHERE id = $1 AND password_hash = $2",
+    )
+    .bind(id)
+    .bind(old)
+    .bind(new)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(replaced.rows_affected() == 1)
+}
+
 /// Locks the user row (`FOR UPDATE`) and returns the current role; `None` when the user is
 /// already gone. Account deletion takes it before anything else (user → sessions → tokens, the
 /// order every other writer follows), so a concurrent role change cannot slip between its role
