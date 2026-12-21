@@ -1249,6 +1249,15 @@ mod tests {
         );
         assert_eq!(parse_domain("example.com.").unwrap(), "example.com");
         assert_eq!(
+            parse_domain("b\u{FC}cher.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        assert_eq!(
+            parse_domain("*.B\u{DC}CHER.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        assert_eq!(parse_domain("\u{FF45}xample.com").unwrap(), "example.com");
+        assert_eq!(
             parse_domain("xn--bcher-kva.example").unwrap(),
             "xn--bcher-kva.example"
         );
@@ -1463,6 +1472,82 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn a_unicode_spelling_of_a_blocked_host_is_compared_as_the_browser_opens_it() {
+        // SR-49: browsers map fullwidth letters to ASCII and drop the characters UTS-46
+        // ignores (soft hyphen, zero-width space) before they resolve a host.
+        for url in [
+            "https://\u{FF42}locked.example/",
+            "https://\u{FF22}LOCKED.EXAMPLE/",
+            "https://bl\u{AD}ocked.example/",
+            "https://blocked\u{200B}.example/",
+            "https://www.bl\u{AD}ocked.example/promo",
+        ] {
+            assert_eq!(
+                filter().check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+            assert_eq!(
+                filter().check_link(url),
+                Err(Reason::BlockedDomain),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_idn_blocked_as_punycode_is_blocked_in_its_unicode_spelling() {
+        let filter = Filter::new(Vec::<(&str, WordAction)>::new(), ["xn--bcher-kva.example"]);
+        for url in [
+            "https://b\u{FC}cher.example/",
+            "https://B\u{DC}CHER.example/",
+            "https://shop.b\u{FC}cher.example/",
+            "https://xn--bcher-kva.example/",
+        ] {
+            assert_eq!(filter.check_link(url), Err(Reason::BlockedDomain), "{url}");
+            assert_eq!(
+                filter.check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+        }
+        assert_eq!(filter.check_link("https://bucher.example/"), Ok(()));
+    }
+
+    #[test]
+    fn a_link_whose_host_is_not_a_valid_name_is_refused() {
+        for url in ["https://xn--a.example/", "https://xn--.example/"] {
+            assert_eq!(filter().check_link(url), Err(Reason::InsecureLink), "{url}");
+            assert_eq!(
+                filter().check(url),
+                Verdict::Block(Reason::InsecureLink),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_link_field_refuses_a_user_part() {
+        // `https://biletix.example@evil.example/` opens evil.example (SEC-VER-02 does the same).
+        assert_eq!(
+            filter().check_link("https://biletix.example@evil.example/"),
+            Err(Reason::InsecureLink)
+        );
+        assert_eq!(
+            filter().check_link("https://tickets.example/e/1?by=@ada"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn link_hosts_keeps_the_ascii_form_of_a_host() {
+        assert_eq!(
+            link_hosts("see https://\u{FF42}locked.example and https://b\u{FC}cher.example/x"),
+            ["blocked.example", "xn--bcher-kva.example"]
+        );
     }
 
     // Report comments (FR-02.8)
