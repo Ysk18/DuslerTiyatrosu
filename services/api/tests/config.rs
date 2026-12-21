@@ -246,3 +246,21 @@ fn only_a_local_site_may_keep_photos_in_memory() {
         assert!(error.contains("S3_ENDPOINT"), "{site}: {error}");
     }
 }
+
+/// The API migrates only a local database itself; on a server the `migrate` program does
+/// (SEC-OPS-02).
+#[test]
+fn only_a_database_on_this_machine_is_local() {
+    for (url, local) in [
+        ("postgres://solaris:solaris@postgres:5432/solaris", true),
+        ("postgres://solaris:solaris@localhost/solaris", true),
+        ("postgres://api:pw@db.example.org/postgres", false),
+        (
+            "postgres://api:pw@localhost/postgres?host=db.example.org",
+            false,
+        ),
+    ] {
+        let options = database_options(url).unwrap();
+        assert_eq!(api::config::is_local_database(&options), local, "{url}");
+    }
+}
