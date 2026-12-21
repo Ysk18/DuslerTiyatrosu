@@ -21,9 +21,21 @@ describe('W-AUTH-02 · Log in', () => {
     renderApp('/login', { width: 390 });
     await screen.findByTestId('W-AUTH-02');
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
-    for (const link of screen.getAllByRole('link', { name: 'Solaris' }))
+    for (const link of screen.getAllByRole('link', { name: 'Solaris home' }))
       expect(link).toHaveAttribute('href', '/');
   });
+
+  test.each([390, 800, 1440])(
+    'at %i px the logo is one link, never a link inside a link (#406)',
+    async (width) => {
+      renderApp('/login', { width });
+      await screen.findByTestId('W-AUTH-02');
+      expect(document.querySelectorAll('a a')).toHaveLength(0);
+      expect(screen.queryAllByRole('link', { name: 'Solaris' })).toHaveLength(0);
+      for (const logo of screen.getAllByTestId('W-SYSTEM-05.logo'))
+        expect(logo).toHaveAttribute('href', '/');
+    },
+  );
 
   test('shows the form outside the shell, with the logo, labelled fields and the ways on', async () => {
     renderApp('/login');

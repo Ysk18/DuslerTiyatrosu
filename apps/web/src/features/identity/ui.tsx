@@ -95,13 +95,11 @@ export function AuthLayout({
         <div aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
         <div className="absolute inset-x-12 bottom-12 flex flex-col gap-3">
           {/* The wordmark leads back to the start page (RR-034). */}
-          <Link to="/" aria-label="Solaris" className="self-start rounded-s">
-            <Logo
-              variant="wordmark"
-              size="l"
-              className="[&>span]:text-[length:calc(var(--text-display-xl)*1.4)]"
-            />
-          </Link>
+          <Logo
+            variant="wordmark"
+            size="l"
+            className="self-start [&>span]:text-[length:calc(var(--text-display-xl)*1.4)]"
+          />
           <p className="max-w-100 type-body-l text-text-secondary">
             Your own small cinema. Log films, find your film twin, watch together.
           </p>
@@ -111,9 +109,7 @@ export function AuthLayout({
         <div className="relative hidden h-60 shrink-0 overflow-hidden tablet:block laptop-compact:hidden">
           <PosterWall className="absolute inset-0" columns={8} rows={2} />
           <div aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
-          <Link to="/" aria-label="Solaris" className="absolute top-4 left-6 rounded-s">
-            <Logo variant="wordmark" />
-          </Link>
+          <Logo variant="wordmark" className="absolute top-4 left-6" />
         </div>
         <div className="flex items-center gap-1 px-2 pt-2 tablet:hidden">
           <Link
@@ -123,9 +119,7 @@ export function AuthLayout({
           >
             <Icon name="arrow_back" size={24} />
           </Link>
-          <Link to="/" aria-label="Solaris" className="rounded-s">
-            <Logo variant="wordmark" size="s" />
-          </Link>
+          <Logo variant="wordmark" size="s" />
         </div>
         <section
           data-testid={testId}
