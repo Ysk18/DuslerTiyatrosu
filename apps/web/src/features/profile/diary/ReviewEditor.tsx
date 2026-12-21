@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { getSession, onSessionChange } from '../../../api/session.ts';
 import {
   Button,
   Confirmation,
@@ -26,7 +27,27 @@ export interface ReviewTarget {
   review: { text: string; spoiler: boolean } | null;
 }
 
-const draftKey = (entry: string) => `solaris.review-draft.${entry}`;
+const DRAFT_PREFIX = 'solaris.review-draft.';
+const draftKey = (entry: string) => `${DRAFT_PREFIX}${entry}`;
+
+// A draft belongs to the account that wrote it: leaving the account (logout here or in another
+// tab, suspension) forgets every draft, so the text does not stay on a shared computer (#405).
+// A refreshed session or a guest's page load keeps them, like the recent searches.
+let signedIn = getSession().status === 'authenticated';
+onSessionChange(() => {
+  const now = getSession().status === 'authenticated';
+  if (signedIn && !now) forgetDrafts();
+  signedIn = now;
+});
+
+function forgetDrafts() {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) if (key?.startsWith(DRAFT_PREFIX)) localStorage.removeItem(key);
+  } catch {
+    // Storage blocked: there is nothing stored to forget.
+  }
+}
 
 function readDraft(entry: string): { text: string; spoiler: boolean; at: string } | null {
   try {
