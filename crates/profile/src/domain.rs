@@ -249,6 +249,21 @@ impl WatchlistSort {
 /// page can show (BG-PROF-05).
 pub const MAX_WATCHLIST_SCAN: i64 = MAX_PAGE as i64 * PAGE_SIZE;
 
+/// Most shelf films the release sort looks at: the most recently watched films, as many as
+/// every page can show (SR-14). An older viewing past it is left out of that sort only.
+pub const MAX_SHELF_SCAN: i64 = MAX_PAGE as i64 * PAGE_SIZE;
+
+/// Most films of one year the statistics read (SR-14, SEC-PROF-09): the most watched, then the
+/// most recently watched. Far above a real year (eight different films a day); past it the
+/// film figures (films, viewings, minutes, ratings, genres, directors) count those films only,
+/// while viewings per month still count every viewing.
+pub const MAX_STATS_FILMS: i64 = 3000;
+
+/// Diary entries a user may log in 24 hours (SR-14, SEC-PROF-03), so a diary, and every read
+/// over it, grows by a bounded amount a day. A real user logging a long watch history by hand
+/// stays far below it.
+pub const MAX_LOGS_PER_DAY: i64 = 200;
+
 /// The watchlist (`films` most recently added first) as the sort and the filter show it
 /// (BG-PROF-05): with `unreleased`, only films whose date is after `today`; with
 /// [`WatchlistSort::Release`], the soonest date first, films without a date last, equal dates

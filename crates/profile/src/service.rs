@@ -545,12 +545,25 @@ impl ProfileService {
     /// - `Validation`: a bad rating, a film that is not released yet, or a watch date that is
     ///   malformed, does not exist or is later than tomorrow in UTC.
     /// - `NotFound`: the film is not in the catalogue.
+    /// - `RateLimited`: `user` already logged [`domain::MAX_LOGS_PER_DAY`] films in the last 24
+    ///   hours (SR-14); nothing is stored.
     pub async fn log_film(&self, user: UserId, entry: LogFilm) -> Result<Uuid, AppError> {
         let stars = entry.rating.map(Stars::new).transpose()?;
         self.check_released(entry.film).await?;
         let half_stars = stars.map(Stars::half_stars);
         let mut tx = self.db.begin().await.map_err(AppError::internal)?;
         check_watch_date(&mut tx, &entry.watched_on).await?;
+        store::lock_user_logs(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        let (recent, retry_after) = store::recent_logs(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        if recent >= domain::MAX_LOGS_PER_DAY {
+            return Err(AppError::RateLimited {
+                retry_after_secs: u64::try_from(retry_after).unwrap_or(0).max(1),
+            });
+        }
         let id = Uuid::now_v7();
         store::insert_entry(
             &mut *tx,
@@ -1598,22 +1611,34 @@ impl ProfileService {
                 .map_err(AppError::internal)?;
                 domain::split_page(rows)
             }
-            // The release year is catalog's: read every watched film (bounded by the owner's
-            // own diary), sort by it here, then cut the page.
+            // The release year is catalog's: read the most recently watched films (at most
+            // every film the pages can show, SR-14), sort them by the year of their shown
+            // release date here, then cut the page. Catalog takes the dates in chunks of its
+            // bound.
             domain::ShelfSort::Release => {
-                let rows = store::shelves(&self.db, owner, year, false, None, 0)
-                    .await
-                    .map_err(AppError::internal)?;
+                let mut rows = store::shelves(
+                    &self.db,
+                    owner,
+                    year,
+                    false,
+                    Some(domain::MAX_SHELF_SCAN),
+                    0,
+                )
+                .await
+                .map_err(AppError::internal)?;
                 let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
-                let years: HashMap<FilmId, Option<i32>> = self
-                    .cards(&films)
-                    .await?
-                    .into_iter()
-                    .map(|card| (card.id, card.release_year))
-                    .collect();
-                let mut rows = rows;
+                let mut years: HashMap<FilmId, i32> = HashMap::new();
+                for chunk in films.chunks(CATALOG_DATES_BOUND) {
+                    years.extend(
+                        self.catalog
+                            .release_dates(chunk)
+                            .await?
+                            .into_iter()
+                            .map(|(film, date)| (film, date.date.year())),
+                    );
+                }
                 rows.sort_by_key(|(film, last_watched, _)| {
-                    let year = years.get(film).copied().flatten();
+                    let year = years.get(film).copied();
                     (
                         std::cmp::Reverse(year.is_some()),
                         std::cmp::Reverse(year),
@@ -1753,7 +1778,8 @@ impl ProfileService {
     ) -> Result<domain::stats::YearStats, AppError> {
         domain::stats::check_year(year)?;
         let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
-        let rows = store::year_films(&self.db, owner, year)
+        // At most MAX_STATS_FILMS films (SR-14); viewings per month count every viewing.
+        let rows = store::year_films(&self.db, owner, year, domain::MAX_STATS_FILMS)
             .await
             .map_err(AppError::internal)?;
         let months = store::year_months(&self.db, owner, year)
