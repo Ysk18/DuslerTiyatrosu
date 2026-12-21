@@ -119,6 +119,8 @@ Two outcomes matter:
 | D18 | First Admin           | Operator runs `yarn admin:grant <email>` (`services/api --bin grant_admin`) on the server; idempotent; verified e-mail required; no HTTP route grants Admin except an Admin's (ADR 0021).                                                                    |
 | D19 | Web hand-off code     | The app gets a single-use 60-second code (Bearer) and opens `/stats#code=…`; the web page redeems it for a new web session. Hashed, in memory, never logged (ADR 0021).                                                                                      |
 
+Since ADR 0034 (SR-51) the web's refresh cookie is `__Host-solaris_refresh` with `Path=/`: read `solaris_refresh` and `Path=/api/auth` below as that.
+
 ## 5. Data model (schema `identity`)
 
 Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUDE.md`). Primary
@@ -395,6 +397,8 @@ account_suspended`) and still verified.
 | ----------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Web (no `X-Client` header)                | JSON body → kept **in memory** (JS variable) | `Set-Cookie: solaris_refresh=…; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=2592000`; never in the body; JS cannot read it |
 | Mobile (`X-Client: mobile` on auth calls) | JSON body → secure storage                   | JSON body (`refresh_token`) → `flutter_secure_storage`; sent back in the body of `refresh` / `logout`                                     |
+
+Since ADR 0034 (SR-51) the web's refresh cookie is `__Host-solaris_refresh` with `Path=/`: read `solaris_refresh` and `Path=/api/auth` below as that.
 
 - When a request to `refresh` or `logout` uses the cookie, the API also requires the `Origin`
   header to equal the origin of `PUBLIC_BASE_URL` (defence in depth on top of `SameSite`).

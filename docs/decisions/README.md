@@ -38,6 +38,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0031](0031-staging-size-and-region.md)         | Staging VM in Sweden Central on 1 GiB; the API's own database role              | Proposed, amends 0025, partly amended by 0033      |
 | [0032](0032-passkeys-not-built.md)              | Passkeys are not built in this release (FR-01.16, a Could, is not met)          | Accepted, amends 0013                              |
 | [0033](0033-separate-role-for-migrations.md)    | The migrations have their own database role; the API only reads and writes rows | Proposed, amends part of 0031                      |
+| [0034](0034-host-locked-refresh-cookie.md)      | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)        | Accepted, amends 0013                              |
 
 ## Writing a new record
 
