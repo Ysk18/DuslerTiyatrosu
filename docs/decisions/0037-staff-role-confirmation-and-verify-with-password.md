@@ -5,7 +5,7 @@
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (D4 verification, D8 Google auto-link
   reasoning) and [0027](0027-link-google-without-password.md) (its residual risk for staff); the
-  identity auth spec, sections 6, 8.1 and 29
+  identity auth spec, sections 6, 8.1, 9.2 and 29
 - **Findings:** SR-08 (#261) and SR-04 (#257) of the 2026-12 security review; `docs/security.md`
   SEC-ID-01, SEC-ID-18, SEC-ID-21, SEC-31, SEC-65, SEC-66
 
@@ -59,9 +59,10 @@ valid, and a Google auto-link merged the owner into that account without removin
    same mailbox, so both credentials belong to the same person; the pre-registration takeover of
    SR-04 (paths A, B and C) needs an attacker-set password to survive verification, which point 4
    stops. Refusing auto-link with `409` (the issue's alternative) would only add a step for every
-   owner. Accounts verified before this change keep their state; on the course's databases they
-   are the seed and staging demo accounts, whose passwords the team set. A password reset also
-   verifies (SEC-65) and replaces the password, which proves the mailbox as well.
+   owner. A password reset also verifies (SEC-65) and replaces the password, which proves the
+   mailbox as well. Residual: accounts verified before this change keep their state (the seed and
+   staging demo accounts, whose passwords the team set, and anyone who registered on staging
+   before); an owner who doubts such an account resets its password, which ends every session.
 6. **The app has no verification screen.** The link in E-01 opens the web page (the app has no
    deep links), so only W-AUTH-07 changes.
 7. **Linking Google to a staff account is not changed here.** The review suggested that a staff
@@ -88,15 +89,14 @@ valid, and a Google auto-link merged the owner into that account without removin
 
 ## Alternatives considered
 
-- **A button on the verify page without a password** (the issue's minimum). Stops scanners, but
-  not the owner who verifies the attacker's account by clicking the newest mail.
-- **Auto-link removes the password and every session of the account.** Needed only while a
-  verified account's password can come from someone else; after point 4 it would log the owner
-  out of every device on their first Google sign-in.
-
 - **Confirm only changes to or from Admin.** Moderators can suspend users and hide content; a
   silent Moderator is also worth stealing, and one rule is simpler to test and to explain.
 - **A second Admin approves each change.** Safer, but a course project may have one Admin, and
   the request would need a pending state, a queue and a screen.
 - **An in-app notification instead of mail.** The attacker holding the session would see and
   could dismiss it; mail reaches every Admin outside the session.
+- **A button on the verify page without a password** (the issue's minimum). Stops scanners, but
+  not the owner who verifies the attacker's account by clicking the newest mail.
+- **Auto-link removes the password and every session of the account.** Needed only while a
+  verified account's password can come from someone else; after point 4 it would log the owner
+  out of every device on their first Google sign-in.
