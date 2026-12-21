@@ -102,7 +102,7 @@ impl Server {
 
         let sequences: Vec<(String,)> = sqlx::query_as(
             "SELECT c.oid::regclass::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-             WHERE c.relkind = 'S' AND n.nspname !~ '^pg_' 
+             WHERE c.relkind = 'S' AND n.nspname !~ '^pg_'
                AND CASE WHEN c.relkind = 'S' THEN NOT has_sequence_privilege(c.oid, 'USAGE') END",
         )
         .fetch_all(&mut api)
