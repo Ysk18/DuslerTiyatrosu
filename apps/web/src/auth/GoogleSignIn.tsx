@@ -65,7 +65,7 @@ export function GoogleProblemBanner({
   return (
     <Banner variant="inline" tone="danger" testId={testId} title="Couldn't sign in with Google">
       {problem.kind === 'google-other-account'
-        ? "An account with this e-mail exists, and this Google account isn't connected to it. Log in with your e-mail."
+        ? "Google can't open an account with this e-mail here. Log in or sign up with your e-mail, then connect Google in Account."
         : 'Something went wrong on the way. Try again, or use your e-mail.'}
     </Banner>
   );

@@ -6,8 +6,8 @@
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (the sentence "Limits throttle; they
   never lock an account, so an attacker cannot lock someone out" and the login rules of the
   identity auth spec, section 12); the rest of 0015 stays
-- **Findings:** SR-10 (#263) and SR-07 (#260) of the 2026-12 security review;
-  `docs/security.md` SEC-61, SEC-69
+- **Findings:** SR-10 (#263), SR-07 (#260) and SR-33 (#286) of the 2026-12 security review;
+  `docs/security.md` SEC-61, SEC-69, SEC-ID-23
 
 ## Context
 
@@ -45,6 +45,14 @@ registration of a class got `429` (SR-07).
    knows to wait. Only per-e-mail refusals stay silent (still `202`): they are the ones that would
    tell whether an account exists.
 
+Decided with the same review, for Google sign-up (identity auth spec, section 27):
+
+7. **Google creates an account only for an address it vouches for** (`gmail.com`, or the
+   token's `hd` equals the address's domain), as auto-link already required (SEC-ID-23).
+   Otherwise the sign-in answers the same `409` as a refused auto-link, with or without an
+   account, and deletes nothing: a pending registration of the address stays. A Google account
+   on such an address can still be linked in Account and then sign in (SR-33).
+
 ## Consequences
 
 - An attacker who wants to keep someone out now needs 50 failures an hour from at least three
@@ -56,6 +64,10 @@ registration of a class got `429` (SR-07).
 - A classroom behind one address can log in, refresh, sign up and ask for mails during the demo.
   Spraying passwords from one address is still capped at 30 failures a minute, and a flood of
   sign-ups or mails from one address at 30 an hour; the global budget (ADR 0028) covers the rest.
+- A Google account on an address Google does not vouch for (a consumer Google account on a work
+  or school address) can no longer sign up with one click: the user registers with the e-mail
+  and connects Google in Account. A former holder of the address can no longer make the account
+  that the real owner would later reset and share with them.
 - Forgot and resend can now answer `429`. Both clients already show the wait for it (they did
   for the reset and the resend button).
 

@@ -54,8 +54,9 @@ const LINKED_ELSEWHERE: &str = "this Google account is linked to another Solaris
 const ALREADY_LINKED: &str = "disconnect the linked Google account first";
 const NO_PASSWORD: &str = "set a password first, so you can still log in";
 const NOT_CONFIRMED: &str = "couldn't confirm with Google";
-const NOT_VOUCHED: &str =
-    "an account with this e-mail exists; log in with your e-mail and connect Google in Account";
+/// One answer for every unvouched address, with or without an account (SEC-ID-23, SR-33).
+const NOT_VOUCHED: &str = "Google can't confirm this e-mail; log in or sign up with your e-mail, \
+     then connect Google in Account";
 
 /// A Google confirmation of a deletion must be this recent (spec §6.1, "a fresh ID token").
 pub(crate) const FRESH_CONFIRMATION: Duration = Duration::minutes(10);
@@ -69,10 +70,11 @@ impl IdentityService {
     }
 
     /// Signs in with a Google ID token (spec §8.3). Order: limit → configured (`NotFound`) →
-    /// token (`Unauthorized`) → the account: the linked one; else the verified account with the
-    /// Google e-mail, which gets linked; else a new verified account without a password (a
-    /// pending account with that e-mail is deleted first) → suspended (`AccountSuspended`,
-    /// nothing written) → a session. An account linked to another Google account is `Conflict`.
+    /// token (`Unauthorized`) → the account: the linked one; else, only when Google vouches for
+    /// the address (`Conflict` otherwise, SR-33), the verified account with the Google e-mail,
+    /// which gets linked, or a new verified account without a password (a pending account with
+    /// that e-mail is deleted first) → suspended (`AccountSuspended`, nothing written) → a
+    /// session. An account linked to another Google account is `Conflict`.
     /// An auto-link sends the notice E-05 once it is committed (ADR 0027); a new account does not.
     pub async fn google_sign_in(&self, input: GoogleSignInInput) -> Result<GoogleSignIn, AppError> {
         self.google_sign_in_from(SessionClient::Web, input).await
@@ -137,6 +139,14 @@ impl IdentityService {
             return Ok(Some((user, Found::Linked)));
         }
 
+        // Auto-link (D8) and a new account both rest on the address: only when Google vouches
+        // that this Google account owns it now (§27). Otherwise a former holder of the address
+        // could open the owner's account, or make one the owner would later reset and share
+        // (SR-33). Checked first and the same for every address, so a refusal says nothing about
+        // an account (not even a pending registration, which is kept).
+        if !google.email_authoritative {
+            return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
+        }
         let email = parse_email(&google.email).map_err(|_| {
             AppError::Validation("this Google account's e-mail cannot be used".to_owned())
         })?;
@@ -146,12 +156,7 @@ impl IdentityService {
             .as_ref()
             .filter(|user| user.email_verified_at.is_some())
         {
-            // Auto-link (D8): only a verified account, and only when Google vouches that this
-            // Google account owns the address now (§27). Checked first: a refusal says nothing
-            // about the account (not even a suspension).
-            if !google.email_authoritative {
-                return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
-            }
+            // Auto-link (D8): only a verified account (Google vouched for the address above).
             if suspensions::is_active(&mut tx, user.id, now).await? {
                 return Err(AppError::AccountSuspended);
             }

@@ -192,8 +192,8 @@ void main() {
 
       expect(
         find.text(
-          "An account with this e-mail exists, and this Google account isn't "
-          'connected to it. Log in with your e-mail.',
+          "Google can't open an account with this e-mail here. Log in or sign up "
+          'with your e-mail, then connect Google in Account.',
         ),
         findsOneWidget,
       );
