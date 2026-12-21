@@ -120,16 +120,37 @@ const SUPABASE_ROOT: &[u8] = include_bytes!("../certs/supabase-root-2021.crt");
 /// URL names: encryption alone does not tell the database from someone in between (SEC-OPS-01).
 /// The error does not repeat the URL, which holds the password.
 pub fn database_options(url: &str) -> anyhow::Result<PgConnectOptions> {
+    options_of("DATABASE_URL", url)
+}
+
+/// [`database_options`], naming the variable `key` in the error.
+fn options_of(key: &str, url: &str) -> anyhow::Result<PgConnectOptions> {
     let options: PgConnectOptions = url
         .trim()
         .parse()
-        .map_err(|_| anyhow!("DATABASE_URL must be a valid postgres:// URL"))?;
-    if options.get_socket().is_some() || LOCAL_DATABASES.contains(&options.get_host()) {
+        .map_err(|_| anyhow!("{key} must be a valid postgres:// URL"))?;
+    if is_local_database(&options) {
         return Ok(options);
     }
     Ok(options
         .ssl_mode(PgSslMode::VerifyFull)
         .ssl_root_cert_from_pem(SUPABASE_ROOT.to_vec()))
+}
+
+/// Whether the database is this machine's or the dev container's own: it needs no certificate, and
+/// the programs migrate it themselves (`schema.rs`).
+pub fn is_local_database(options: &PgConnectOptions) -> bool {
+    options.get_socket().is_some() || LOCAL_DATABASES.contains(&options.get_host())
+}
+
+/// The database as the role that owns the schemas (`MIGRATION_DATABASE_URL`), for the `migrate`
+/// program only. Secret; the running API must never have it (SEC-OPS-02).
+pub fn migration_database_from_env() -> anyhow::Result<PgConnectOptions> {
+    const KEY: &str = "MIGRATION_DATABASE_URL";
+    options_of(
+        KEY,
+        &std::env::var(KEY).context("MIGRATION_DATABASE_URL must be set")?,
+    )
 }
 
 /// [`database_options`] of the environment's `DATABASE_URL`, for the operator commands.

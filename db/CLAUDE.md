@@ -5,7 +5,11 @@ Schema and sample data. Production database: PostgreSQL 17 on Supabase (see
 
 ## Migrations (`db/migrations/`)
 
-- sqlx migrations, applied by the API on startup (and by `yarn db:migrate` / `yarn db:reset`).
+- sqlx migrations. Locally the API applies them on startup (and `yarn db:migrate` / `yarn db:reset`);
+  on a server the deploy does, before it starts the new version, with a role of its own (ADR 0033).
+- The version that is running keeps serving while a deploy migrates: do not drop or rename what it
+  uses in the same deploy. Add first, remove in a later one.
+- A new schema goes into `AREAS` (`services/api/src/schema.rs`), or the API has no rights on it.
 - File name: `<UTC timestamp>_<area>_<description>.sql`, e.g.
   `20261110120000_identity_create_users.sql`. The area makes CODEOWNERS route the review.
   Create the timestamp with `date -u +%Y%m%d%H%M%S`.
