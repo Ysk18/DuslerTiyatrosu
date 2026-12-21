@@ -81,14 +81,7 @@ describe('W-PROFILE-01 visited cinema', () => {
   test('a twin who is a match shows the match percent and Message', async () => {
     const api = fakeApi(
       cinemaRoutes('deniz', {
-        'GET /api/matches': json({
-          matches: [
-            {
-              matched_at: '2026-11-01T00:00:00Z',
-              user: { id: DENIZ_ID, username: 'deniz', verified: false },
-            },
-          ],
-        }),
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'matched' }),
         [`GET /api/matches/twins/${DENIZ_ID}`]: json({
           user: { id: DENIZ_ID, username: 'deniz', verified: false },
           match_percent: 87,

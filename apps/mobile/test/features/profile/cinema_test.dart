@@ -435,8 +435,8 @@ void main() {
         );
         expect(byId('C-RELATION-BUTTON.message'), findsOneWidget);
         expect(byId('C-RELATION-BUTTON.send'), findsNothing);
+        // The match list is not read (Home, under the cinema, reads the requests itself).
         expect(sent(app, 'GET', '/api/matches'), isEmpty);
-        expect(sent(app, 'GET', '/api/matches/requests'), isEmpty);
       },
     );
 
