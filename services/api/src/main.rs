@@ -19,7 +19,7 @@ async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
 
     // On a connection of its own: a migration may take longer than the pool lets a query run.
-    let mut connection = PgConnection::connect(&config.database_url)
+    let mut connection = PgConnection::connect_with(&config.database)
         .await
         .context("failed to connect to the database")?;
     api::MIGRATOR
@@ -29,7 +29,7 @@ async fn main() -> anyhow::Result<()> {
     connection.close().await.ok();
 
     let db = api::api_pool()
-        .connect(&config.database_url)
+        .connect_with(config.database)
         .await
         .context("failed to connect to the database")?;
 

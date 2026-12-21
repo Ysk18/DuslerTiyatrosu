@@ -180,7 +180,10 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 
 1. **Supabase project** with PostgreSQL 17, in the region nearest the VM (Stockholm,
    eu-north-1, for `swedencentral`). `DATABASE_URL` is the **Session pooler** string with
-   `sslmode=require`, so the connection is always encrypted (SEC-OPS-01).
+   `sslmode=require`. The programs of the API image go further for every database that is not
+   local: they connect only when the server shows a valid certificate for its host name
+   (`verify-full`), whatever the URL says. Supabase's root certificate is in the binary
+   (`services/api/certs/`, valid until April 2031), so nothing is set up for it (SEC-OPS-01).
 2. **Data API off** (Project Settings → Data API), and `REVOKE ALL` on every area schema from the
    `anon` and `authenticated` roles (SEC-42). Do this in the setup, not in a migration: these
    roles do not exist in the local database. The SQL is in "Database role for the API" below,
@@ -189,10 +192,10 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
 4. **Photo storage:** a private Storage bucket for profile photos (issue #52), and its S3
    connection in `.env`: `S3_ENDPOINT` (`https://<project-ref>.storage.supabase.co/storage/v1/s3`),
-   `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (all five or none). Without
-   them the API logs a warning at startup and keeps photos in its memory (`MemoryPhotoStore`):
-   they are lost at every restart or deploy, and each active user can hold up to about 50 MB of
-   memory until the hourly sweep (SEC-PROF-06, #99). Do not open staging with the memory store.
+   `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. Without
+   them the API does not start on a server: only a site on localhost keeps photos in memory
+   (`MemoryPhotoStore`), where they are lost at every restart and each active user can hold up
+   to about 50 MB until the hourly sweep (SEC-PROF-06, #99).
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
    repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
    keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
@@ -222,7 +225,7 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
     unset DEMO_PASSWORD
     ```
 
-    It refuses unless `SITE_ADDRESS` names staging, so it never runs in production. A film the
+    It refuses unless `SITE_ADDRESS` is the staging host (`staging_demo::STAGING_HOST`), so it never runs in production. A film the
     demo ratings use but the catalogue lacks stops the run and changes nothing. To rotate a
     leaked password, run it again with a new one: it changes only the password and ends the demo
     accounts' sessions. A live connection (`/ws`) already open stays until it reconnects; the

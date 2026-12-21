@@ -3,9 +3,10 @@
 use std::collections::HashMap;
 
 use api::{
-    config::Config,
+    config::{Config, database_options},
     limits::{REQUEST_TIMEOUT, UPLOAD_TIMEOUT},
 };
+use sqlx::postgres::PgSslMode;
 
 fn vars(overrides: &[(&str, Option<&str>)]) -> impl Fn(&str) -> Option<String> {
     let mut map: HashMap<String, String> = [
@@ -192,4 +193,56 @@ fn debug_output_hides_the_photo_bucket_keys() {
     assert!(debug.contains("profile-photos"), "{debug}");
     assert!(!debug.contains("secret-for-tests"), "{debug}");
     assert!(!debug.contains("key-id-for-tests"), "{debug}");
+}
+
+/// Encryption alone does not stop someone on the network who answers as the database (SR-60).
+#[test]
+fn a_remote_database_must_prove_who_it_is() {
+    for url in [
+        "postgres://api:pw@aws-1-eu-north-1.pooler.supabase.com:5432/postgres",
+        "postgres://api:pw@aws-1-eu-north-1.pooler.supabase.com:5432/postgres?sslmode=require",
+        // The URL cannot weaken it, and `host` in the query counts.
+        "postgres://api:pw@db.example.org/postgres?sslmode=disable",
+        "postgres://api:pw@localhost/postgres?host=db.example.org",
+    ] {
+        let mode = database_options(url).unwrap().get_ssl_mode();
+        assert!(matches!(mode, PgSslMode::VerifyFull), "{url}: {mode:?}");
+    }
+    // The dev container, CI and a local PostgreSQL have no certificate.
+    for url in [
+        "postgres://solaris:solaris@postgres:5432/solaris",
+        "postgres://solaris:solaris@localhost:5432/solaris",
+        "postgres://solaris:solaris@127.0.0.1/solaris",
+        "postgres://solaris:solaris@[::1]/solaris",
+    ] {
+        let mode = database_options(url).unwrap().get_ssl_mode();
+        assert!(matches!(mode, PgSslMode::Prefer), "{url}: {mode:?}");
+    }
+}
+
+#[test]
+fn an_invalid_database_url_stops_the_start_without_showing_the_password() {
+    let error = error(&[("DATABASE_URL", Some("postgres://api:geheim@host:port/db"))]);
+    assert!(error.contains("DATABASE_URL"), "{error}");
+    assert!(!error.contains("geheim"), "{error}");
+}
+
+/// Photos in memory can fill a server's memory and are lost at a restart (SR-55).
+#[test]
+fn only_a_local_site_may_keep_photos_in_memory() {
+    for site in [
+        "http://localhost:8080",
+        "http://127.0.0.1:8080",
+        "http://[::1]:8080",
+    ] {
+        let config = Config::from_vars(vars(&[("PUBLIC_BASE_URL", Some(site))])).unwrap();
+        assert!(config.photo_store.is_none(), "{site}");
+    }
+    for site in [
+        "https://solaris.example.org",
+        "https://localhost.example.org",
+    ] {
+        let error = error(&[("PUBLIC_BASE_URL", Some(site))]);
+        assert!(error.contains("S3_ENDPOINT"), "{site}: {error}");
+    }
 }
