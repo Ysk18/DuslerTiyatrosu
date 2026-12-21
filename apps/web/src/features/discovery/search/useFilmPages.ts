@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { useKept } from '../../../app/kept.ts';
 import { type FilmCards, filmsPath, type SearchQuery } from './query.ts';
@@ -99,6 +99,5 @@ export function useFilmPages(
       );
   }
 
-  const retry = useCallback(() => setAttempt((n) => n + 1), []);
-  return { state, loadMore, retry };
+  return { state, loadMore, retry: () => setAttempt((n) => n + 1) };
 }
