@@ -6,8 +6,8 @@
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (the sentence "Limits throttle; they
   never lock an account, so an attacker cannot lock someone out" and the login rules of the
   identity auth spec, section 12); the rest of 0015 stays
-- **Findings:** SR-10 (#263), SR-07 (#260) and SR-33 (#286) of the 2026-12 security review;
-  `docs/security.md` SEC-61, SEC-69, SEC-ID-23
+- **Findings:** SR-10 (#263), SR-07 (#260), SR-33 (#286) and SR-28 (#281) of the 2026-12
+  security review; `docs/security.md` SEC-61, SEC-69, SEC-ID-23, SEC-ID-30
 
 ## Context
 
@@ -52,6 +52,9 @@ Decided with the same review, for Google sign-up (identity auth spec, section 27
    Otherwise the sign-in answers the same `409` as a refused auto-link, with or without an
    account, and deletes nothing: a pending registration of the address stays. A Google account
    on such an address can still be linked in Account and then sign in (SR-33).
+8. **A generated username is neutral:** `cinema_` and eight random digits, not the e-mail's
+   local part, which with `@gmail.com` was the login address (SR-28). The choose-username step
+   (W-AUTH-06 / M-AUTH-06) still lets the user keep it or pick a readable name.
 
 ## Consequences
 
@@ -68,6 +71,8 @@ Decided with the same review, for Google sign-up (identity auth spec, section 27
   or school address) can no longer sign up with one click: the user registers with the e-mail
   and connects Google in Account. A former holder of the address can no longer make the account
   that the real owner would later reset and share with them.
+- New Google users who keep the suggestion are `cinema_…` until they rename themselves; the
+  handle no longer ties a pseudonymous cinema to a real address.
 - Forgot and resend can now answer `429`. Both clients already show the wait for it (they did
   for the reset and the resend button).
 

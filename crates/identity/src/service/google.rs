@@ -14,14 +14,14 @@ use super::{
 };
 use crate::{
     GoogleIdentity,
-    domain::{google_username_base, parse_email, parse_username, username_candidate},
+    domain::{GOOGLE_USERNAME_NUMBERS, google_username, parse_email, parse_username},
     mail::google_linked_mail,
     rate_limit::{Rule, ip_limit_key},
     store::{oauth, suspensions, unique_violation, users},
 };
 
-/// How many numbered names (`ece2`, `ece3`, …) a first Google sign-in tries before a random one.
-const NUMBERED_NAMES: u32 = 100;
+/// How many random names (`cinema_` and eight digits) a first Google sign-in looks up at once.
+const USERNAME_CANDIDATES: usize = 10;
 
 pub struct GoogleSignInInput {
     /// The ID token the client got from Google.
@@ -180,10 +180,10 @@ impl IdentityService {
         }
 
         // A new account. An unverified one with this e-mail holds no data: it is replaced, and
-        // its username counts as free (as for a new registration, spec §6).
+        // its username counts as free (as for a new registration, spec §6). The new name tells
+        // nothing about the e-mail (SR-28).
         let pending = existing.map(|user| user.id);
-        let local_part = email.as_str().split('@').next().unwrap_or_default();
-        let username = free_username(&mut tx, &google_username_base(local_part), pending).await?;
+        let username = free_username(&mut tx, pending).await?;
         if let Some(pending) = pending {
             users::delete(&mut tx, pending).await?;
         }
@@ -348,40 +348,29 @@ impl IdentityService {
     }
 }
 
-/// The first free, allowed name: `base`, `base2`, `base3`, … ([`NUMBERED_NAMES`] tries), then
-/// `base` with a random number (10 tries). `except`'s own name counts as free. Each group is
-/// looked up in one query, so at most two run inside the sign-up's transaction (review of #151).
-async fn free_username(
-    conn: &mut PgConnection,
-    base: &str,
-    except: Option<Uuid>,
-) -> Result<String, AppError> {
-    let random = || {
-        // The random part of a UUIDv7.
-        let bytes = Uuid::now_v7().into_bytes();
-        1000 + u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) % 9_000_000
-    };
-    let numbered: Vec<u32> = (1..=NUMBERED_NAMES).collect();
-    if let Some(name) = first_free(conn, base, &numbered, except).await? {
-        return Ok(name);
-    }
-    let random: Vec<u32> = std::iter::repeat_with(random).take(10).collect();
-    first_free(conn, base, &random, except)
+/// A free name of [`USERNAME_CANDIDATES`] random ones ([`google_username`]), looked up in one
+/// query inside the sign-up's transaction (review of #151). `except`'s own name counts as free.
+/// All of them taken (about one in 10^7 even with a million users) is `Internal`; the client
+/// can retry.
+async fn free_username(conn: &mut PgConnection, except: Option<Uuid>) -> Result<String, AppError> {
+    let numbers: Vec<u32> = std::iter::repeat_with(|| rand::random_range(GOOGLE_USERNAME_NUMBERS))
+        .take(USERNAME_CANDIDATES)
+        .collect();
+    first_free(conn, &numbers, except)
         .await?
         .ok_or_else(|| AppError::internal("no free username for a Google sign-up"))
 }
 
-/// The first of `base`'s candidates `numbers` (in order) that is an allowed name and free, in
-/// one query.
+/// The first of the names for `numbers` (in order) that is an allowed name and free, in one
+/// query.
 async fn first_free(
     conn: &mut PgConnection,
-    base: &str,
     numbers: &[u32],
     except: Option<Uuid>,
 ) -> Result<Option<String>, AppError> {
     let candidates: Vec<String> = numbers
         .iter()
-        .map(|&n| username_candidate(base, n))
+        .map(|&number| google_username(number))
         .filter(|candidate| parse_username(candidate).is_ok())
         .collect();
     if candidates.is_empty() {
@@ -394,4 +383,60 @@ async fn first_free(
     Ok(candidates
         .into_iter()
         .find(|candidate| !taken.contains(candidate)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn take(db: &sqlx::PgPool, username: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO identity.users (id, email, username, email_verified_at)
+             VALUES ($1, $2, $3, now())",
+        )
+        .bind(id)
+        .bind(format!("{username}@solaris.test"))
+        .bind(username)
+        .execute(db)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_taken_generated_name_is_skipped(db: sqlx::PgPool) {
+        // SR-28: a collision takes the next candidate of the same lookup.
+        let owner = take(&db, "cinema_10000000").await;
+        take(&db, "cinema_10000001").await;
+        let mut conn = db.acquire().await.unwrap();
+        let free = first_free(&mut conn, &[10_000_000, 10_000_001, 10_000_002], None)
+            .await
+            .unwrap();
+        assert_eq!(free.as_deref(), Some("cinema_10000002"));
+        let none = first_free(&mut conn, &[10_000_000, 10_000_001], None)
+            .await
+            .unwrap();
+        assert_eq!(none, None);
+        // A pending account's own name counts as free for the sign-up that replaces it.
+        let own = first_free(&mut conn, &[10_000_000], Some(owner))
+            .await
+            .unwrap();
+        assert_eq!(own.as_deref(), Some("cinema_10000000"));
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn generated_names_are_neutral_and_vary(db: sqlx::PgPool) {
+        let mut conn = db.acquire().await.unwrap();
+        let a = free_username(&mut conn, None).await.unwrap();
+        let b = free_username(&mut conn, None).await.unwrap();
+        for name in [&a, &b] {
+            let digits = name.strip_prefix("cinema_").unwrap_or_default();
+            assert!(
+                digits.len() == 8 && digits.bytes().all(|d| d.is_ascii_digit()),
+                "{name}"
+            );
+        }
+        assert_ne!(a, b);
+    }
 }
