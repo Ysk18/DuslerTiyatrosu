@@ -574,6 +574,107 @@ async fn redeem_from_a_foreign_origin_is_unauthorized(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// SR-09 (#262): a hand-off link cannot plant another account's session in a browser that is
+/// logged in. The web sends its bearer with the redeem; a code of another user is refused and
+/// the caller's session stays as it was.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_refuses_another_users_code_and_keeps_the_callers_session(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "grace@solaris.test",
+        "grace",
+        PASSWORD,
+    )
+    .await;
+    let (status, headers, grace) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "grace@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{grace}");
+    let grace_bearer = format!("Bearer {}", grace["access_token"].as_str().unwrap());
+    let grace_cookie = cookie_value(&refresh_cookie(&headers).unwrap());
+    // Ada's code, as an attacker's page would hand it to Grace's browser.
+    let code = handoff_code(&app).await;
+
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN), ("authorization", &grace_bearer)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(
+        headers.get(header::SET_COOKIE).is_none(),
+        "the browser's cookie is neither replaced nor cleared"
+    );
+
+    // Grace is still logged in, as herself.
+    let (status, _, body) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &grace_cookie), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "grace");
+    // The refused code is used up: nobody can plant it afterwards.
+    let (status, _, _) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// SR-09 (#262): the browser is already logged in as the code's user: the redeem succeeds
+/// without a second session, and the browser keeps the one it has.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_by_the_same_user_keeps_the_browsers_session(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    app.user().await;
+    let (tokens, cookie) = app.web_login().await;
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let code = handoff_code(&app).await;
+    let sessions = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let before = sessions().await;
+
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN), ("authorization", &bearer)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    assert!(headers.get(header::SET_COOKIE).is_none());
+    assert_eq!(sessions().await, before, "no second session");
+
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn malformed_bodies_answer_with_the_error_contract(db: PgPool) {
     let app = TestApp::new(db);
