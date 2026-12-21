@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { useLive } from '../../../api/live.ts';
 import {
@@ -47,9 +47,12 @@ export default function NotificationsScreen() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [version, setVersion] = useState(0);
   const unread = useUnread() ?? 0;
+  /** Ends with the list shown now, so a page asked for another tab is not added here (#383). */
+  const shown = useRef(new AbortController());
 
   useEffect(() => {
     const controller = new AbortController();
+    shown.current = controller;
     api<NotificationPage>(endpoints.notifications(1, tab === 'unread'), {
       signal: controller.signal,
     })
@@ -95,9 +98,13 @@ export default function NotificationsScreen() {
   async function loadMore() {
     if (loaded.status !== 'ready' || loadingMore) return;
     setLoadingMore(true);
+    const { signal } = shown.current;
     try {
       const next = loaded.page + 1;
-      const answer = await api<NotificationPage>(endpoints.notifications(next, tab === 'unread'));
+      const answer = await api<NotificationPage>(endpoints.notifications(next, tab === 'unread'), {
+        signal,
+      });
+      if (signal.aborted) return;
       setLoaded((current) =>
         current.status === 'ready'
           ? {
