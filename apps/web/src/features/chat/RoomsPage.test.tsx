@@ -609,7 +609,7 @@ describe('W-CHAT-07 live', () => {
   // #383: the room and its first page are still on their way when these frames come.
   describe('while the room loads', () => {
     /** Opens the room with its messages held; `answer(page)` lets them through (newest first). */
-    async function opening(later: Schemas['MessageView'][] = []) {
+    async function opening(later: Schemas['MessageView'][] = [], room = [json(details(club))]) {
       const sockets = fakeSockets();
       let answer: (page: Schemas['MessageView'][]) => void = () => {};
       const held = new Promise<Response>((resolve) => {
@@ -618,6 +618,7 @@ describe('W-CHAT-07 live', () => {
       const api = chatApi({
         extra: {
           'POST /api/auth/ws-ticket': json({ ticket: 't' }),
+          [`GET ${CLUB}`]: room,
           [`GET ${CLUB}/messages`]: [() => held, json(later)],
         },
       });
@@ -673,6 +674,25 @@ describe('W-CHAT-07 live', () => {
 
       expect(await screen.findByTestId('W-CHAT-07.message-m-live')).toBeInTheDocument();
       expect(api.count(`GET ${CLUB}/messages`)).toBe(2);
+      // Nobody was offline: this was the first connection.
+      expect(screen.queryByTestId('W-CHAT-07.back-online')).not.toBeInTheDocument();
+    });
+
+    test('another member who leaves then is counted out once', async () => {
+      const { socket, answer, api } = await opening(
+        [first],
+        [json(details(club)), json(details(club, { members: 2 }))],
+      );
+      act(() =>
+        socket.receive({ type: 'chat.member_left', data: { room: 'r-club', user: selin.id } }),
+      );
+      answer([first]);
+
+      await screen.findByTestId('W-CHAT-07.message-m-1');
+      await waitFor(() => expect(api.count(`GET ${CLUB}`)).toBe(2));
+      await waitFor(() =>
+        expect(screen.getByTestId('W-CHAT-07.room-meta')).toHaveTextContent('2 / 100'),
+      );
     });
   });
 

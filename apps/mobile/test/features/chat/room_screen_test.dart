@@ -237,6 +237,8 @@ void main() {
         await openChat(tester, Paths.rooms, {
           ...roomAnswers(),
           'GET /api/rooms/r-club/messages': history,
+          // A new answer each time: what is read again is marked read again.
+          'POST /api/rooms/r-club/read': (RequestOptions _) => noContent(),
         });
         // The loading placeholder never settles, so the room opens frame by frame.
         final context = tester.element(find.byType(Scaffold).first);
@@ -292,6 +294,30 @@ void main() {
           find.text('Who else watched Perfect Days this week?'),
           findsNothing,
         );
+      });
+
+      testWidgets('a message missed before the connection keeps its place', (
+        tester,
+      ) async {
+        final missed = message(
+          'm-0',
+          deniz,
+          'Who has the tickets?',
+          minute: 40,
+        );
+        await opening(
+          tester,
+          during: (room) => room
+            ..onLiveResync()
+            ..onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [hello],
+          later: [arrived, missed, hello],
+        );
+
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('Who has the tickets?'), lessThan(top('Doors at 19:30')));
+        // Nobody was offline: this was the first connection.
+        expect(find.textContaining('Back online'), findsNothing);
       });
 
       testWidgets('the connection opening then reads the messages again', (
