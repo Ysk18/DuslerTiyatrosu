@@ -10,7 +10,8 @@ use identity::{
     IdentityService,
     mail::{Mail, MemoryMailer},
     testing::{
-        FixedClock, link_token, register_and_verify, service_with_mailer, subscribe, test_service,
+        FixedClock, google_sign_in, google_test_service, google_token, link_token, log_in,
+        register_and_verify, service_with_mailer, subscribe, test_service,
     },
 };
 use kernel::{AppError, DomainEvent, UserId};
@@ -288,6 +289,43 @@ async fn google_only_account_sets_a_password(db: PgPool) {
         .await
         .unwrap();
     assert!(tokens.user.has_password);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_removes_the_google_link_with_the_sessions(db: PgPool) {
+    // SR-01 (#254, ADR 0038): a link someone else made would otherwise outlive the reset, and
+    // their Google account would sign in again at once.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.link_google(
+        &mallory,
+        &google_token(&keys, "google-mallory", "mallory@gmail.test"),
+    )
+    .await
+    .unwrap();
+    let token = forgot(&svc, &mailer).await;
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.oauth_identities")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(links, 0);
+    assert!(matches!(
+        svc.ensure_session_active(&mallory).await,
+        Err(AppError::Unauthorized)
+    ));
+    let result = google_sign_in(&svc, &keys, "google-mallory", "mallory@gmail.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    let tokens = svc
+        .login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+    assert!(!tokens.user.google_linked);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

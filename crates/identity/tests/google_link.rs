@@ -6,16 +6,16 @@ mod common;
 
 use std::sync::Arc;
 
-use common::{PASSWORD, user_count};
+use common::{PASSWORD, ip, user_count};
 use identity::{
     IdentityService,
     mail::{Mail, MemoryMailer},
     testing::{
-        GoogleTestKeys, google_sign_in, google_test_service, google_token, log_in,
-        register_and_verify, test_service,
+        GoogleTestKeys, google_sign_in, google_test_service, google_token, log_in, log_in_mobile,
+        register_and_verify, subscribe, test_service,
     },
 };
-use kernel::{Actor, ActorResolver, AppError};
+use kernel::{Actor, ActorResolver, AppError, DomainEvent};
 use sqlx::PgPool;
 
 async fn ada(db: &PgPool) -> (IdentityService, Arc<MemoryMailer>, GoogleTestKeys, Actor) {
@@ -236,21 +236,169 @@ async fn unlink_without_password_is_conflict(db: PgPool) {
     assert_eq!(links(&db).await, 1);
 }
 
+// SR-01 (#254, ADR 0038): the owner's way back from a link they did not make. Mallory holds a
+// session of Ada's account and links her own Google account.
+
+async fn mallory_links(svc: &IdentityService, keys: &GoogleTestKeys) -> Actor {
+    let mallory = log_in(svc, "ada@solaris.test", PASSWORD).await;
+    svc.link_google(&mallory, &mallory_token(keys))
+        .await
+        .unwrap();
+    mallory
+}
+
+fn mallory_token(keys: &GoogleTestKeys) -> String {
+    google_token(keys, "google-mallory", "mallory@gmail.test")
+}
+
+fn assert_ended(result: Result<(), AppError>) {
+    assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn link_and_unlink_are_rate_limited_per_user(db: PgPool) {
-    let (svc, _, _, actor) = ada(&db).await;
-    // 10 per hour per user, link and unlink together.
-    for _ in 0..5 {
-        assert!(matches!(
-            svc.link_google(&actor, "not-a-token").await,
-            Err(AppError::Validation(_))
-        ));
-        svc.unlink_google(&actor).await.unwrap();
+async fn unlink_ends_every_other_session_and_keeps_this_one(db: PgPool) {
+    let (svc, _, keys, ada) = ada(&db).await;
+    let mallory = mallory_links(&svc, &keys).await;
+    let mut events = subscribe(&svc);
+
+    svc.unlink_google(&ada).await.unwrap();
+
+    assert_eq!(links(&db).await, 0);
+    svc.ensure_session_active(&ada).await.unwrap();
+    assert_ended(svc.ensure_session_active(&mallory).await);
+    // Published once, after commit, so Mallory's sockets close.
+    match events.try_recv().unwrap() {
+        DomainEvent::SessionsRevoked { user, sessions } => {
+            assert_eq!(user, ada.id);
+            assert_eq!(sessions, vec![mallory.session]);
+        }
+        other => panic!("unexpected {other:?}"),
     }
-    assert!(matches!(
-        svc.unlink_google(&actor).await,
-        Err(AppError::RateLimited { .. })
-    ));
+    assert!(events.try_recv().is_err());
+    // Her Google account no longer opens the account (and cannot make one: not vouched).
+    let result = google_sign_in(&svc, &keys, "google-mallory", "mallory@gmail.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unlink_with_nothing_linked_ends_no_session(db: PgPool) {
+    let (svc, _, _, ada) = ada(&db).await;
+    let other = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let mut events = subscribe(&svc);
+    svc.unlink_google(&ada).await.unwrap();
+    svc.ensure_session_active(&other).await.unwrap();
+    assert!(events.try_recv().is_err());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn unlink_in_a_handoff_browser_keeps_it_and_its_app_session(db: PgPool) {
+    // A browser session a hand-off code made lives as long as its app session (ADR 0036):
+    // revoking the app's would log out the browser that pressed Disconnect.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let app = log_in_mobile(&svc, "ada@solaris.test", PASSWORD).await;
+    let code = svc.issue_web_handoff(&app).await.unwrap();
+    let web = svc
+        .redeem_web_handoff(&code.code, Some("browser"), ip(1))
+        .await
+        .unwrap();
+    let browser = svc.resolve(&web.access_token).await.unwrap();
+    let mallory = mallory_links(&svc, &keys).await;
+
+    svc.unlink_google(&browser).await.unwrap();
+
+    svc.ensure_session_active(&browser).await.unwrap();
+    svc.ensure_session_active(&app).await.unwrap();
+    assert_ended(svc.ensure_session_active(&mallory).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn link_attempts_never_use_up_the_owners_unlink(db: PgPool) {
+    let (svc, _, keys, ada) = ada(&db).await;
+    let mallory = mallory_links(&svc, &keys).await;
+    // The same Google account again and junk tokens, until her session is refused.
+    for _ in 0..4 {
+        svc.link_google(&mallory, &mallory_token(&keys))
+            .await
+            .unwrap();
+    }
+    for _ in 0..5 {
+        let result = svc.link_google(&mallory, "not-a-token").await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc.link_google(&mallory, &mallory_token(&keys)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+
+    svc.unlink_google(&ada).await.unwrap();
+    assert_eq!(links(&db).await, 0);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn junk_link_attempts_of_one_session_leave_the_others_alone(db: PgPool) {
+    let (svc, _, keys, ada) = ada(&db).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for _ in 0..10 {
+        let result = svc.link_google(&mallory, "not-a-token").await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc.link_google(&mallory, "not-a-token").await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    svc.link_google(&ada, &google_token(&keys, "google-ada", "ada@gmail.test"))
+        .await
+        .unwrap();
+    assert_eq!(links(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_new_links_count_towards_the_accounts_hourly_links(db: PgPool) {
+    // Ten new links an hour per account bound the notices E-05; linking the same Google account
+    // again links nothing and counts nothing there.
+    let (svc, mailer, keys, ada) = ada(&db).await;
+    let token = |n: u32| google_token(&keys, &format!("google-ada-{n}"), "ada@gmail.test");
+    for _ in 0..10 {
+        svc.link_google(&ada, &token(0)).await.unwrap();
+    }
+    let second = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for n in 1..10 {
+        svc.unlink_google(&second).await.unwrap();
+        svc.link_google(&second, &token(n)).await.unwrap();
+    }
+    assert_eq!(notices(&mailer).len(), 10);
+
+    let third = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.unlink_google(&third).await.unwrap();
+    let result = svc.link_google(&third, &token(10)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert_eq!(links(&db).await, 0);
+    assert_eq!(notices(&mailer).len(), 10);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_session_ended_meanwhile_can_neither_link_nor_unlink(db: PgPool) {
+    // Mallory's request was resolved before Ada ended her session: under the user row lock the
+    // session is checked again, so she cannot link again after Ada's Disconnect.
+    let (svc, _, keys, ada) = ada(&db).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.logout_all(&ada).await.unwrap();
+
+    assert_ended(svc.link_google(&mallory, &mallory_token(&keys)).await);
+    assert_eq!(links(&db).await, 0);
+
+    let ada = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.link_google(&ada, &google_token(&keys, "google-ada", "ada@gmail.test"))
+        .await
+        .unwrap();
+    assert_ended(svc.unlink_google(&mallory).await);
+    assert_eq!(links(&db).await, 1);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
