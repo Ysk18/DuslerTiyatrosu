@@ -29,7 +29,9 @@ const CARD_FILMS: usize = 3;
 const DETAIL_FILMS: usize = 20;
 /// Longest received or sent request list.
 const REQUESTS_LEN: i64 = 100;
-/// Longest match list.
+/// Longest match list. Keep it at most profile's `MAX_LOOKUP_USERS` (200): the list's display
+/// names come from `display_names`, which answers `Internal` above that, and the whole Matches tab
+/// would fail.
 const MATCHES_LEN: i64 = 200;
 
 /// A user as every match screen shows them (`C-USER-CHIP`).
