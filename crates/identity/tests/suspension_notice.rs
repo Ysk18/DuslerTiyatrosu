@@ -286,7 +286,7 @@ async fn password_proofs_share_logins_per_ip_failure_limit(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn google_proof_returns_notice(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let ece = google_sign_in(&svc, &keys, "sub-ece", "ece@gmail.test")
+    let ece = google_sign_in(&svc, &keys, "sub-ece", "ece@gmail.com")
         .await
         .unwrap()
         .tokens

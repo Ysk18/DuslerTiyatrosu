@@ -42,16 +42,16 @@ async fn links(db: &PgPool) -> Vec<(String, String, Uuid, String)> {
 async fn a_new_google_user_gets_a_verified_account_without_password(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
     assert!(svc.google_enabled());
-    let signed_in = google_sign_in(&svc, &keys, SUB, "Ece.Yilmaz@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, SUB, "Ece.Yilmaz@gmail.com")
         .await
         .unwrap();
     assert!(signed_in.created);
     let me = &signed_in.tokens.user;
-    assert_eq!(me.email, "Ece.Yilmaz@gmail.test");
+    assert_eq!(me.email, "Ece.Yilmaz@gmail.com");
     assert_eq!(me.username, "ece_yilmaz");
     assert!(!me.has_password);
     assert!(me.google_linked);
-    assert_eq!(me.google_email.as_deref(), Some("Ece.Yilmaz@gmail.test"));
+    assert_eq!(me.google_email.as_deref(), Some("Ece.Yilmaz@gmail.com"));
     assert_eq!(me.country, "TR");
 
     let (verified, hash): (bool, Option<String>) = sqlx::query_as(
@@ -69,7 +69,7 @@ async fn a_new_google_user_gets_a_verified_account_without_password(db: PgPool) 
             "google".to_owned(),
             SUB.to_owned(),
             me.id,
-            "Ece.Yilmaz@gmail.test".to_owned()
+            "Ece.Yilmaz@gmail.com".to_owned()
         )]
     );
     // The tokens are real.
@@ -83,19 +83,19 @@ async fn a_new_google_user_gets_a_verified_account_without_password(db: PgPool) 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn known_subject_logs_into_the_same_account(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
     // The Google account's address changed: still the same Solaris account, whose e-mail stays.
-    let second = google_sign_in(&svc, &keys, SUB, "ece.new@gmail.test")
+    let second = google_sign_in(&svc, &keys, SUB, "ece.new@gmail.com")
         .await
         .unwrap();
     assert!(!second.created);
     assert_eq!(second.tokens.user.id, first.tokens.user.id);
-    assert_eq!(second.tokens.user.email, "ece@gmail.test");
+    assert_eq!(second.tokens.user.email, "ece@gmail.com");
     assert_eq!(
         second.tokens.user.google_email.as_deref(),
-        Some("ece.new@gmail.test")
+        Some("ece.new@gmail.com")
     );
     assert_eq!(user_count(&db).await, 1);
     assert_eq!(sessions_of(&db, first.tokens.user.id).await, 2);
@@ -120,11 +120,12 @@ async fn google_email_of_a_verified_account_links_to_it(db: PgPool) {
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_pending_account_is_replaced_by_a_verified_google_account(db: PgPool) {
+    // Google vouches for a gmail.com address (SR-33: only then may it create the account).
     let (svc, _, keys) = google_test_service(db.clone());
-    register(&svc, "ada@solaris.test", "ada").await;
-    let pending = user_id(&db, "ada@solaris.test").await;
+    register(&svc, "ada@gmail.com", "ada").await;
+    let pending = user_id(&db, "ada@gmail.com").await;
 
-    let signed_in = google_sign_in(&svc, &keys, SUB, "ada@solaris.test")
+    let signed_in = google_sign_in(&svc, &keys, SUB, "ada@gmail.com")
         .await
         .unwrap();
     // A Google sign-in never takes over an unverified account's data: it is deleted, and a new
@@ -134,7 +135,7 @@ async fn a_pending_account_is_replaced_by_a_verified_google_account(db: PgPool) 
     assert_eq!(signed_in.tokens.user.username, "ada");
     assert!(!signed_in.tokens.user.has_password);
     assert_eq!(user_count(&db).await, 1);
-    assert!(common::is_verified(&db, "ada@solaris.test").await);
+    assert!(common::is_verified(&db, "ada@gmail.com").await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -145,11 +146,11 @@ async fn generated_username_skips_taken_and_reserved_names(db: PgPool) {
     // A pending account holds a name too, until the clean-up removes it.
     register(&svc, "ece3@solaris.test", "ece3").await;
 
-    let ece = google_sign_in(&svc, &keys, "1", "ece@gmail.test")
+    let ece = google_sign_in(&svc, &keys, "1", "ece@gmail.com")
         .await
         .unwrap();
     assert_eq!(ece.tokens.user.username, "ece4");
-    let admin = google_sign_in(&svc, &keys, "2", "Admin@gmail.test")
+    let admin = google_sign_in(&svc, &keys, "2", "Admin@gmail.com")
         .await
         .unwrap();
     assert_eq!(admin.tokens.user.username, "admin2");
@@ -158,12 +159,12 @@ async fn generated_username_skips_taken_and_reserved_names(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn suspended_user_gets_account_suspended_and_no_session(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
-    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
     let ece = first.tokens.user.id;
     suspend(&db, ece).await;
-    let result = google_sign_in(&svc, &keys, SUB, "ece@gmail.test").await;
+    let result = google_sign_in(&svc, &keys, SUB, "ece@gmail.com").await;
     assert!(matches!(result, Err(AppError::AccountSuspended)));
     assert_eq!(sessions_of(&db, ece).await, 1);
 
@@ -179,7 +180,7 @@ async fn suspended_user_gets_account_suspended_and_no_session(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn invalid_token_is_unauthorized_and_creates_nothing(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let mut claims = GoogleTestKeys::claims(SUB, "ece@gmail.test", time::OffsetDateTime::now_utc());
+    let mut claims = GoogleTestKeys::claims(SUB, "ece@gmail.com", time::OffsetDateTime::now_utc());
     claims["aud"] = json!("someone-elses-app.apps.googleusercontent.com");
     for id_token in [keys.sign(&claims), "not-a-token".to_owned()] {
         let result = svc
@@ -202,7 +203,7 @@ async fn google_disabled_is_not_found(db: PgPool) {
     let keys = GoogleTestKeys::new();
     let result = svc
         .google_sign_in(GoogleSignInInput {
-            id_token: google_token(&keys, SUB, "ece@gmail.test"),
+            id_token: google_token(&keys, SUB, "ece@gmail.com"),
             user_agent: None,
             ip: common::ip(1),
         })
@@ -236,8 +237,8 @@ async fn sign_in_is_rate_limited_per_ip(db: PgPool) {
 async fn concurrent_first_sign_ins_make_one_account(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
     let (a, b) = tokio::join!(
-        google_sign_in(&svc, &keys, SUB, "ece@gmail.test"),
-        google_sign_in(&svc, &keys, SUB, "ece@gmail.test"),
+        google_sign_in(&svc, &keys, SUB, "ece@gmail.com"),
+        google_sign_in(&svc, &keys, SUB, "ece@gmail.com"),
     );
     let (a, b) = (a.unwrap(), b.unwrap());
     assert_eq!(a.tokens.user.id, b.tokens.user.id);
@@ -255,7 +256,7 @@ async fn auto_link_refuses_an_account_linked_to_another_google_account(db: PgPoo
     let ada = register_and_verify(&svc, &mailer, "ada@gmail.com", "ada", PASSWORD).await;
     sqlx::query(
         "INSERT INTO identity.oauth_identities (provider, subject, user_id, email, created_at)
-         VALUES ('google', 'first-google-account', $1, 'ada.personal@gmail.test', now())",
+         VALUES ('google', 'first-google-account', $1, 'ada.personal@gmail.com', now())",
     )
     .bind(ada.0)
     .execute(&db)
@@ -272,7 +273,7 @@ async fn auto_link_refuses_an_account_linked_to_another_google_account(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_session_needs_the_link_to_still_exist(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
     let ece = first.tokens.user.id;
@@ -287,7 +288,7 @@ async fn a_session_needs_the_link_to_still_exist(db: PgPool) {
         .unwrap();
     let task = {
         let (svc, keys) = (svc.clone(), keys.clone());
-        tokio::spawn(async move { google_sign_in(&svc, &keys, SUB, "ece@gmail.test").await })
+        tokio::spawn(async move { google_sign_in(&svc, &keys, SUB, "ece@gmail.com").await })
     };
     wait_for_lock_waiters(&db, 1).await;
     sqlx::query("DELETE FROM identity.oauth_identities WHERE user_id = $1")
@@ -352,17 +353,53 @@ async fn a_workspace_address_auto_links(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn an_address_google_does_not_vouch_for_still_signs_up_and_signs_in(db: PgPool) {
-    // Only linking to an existing account needs Google's word for the address.
+async fn an_address_google_does_not_vouch_for_cannot_sign_up(db: PgPool) {
+    // SR-33 (#286): a Google account may no longer own an address Google does not vouch for (an
+    // expired domain, a reused work address). It must not create a verified account for it,
+    // which the real owner would later reset and share with it.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    let result = google_sign_in(&svc, &keys, SUB, "ece@outlook.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert_eq!(user_count(&db).await, 0);
+    assert!(links(&db).await.is_empty());
+    assert!(mailer.sent().is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unvouched_google_sign_up_keeps_a_pending_registration(db: PgPool) {
+    // SR-33 (#286): the refusal deletes nothing; the registration in flight goes on.
     let (svc, _, keys) = google_test_service(db.clone());
-    let first = google_sign_in(&svc, &keys, SUB, "ece@outlook.test")
-        .await
-        .unwrap();
-    assert!(first.created);
-    let again = google_sign_in(&svc, &keys, SUB, "ece@outlook.test")
-        .await
-        .unwrap();
-    assert_eq!(again.tokens.user.id, first.tokens.user.id);
+    register(&svc, "ada@solaris.test", "ada").await;
+    let pending = user_id(&db, "ada@solaris.test").await;
+
+    let result = google_sign_in(&svc, &keys, SUB, "ada@solaris.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    assert_eq!(user_id(&db, "ada@solaris.test").await, pending);
+    assert!(!common::is_verified(&db, "ada@solaris.test").await);
+    assert!(links(&db).await.is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unvouched_refusal_says_nothing_about_the_account(db: PgPool) {
+    // The same `409` whether a verified account, a pending one or none has the address.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    register(&svc, "baran@solaris.test", "baran").await;
+    let mut messages = Vec::new();
+    for (sub, email) in [
+        ("1", "ada@solaris.test"),
+        ("2", "baran@solaris.test"),
+        ("3", "nobody@solaris.test"),
+    ] {
+        match google_sign_in(&svc, &keys, sub, email).await {
+            Err(AppError::Conflict(message)) => messages.push(message),
+            other => panic!("{email}: {:?}", other.map(|signed_in| signed_in.created)),
+        }
+    }
+    assert!(
+        messages.windows(2).all(|pair| pair[0] == pair[1]),
+        "{messages:?}"
+    );
 }
 
 // --- the notice mail E-05 (ADR 0027): every link, never a new account ---
@@ -413,11 +450,11 @@ async fn a_workspace_auto_link_sends_one_notice(db: PgPool) {
 async fn a_new_google_account_sends_no_notice(db: PgPool) {
     // Creating an account with Google is not a link to an existing account.
     let (svc, mailer, keys) = google_test_service(db.clone());
-    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    let first = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
     assert!(first.created);
-    google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
     assert!(mailer.sent().is_empty(), "{:?}", mailer.sent());
@@ -426,8 +463,8 @@ async fn a_new_google_account_sends_no_notice(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_pending_account_replaced_by_google_sends_no_notice(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
-    register(&svc, "ada@solaris.test", "ada").await;
-    let created = google_sign_in(&svc, &keys, SUB, "ada@solaris.test")
+    register(&svc, "ada@gmail.com", "ada").await;
+    let created = google_sign_in(&svc, &keys, SUB, "ada@gmail.com")
         .await
         .unwrap();
     assert!(created.created);
@@ -500,7 +537,7 @@ async fn generated_username_falls_back_to_a_random_number_in_two_lookups(db: PgP
     .await
     .unwrap();
     let (svc, _, keys) = google_test_service(db.clone());
-    let ece = google_sign_in(&svc, &keys, SUB, "ece@gmail.test")
+    let ece = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
 
