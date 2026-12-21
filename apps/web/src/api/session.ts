@@ -73,6 +73,9 @@ export function signIn(token: string, user?: Me, expiresInSeconds = 900) {
     token,
     expiresInSeconds,
   );
+  // A login (or hand-off) replaced the refresh cookie: a logout still pending for the old one
+  // has nothing left to end in this browser.
+  setLogoutPending(false);
   listenToOtherTabs();
 }
 
@@ -125,16 +128,57 @@ export function endSession() {
 
 /**
  * Logs out: the server revokes this browser's session (the refresh cookie) and clears the cookie,
- * then the session ends here and in the other tabs. A server that cannot be reached still logs
- * the user out of this browser.
+ * then the session ends here and in the other tabs.
+ *
+ * Only the server can clear the `HttpOnly` cookie (SR-62). A logout it did not complete (no
+ * connection, a rate limit, a server or proxy error) still ends the session in this browser, and
+ * leaves the logout pending: the next refresh, at the latest on the next page load, sends the
+ * logout again instead of refreshing, so the cookie cannot sign the same user back in. The flag
+ * is set before the call, so closing the tab meanwhile leaves it pending too.
  */
 export async function logOut(): Promise<void> {
-  try {
-    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-  } catch {
-    // Offline: the cookie stays until it expires, but this browser forgets the session.
-  }
+  setLogoutPending(true);
+  if (await sendLogout()) setLogoutPending(false);
   endSession();
+}
+
+/**
+ * `localStorage` key of a logout the server has not completed. Holds no token or account, only
+ * that the refresh cookie of this browser must be ended before it is used again.
+ */
+const LOGOUT_PENDING_KEY = 'solaris.logout-pending';
+
+function logoutPending(): boolean {
+  try {
+    return localStorage.getItem(LOGOUT_PENDING_KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
+function setLogoutPending(pending: boolean) {
+  try {
+    if (pending) localStorage.setItem(LOGOUT_PENDING_KEY, '1');
+    else localStorage.removeItem(LOGOUT_PENDING_KEY);
+  } catch {
+    // Storage blocked (private mode settings): only the call itself can end the session.
+  }
+}
+
+/**
+ * `POST /api/auth/logout` with the refresh cookie. True when the server ended the session (`2xx`)
+ * or there was none (`401`); any other answer, or none, leaves the cookie valid.
+ */
+async function sendLogout(): Promise<boolean> {
+  try {
+    const response = await fetch('/api/auth/logout', {
+      method: 'POST',
+      credentials: 'same-origin',
+    });
+    return response.ok || response.status === 401;
+  } catch {
+    return false;
+  }
 }
 
 /** Calls `listener` after every session change; returns the function that stops it. */
@@ -219,6 +263,7 @@ function withRefreshLock<T>(refresh: () => Promise<T>): Promise<T> {
 
 async function refreshOnce(): Promise<ApiError | null> {
   const startedAt = generation;
+  if (logoutPending()) return finishPendingLogout(startedAt);
   let response: Response;
   try {
     response = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'same-origin' });
@@ -246,6 +291,22 @@ async function refreshOnce(): Promise<ApiError | null> {
     signOutLocally();
   }
   return error;
+}
+
+/**
+ * A logout is pending (SR-62): send it instead of the refresh, which would sign the logged-out
+ * user back in. Whether it completes or fails again, nobody is signed in: the refresh answers
+ * `401` as if there were no cookie. A failed logout stays pending for the next refresh.
+ */
+async function finishPendingLogout(startedAt: number): Promise<ApiError> {
+  if (await sendLogout()) setLogoutPending(false);
+  if (
+    generation === startedAt &&
+    (session.status === 'unknown' || session.status === 'authenticated')
+  ) {
+    signOutLocally();
+  }
+  return new ApiError(401, 'unauthorized', 'Logged out.');
 }
 
 /**
