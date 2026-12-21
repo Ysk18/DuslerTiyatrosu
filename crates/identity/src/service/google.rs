@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::{
     IdentityService, IssuedTokens,
+    resolver::session_access,
     sessions::{SessionClient, SessionProof},
 };
 use crate::{
@@ -17,7 +18,7 @@ use crate::{
     domain::{GOOGLE_USERNAME_NUMBERS, google_username, parse_email, parse_username},
     mail::google_linked_mail,
     rate_limit::{Rule, ip_limit_key},
-    store::{oauth, suspensions, tombstones, unique_violation, users},
+    store::{oauth, sessions, suspensions, tombstones, unique_violation, users},
     tombstone::{TombstoneHasher, held_since},
 };
 
@@ -226,21 +227,27 @@ impl IdentityService {
 impl IdentityService {
     /// Links the Google account of `id_token` to the caller (`POST /api/auth/google/link`). No
     /// password: the session is enough, and a new link sends the notice E-05 to the account's
-    /// address after commit, so an owner who did not do it can disconnect Google and change the
-    /// password (ADR 0027, SEC-ID-21). The same Google account again is `Ok` and sends nothing;
-    /// one linked to someone else, or a second Google account, is `Conflict` (an account
-    /// without a password was made with Google and has its Google account). A bad token is
-    /// `Validation`. `NotFound` when Google sign-in is not configured.
+    /// address after commit, so an owner who did not do it can disconnect Google, which ends
+    /// every other session, or reset the password, which removes the link (ADR 0027, 0038,
+    /// SEC-ID-21). The same Google account again is `Ok` and sends nothing; one linked to
+    /// someone else, or a second Google account, is `Conflict` (an account without a password
+    /// was made with Google and has its Google account). A bad token is `Validation`. `NotFound`
+    /// when Google sign-in is not configured. Every attempt counts per session; only a new link
+    /// counts per user (SR-01). A session that ended since the request was resolved is
+    /// `Unauthorized`, checked under the user row lock, so a Disconnect cannot be outrun.
     pub async fn link_google(&self, actor: &Actor, id_token: &str) -> Result<(), AppError> {
         self.inner
             .limits
-            .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
+            .check(Rule::GoogleLinkPerSession, &actor.session.0.to_string())?;
         let google = self.google_confirmation(id_token).await?;
+        let now = self.now();
         let mut tx = self.inner.db.begin().await?;
-        // User row first, the order of every writer.
+        // User row first, the order of every writer; then this session again: an unlink or a
+        // reset that committed meanwhile has ended it.
         if !users::lock(&mut tx, actor.id.0).await? {
             return Err(AppError::Unauthorized);
         }
+        session_access(&mut tx, actor.id, actor.session, now).await?;
         let user = users::find_by_id(&mut tx, actor.id.0)
             .await?
             .ok_or(AppError::Unauthorized)?;
@@ -256,17 +263,25 @@ impl IdentityService {
         if oauth::subject_of(&mut tx, actor.id.0).await?.is_some() {
             return Err(AppError::Conflict(ALREADY_LINKED.to_owned()));
         }
-        let now = self.now();
+        // Only a new link counts here (each sends E-05), so repeats and refusals never use up
+        // the account's links.
+        let user_key = actor.id.0.to_string();
+        let limits = &self.inner.limits;
+        limits.check(Rule::GoogleNewLinkPerUser, &user_key)?;
         if let Err(error) =
             oauth::insert(&mut tx, &google.subject, actor.id.0, &google.email, now).await
         {
+            limits.refund(Rule::GoogleNewLinkPerUser, &user_key);
             // A concurrent link or first sign-in of this Google account won.
             return Err(match unique_violation(&error) {
                 Some(_) => AppError::Conflict(LINKED_ELSEWHERE.to_owned()),
                 None => error.into(),
             });
         }
-        tx.commit().await?;
+        if let Err(error) = tx.commit().await {
+            limits.refund(Rule::GoogleNewLinkPerUser, &user_key);
+            return Err(error.into());
+        }
         tracing::info!(user = %actor.id, "Google account linked");
         self.send_google_linked(&user.email, &user.username, &google.email, now)
             .await;
@@ -294,27 +309,39 @@ impl IdentityService {
         .await;
     }
 
-    /// Removes the caller's Google link (`DELETE /api/auth/google/link`); `Ok` when none is
-    /// linked. An account without a password is `Conflict`: it could no longer log in.
+    /// Removes the caller's Google link (`DELETE /api/auth/google/link`) and, in the same
+    /// transaction, ends every other session of the user: a link the owner did not make came
+    /// from a session that is not theirs (SR-01, ADR 0038). The caller's session stays, with the
+    /// app session it came from if a hand-off code made it (ADR 0036). `SessionsRevoked` after
+    /// commit. `Ok` when none is linked, and then nothing ends. An account without a password is
+    /// `Conflict`: it could no longer log in. No rate limit of its own (it removes one row; the
+    /// budget per address of ADR 0028 still applies), so nothing a link attempt counts can hold
+    /// it at `429`. A session that ended since the request was resolved is `Unauthorized`.
     pub async fn unlink_google(&self, actor: &Actor) -> Result<(), AppError> {
-        self.inner
-            .limits
-            .check(Rule::GoogleLinkPerUser, &actor.id.to_string())?;
+        let now = self.now();
         let mut tx = self.inner.db.begin().await?;
-        // The row lock serialises this with a sign-in's new session (`SessionProof::GoogleLink`)
-        // and with a password reset or change.
+        // The row lock serialises this with a sign-in's new session (`SessionProof::GoogleLink`),
+        // a link, and a password reset or change. Then the caller's session again.
         if !users::lock(&mut tx, actor.id.0).await? {
             return Err(AppError::Unauthorized);
         }
+        session_access(&mut tx, actor.id, actor.session, now).await?;
         let user = users::find_by_id(&mut tx, actor.id.0)
             .await?
             .ok_or(AppError::Unauthorized)?;
         if user.password_hash.is_none() {
             return Err(AppError::Conflict(NO_PASSWORD.to_owned()));
         }
-        if oauth::delete_for_user(&mut tx, actor.id.0).await? {
-            tx.commit().await?;
-            tracing::info!(user = %actor.id, "Google account unlinked");
+        if !oauth::delete_for_user(&mut tx, actor.id.0).await? {
+            return Ok(());
+        }
+        let revoked =
+            sessions::revoke_others(&mut tx, actor.id.0, "google_unlink", now, actor.session.0)
+                .await?;
+        tx.commit().await?;
+        tracing::info!(user = %actor.id, "Google account unlinked");
+        if !revoked.is_empty() {
+            self.publish_revoked(actor.id, revoked);
         }
         Ok(())
     }

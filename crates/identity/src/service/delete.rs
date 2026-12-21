@@ -3,10 +3,8 @@
 use kernel::{Actor, AppError, Role};
 use sqlx::PgConnection;
 
-use super::IdentityService;
+use super::{IdentityService, confirm::Confirmation};
 use crate::{
-    password::verify_password,
-    rate_limit::Rule,
     store::{sessions, tombstones, users},
     tombstone::{TombstoneHasher, held_since},
 };
@@ -44,9 +42,10 @@ impl IdentityService {
 
     /// Deletes the caller's account at once: the `users` row goes, and the database removes
     /// their data in every area. Its e-mail address and username cannot be taken again for 30
-    /// days (a tombstone of their hashes, SR-29, ADR 0036). Order: limit → Admin (`Conflict`) → confirmation
-    /// (`Validation`) → in one transaction: lock the user row, every registered deletion step
-    /// (ADR 0023), delete. A failing step rolls everything back (`Internal`, logged with the
+    /// days (a tombstone of their hashes, SR-29, ADR 0036). Order: Admin (`Conflict`) →
+    /// confirmation (`Validation`; five wrong per 15 minutes per session, 50 an hour per user,
+    /// then `RateLimited`: `confirm_credential`, SR-01) → in one transaction: lock the user
+    /// row, every registered deletion step (ADR 0023), delete. A failing step rolls everything back (`Internal`, logged with the
     /// step's name only). After commit: `SessionsRevoked`, then the steps' after-commit work.
     /// An account that is already gone (a concurrent delete of the same user won) is `Ok`:
     /// what the caller asked for holds.
@@ -55,9 +54,6 @@ impl IdentityService {
         actor: &Actor,
         input: DeleteAccountInput,
     ) -> Result<(), AppError> {
-        self.inner
-            .limits
-            .check(Rule::AccountDeletePerUser, &actor.id.to_string())?;
         let user = {
             let mut conn = self.inner.db.acquire().await?;
             users::find_by_id(&mut conn, actor.id.0).await?
@@ -68,20 +64,11 @@ impl IdentityService {
         if user.role() == Role::Admin {
             return Err(AppError::Conflict(ADMIN_REFUSED.to_owned()));
         }
-        match &user.password_hash {
-            Some(_) => {
-                let password = input
-                    .password
-                    .ok_or_else(|| AppError::Validation("wrong password".to_owned()))?;
-                if !verify_password(password, user.password_hash.clone()).await? {
-                    return Err(AppError::Validation("wrong password".to_owned()));
-                }
-            }
-            None => {
-                self.confirm_with_google(user.id, input.google_id_token.as_deref())
-                    .await?;
-            }
-        }
+        let confirmation = Confirmation {
+            password: input.password,
+            google_id_token: input.google_id_token,
+        };
+        self.confirm_credential(actor, &user, confirmation).await?;
 
         let mut tx = self.inner.db.begin().await?;
         // The user row first (user → sessions → tokens, the order of every other writer), so a

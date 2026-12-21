@@ -26,8 +26,9 @@ impl AdminService {
     /// - Admins only; one's own role is `Forbidden` (UC-04.1 E1), so an Admin always remains.
     /// - Confirmed in the same request, like account deletion (ADR 0037): the Admin's password,
     ///   or for an Admin without one a fresh ID token of their own Google account. Missing or
-    ///   wrong: `Validation`, before anything about the target is read; 5 wrong ones in 15
-    ///   minutes per Admin, then `RateLimited` (a correct one does not count).
+    ///   wrong: `Validation`, before anything about the target is read; wrong ones count like
+    ///   deletion's, 5 in 15 minutes per session and 50 an hour per Admin, then `RateLimited` (a
+    ///   correct one does not count; SR-01, ADR 0038).
     /// - The Admin's and the target's rows are locked together, and the Admin's role is read
     ///   again under the lock: two Admins demoting each other at once cannot both succeed.
     /// - Unknown or unverified user: `NotFound`. The same role: `Unchanged`, no audit row.
@@ -49,16 +50,16 @@ impl AdminService {
         if user == actor.id {
             return Err(AppError::Forbidden);
         }
-        // Counted before the check, so parallel guesses cannot all slip under the limit; given
-        // back once the confirmation is right (only failures count).
-        self.role_confirmation_limit.check(&key)?;
         let me = {
             let mut conn = self.db().acquire().await?;
             users::find_by_id(&mut conn, actor.id.0).await?
         }
         .ok_or(AppError::Forbidden)?;
-        self.identity.confirm_credential(&me, confirmation).await?;
-        self.role_confirmation_limit.refund(&key);
+        // Counted before the check, so parallel guesses cannot all slip under the limit; given
+        // back once the confirmation is right (only failures count).
+        self.identity
+            .confirm_credential(actor, &me, confirmation)
+            .await?;
         let now = self.now();
 
         let mut tx = self.db().begin().await?;

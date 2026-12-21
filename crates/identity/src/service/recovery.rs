@@ -13,7 +13,7 @@ use crate::{
     rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
-        sessions, users,
+        oauth, sessions, users,
     },
     tokens::{hash_opaque, new_opaque_token},
 };
@@ -68,8 +68,10 @@ impl IdentityService {
     /// Sets a new password with a reset link: `Validation` for an unknown, used or expired link
     /// or a weak password (the link stays usable then). In one transaction: uses up the link and
     /// any other reset link of the user, stores the hash, marks the e-mail verified (the link
-    /// proves the address) and revokes every session. Then publishes `SessionsRevoked` and sends
-    /// the "password changed" mail (E-04).
+    /// proves the address), removes the Google link and revokes every session. The link goes
+    /// because the inbox is the proof that outranks a session: one someone else made with a
+    /// session would otherwise sign them in again at once (SR-01, ADR 0038). Then publishes
+    /// `SessionsRevoked` and sends the "password changed" mail (E-04).
     pub async fn reset_password(
         &self,
         token: &str,
@@ -106,8 +108,14 @@ impl IdentityService {
         email_tokens::invalidate(&mut tx, user.id, Kind::ResetPassword, now).await?;
         users::set_password_hash(&mut tx, user.id, &password_hash, now).await?;
         users::mark_verified(&mut tx, user.id, now).await?;
+        // After the user row lock, as unlink does; a Google sign-in's new session re-checks the
+        // link under that lock, so none can start from the removed link.
+        let unlinked = oauth::delete_for_user(&mut tx, user.id).await?;
         let revoked = sessions::revoke_all(&mut tx, user.id, "password_reset", now, None).await?;
         tx.commit().await?;
+        if unlinked {
+            tracing::info!(user = %user.id, "Google account unlinked by a password reset");
+        }
         if !revoked.is_empty() {
             self.publish_revoked(user.user_id(), revoked);
         }

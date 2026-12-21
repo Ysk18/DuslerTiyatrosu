@@ -34,10 +34,6 @@ pub use views::{Decider, SuspensionOrigin};
 const ROLE_CHANGES_PER_HOUR: u32 = 30;
 /// Suspensions and lifts together per hour per Admin (SEC-ID-18), refused ones included.
 const SUSPENSIONS_PER_HOUR: u32 = 60;
-/// Wrong confirmations of a role change per Admin in [`CONFIRMATION_WINDOW`]: account
-/// deletion's attempts (ADR 0037). Only failures count.
-const CONFIRMATION_FAILURES: u32 = 5;
-const CONFIRMATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(15 * 60);
 
 /// Use cases of the admin panel. `services/api` builds it once (`AppState::admin`) from the
 /// identity and verification services; `admin_router` serves it.
@@ -46,8 +42,6 @@ pub struct AdminService {
     identity: IdentityService,
     verification: VerificationService,
     role_limit: KeyedLimit,
-    /// Wrong confirmations of a role change (ADR 0037).
-    role_confirmation_limit: KeyedLimit,
     suspension_limit: KeyedLimit,
     /// The other areas' counts (ADR 0026), registered at startup.
     stats_sources: Vec<Arc<dyn StatsSource>>,
@@ -61,10 +55,6 @@ impl AdminService {
             role_limit: KeyedLimit::new(
                 "admin_role_changes_per_admin",
                 Quota::per_hour(ROLE_CHANGES_PER_HOUR),
-            ),
-            role_confirmation_limit: KeyedLimit::new(
-                "admin_role_confirmation_failures_per_admin",
-                Quota::new(CONFIRMATION_FAILURES, CONFIRMATION_WINDOW),
             ),
             suspension_limit: KeyedLimit::new(
                 "admin_suspensions_per_admin",
@@ -84,7 +74,6 @@ impl AdminService {
     /// Forgets idle rate-limit keys; called by the hourly job.
     pub fn retain_recent(&self) {
         self.role_limit.retain_recent();
-        self.role_confirmation_limit.retain_recent();
         self.suspension_limit.retain_recent();
     }
 
