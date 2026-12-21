@@ -12,8 +12,9 @@ import { AuthLayout } from './ui.tsx';
 
 /**
  * W-AUTH-06 · Choose your username, only right after a first Google sign-up (UI-125): the server
- * generated a name from the Google e-mail; the user keeps it or picks another, then goes on to
- * `next`. Anyone else who opens the address goes on to `next` at once.
+ * generated a neutral name (`cinema_` and digits, nothing of the e-mail; SR-28); the user keeps
+ * it or picks another, then goes on to `next`. Anyone else who opens the address goes on to
+ * `next` at once.
  */
 export default function ChooseUsernameScreen() {
   const me = useCurrentUser();

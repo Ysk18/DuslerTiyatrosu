@@ -120,7 +120,8 @@ pub(crate) struct ResendRequest {
     email: String,
 }
 
-/// Sends a new verification link if the account exists and is not verified. Always `202`.
+/// Sends a new verification link if the account exists and is not verified. `202`, also over
+/// the e-mail's limit (nothing is sent then); `429` over the address's limit.
 #[utoipa::path(
     post,
     path = "/api/auth/verify-email/resend",
@@ -129,6 +130,7 @@ pub(crate) struct ResendRequest {
     responses(
         (status = 202, description = "Accepted"),
         (status = 422, description = "`validation`: malformed e-mail"),
+        (status = 429, description = "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"),
     )
 )]
 pub(crate) async fn resend_verification(
@@ -348,7 +350,8 @@ pub(crate) struct ForgotPasswordRequest {
 }
 
 /// E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
-/// its first password). Always `202`, also over the limit (nothing is sent then).
+/// its first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over
+/// the address's limit.
 #[utoipa::path(
     post,
     path = "/api/auth/password/forgot",
@@ -357,6 +360,7 @@ pub(crate) struct ForgotPasswordRequest {
     responses(
         (status = 202, description = "Accepted; check the inbox"),
         (status = 422, description = "`validation`: malformed e-mail"),
+        (status = 429, description = "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"),
     )
 )]
 pub(crate) async fn forgot_password(

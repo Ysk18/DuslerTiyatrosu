@@ -319,18 +319,25 @@ async fn forgot_over_the_email_limit_is_silent(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn forgot_over_the_ip_limit_is_silent(db: PgPool) {
-    let (svc, mailer) = test_service(db.clone());
-    for n in 0..11 {
-        let email = format!("u{n}@solaris.test");
-        register_and_verify(&svc, &mailer, &email, &format!("user_{n}"), PASSWORD).await;
-    }
-    for n in 0..11 {
-        svc.forgot_password(&format!("u{n}@solaris.test"), ip(7))
+async fn forgot_over_the_ip_limit_is_rate_limited(db: PgPool) {
+    // SR-07 (#260): 30 an hour per IP, and a per-IP refusal says so (`429`); only the per-e-mail
+    // budget stays silent.
+    let (svc, mailer, _) = ada(&db).await;
+    for n in 0..30 {
+        svc.forgot_password(&format!("nobody{n}@solaris.test"), ip(7))
             .await
             .unwrap();
     }
-    assert_eq!(reset_mails(&mailer).len(), 10);
+    let result = svc.forgot_password("ada@solaris.test", ip(7)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert!(reset_mails(&mailer).is_empty());
+    svc.forgot_password("ada@solaris.test", ip(8))
+        .await
+        .unwrap();
+    assert_eq!(reset_mails(&mailer).len(), 1);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

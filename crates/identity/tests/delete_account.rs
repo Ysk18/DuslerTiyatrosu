@@ -115,7 +115,7 @@ async fn google_only_account(
     db: &PgPool,
 ) -> (identity::IdentityService, GoogleTestKeys, kernel::Actor) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();

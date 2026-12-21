@@ -1,6 +1,8 @@
 # 0015. Rate limiting and the client IP behind Caddy
 
-- **Status:** Accepted, amended by [0021](0021-auth-additions.md)
+- **Status:** Accepted, amended by [0021](0021-auth-additions.md) and
+  [0035](0035-identity-limits-count-failures.md) (login failures count per e-mail and address,
+  with a ceiling per e-mail; the per-IP auth rules count only failures or fit a classroom)
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc
 

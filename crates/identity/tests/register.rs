@@ -179,12 +179,13 @@ async fn malformed_input_is_validation(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn sixth_registration_per_hour_from_one_ip_is_rate_limited(db: PgPool) {
+async fn thirty_first_registration_per_hour_from_one_ip_is_rate_limited(db: PgPool) {
+    // SR-07 (#260): a classroom behind one address can sign up; the address budgets limit mail.
     let (svc, _) = test_service(db.clone());
-    for n in 0..5 {
+    for n in 0..30 {
         register(&svc, &format!("u{n}@solaris.test"), &format!("user_{n}")).await;
     }
-    let result = svc.register(input("u5@solaris.test", "user_5")).await;
+    let result = svc.register(input("u30@solaris.test", "user_30")).await;
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
         "{result:?}"
@@ -197,20 +198,20 @@ async fn registrations_from_one_ipv6_64_share_one_budget(db: PgPool) {
     // global budget does; a single address per registration must not get a fresh budget.
     let (svc, _) = test_service(db.clone());
     let v6 = |host: u16| std::net::IpAddr::from([0x2001, 0xdb8, 1, 2, 0, 0, 0, host]);
-    for n in 0..5u16 {
+    for n in 0..30u16 {
         let mut input = input(&format!("u{n}@solaris.test"), &format!("user_{n}"));
         input.ip = v6(n + 1);
         svc.register(input).await.unwrap();
     }
-    let mut sixth = input("u5@solaris.test", "user_5");
-    sixth.ip = v6(0xffff);
-    let result = svc.register(sixth).await;
+    let mut next = input("u30@solaris.test", "user_30");
+    next.ip = v6(0xffff);
+    let result = svc.register(next).await;
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
         "{result:?}"
     );
     // The next /64 has its own budget.
-    let mut other = input("u6@solaris.test", "user_6");
+    let mut other = input("u31@solaris.test", "user_31");
     other.ip = std::net::IpAddr::from([0x2001, 0xdb8, 1, 3, 0, 0, 0, 1]);
     svc.register(other).await.unwrap();
 }

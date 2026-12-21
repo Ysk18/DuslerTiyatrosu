@@ -146,13 +146,26 @@ fn prune(hits: &mut VecDeque<Instant>, now: Instant, period: Duration) {
 /// The rules of identity's own routes (spec §12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rule {
+    /// Failed logins per IP (SR-07, ADR 0035): counted and refunded like
+    /// [`Rule::LoginFailuresPerEmailIp`], so a classroom behind one address can log in.
     LoginPerIp,
-    /// Only failed logins count: `check` before verifying, `refund` after correct credentials.
+    /// Failed logins per e-mail and client address together (the key is the e-mail, a space and
+    /// the address's [`ip_limit_key`]), so someone else's failures do not keep the owner out
+    /// (SR-10, ADR 0035). Only failures count: `check` before verifying, `refund` after correct
+    /// credentials.
+    LoginFailuresPerEmailIp,
+    /// Failed logins per e-mail from every address: the ceiling across addresses (ADR 0035).
+    /// Counted and refunded like [`Rule::LoginFailuresPerEmailIp`].
     LoginFailuresPerEmail,
+    /// Classroom-sized (SR-07): the per-address budgets limit the mail.
     RegisterPerIp,
     /// Resend and the "attempt" notice (E-02) share it; silent.
     ResendPerEmail,
+    /// Classroom-sized and not silent: a refusal is `429` (SR-07).
     ResendPerIp,
+    /// Failed refreshes per IP (an unknown, used or expired token, a dead session): counted
+    /// before the lookup and refunded after a rotation, so successful rotations never count
+    /// (SR-07, ADR 0035).
     RefreshPerIp,
     PasswordChangePerUser,
     UsernameChangePerUser,
@@ -162,7 +175,8 @@ pub enum Rule {
     WsTicketPerUser,
     /// Forgot-password mails per address; silent (still `202`).
     ForgotPerEmail,
-    /// Forgot-password requests per IP; silent (still `202`).
+    /// Forgot-password requests per IP; classroom-sized and not silent: a refusal is `429`
+    /// (SR-07).
     ForgotPerIp,
     /// Reset attempts per IP. The spec lists no reset rule; modelled on hand-off redeem, the
     /// other anonymous route that redeems a single-use token.
@@ -182,8 +196,9 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 21] = [
+    const ALL: [Rule; 22] = [
         Rule::LoginPerIp,
+        Rule::LoginFailuresPerEmailIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
         Rule::ResendPerEmail,
@@ -208,14 +223,15 @@ impl Rule {
 
     fn spec(self) -> (&'static str, Quota) {
         match self {
-            Rule::LoginPerIp => ("login_per_ip", Quota::per_minute(10)),
-            Rule::LoginFailuresPerEmail => (
-                "login_failures_per_email",
+            Rule::LoginPerIp => ("login_per_ip", Quota::per_minute(30)),
+            Rule::LoginFailuresPerEmailIp => (
+                "login_failures_per_email_ip",
                 Quota::new(5, Duration::from_secs(15 * 60)),
             ),
-            Rule::RegisterPerIp => ("register_per_ip", Quota::per_hour(5)),
+            Rule::LoginFailuresPerEmail => ("login_failures_per_email", Quota::per_hour(50)),
+            Rule::RegisterPerIp => ("register_per_ip", Quota::per_hour(30)),
             Rule::ResendPerEmail => ("resend_per_email", Quota::per_hour(3)),
-            Rule::ResendPerIp => ("resend_per_ip", Quota::per_hour(10)),
+            Rule::ResendPerIp => ("resend_per_ip", Quota::per_hour(30)),
             Rule::RefreshPerIp => ("refresh_per_ip", Quota::per_minute(30)),
             Rule::PasswordChangePerUser => (
                 "password_change_per_user",
@@ -230,7 +246,7 @@ impl Rule {
             Rule::WebHandoffRedeemPerIp => ("web_handoff_redeem_per_ip", Quota::per_minute(30)),
             Rule::WsTicketPerUser => ("ws_ticket_per_user", Quota::per_minute(30)),
             Rule::ForgotPerEmail => ("forgot_per_email", Quota::per_hour(3)),
-            Rule::ForgotPerIp => ("forgot_per_ip", Quota::per_hour(10)),
+            Rule::ForgotPerIp => ("forgot_per_ip", Quota::per_hour(30)),
             Rule::ResetPerIp => ("reset_per_ip", Quota::per_minute(30)),
             Rule::BlockPerUser => ("block_per_user", Quota::per_hour(30)),
             Rule::PrivacyChangePerUser => ("privacy_change_per_user", Quota::per_hour(60)),
@@ -272,6 +288,25 @@ impl RateLimiter {
 
     pub fn refund(&self, rule: Rule, key: &str) {
         self.limits[&rule].refund(key);
+    }
+
+    /// Counts one attempt in each rule, in order. The first refusal gives back the attempts
+    /// already counted, so a refused request counts in none of them.
+    pub fn check_all<K: AsRef<str>>(&self, checks: &[(Rule, K)]) -> Result<(), AppError> {
+        for (done, (rule, key)) in checks.iter().enumerate() {
+            if let Err(refused) = self.check(*rule, key.as_ref()) {
+                self.refund_all(&checks[..done]);
+                return Err(refused);
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives back one attempt in each rule ([`Self::refund`]).
+    pub fn refund_all<K: AsRef<str>>(&self, checks: &[(Rule, K)]) {
+        for (rule, key) in checks {
+            self.refund(*rule, key.as_ref());
+        }
     }
 
     pub fn retain_recent(&self) {

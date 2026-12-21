@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 const SUB: &str = "110169484474386276334";
-const GMAIL: &str = "ece@gmail.test";
+const GMAIL: &str = "ece@gmail.com";
 const DUNE: i64 = 438_631;
 const ARRIVAL: i64 = 329_865;
 

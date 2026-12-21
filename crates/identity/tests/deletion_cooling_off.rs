@@ -182,11 +182,13 @@ async fn a_google_sign_up_does_not_take_a_deleted_username(db: PgPool) {
     let (svc, mailer, keys) = google_test_service(db.clone());
     deleted_ada(&svc, &mailer, "ada@solaris.test").await;
 
-    // A new Google account whose address starts with "ada" gets the next free name.
+    // Google sign-ups get a neutral generated name (SR-28), never the deleted "ada"; a held
+    // generated name is skipped (`service::google` tests).
     let signed_in = google_sign_in(&svc, &keys, "google-new", "ada@gmail.com")
         .await
         .unwrap();
 
     assert!(signed_in.created);
-    assert_eq!(signed_in.tokens.user.username, "ada2");
+    assert_ne!(signed_in.tokens.user.username, "ada");
+    assert!(signed_in.tokens.user.username.starts_with("cinema_"));
 }

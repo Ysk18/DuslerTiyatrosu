@@ -26,16 +26,17 @@ pub(super) fn invalid_link() -> AppError {
 }
 
 impl IdentityService {
-    /// Always `Ok` for a well-formed e-mail (no enumeration); `Validation` only for a malformed
-    /// one. Sends a reset link (E-03) to any existing account, verified or not, with or without
-    /// a password, within the limits (silent when over them). A new link invalidates the older
-    /// ones.
+    /// `Ok` for a well-formed e-mail (no enumeration); `Validation` only for a malformed one,
+    /// `RateLimited` over the IP's budget. Sends a reset link (E-03) to any existing account,
+    /// verified or not, with or without a password, within the e-mail's budget (silent when over
+    /// it). A new link invalidates the older ones.
     pub async fn forgot_password(&self, email: &str, ip: IpAddr) -> Result<(), AppError> {
         let email = parse_email(email)?;
         let limits = &self.inner.limits;
-        if limits.check(Rule::ForgotPerIp, &ip_limit_key(ip)).is_err()
-            || limits.check(Rule::ForgotPerEmail, &email.key()).is_err()
-        {
+        // The address's budget says so (`429`, SR-07); only the e-mail's stays silent, so the
+        // answer never tells whether an account exists.
+        limits.check(Rule::ForgotPerIp, &ip_limit_key(ip))?;
+        if limits.check(Rule::ForgotPerEmail, &email.key()).is_err() {
             return Ok(());
         }
         let now = self.now();

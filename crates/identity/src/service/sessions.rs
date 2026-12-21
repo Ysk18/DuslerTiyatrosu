@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use super::{IdentityService, resolver::session_access};
 use crate::{
-    domain::parse_email,
+    domain::{Email, parse_email},
     password::{hash_password, needs_rehash, verify_password},
-    rate_limit::{Rule, ip_limit_key},
+    rate_limit::{RateLimiter, Rule, ip_limit_key},
     store::{oauth, sessions, suspensions, users},
     tokens::{ACCESS_TOKEN_SECS, hash_opaque, issue_access_token, new_opaque_token},
 };
@@ -149,7 +149,50 @@ pub struct IssuedTokens {
     pub user: Me,
 }
 
+/// The limits one login attempt counted (SEC-61, ADR 0035), given back by [`Self::succeeded`]
+/// once the credentials are right: only failures count.
+pub(crate) struct LoginAttempt {
+    limits: RateLimiter,
+    failures: Vec<(Rule, String)>,
+}
+
+impl LoginAttempt {
+    pub(crate) fn succeeded(self) {
+        self.limits.refund_all(&self.failures);
+    }
+}
+
 impl IdentityService {
+    /// Counts a password attempt for `email` from `ip` before the password is verified, so
+    /// concurrent guesses cannot all slip under the limits. Only failures count, per IP too, so
+    /// a classroom behind one address can log in (SR-07). Only a well-formed address (at most
+    /// 254 characters) becomes a per-e-mail key; malformed input cannot match an account and is
+    /// throttled by `LoginPerIp` alone. Failures count per e-mail and address together, so
+    /// someone else's failures do not keep the owner out, and per e-mail from every address up
+    /// to a ceiling (SR-10). A refused attempt counts in none of the rules.
+    pub(crate) fn count_login_attempt(
+        &self,
+        email: Option<&Email>,
+        ip: IpAddr,
+    ) -> Result<LoginAttempt, AppError> {
+        let limits = &self.inner.limits;
+        let address = ip_limit_key(ip);
+        let mut failures = Vec::with_capacity(3);
+        if let Some(email) = email {
+            failures.push((
+                Rule::LoginFailuresPerEmailIp,
+                format!("{} {address}", email.key()),
+            ));
+            failures.push((Rule::LoginFailuresPerEmail, email.key()));
+        }
+        failures.push((Rule::LoginPerIp, address));
+        limits.check_all(&failures)?;
+        Ok(LoginAttempt {
+            limits: limits.clone(),
+            failures,
+        })
+    }
+
     /// A login for the web (see [`Self::login_from`]).
     pub async fn login(&self, input: LoginInput) -> Result<IssuedTokens, AppError> {
         self.login_from(SessionClient::Web, input).await
@@ -164,18 +207,8 @@ impl IdentityService {
         client: SessionClient,
         input: LoginInput,
     ) -> Result<IssuedTokens, AppError> {
-        let limits = &self.inner.limits;
-        limits.check(Rule::LoginPerIp, &ip_limit_key(input.ip))?;
         let email = parse_email(&input.email).ok();
-        // Only a well-formed address (at most 254 characters) becomes a per-e-mail key; malformed
-        // input cannot match an account and is throttled by `LoginPerIp` alone.
-        let failure_key = email.as_ref().map(|email| email.key());
-        // Counted before verifying, so concurrent guesses cannot all slip under the limit; given
-        // back below once the credentials are right (only failures count, SEC-61).
-        if let Some(key) = &failure_key {
-            limits.check(Rule::LoginFailuresPerEmail, key)?;
-        }
-
+        let attempt = self.count_login_attempt(email.as_ref(), input.ip)?;
         let mut conn = self.inner.db.acquire().await?;
         let user = match &email {
             Some(email) => users::find_by_email(&mut conn, email.as_str(), false).await?,
@@ -186,9 +219,7 @@ impl IdentityService {
         let Some(user) = user.filter(|_| ok) else {
             return Err(AppError::Unauthorized);
         };
-        if let Some(key) = &failure_key {
-            limits.refund(Rule::LoginFailuresPerEmail, key);
-        }
+        attempt.succeeded();
         if user.email_verified_at.is_none() {
             return Err(AppError::EmailNotVerified);
         }
@@ -302,11 +333,21 @@ impl IdentityService {
     /// Rotates the refresh token (spec §7.2). A token that was already used revokes its whole
     /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session,
     /// a deleted user or an e-mail that is no longer verified. A suspended user gets
-    /// `AccountSuspended`.
+    /// `AccountSuspended`. Only failed refreshes count against the IP's limit (SR-07): checked
+    /// before the lookup, given back after a rotation.
     pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
-        self.inner
-            .limits
-            .check(Rule::RefreshPerIp, &ip_limit_key(ip))?;
+        let limits = &self.inner.limits;
+        let address = ip_limit_key(ip);
+        limits.check(Rule::RefreshPerIp, &address)?;
+        let rotated = self.rotate_refresh(refresh_token).await;
+        if rotated.is_ok() {
+            limits.refund(Rule::RefreshPerIp, &address);
+        }
+        rotated
+    }
+
+    /// [`Self::refresh`] after its limit.
+    async fn rotate_refresh(&self, refresh_token: &str) -> Result<IssuedTokens, AppError> {
         let now = self.now();
         let hash = hash_opaque(refresh_token);
         let mut tx = self.inner.db.begin().await?;

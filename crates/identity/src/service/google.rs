@@ -14,15 +14,15 @@ use super::{
 };
 use crate::{
     GoogleIdentity,
-    domain::{google_username_base, parse_email, parse_username, username_candidate},
+    domain::{GOOGLE_USERNAME_NUMBERS, google_username, parse_email, parse_username},
     mail::google_linked_mail,
     rate_limit::{Rule, ip_limit_key},
     store::{oauth, suspensions, tombstones, unique_violation, users},
     tombstone::{TombstoneHasher, held_since},
 };
 
-/// How many numbered names (`ece2`, `ece3`, …) a first Google sign-in tries before a random one.
-const NUMBERED_NAMES: u32 = 100;
+/// How many random names (`cinema_` and eight digits) a first Google sign-in looks up at once.
+const USERNAME_CANDIDATES: usize = 10;
 
 pub struct GoogleSignInInput {
     /// The ID token the client got from Google.
@@ -55,8 +55,9 @@ const LINKED_ELSEWHERE: &str = "this Google account is linked to another Solaris
 const ALREADY_LINKED: &str = "disconnect the linked Google account first";
 const NO_PASSWORD: &str = "set a password first, so you can still log in";
 const NOT_CONFIRMED: &str = "couldn't confirm with Google";
-const NOT_VOUCHED: &str =
-    "an account with this e-mail exists; log in with your e-mail and connect Google in Account";
+/// One answer for every unvouched address, with or without an account (SEC-ID-23, SR-33).
+const NOT_VOUCHED: &str = "Google can't confirm this e-mail; log in or sign up with your e-mail, \
+     then connect Google in Account";
 
 /// A Google confirmation of a deletion must be this recent (spec §6.1, "a fresh ID token").
 pub(crate) const FRESH_CONFIRMATION: Duration = Duration::minutes(10);
@@ -70,10 +71,11 @@ impl IdentityService {
     }
 
     /// Signs in with a Google ID token (spec §8.3). Order: limit → configured (`NotFound`) →
-    /// token (`Unauthorized`) → the account: the linked one; else the verified account with the
-    /// Google e-mail, which gets linked; else a new verified account without a password (a
-    /// pending account with that e-mail is deleted first) → suspended (`AccountSuspended`,
-    /// nothing written) → a session. An account linked to another Google account is `Conflict`.
+    /// token (`Unauthorized`) → the account: the linked one; else, only when Google vouches for
+    /// the address (`Conflict` otherwise, SR-33), the verified account with the Google e-mail,
+    /// which gets linked, or a new verified account without a password (a pending account with
+    /// that e-mail is deleted first) → suspended (`AccountSuspended`, nothing written) → a
+    /// session. An account linked to another Google account is `Conflict`.
     /// An auto-link sends the notice E-05 once it is committed (ADR 0027); a new account does not.
     pub async fn google_sign_in(&self, input: GoogleSignInInput) -> Result<GoogleSignIn, AppError> {
         self.google_sign_in_from(SessionClient::Web, input).await
@@ -138,6 +140,14 @@ impl IdentityService {
             return Ok(Some((user, Found::Linked)));
         }
 
+        // Auto-link (D8) and a new account both rest on the address: only when Google vouches
+        // that this Google account owns it now (§27). Otherwise a former holder of the address
+        // could open the owner's account, or make one the owner would later reset and share
+        // (SR-33). Checked first and the same for every address, so a refusal says nothing about
+        // an account (not even a pending registration, which is kept).
+        if !google.email_authoritative {
+            return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
+        }
         let email = parse_email(&google.email).map_err(|_| {
             AppError::Validation("this Google account's e-mail cannot be used".to_owned())
         })?;
@@ -147,12 +157,7 @@ impl IdentityService {
             .as_ref()
             .filter(|user| user.email_verified_at.is_some())
         {
-            // Auto-link (D8): only a verified account, and only when Google vouches that this
-            // Google account owns the address now (§27). Checked first: a refusal says nothing
-            // about the account (not even a suspension).
-            if !google.email_authoritative {
-                return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
-            }
+            // Auto-link (D8): only a verified account (Google vouched for the address above).
             if suspensions::is_active(&mut tx, user.id, now).await? {
                 return Err(AppError::AccountSuspended);
             }
@@ -183,16 +188,15 @@ impl IdentityService {
             return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
         }
         // A new account. An unverified one with this e-mail holds no data: it is replaced, and
-        // its username counts as free (as for a new registration, spec §6). A name an account
-        // deleted in the last 30 days had is not free.
+        // its username counts as free (as for a new registration, spec §6). The new name tells
+        // nothing about the e-mail (SR-28), and a name an account deleted in the last 30 days had
+        // is not free (SR-29).
         let pending = existing.map(|user| user.id);
-        let local_part = email.as_str().split('@').next().unwrap_or_default();
         let held = Held {
             hasher: &hasher,
             since,
         };
-        let username =
-            free_username(&mut tx, &google_username_base(local_part), pending, &held).await?;
+        let username = free_username(&mut tx, pending, &held).await?;
         if let Some(pending) = pending {
             users::delete(&mut tx, pending).await?;
         }
@@ -364,43 +368,34 @@ struct Held<'a> {
     since: OffsetDateTime,
 }
 
-/// The first free, allowed name: `base`, `base2`, `base3`, … ([`NUMBERED_NAMES`] tries), then
-/// `base` with a random number (10 tries). `except`'s own name counts as free; a `held` one does
-/// not. Each group is looked up in two queries (accounts, tombstones), so at most four run inside
-/// the sign-up's transaction (review of #151).
+/// A free name of [`USERNAME_CANDIDATES`] random ones ([`google_username`]), looked up in two
+/// queries (accounts, tombstones) inside the sign-up's transaction (review of #151). `except`'s
+/// own name counts as free; a `held` one does not. All of them taken (about one in 10^7 even with
+/// a million users) is `Internal`; the client can retry.
 async fn free_username(
     conn: &mut PgConnection,
-    base: &str,
     except: Option<Uuid>,
     held: &Held<'_>,
 ) -> Result<String, AppError> {
-    let random = || {
-        // The random part of a UUIDv7.
-        let bytes = Uuid::now_v7().into_bytes();
-        1000 + u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) % 9_000_000
-    };
-    let numbered: Vec<u32> = (1..=NUMBERED_NAMES).collect();
-    if let Some(name) = first_free(conn, base, &numbered, except, held).await? {
-        return Ok(name);
-    }
-    let random: Vec<u32> = std::iter::repeat_with(random).take(10).collect();
-    first_free(conn, base, &random, except, held)
+    let numbers: Vec<u32> = std::iter::repeat_with(|| rand::random_range(GOOGLE_USERNAME_NUMBERS))
+        .take(USERNAME_CANDIDATES)
+        .collect();
+    first_free(conn, &numbers, except, held)
         .await?
         .ok_or_else(|| AppError::internal("no free username for a Google sign-up"))
 }
 
-/// The first of `base`'s candidates `numbers` (in order) that is an allowed name and free, in
-/// one query.
+/// The first of the names for `numbers` (in order) that is an allowed name and free, in one
+/// query.
 async fn first_free(
     conn: &mut PgConnection,
-    base: &str,
     numbers: &[u32],
     except: Option<Uuid>,
     held: &Held<'_>,
 ) -> Result<Option<String>, AppError> {
     let candidates: Vec<String> = numbers
         .iter()
-        .map(|&n| username_candidate(base, n))
+        .map(|&number| google_username(number))
         .filter(|candidate| parse_username(candidate).is_ok())
         .collect();
     if candidates.is_empty() {
@@ -423,4 +418,106 @@ async fn first_free(
         .zip(hashes)
         .find(|(candidate, hash)| !taken.contains(candidate) && !deleted.contains(hash.as_slice()))
         .map(|(candidate, _)| candidate))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::SecretBytes;
+
+    fn hasher() -> TombstoneHasher {
+        TombstoneHasher::new(&SecretBytes::new(vec![7; 32]).unwrap())
+    }
+
+    async fn take(db: &sqlx::PgPool, username: &str) -> Uuid {
+        let id = Uuid::now_v7();
+        let mut conn = db.acquire().await.unwrap();
+        let email = format!("{username}@solaris.test");
+        users::insert_verified_without_password(
+            &mut conn,
+            id,
+            &email,
+            username,
+            OffsetDateTime::now_utc(),
+        )
+        .await
+        .unwrap();
+        id
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_taken_generated_name_is_skipped(db: sqlx::PgPool) {
+        // SR-28: a collision takes the next candidate of the same lookup.
+        let hasher = hasher();
+        let held = Held {
+            hasher: &hasher,
+            since: held_since(OffsetDateTime::now_utc()),
+        };
+        let owner = take(&db, "cinema_10000000").await;
+        take(&db, "cinema_10000001").await;
+        let mut conn = db.acquire().await.unwrap();
+        let free = first_free(
+            &mut conn,
+            &[10_000_000, 10_000_001, 10_000_002],
+            None,
+            &held,
+        )
+        .await
+        .unwrap();
+        assert_eq!(free.as_deref(), Some("cinema_10000002"));
+        let none = first_free(&mut conn, &[10_000_000, 10_000_001], None, &held)
+            .await
+            .unwrap();
+        assert_eq!(none, None);
+        // A pending account's own name counts as free for the sign-up that replaces it.
+        let own = first_free(&mut conn, &[10_000_000], Some(owner), &held)
+            .await
+            .unwrap();
+        assert_eq!(own.as_deref(), Some("cinema_10000000"));
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn generated_names_are_neutral_and_vary(db: sqlx::PgPool) {
+        let hasher = hasher();
+        let held = Held {
+            hasher: &hasher,
+            since: held_since(OffsetDateTime::now_utc()),
+        };
+        let mut conn = db.acquire().await.unwrap();
+        let a = free_username(&mut conn, None, &held).await.unwrap();
+        let b = free_username(&mut conn, None, &held).await.unwrap();
+        for name in [&a, &b] {
+            let digits = name.strip_prefix("cinema_").unwrap_or_default();
+            assert!(
+                digits.len() == 8 && digits.bytes().all(|d| d.is_ascii_digit()),
+                "{name}"
+            );
+        }
+        assert_ne!(a, b);
+    }
+
+    #[sqlx::test(migrations = "../../db/migrations")]
+    async fn a_generated_name_of_a_deleted_account_is_skipped(db: sqlx::PgPool) {
+        // SR-29: a name an account deleted in the last 30 days had is not free, also for a
+        // generated one.
+        let hasher = hasher();
+        let now = OffsetDateTime::now_utc();
+        let held = Held {
+            hasher: &hasher,
+            since: held_since(now),
+        };
+        let mut conn = db.acquire().await.unwrap();
+        tombstones::insert(
+            &mut conn,
+            &hasher.email("gone@solaris.test"),
+            &hasher.username("cinema_10000000"),
+            now,
+        )
+        .await
+        .unwrap();
+        let free = first_free(&mut conn, &[10_000_000, 10_000_001], None, &held)
+            .await
+            .unwrap();
+        assert_eq!(free.as_deref(), Some("cinema_10000001"));
+    }
 }

@@ -150,14 +150,14 @@ impl IdentityService {
         Ok(())
     }
 
-    /// Always `Ok` for a well-formed e-mail; sends a new link only to an unverified account and
-    /// within the limits (silent when over them).
+    /// `Ok` for a well-formed e-mail (`RateLimited` over the IP's budget); sends a new link only
+    /// to an unverified account and within the e-mail's budget (silent when over it).
     pub async fn resend_verification(&self, email: &str, ip: IpAddr) -> Result<(), AppError> {
         let email = parse_email(email)?;
         let limits = &self.inner.limits;
-        if limits.check(Rule::ResendPerIp, &ip_limit_key(ip)).is_err()
-            || limits.check(Rule::ResendPerEmail, &email.key()).is_err()
-        {
+        // As for forgot: `429` for the address's budget (SR-07), silence for the e-mail's.
+        limits.check(Rule::ResendPerIp, &ip_limit_key(ip))?;
+        if limits.check(Rule::ResendPerEmail, &email.key()).is_err() {
             return Ok(());
         }
         let now = self.now();

@@ -116,7 +116,7 @@ async fn linking_the_same_google_account_again_is_ok_and_sends_no_second_notice(
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn linking_a_google_account_of_someone_else_is_conflict_and_sends_nothing(db: PgPool) {
     let (svc, mailer, keys, actor) = ada(&db).await;
-    google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let before = mailer.sent().len();
@@ -226,7 +226,7 @@ async fn linking_again_after_an_unlink_sends_a_new_notice(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn unlink_without_password_is_conflict(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();
@@ -257,7 +257,7 @@ async fn link_and_unlink_are_rate_limited_per_user(db: PgPool) {
 async fn an_account_made_with_google_cannot_link_another_and_gets_no_notice(db: PgPool) {
     // Every account without a password already has its Google account (it was made with it).
     let (svc, mailer, keys) = google_test_service(db.clone());
-    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();

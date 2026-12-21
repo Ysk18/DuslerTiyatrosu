@@ -103,6 +103,29 @@ async fn resend_over_the_limit_is_silent(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn resend_over_the_ip_limit_is_rate_limited(db: PgPool) {
+    // SR-07 (#260): 30 an hour per IP, answered with `429`; the per-e-mail budget stays silent.
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let before = mailer.sent().len();
+    for n in 0..30 {
+        svc.resend_verification(&format!("nobody{n}@solaris.test"), ip(7))
+            .await
+            .unwrap();
+    }
+    let result = svc.resend_verification("ada@solaris.test", ip(7)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert_eq!(mailer.sent().len(), before);
+    svc.resend_verification("ada@solaris.test", ip(8))
+        .await
+        .unwrap();
+    assert_eq!(mailer.sent().len(), before + 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn malformed_email_on_resend_is_validation(db: PgPool) {
     let (svc, _) = test_service(db);
     let result = svc.resend_verification("not-an-email", ip(1)).await;
