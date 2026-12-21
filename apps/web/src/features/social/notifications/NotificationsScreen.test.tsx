@@ -133,6 +133,33 @@ describe('W-NOTIF-02 notifications', () => {
     expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
   });
 
+  // #383: an answer for All must not land in Unread.
+  test('Load more that answers after the tab changed adds nothing to the other tab', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = () => resolve(Response.json(page([removedReview], 1, { page: 2 })));
+    });
+    const api = socialApi({
+      [ALL]: json(page([matchRequest], 1, { has_more: true })),
+      'GET /api/notifications?page=2': () => held,
+      [UNREAD]: json(page([matchRequest], 1)),
+    });
+    renderApp('/notifications', { as: user() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await waitFor(() => expect(api.count('GET /api/notifications?page=2')).toBe(1));
+    fireEvent.click(screen.getByTestId('W-NOTIF-02.tab.unread'));
+    await screen.findByTestId('W-NOTIF-02.row.match-requested');
+    await act(async () => {
+      answer();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(screen.getByTestId('W-NOTIF-02.row.match-requested')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-NOTIF-02.row.content-removed')).not.toBeInTheDocument();
+  });
+
   test('a notification that arrives live joins the top of the list', async () => {
     const sockets = fakeSockets();
     const api = socialApi({
