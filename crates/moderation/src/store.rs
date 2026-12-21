@@ -462,10 +462,73 @@ pub(crate) struct DecisionRow {
     pub(crate) decided_by: Option<Uuid>,
     pub(crate) decided_by_name: String,
     pub(crate) decided_at: OffsetDateTime,
+    pub(crate) restored_at: Option<OffsetDateTime>,
+    pub(crate) restored_by_name: Option<String>,
 }
 
 const DECISION_COLUMNS: &str = "id, item_id, action, reason, details, suspended_until, \
-                                decided_by, decided_by_name, decided_at";
+                                decided_by, decided_by_name, decided_at, restored_at, \
+                                restored_by_name";
+
+/// A decision and its item's target, locked for a restore (SR-19).
+#[derive(sqlx::FromRow)]
+pub(crate) struct RestoreRow {
+    pub(crate) action: String,
+    pub(crate) restored_at: Option<OffsetDateTime>,
+    pub(crate) kind: String,
+    pub(crate) target_id: Uuid,
+}
+
+pub(crate) async fn lock_decision(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<RestoreRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT d.action, d.restored_at, i.kind, i.target_id
+           FROM moderation.decisions d
+           JOIN moderation.queue_items i ON i.id = d.item_id
+          WHERE d.id = $1
+            FOR UPDATE OF d",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Marks a removal as restored by `by` (SR-19).
+pub(crate) async fn mark_restored(
+    conn: &mut PgConnection,
+    id: Uuid,
+    by: Uuid,
+    by_name: &str,
+) -> Result<DecisionRow, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE moderation.decisions
+            SET restored_at = clock_timestamp(), restored_by = $2, restored_by_name = $3
+          WHERE id = $1
+          RETURNING {DECISION_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(by)
+    .bind(by_name)
+    .fetch_one(conn)
+    .await
+}
+
+/// Whether `user` filed a report on `item` (SR-19: a reporter does not decide).
+pub(crate) async fn reported_by(
+    conn: &mut PgConnection,
+    item: Uuid,
+    user: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM moderation.reports WHERE item_id = $1 AND reporter_id = $2)",
+    )
+    .bind(item)
+    .bind(user)
+    .fetch_one(conn)
+    .await
+}
 
 pub(crate) async fn insert_decision(
     conn: &mut PgConnection,
@@ -523,8 +586,8 @@ pub(crate) async fn decisions_about(
 ) -> Result<Vec<UserDecisionRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT d.id, d.item_id, d.action, d.reason, d.details, d.suspended_until,
-                d.decided_by, d.decided_by_name, d.decided_at,
-                i.kind, i.target_id, i.author_name, i.text
+                d.decided_by, d.decided_by_name, d.decided_at, d.restored_at,
+                d.restored_by_name, i.kind, i.target_id, i.author_name, i.text
            FROM moderation.decisions d
            JOIN moderation.queue_items i ON i.id = d.item_id
           WHERE i.author_id = $1

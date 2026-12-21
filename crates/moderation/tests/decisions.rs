@@ -735,7 +735,11 @@ async fn a_staff_member_makes_at_most_100_decisions_an_hour(db: PgPool) {
             .unwrap();
     }
 
-    let refused = c.world.moderation.decide(&c.deniz, items[100], dismiss()).await;
+    let refused = c
+        .world
+        .moderation
+        .decide(&c.deniz, items[100], dismiss())
+        .await;
     assert!(
         matches!(refused, Err(AppError::RateLimited { .. })),
         "{refused:?}"
@@ -767,7 +771,12 @@ async fn an_admin_restores_a_removal_once(db: PgPool) {
     assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
     assert!(c.world.source.restored().is_empty());
 
-    let restored = c.world.moderation.restore(&ilker, removal.id).await.unwrap();
+    let restored = c
+        .world
+        .moderation
+        .restore(&ilker, removal.id)
+        .await
+        .unwrap();
     assert!(restored.restored_at.is_some());
     assert_eq!(restored.restored_by_name.as_deref(), Some("ilker"));
     assert_eq!(c.world.source.restored(), vec![c.target.id]);
@@ -797,7 +806,11 @@ async fn an_admin_restores_a_removal_once(db: PgPool) {
         .unwrap();
     let nothing = c.world.moderation.restore(&ilker, dismissal.id).await;
     assert!(matches!(nothing, Err(AppError::Conflict(_))), "{nothing:?}");
-    let unknown = c.world.moderation.restore(&ilker, uuid::Uuid::now_v7()).await;
+    let unknown = c
+        .world
+        .moderation
+        .restore(&ilker, uuid::Uuid::now_v7())
+        .await;
     assert!(matches!(unknown, Err(AppError::NotFound)), "{unknown:?}");
     assert_eq!(c.world.source.restored(), vec![c.target.id]);
 }

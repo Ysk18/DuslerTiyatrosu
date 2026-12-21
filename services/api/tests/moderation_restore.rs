@@ -30,7 +30,10 @@ async fn report(app: &TestApp, reporter: &User, kind: &str, id: &str) -> (Status
 /// The open item of `kind`, as `staff` reads the queue.
 async fn item(app: &TestApp, staff: &User, kind: &str) -> String {
     let page = app
-        .get(&format!("/api/moderation/queue?kind={kind}"), staff.bearer())
+        .get(
+            &format!("/api/moderation/queue?kind={kind}"),
+            staff.bearer(),
+        )
         .await;
     expect(&page, StatusCode::OK);
     page.1["items"][0]["id"].as_str().unwrap().to_owned()

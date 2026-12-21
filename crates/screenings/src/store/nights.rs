@@ -475,6 +475,19 @@ pub async fn snapshot(
     .await
 }
 
+/// Shows a removed night again (SR-19, an Admin's restore). A night the removal cancelled stays
+/// cancelled. Its room, or `None` when it was not removed.
+pub async fn restore(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE screenings.movie_nights SET removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL
+          RETURNING room_id",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// Hides the night from everyone but staff. A night that is not live or over is cancelled
 /// (`moderation`); a live one stays live (D2). Removing twice changes nothing. The night's room,
 /// or `None` when nothing was removed.

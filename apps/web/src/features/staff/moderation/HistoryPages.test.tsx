@@ -290,10 +290,7 @@ describe('W-MOD-05 Content decision history', () => {
   test('an Admin restores removed content and the history says who did', async () => {
     const api = fakeApi({
       ...staffShell(),
-      [HISTORY]: [
-        json([removed()]),
-        json([{ ...removed(), decision: restored }]),
-      ],
+      [HISTORY]: [json([removed()]), json([{ ...removed(), decision: restored }])],
       [RESTORE]: json(restored),
     });
     renderApp(`/moderation/content/list/${LIST_ID}`, { as: admin() });

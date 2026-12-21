@@ -293,6 +293,22 @@ pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
     Ok(done.rows_affected() == 1)
 }
 
+/// Opens a removed room again (SR-19, an Admin's restore). It stays closed when it was closed
+/// before the removal (`remove_room` set `closed_at` with the same `now()` only when it was
+/// open).
+pub async fn restore_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE chat.rooms
+            SET closed_at = CASE WHEN closed_at = removed_at THEN NULL ELSE closed_at END,
+                removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL",
+    )
+    .bind(room)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
 /// The admin statistics' rooms (FR-04.7, ADR 0026): open public and private rooms, not closed
 /// by their last member (FR-11.7) or by moderation (`remove_room` also closes the room);
 /// private conversations are not rooms.

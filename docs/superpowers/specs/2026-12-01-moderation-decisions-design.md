@@ -49,7 +49,14 @@ Not in this part, each with its own PR:
 - **D4. Remove.** `ContentSource::remove(target)` for the item's kind (already built and
   idempotent: reviews, profiles, lists, messages, rooms, nights, events). It runs before the
   decision is stored. If storing then fails, the next attempt removes again (no effect) and
-  stores. A removed live Movie Night is hidden and stays live (screenings D2).
+  stores. A removed live Movie Night is hidden and stays live (screenings D2). Since SR-19
+  (#272, 2026-12-21) a removal is reversible by an Admin: `POST
+/api/moderation/decisions/{id}/restore` calls `ContentSource::restore`, which clears the
+  owner's removed mark (a removed profile's display name, bio and photo are kept in
+  `profile.removed_about` instead of being erased; a cancelled night or event stays cancelled;
+  a room opens again unless it was closed before), and the decision records `restored_at` and
+  `restored_by_name`; a removal is restored once, a dismissal is `Conflict`. W-MOD-05 shows
+  Admins a Restore content button.
 - **D5. Suspend.**
   - Moderation asks identity (section 4) with the author, the reason and the end. A Moderator
     gives 1 to 30 days.
@@ -74,7 +81,11 @@ Not in this part, each with its own PR:
   report was reviewed (section 5). Both are side effects, so they use the event bus.
 - **D9. Not about oneself.** A moderator does not decide an item about their own content or
   profile (the item's author is the caller): `Forbidden`, checked before anything else, and the
-  item stays open for the other staff (#124 review). An Admin is held to the same rule.
+  item stays open for the other staff (#124 review). An Admin is held to the same rule. The
+  reporter is not the judge either (SR-19): a staff member who reported the item gets
+  `Forbidden`, and a staff member's report takes the target as they would see it browsing
+  (privacy, blocks, room membership), not with the tools' view. Each staff member makes at
+  most 100 decisions an hour (`DECISIONS_PER_HOUR`, `429`; a refused one is not counted).
 
 ## 3. Table
 

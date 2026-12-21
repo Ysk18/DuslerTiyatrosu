@@ -276,7 +276,7 @@ async fn deleting_the_account_removes_the_texts(db: PgPool) {
 /// K5 for `ContentKind::User`: removing a profile clears the name, the bio, the photo row and
 /// its stored file, for that user only.
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_moderators_removal_clears_name_bio_and_photo_file(db: PgPool) {
+async fn a_moderators_removal_clears_name_bio_and_photo_and_an_admin_restores_them(db: PgPool) {
     let photos = MemoryPhotoStore::default();
     let service = common::profile_service(&db, EventBus::default())
         .with_photo_store(Arc::new(photos.clone()));
@@ -303,10 +303,62 @@ async fn a_moderators_removal_clears_name_bio_and_photo_file(db: PgPool) {
         service.lobby(None, &name).await.unwrap().photo_version,
         None
     );
-    assert_eq!(photos.keys().len(), 1, "only bob's file is left");
+    // SR-19: the file is kept for an Admin's restore, and the clean-up leaves it alone.
+    assert_eq!(photos.keys().len(), 2, "ada's file is kept");
     assert_eq!(
         service.about(bob).await.unwrap(),
         Some(about("Name", Some("Bio.")))
+    );
+
+    source.restore(ada.0).await.unwrap();
+    source.restore(ada.0).await.unwrap();
+
+    assert_eq!(
+        service.about(ada).await.unwrap(),
+        Some(about("Name", Some("Bio.")))
+    );
+    assert!(
+        service
+            .lobby(None, &name)
+            .await
+            .unwrap()
+            .photo_version
+            .is_some()
+    );
+    assert_eq!(photos.keys().len(), 2);
+}
+
+/// SR-19: a restore never overwrites what the user set after the removal; a photo that does not
+/// come back loses its file.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restore_keeps_what_the_user_set_since(db: PgPool) {
+    let photos = MemoryPhotoStore::default();
+    let service = common::profile_service(&db, EventBus::default())
+        .with_photo_store(Arc::new(photos.clone()));
+    let source = service.about_source();
+    let ada = new_user(&db).await;
+    service
+        .set_about(ada, Some("Old"), Some("Old bio."))
+        .await
+        .unwrap();
+    service
+        .set_photo(ada, &photo_samples::png(32, 32, "old"))
+        .await
+        .unwrap();
+    source.remove(ada.0).await.unwrap();
+    service.set_about(ada, Some("New"), None).await.unwrap();
+    service
+        .set_photo(ada, &photo_samples::png(32, 32, "new"))
+        .await
+        .unwrap();
+
+    source.restore(ada.0).await.unwrap();
+
+    assert_eq!(service.about(ada).await.unwrap(), Some(about("New", None)));
+    assert_eq!(
+        photos.keys().len(),
+        1,
+        "the old file is gone, the new one stays"
     );
 }
 

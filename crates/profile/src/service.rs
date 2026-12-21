@@ -2167,6 +2167,13 @@ impl ListSource {
             .await
             .map_err(AppError::internal)
     }
+
+    /// Shows a removed list again (SR-19, an Admin's restore); a list not removed is fine.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_list(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
 }
 
 /// How moderation reads and removes a profile: display name, bio and photo together
@@ -2205,19 +2212,33 @@ impl AboutSource {
 
     /// Clears the display name, bio and photo (FR-15.6); the lobby then shows the username and
     /// the default image. It does not hide the account: only identity's suspension does. The
-    /// user may set new ones, which pass the filter again. Twice, or an unknown id, is fine.
+    /// user may set new ones, which pass the filter again. The removed ones are kept for an
+    /// Admin's [`Self::restore`] (SR-19), the photo file too. Twice, or an unknown id, is fine.
     pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
-        let photo = store::clear_profile(&self.db, UserId(id))
+        let replaced = store::clear_profile(&self.db, UserId(id))
             .await
             .map_err(AppError::internal)?;
-        if let Some(key) = photo {
-            // The row is gone, so nobody can load the file; the hourly clean-up retries a
-            // failed delete.
-            if let Err(error) = self.photos.delete(&key).await {
-                tracing::warn!(%error, "profile: removing a moderated photo failed; the clean-up retries");
-            }
-        }
+        self.forget_photo(replaced).await;
         Ok(())
+    }
+
+    /// Puts a removed display name, bio and photo back where the user has not set new ones
+    /// (SR-19); a profile not removed is fine.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        let orphan = store::restore_profile(&self.db, UserId(id))
+            .await
+            .map_err(AppError::internal)?;
+        self.forget_photo(orphan).await;
+        Ok(())
+    }
+
+    /// Deletes a photo file no row names any more; the hourly clean-up retries a failure.
+    async fn forget_photo(&self, key: Option<String>) {
+        if let Some(key) = key
+            && let Err(error) = self.photos.delete(&key).await
+        {
+            tracing::warn!(%error, "profile: removing an unused photo failed; the clean-up retries");
+        }
     }
 }
 
@@ -2255,6 +2276,13 @@ impl ReviewSource {
     /// Hides the review from everyone (FR-15.6); twice, or an unknown id, is fine.
     pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         store::remove_review(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Shows a removed review again (SR-19, an Admin's restore); one not removed is fine.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_review(&self.db, id)
             .await
             .map_err(AppError::internal)
     }

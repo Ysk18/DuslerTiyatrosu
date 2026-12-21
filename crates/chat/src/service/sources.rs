@@ -141,6 +141,12 @@ impl ContentSource for MessageSource {
         }
         Ok(())
     }
+
+    /// SR-19: the message is shown again; open rooms see it when they reload.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_message(&self.0.db, id).await?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -194,6 +200,13 @@ impl ContentSource for RoomSource {
             );
             self.0.events.publish(DomainEvent::RoomClosed { room });
         }
+        Ok(())
+    }
+
+    /// SR-19: the room opens again for its members; what closing it ended (nights, notices)
+    /// stays ended.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_room(&self.0.db, id).await?;
         Ok(())
     }
 }
