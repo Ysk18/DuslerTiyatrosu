@@ -24,7 +24,9 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
   password, notice e-mail), 0036 (hand-off sessions end with the app session; a deleted account's e-mail and username wait
-  30 days), 0037 (staff role changes and e-mail verification need the password)
+  30 days), 0037 (staff role changes and e-mail verification need the password), 0038 (a reset
+  removes the Google link, Disconnect ends the other sessions, wrong confirmations count per
+  session)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -172,7 +174,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
   `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
   `users(actor, UserQuery)`, `user`, `change_role(actor, user, role, Confirmation)` (→ `RoleChange`;
-  the acting Admin's password or fresh Google token as for deletion, 5 wrong per 15 minutes; E-06
+  the acting Admin's password or fresh Google token as for deletion, wrong ones counted with it
+  through `confirm_credential` (ADR 0038); E-06
   to every Admin and the user after commit; ADR 0037), `suspend`,
   `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
   from the hourly job. `IdentityService::suspend` stays the moderation queue's door
@@ -219,7 +222,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   IPv6 client counts as its /64, as the global budget does; SR-35), never `ip.to_string()`.
   Never read `X-Forwarded-For` or `X-Real-IP` yourself.
 - Rules where only failures count: `check(key)` before the attempt, `refund(key)` after a
-  success. `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
+  success. Key a failure budget a logged-in user can hit by the session (`actor.session`), with a
+  ceiling per user, never by the user alone: a session someone else holds must not be able to
+  lock the owner out (SR-01, ADR 0038). `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
 - Call `retain_recent()` on each of your limits from your crate's hourly job.
 - Put the numbers in your spec; the requirement is FR-02.9 / NFR-10. A refusal is logged with the
   limit's name only, never the key.
@@ -255,6 +260,10 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
   Every role change is confirmed like account deletion (`Confirmation`, `confirm_credential`)
   and mails E-06 to every Admin and the user (ADR 0037).
+- A password typed to confirm something while logged in (password change, deletion, role change)
+  is counted by `count_confirmation` (`confirm_credential` does it): 5 failures per 15 minutes
+  per session for the three together, 50 an hour per user, given back when right (ADR 0038). A
+  new confirmation uses it too.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
@@ -292,7 +301,12 @@ input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
   sends the notice mail E-05 (`mail::google_linked_mail`, "Google was connected to your Solaris
   account") after commit, never for a new Google account, a repeated or a refused link. A bad Google
   token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
-  confirmation), so clients never end the session over it. Unlink needs a password. A
+  confirmation), so clients never end the session over it. Unlink needs a password. The way
+  back from a link the owner did not make (ADR 0038, SR-01): unlink ends every other session in
+  its transaction (`store::sessions::revoke_others` keeps the caller and its hand-off parent) and
+  has no rate limit; a password reset deletes the link with the sessions; link and unlink check
+  the caller's session again under the user row lock (`session_access`). Link attempts count per
+  session (`GoogleLinkPerSession`), only a new link per user (`GoogleNewLinkPerUser`). A
   Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
   account (`testing::google_only_confirmation` gives one in other crates' tests). The client
   secret is never used. `GOOGLE_CLIENT_IDS` unset: Google routes `404`, startup warning.
