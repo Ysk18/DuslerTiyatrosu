@@ -90,3 +90,25 @@ async fn a_row_for_a_user_without_an_account_is_refused(db: PgPool) {
         );
     }
 }
+
+/// BG-PROF-14 (SEC-PROF-12): the Undo trash belongs to the account too.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn account_deletion_removes_the_trash(db: PgPool) {
+    let profile = setup(&db).await;
+    let (deniz, ada) = (new_user(&db).await, new_user(&db).await);
+    fill_profile(&profile, deniz).await;
+    fill_profile(&profile, ada).await;
+    for user in [deniz, ada] {
+        let entry = profile.diary(user, None, None).await.unwrap()[0].id;
+        profile.delete_entry(user, entry).await.unwrap();
+    }
+
+    delete_account(&db, deniz).await;
+
+    let left: Vec<uuid::Uuid> =
+        sqlx::query_scalar("SELECT user_id FROM profile.deleted_diary_entries")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(left, vec![ada.0]);
+}

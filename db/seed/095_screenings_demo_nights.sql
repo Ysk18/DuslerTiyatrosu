@@ -10,13 +10,14 @@
 
 INSERT INTO screenings.movie_nights
     (id, room_id, created_by, created_by_name, title, starts_at, voting_deadline, state,
-     winner_film_id, ends_at)
+     winner_film_id, ends_at, winner_yes, decision)
 VALUES
     ('01900000-0000-7000-8000-00000000c101', '01900000-0000-7000-8000-00000000c001',
      '01900000-0000-7000-8000-000000000104', 'demo04', 'Dream heist night',
      date_trunc('hour', now()) + interval '30 days 20 hours',
      date_trunc('hour', now()) - interval '1 day', 'scheduled',
-     27205, date_trunc('hour', now()) + interval '30 days 20 hours 148 minutes');
+     27205, date_trunc('hour', now()) + interval '30 days 20 hours 148 minutes',
+     2, 'votes');
 
 INSERT INTO screenings.night_participants (night_id, user_id) VALUES
     ('01900000-0000-7000-8000-00000000c101', '01900000-0000-7000-8000-000000000104'),

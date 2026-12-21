@@ -256,3 +256,28 @@ async fn a_member_reports_a_night_through_moderation_and_an_outsider_cannot(db: 
     moderation.report(&r.ada, report()).await.unwrap();
     assert_not_found(moderation.report(&r.eve, report()).await);
 }
+
+// BG-SCR-06: the creator's cancel note is part of what moderation reads (SEC-SCR-10).
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_snapshot_holds_the_creators_cancel_note(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let night = r.night(Some("Friday sci-fi")).await;
+    let event = r.event().await;
+    screenings
+        .cancel_night(&r.bob, night, Some("Half of us are sick"))
+        .await
+        .unwrap();
+    screenings
+        .cancel_event(&r.bob, event, Some("No print"))
+        .await
+        .unwrap();
+
+    let snapshot = r.nights().snapshot(&r.staff, night.0).await.unwrap();
+    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.text, "Friday sci-fi\nHalf of us are sick");
+    let snapshot = r.events().snapshot(&r.staff, event.0).await.unwrap();
+    assert_eq!(snapshot.author, r.bob.id);
+    assert!(snapshot.text.ends_with("\nNo print"), "{}", snapshot.text);
+}

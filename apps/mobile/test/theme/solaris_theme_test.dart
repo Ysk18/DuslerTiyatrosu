@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/theme/font_licenses.dart';
 import 'package:solaris/theme/solaris_theme.dart';
-import 'package:solaris/theme/tokens.g.dart';
 
 void main() {
   group('the dark theme', () {
@@ -50,22 +49,83 @@ void main() {
     expect(theme.colorScheme.surface, SolarisPalette.light.surface0);
   });
 
-  testWidgets('widgets reach the whole palette through the context', (
+  testWidgets('widgets reach every colour and text style through the context', (
     tester,
   ) async {
-    late SolarisPalette seen;
+    late SolarisColors colors;
+    late SolarisType type;
     await tester.pumpWidget(
       MaterialApp(
         theme: SolarisTheme.dark(),
         home: Builder(
           builder: (context) {
-            seen = context.palette;
+            colors = context.colors;
+            type = context.type;
             return const SizedBox.shrink();
           },
         ),
       ),
     );
-    expect(seen.verifiedTick, SolarisPalette.dark.verifiedTick);
+    expect(colors.verifiedTick, SolarisPalette.dark.verifiedTick);
+    expect(colors.accentFill, const Color(0xFFC0242F));
+    expect(colors.spoilerVeil, SolarisPalette.dark.spoilerVeil);
+    expect(type.displayS.fontFamily, SolarisFonts.display);
+    expect(type.displayS.fontSize, SolarisText.displayS.fontSize);
+    expect(type.bodyM.fontFamily, SolarisFonts.body);
+    expect(type.monoS.fontFamily, SolarisFonts.mono);
+    expect(type.bodyM.color, SolarisPalette.dark.textPrimary);
+  });
+
+  test('the colours blend for theme animations', () {
+    final half = SolarisColors.dark.lerp(SolarisColors.light, 0.5);
+    expect(
+      half.surface0,
+      Color.lerp(
+        SolarisPalette.dark.surface0,
+        SolarisPalette.light.surface0,
+        0.5,
+      ),
+    );
+    expect(
+      SolarisTheme.light().extension<SolarisColors>()!.surface0,
+      SolarisPalette.light.surface0,
+    );
+  });
+
+  testWidgets('display text shows capitals and reads the words as written', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: SolarisTheme.dark(),
+        home: const Scaffold(body: DisplayText('Good evening, Ece')),
+      ),
+    );
+    expect(find.text('GOOD EVENING, ECE'), findsOneWidget);
+    expect(find.bySemanticsLabel('Good evening, Ece'), findsOneWidget);
+  });
+
+  testWidgets('reduced motion shortens or drops the motion tokens', (
+    tester,
+  ) async {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    late Duration base;
+    late Duration slow;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) {
+            base = context.motion(SolarisMotion.base);
+            slow = context.motion(SolarisMotion.slow);
+            return const SizedBox.shrink();
+          },
+        ),
+      ),
+    );
+    expect(base, SolarisMotion.reducedBase);
+    expect(slow, Duration.zero);
   });
 
   testWidgets('the bundled fonts are listed with their licenses', (

@@ -54,7 +54,8 @@ Feature: Chat messages
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "RoomPage" page
-    When I tap on "MARK_SPOILER"
+    When I tap on "MESSAGE_MORE"
+    And I tap on "MARK_SPOILER"
     Then I verify page for following items
       | MARKED_SPOILER |
     And "MARKED_TEXT" should not be visible

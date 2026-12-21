@@ -4,6 +4,8 @@ use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+pub use super::nights::Canceller;
+
 /// The foreign key that refuses a film outside the catalogue.
 pub const FILM_KEY: &str = "film_events_film_id_fkey";
 
@@ -23,11 +25,18 @@ pub struct EventRow {
     pub changed_at: Option<OffsetDateTime>,
     pub cancelled_at: Option<OffsetDateTime>,
     pub cancel_reason: Option<String>,
+    /// The start before the latest move (BG-SCR-05).
+    pub previous_starts_at: Option<OffsetDateTime>,
+    /// Who cancelled it and their note (BG-SCR-06).
+    pub cancelled_by: Option<Uuid>,
+    pub cancelled_by_name: Option<String>,
+    pub cancel_note: Option<String>,
 }
 
 const COLUMNS: &str = "e.id, e.room_id, e.created_by, e.created_by_name, e.film_id, e.starts_at, \
      e.venue_name, e.venue_address, e.festival_url, e.ticket_url, e.note, e.changed_at, \
-     e.cancelled_at, e.cancel_reason";
+     e.cancelled_at, e.cancel_reason, e.previous_starts_at, e.cancelled_by, \
+     e.cancelled_by_name, e.cancel_note";
 
 /// The editable fields of an event, as checked by the service (E1, E4).
 pub struct EventFields<'a> {
@@ -112,6 +121,33 @@ pub async fn of_room(
     .await
 }
 
+/// The events `user` is going to in `rooms`, not cancelled or removed, starting after
+/// `since`, soonest first (BG-SCR-02).
+pub async fn mine(
+    db: &PgPool,
+    user: Uuid,
+    rooms: &[Uuid],
+    since: OffsetDateTime,
+    offset: i64,
+    limit: i64,
+) -> sqlx::Result<Vec<EventRow>> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {COLUMNS} FROM screenings.film_events e
+           JOIN screenings.event_participants p ON p.event_id = e.id AND p.user_id = $1
+          WHERE e.room_id = ANY($2) AND e.cancelled_at IS NULL AND e.removed_at IS NULL
+            AND e.starts_at > $3
+          ORDER BY e.starts_at, e.id
+          LIMIT $4 OFFSET $5"
+    )))
+    .bind(user)
+    .bind(rooms)
+    .bind(since)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(db)
+    .await
+}
+
 /// The events `user` marked a ticket for, not cancelled and starting after `since`, soonest
 /// first, at most `limit` (E3).
 pub async fn with_ticket(
@@ -145,7 +181,9 @@ pub async fn update(
 ) -> sqlx::Result<()> {
     sqlx::query(
         "UPDATE screenings.film_events
-            SET starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
+            SET previous_starts_at = CASE WHEN starts_at <> $2 THEN starts_at
+                                          ELSE previous_starts_at END,
+                starts_at = $2, venue_name = $3, venue_address = $4, festival_url = $5,
                 ticket_url = $6, note = $7, changed_at = $8,
                 reminder_at = CASE WHEN $2 > starts_at THEN NULL ELSE reminder_at END
           WHERE id = $1",
@@ -168,14 +206,20 @@ pub async fn cancel(
     id: Uuid,
     reason: &str,
     at: OffsetDateTime,
+    by: Option<&Canceller<'_>>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE screenings.film_events SET cancelled_at = $2, cancel_reason = $3
+        "UPDATE screenings.film_events
+            SET cancelled_at = $2, cancel_reason = $3, cancelled_by = $4,
+                cancelled_by_name = $5, cancel_note = $6
           WHERE id = $1 AND cancelled_at IS NULL",
     )
     .bind(id)
     .bind(at)
     .bind(reason)
+    .bind(by.map(|by| by.user))
+    .bind(by.map(|by| by.name))
+    .bind(by.and_then(|by| by.note))
     .execute(conn)
     .await
     .map(|_| ())
@@ -266,8 +310,8 @@ pub async fn upcoming_of_room(
 // Moderation (design M2, FR-15.6)
 // ---------------------------------------------------------------------------------------------
 
-/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url)` of an
-/// event that is not removed.
+/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
+/// cancel_note)` of an event that is not removed.
 pub type EventSnapshotRow = (
     Uuid,
     Option<Uuid>,
@@ -276,11 +320,13 @@ pub type EventSnapshotRow = (
     Option<String>,
     Option<String>,
     Option<String>,
+    Option<String>,
 );
 
 pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url
+        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
+                cancel_note
            FROM screenings.film_events
           WHERE id = $1 AND removed_at IS NULL",
     )
@@ -330,4 +376,12 @@ pub async fn claim_reminders(
     .bind(limit)
     .fetch_all(db)
     .await
+}
+
+/// `(room_id, film_id, venue_name)` of an event in any state, removed included (BG-SCR-08).
+pub async fn subject(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, i64, String)>> {
+    sqlx::query_as("SELECT room_id, film_id, venue_name FROM screenings.film_events WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await
 }

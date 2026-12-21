@@ -6,6 +6,8 @@ import '../../api/generated/auth/models/google_sign_in_request.dart';
 import '../../api/generated/auth/models/login_request.dart';
 import '../../api/generated/auth/models/me.dart';
 import '../../api/generated/auth/models/refresh_request.dart';
+import '../../api/generated/auth/models/suspension_notice.dart';
+import '../../api/generated/auth/models/suspension_proof_request.dart';
 import '../api/api_error.dart';
 import 'token_store.dart';
 
@@ -57,6 +59,17 @@ class SessionController extends ChangeNotifier {
   String? _lastEmail;
   bool _choosingUsername = false;
 
+  /// What proves who the suspended user is, for the suspension notice (BG-ID-04): the refresh
+  /// token the phone held, or the e-mail and password or Google ID token a refused sign-in
+  /// carried. Memory only, used once by [suspensionNotice], gone when the session leaves the
+  /// suspended state.
+  SuspensionProofRequest? _suspensionProof;
+  Future<SuspensionNotice?>? _notice;
+
+  /// [endWith] runs, and whether the session expired meanwhile.
+  bool _ending = false;
+  bool _expiredWhileEnding = false;
+
   SessionStatus get status => _status;
 
   /// The token store, for the API layer.
@@ -81,15 +94,34 @@ class SessionController extends ChangeNotifier {
   AuthClient get _client =>
       _auth ?? (throw StateError('SessionController has no AuthClient'));
 
-  /// Reads the stored tokens at app start. Unreadable storage counts as signed out.
+  /// Reads the stored tokens at app start. Unreadable storage counts as signed out. A phone
+  /// whose account was suspended (no tokens, the marker) opens on M-AUTH-08 again until the
+  /// user logs out there or logs in (UI-162).
   Future<void> restore() async {
     Tokens? tokens;
+    var suspended = false;
     try {
       tokens = await _store.read();
+      suspended = tokens == null && await _store.readSuspended();
     } on Object {
       await _store.clear();
     }
-    _set(tokens == null ? SessionStatus.signedOut : SessionStatus.signedIn);
+    _set(
+      tokens != null
+          ? SessionStatus.signedIn
+          : suspended
+          ? SessionStatus.suspended
+          : SessionStatus.signedOut,
+    );
+  }
+
+  /// Forgets the suspended marker; a failing storage changes nothing for the user.
+  Future<void> _forgetSuspended() async {
+    try {
+      await _store.writeSuspended(false);
+    } on Object {
+      // Best effort.
+    }
   }
 
   /// `POST /api/auth/login`. On success both tokens are stored and the user is signed in. A
@@ -108,6 +140,7 @@ class SessionController extends ChangeNotifier {
       await _store.write(
         Tokens(accessToken: answer.accessToken, refreshToken: refresh),
       );
+      await _forgetSuspended();
       _me = answer.user;
       _lastEmail = answer.user.email;
       _ended = null;
@@ -116,7 +149,9 @@ class SessionController extends ChangeNotifier {
       return answer.user;
     } on DioException catch (error) {
       if (ApiError.from(error).code == 'account_suspended') {
-        await markSuspended();
+        await markSuspended(
+          proof: SuspensionProofRequest(email: email, password: password),
+        );
       }
       rethrow;
     }
@@ -137,6 +172,7 @@ class SessionController extends ChangeNotifier {
       await _store.write(
         Tokens(accessToken: answer.accessToken, refreshToken: refresh),
       );
+      await _forgetSuspended();
       _me = answer.user;
       _lastEmail = answer.user.email;
       _ended = null;
@@ -145,7 +181,9 @@ class SessionController extends ChangeNotifier {
       return answer.user;
     } on DioException catch (error) {
       if (ApiError.from(error).code == 'account_suspended') {
-        await markSuspended();
+        await markSuspended(
+          proof: SuspensionProofRequest(googleIdToken: idToken),
+        );
       }
       rethrow;
     }
@@ -184,18 +222,48 @@ class SessionController extends ChangeNotifier {
   /// all devices, account deleted) or refused it (expired).
   Future<void> end(SessionEnd reason) async {
     await _store.clear();
+    await _forgetSuspended();
     _me = null;
     _choosingUsername = false;
     _ended = reason;
     _set(SessionStatus.signedOut, notify: true);
   }
 
-  /// The refresh token was rejected (M-AUTH-04.session-expired).
-  Future<void> expire() => end(SessionEnd.expired);
+  /// Ends the session on purpose: [call] asks the API to end it (log out of all devices, delete
+  /// the account), and when it succeeds the session ends for [reason]. The API announces the end
+  /// as soon as it revoked the sessions (the live connection closes with 4001, parallel
+  /// requests are refused), often before [call] returns: an expiry meanwhile is this ending, so
+  /// Log in does not say "You've been logged out". If [call] fails, the session stays, unless it
+  /// expired meanwhile; the error is rethrown.
+  Future<void> endWith(SessionEnd reason, Future<void> Function() call) async {
+    _ending = true;
+    _expiredWhileEnding = false;
+    try {
+      await call();
+    } on Object {
+      _ending = false;
+      if (_expiredWhileEnding) await expire();
+      rethrow;
+    }
+    _ending = false;
+    await end(reason);
+  }
+
+  /// The refresh token was rejected (M-AUTH-04.session-expired). While [endWith] runs, the
+  /// expiry waits for its outcome; after the session ended, the reason given then stays.
+  Future<void> expire() async {
+    if (_ending) {
+      _expiredWhileEnding = true;
+      return;
+    }
+    if (_status == SessionStatus.signedOut) return;
+    await end(SessionEnd.expired);
+  }
 
   /// Stores tokens obtained elsewhere.
   Future<void> signIn(Tokens tokens) async {
     await _store.write(tokens);
+    await _forgetSuspended();
     _ended = null;
     _choosingUsername = false;
     _set(SessionStatus.signedIn);
@@ -204,18 +272,60 @@ class SessionController extends ChangeNotifier {
   /// Leaves the suspended screen: there is no session left to end on the server.
   Future<void> signOut() async {
     await _store.clear();
+    await _forgetSuspended();
     _me = null;
     _choosingUsername = false;
     _set(SessionStatus.signedOut);
   }
 
-  Future<void> markSuspended() async {
+  /// The account is suspended: the tokens go, and a marker keeps M-AUTH-08 after a restart.
+  /// [proof] is what a refused sign-in carried (e-mail and password, Google ID token); without
+  /// one, the refresh token stored until now proves the account for the suspension notice. A
+  /// second call while suspended (parallel requests) keeps the first proof.
+  Future<void> markSuspended({SuspensionProofRequest? proof}) async {
+    proof ??= await _storedRefreshProof();
+    if (proof != null) {
+      _suspensionProof = proof;
+      _notice = null;
+    }
     await _store.clear();
+    try {
+      await _store.writeSuspended(true);
+    } on Object {
+      // Without the marker a restart shows Welcome; logging in shows M-AUTH-08 again.
+    }
     _me = null;
     _choosingUsername = false;
     _ended = null;
     _set(SessionStatus.suspended);
   }
+
+  Future<SuspensionProofRequest?> _storedRefreshProof() async {
+    try {
+      final tokens = await _store.read();
+      return tokens == null
+          ? null
+          : SuspensionProofRequest(refreshToken: tokens.refreshToken);
+    } on Object {
+      return null;
+    }
+  }
+
+  /// The reason and end of the suspension (`POST /api/auth/suspension`, BG-ID-04), asked once
+  /// per suspension with the proof [markSuspended] kept, which is then forgotten. `null` when
+  /// there is no proof (after a restart), the account is not suspended now (`404`), or the
+  /// request fails: M-AUTH-08 then shows no reason.
+  Future<SuspensionNotice?> suspensionNotice() => _notice ??= () async {
+    final proof = _suspensionProof;
+    _suspensionProof = null;
+    final auth = _auth;
+    if (proof == null || auth == null) return null;
+    try {
+      return await auth.suspensionNotice(body: proof);
+    } on Object {
+      return null;
+    }
+  }();
 
   /// Replaces the account after `GET /api/auth/me` or a change in the settings.
   void updateMe(Me me) {
@@ -227,6 +337,10 @@ class SessionController extends ChangeNotifier {
   void clearEnded() => _ended = null;
 
   void _set(SessionStatus status, {bool notify = false}) {
+    if (status != SessionStatus.suspended) {
+      _suspensionProof = null;
+      _notice = null;
+    }
     if (status == _status && !notify) return;
     _status = status;
     notifyListeners();

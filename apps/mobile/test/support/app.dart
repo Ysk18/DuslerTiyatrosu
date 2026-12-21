@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app.dart';
 import 'package:solaris/app/app_scope.dart';
+import 'package:solaris/app/app_shell.dart';
+import 'package:solaris/app/connection.dart';
+import 'package:solaris/app/notification_center.dart';
 import 'package:solaris/core/api/api_client.dart';
 import 'package:solaris/core/api/token_refresher.dart';
 import 'package:solaris/core/session/google_auth.dart';
@@ -21,6 +24,14 @@ const storedTokens = Tokens(accessToken: 'access', refreshToken: 'refresh');
 
 Finder byId(String id) => find.byKey(ValueKey(id));
 
+/// A `Text` showing [text], also display text, which shows it in capitals (`DisplayText`) and
+/// keeps the words as written for screen readers.
+Finder findText(String text) => find.byWidgetPredicate(
+  (widget) =>
+      widget is Text && (widget.data == text || widget.semanticsLabel == text),
+  description: 'text "$text"',
+);
+
 /// The whole app (router, session, screens) with an API that answers from the handler. The
 /// clients are the app's own (`createDio` with the auth interceptor and the token refresher,
 /// `createBaseDio` for log in, log out and refresh); only the network is fake.
@@ -33,9 +44,14 @@ class TestApp {
     WidgetTester tester, {
     required Handler handler,
     Tokens? stored,
+    MemoryTokenStore? store,
     GoogleAuth google = const NoGoogle(),
+    ConnectionMonitor? connection,
+    bool notifications = false,
+    bool badges = false,
   }) async {
-    final store = MemoryTokenStore(stored);
+    // [store]: the phone's storage of an earlier start (a restart).
+    store ??= MemoryTokenStore(stored);
     final adapter = FakeAdapter(handler);
     const baseUrl = 'http://api.test';
     final sessionless = AuthClient(
@@ -47,11 +63,24 @@ class TestApp {
       session: session,
       refresher: ApiTokenRefresher(sessionless),
     )..httpClientAdapter = adapter;
+    if (connection != null) dio.interceptors.add(connection.interceptor);
+    final api = SolarisApi(dio);
+    final center = notifications
+        ? NotificationCenter(session: session, api: api.notification)
+        : null;
+    addTearDown(() => center?.dispose());
+    final shellBadges = badges
+        ? ShellBadges(session: session, chat: api.chat)
+        : null;
+    addTearDown(() => shellBadges?.dispose());
     await tester.pumpWidget(
       AppScope(
         session: session,
-        api: SolarisApi(dio),
+        api: api,
         google: google,
+        connection: connection,
+        notifications: center,
+        badges: shellBadges,
         child: SolarisApp(session: session),
       ),
     );

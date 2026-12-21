@@ -95,6 +95,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
 | `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
+| `yarn tokens:generate`                         | write `apps/web/src/design/tokens.css` from `design/tokens` (web theme)       |
 | `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
 | `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
 | `scripts/mobile-release.sh android\|ios <url>` | signed release builds on the host (`apps/mobile/CLAUDE.md`, WBS-16.8)         |
@@ -177,7 +178,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Security and secrets
 
 - No secrets in the repository or in prompts to AI tools (plan NFR "No secrets are shared with
-  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`.
+  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`;
+  add any new `.env.<name>` there too.
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.

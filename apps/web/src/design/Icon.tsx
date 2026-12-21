@@ -1,22 +1,29 @@
-import { type IconName, iconPaths } from './iconPaths.ts';
+import { cx } from './cx.ts';
 
-/** An icon of the design (Material Symbols Rounded), hidden from screen readers: name the control. */
-export default function Icon({
+/**
+ * A Material Symbols Rounded icon by name (`notifications`, `search`, `block`), self-hosted
+ * (index.css `.icon`). `filled` uses the filled style (a selected tab, the bell with news).
+ * Always decorative: the control around it carries the name ("Notifications, 3 unread").
+ * `size` is the glyph size in px: 16, 20, 22, 24 (default), 40 or 48 in the design.
+ */
+export function Icon({
   name,
-  className = 'size-6',
+  filled = false,
+  size = 24,
+  className,
 }: {
-  name: IconName;
-  /** Size and colour: `size-5 text-accent-text`. The icon takes the text colour. */
+  name: string;
+  filled?: boolean;
+  size?: number;
   className?: string;
 }) {
   return (
-    <svg
+    <span
       aria-hidden="true"
-      viewBox="0 -960 960 960"
-      fill="currentColor"
-      className={`shrink-0 ${className}`}
-    >
-      <path d={iconPaths[name]} />
-    </svg>
+      className={cx('icon', className)}
+      data-icon={name}
+      data-filled={filled ? 'true' : undefined}
+      style={{ fontSize: size }}
+    />
   );
 }

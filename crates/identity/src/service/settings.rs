@@ -2,6 +2,8 @@
 //! §9.2).
 
 use kernel::{Actor, AppError};
+use serde::Serialize;
+use utoipa::ToSchema;
 
 use super::{IdentityService, sessions::Me};
 use crate::{
@@ -12,7 +14,42 @@ use crate::{
     store::{sessions, unique_violation, users},
 };
 
+/// A country of "Where to watch" a user can choose (BG-ID-07, W-SETTINGS-01, M-SETTINGS-01).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct Country {
+    /// ISO 3166-1 alpha-2.
+    #[schema(example = "TR")]
+    pub code: String,
+    /// The English name.
+    #[schema(example = "Turkey")]
+    pub name: String,
+}
+
 impl IdentityService {
+    /// Every country a user can choose for "Where to watch", sorted by name (BG-ID-07).
+    pub fn countries(&self) -> Vec<Country> {
+        // Contract placeholder (BG-ID-07): the eight countries of today; the logic brings every
+        // country TMDB has watch-provider data for.
+        let mut countries: Vec<Country> = [
+            ("DE", "Germany"),
+            ("ES", "Spain"),
+            ("FR", "France"),
+            ("GB", "United Kingdom"),
+            ("IT", "Italy"),
+            ("NL", "Netherlands"),
+            ("TR", "Turkey"),
+            ("US", "United States of America"),
+        ]
+        .into_iter()
+        .map(|(code, name)| Country {
+            code: code.to_owned(),
+            name: name.to_owned(),
+        })
+        .collect();
+        countries.sort_by(|a, b| a.name.cmp(&b.name));
+        countries
+    }
+
     pub(crate) async fn current_user(&self, actor: &Actor) -> Result<users::UserRow, AppError> {
         let mut conn = self.inner.db.acquire().await?;
         users::find_by_id(&mut conn, actor.id.0)

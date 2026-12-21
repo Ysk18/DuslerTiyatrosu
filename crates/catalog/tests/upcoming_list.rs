@@ -197,6 +197,21 @@ async fn bad_parameters_are_validation_errors(db: PgPool) {
     }
 }
 
+/// BG-CAT-10 (W-SOON-01, M-SOON-01, UI-053): on one day, Turkish-dated films first.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn turkish_dated_film_comes_first_on_its_day_even_when_less_popular(db: PgPool) {
+    seed_genres(&db).await;
+    // Same day: a popular worldwide-dated film and a small Turkish release.
+    listed(&db, 1, "2026-12-04", None, 90.0, "{18}").await;
+    listed(&db, 2, "2026-11-01", Some("2026-12-04"), 5.0, "{18}").await;
+    // The next day, worldwide only.
+    listed(&db, 3, "2026-12-05", None, 99.0, "{18}").await;
+    let service = CatalogService::new(db);
+
+    let films = service.upcoming(&pairs(&[]), today()).await.unwrap();
+    assert_eq!(ids(&films), [FilmId(2), FilmId(1), FilmId(3)]);
+}
+
 /// The genre chips offer only genres the list has films for.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn upcoming_genres_are_those_of_the_listed_films(db: PgPool) {

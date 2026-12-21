@@ -112,6 +112,24 @@ impl RecommenderService {
             .unwrap_or_default()
     }
 
+    /// The pair scores of `user` with each of `others` that has one (`TwinIndex::pair_score`),
+    /// read under one lock. Empty when there is no model.
+    pub(crate) fn pair_scores_from_index(
+        &self,
+        user: UserId,
+        others: &[UserId],
+    ) -> HashMap<UserId, f32> {
+        self.read_engine()
+            .as_ref()
+            .map(|engine| {
+                others
+                    .iter()
+                    .filter_map(|&other| Some((other, engine.index.pair_score(user, other)?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The twin list of `user` from the index, leaving out users for whom `skip` is true.
     /// Empty when there is no model yet or the user is not listed.
     pub(crate) fn twins_from_index(

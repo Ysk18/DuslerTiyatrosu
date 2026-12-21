@@ -107,7 +107,7 @@ async fn the_list_shows_every_field_and_the_unread_counter(db: PgPool) {
     assert_eq!(item["text"], "Match request from ada");
     assert_eq!(
         item["actor"],
-        json!({ "id": ada.id.0, "username": "ada", "verified": false })
+        json!({ "id": ada.id.0, "username": "ada", "verified": false, "account_type": null })
     );
     assert_eq!(item["target_kind"], "user");
     assert_eq!(item["target_id"], json!(ada.id.0));

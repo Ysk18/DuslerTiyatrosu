@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 /// Shortest and longest description, in characters after trimming (V8). Provisional.
-pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=1000;
+pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=500;
 
 /// Longest supporting link, in characters (V8). Provisional.
 pub(crate) const LINK_MAX_CHARS: usize = 500;
@@ -83,7 +83,7 @@ impl VerificationStatus {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ApplicationForm {
     pub account_type: AccountType,
-    /// Who the account is and why it should be verified; 20–1000 characters.
+    /// Who the account is and why it should be verified; 20–500 characters after trimming.
     pub description: String,
     /// A page that supports the application (website, festival page, published reviews).
     pub link: String,
@@ -222,9 +222,11 @@ mod tests {
     #[test]
     fn the_description_length_is_counted_in_characters_after_trimming() {
         assert!(validate(&form(&"ç".repeat(20), "https://a.org")).is_ok());
-        assert!(validate(&form(&"ç".repeat(1000), "https://a.org")).is_ok());
+        // 20–500 on every platform (BG-SOC-06, UI-151).
+        assert!(validate(&form(&"ç".repeat(500), "https://a.org")).is_ok());
+        assert!(validate(&form(&"ç".repeat(501), "https://a.org")).is_err());
         assert!(validate(&form(&format!("   {}   ", "a".repeat(19)), "https://a.org")).is_err());
-        assert!(validate(&form(&"a".repeat(1001), "https://a.org")).is_err());
+        assert!(validate(&form(&format!("  {}  ", "a".repeat(500)), "https://a.org")).is_ok());
         assert!(validate(&form("", "https://a.org")).is_err());
     }
 

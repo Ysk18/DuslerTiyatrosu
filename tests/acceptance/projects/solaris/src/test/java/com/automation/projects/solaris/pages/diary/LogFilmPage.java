@@ -33,14 +33,15 @@ public class LogFilmPage {
 
     /** The rating: the app's stars, the web's "Rating" list. */
     public static final Locator RATING =
-            Locator.testId("M-DIARY-01.rating.stars-5").web(Locator.testId("W-DIARY-01.rating"));
+            Locator.testId("M-DIARY-01.rating.star-5").web(Locator.testId("W-DIARY-01.rating"));
 
-    /** Web: the choice of the "Rating" list, with the app's id. */
+    /** The 4-star target of the rating stars (RatingInput: `<id>.stars-4` on the web). */
     public static final Locator RATING_4 =
-            Locator.testId("M-DIARY-01.rating.stars-4").web(Locator.testId("W-DIARY-01.rating.stars-4"));
+            Locator.testId("M-DIARY-01.rating.star-4").web(Locator.testId("W-DIARY-01.rating.stars-4"));
 
     public static final Locator RATING_3_5 =
-            Locator.testId("M-DIARY-01.rating.stars-3-5").web(Locator.testId("W-DIARY-01.rating.stars-3-5"));
+            Locator.testId("M-DIARY-01.rating.star-4")// App: tapping the chosen 4th star again makes it half; web: the 4th star's left half.
+            .web(Locator.testId("W-DIARY-01.rating.stars-3-5"));
 
     public static final Locator REWATCH = Locator.testId("M-DIARY-01.rewatch").web(Locator.testId("W-DIARY-01.rewatch"));
 

@@ -144,8 +144,35 @@ Azure, paid as you go (ADR 0025). The VM must:
   warns; it does not stop anything.
 - **Changing the size:** `az vm resize -g solaris-staging -n solaris-staging --size <size>`
   (the VM restarts; the IP, the host key and the certificates stay).
-- **After the demo:** `az group delete --name solaris-staging` deletes the VM, the disk and the
-  IP, and the cost stops. Supabase is not affected.
+- **After the demo:** follow [Taking staging down](#taking-staging-down); do not only delete the
+  resource group.
+
+### Taking staging down
+
+Deleting the server frees its host name, and any Azure customer can then take
+`solaris-staging.swedencentral.cloudapp.azure.com`, get a valid certificate for it and receive
+what still trusts it: logins of old app builds and Google sign-ins (SEC-OPS-13). So the trust
+goes first, in this order:
+
+1. **Google Cloud console:** remove `https://<staging host>` from the authorized JavaScript
+   origins of the web client.
+2. **Test apps:** ask everyone who installed a staging build to uninstall it, and delete the
+   shared APK. The host name is built into it and the app cannot be told a new one.
+3. **GitHub:** disable the deploy workflow's staging job, or a later push to `develop` fails or
+   reaches the new owner of the name. Then delete the secrets of the `staging` environment.
+4. **Secrets:** make the ones in `/opt/solaris/.env` worthless: the database role's password, the
+   `S3_*` keys, the SMTP password and the TMDB token. `DEMO_PASSWORD` and `JWT_SECRET` must not be
+   used again anywhere.
+5. **Server:** `az group delete --name solaris-staging` deletes the VM, the disk and the IP, and
+   the cost stops. Supabase is not affected; delete or pause its project separately.
+
+To stop paying for the VM but keep the name, deallocate it (`az vm deallocate`) and keep the IP
+(about USD 3.65 a month) and the disk. Do this while test apps may still be installed.
+
+For the next server, production above all, use a bought domain. Azure can also put a hash in the
+name that other tenants cannot take (`az network public-ip create --dns-name-scope TenantReuse`,
+a preview feature); `az vm create` has no such option, so `infra/azure/create-vm.sh` would have to
+create the IP first.
 
 ## Checklist for staging
 
@@ -213,7 +240,8 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 ## Database role for the API
 
 The API connects as `solaris_api`, not as Supabase's `postgres` (SEC-OPS-02, ADR 0031). It
-runs the migrations itself at startup, so it creates the area schemas and owns them. Run the
+runs the migrations itself at startup, so it creates the area schemas and owns them; a separate
+role for the migrations is planned (SEC-OPS-02, #306). Run the
 SQL in the Supabase SQL Editor, which runs as `postgres`.
 
 **Before the first deploy.** Make the password with `openssl rand -hex 32` (letters and
@@ -337,8 +365,12 @@ CRITICAL vulnerability that has a fix stops the deploy. Ignored findings, each w
 and the date it was checked, are in `.trivyignore`. Findings without a fix are reported in the
 job log only; on 2026-11-22 that was a denial of service in the JWK parsing of Caddy's ACME
 client (go-jose), which only the certificate authority could trigger. The base images
-(`caddy:2-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, so their fixes
-arrive with the next push to `develop`.
+(`caddy:<CADDY_VERSION>-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, and
+the web image runs `apk upgrade` on every run (the workflow passes a new `APK_UPGRADE_RUN`, so
+the layer cache cannot replay an older upgrade), so their fixes arrive with the next push to
+`develop`. When the released Caddy binary carries a fixed vulnerability in Go or a Go module,
+`infra/docker/web.Dockerfile` rebuilds the same release with `xcaddy` and the fixed versions;
+bump `CADDY_VERSION` and drop the rebuild once a Caddy release has them.
 
 ## Dependency audit
 

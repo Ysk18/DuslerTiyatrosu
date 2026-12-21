@@ -1,381 +1,594 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
-import '../../api/generated/solaris_api.dart';
+import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
-import '../../app/routes.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
-import '../../core/test_id.dart';
+import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
-import '../../theme/tokens.g.dart';
-import '../catalog/parts.dart' show LoadFailed;
-import 'chat_data.dart';
-import 'parts.dart';
+import 'data.dart';
+import 'widgets.dart';
 
-/// M-CHAT-02: public rooms, most members first; the search covers names and descriptions
-/// (FR-11.2). A room opens its preview (M-CHAT-03).
-class DiscoverScreen extends StatefulWidget {
-  const DiscoverScreen({super.key});
+/// Public rooms come in pages of this many (FR-11.2).
+const _pageSize = 20;
+
+/// The first page of `GET /api/rooms/public`: the API counts its pages from 0 (RR-002).
+const _firstPage = 0;
+
+/// M-CHAT-02 · Discover public rooms (FR-11.2): most members first, search over names and
+/// descriptions, full rooms keep their place with a FULL tag. A row opens the preview sheet
+/// (M-CHAT-03); a room I am already in opens directly.
+class DiscoverRoomsScreen extends StatefulWidget {
+  const DiscoverRoomsScreen({super.key});
 
   @override
-  State<DiscoverScreen> createState() => _DiscoverScreenState();
+  State<DiscoverRoomsScreen> createState() => _DiscoverRoomsScreenState();
 }
 
-class _DiscoverScreenState extends State<DiscoverScreen> {
-  static const _id = ScreenIds.discoverRooms;
+class _DiscoverRoomsScreenState extends State<DiscoverRoomsScreen> {
+  static const id = ScreenIds.discoverRooms;
 
   final _search = TextEditingController();
-  Timer? _debounce;
-
-  /// Answers to an older query are dropped.
-  int _query = 0;
-  final _rooms = <PublicRoomView>[];
-  int _page = 1;
-  bool _more = false;
-  bool _loading = true;
-  bool _failed = false;
-  bool _loadingMore = false;
+  List<api.PublicRoomView>? _rooms;
+  Set<String> _mine = const {};
+  Object? _error;
+  var _page = _firstPage;
+  var _more = false;
+  var _loadingMore = false;
+  var _query = '';
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_query == 0) _load();
+    if (_rooms == null && _error == null) unawaited(_load());
   }
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _search.dispose();
     super.dispose();
   }
 
   Future<void> _load() async {
-    final query = ++_query;
-    final api = AppScope.of(context).api;
-    final text = _search.text.trim();
-    setState(() {
-      _loading = true;
-      _failed = false;
-    });
+    final chat = AppScope.of(context).api.chat;
+    setState(() => _error = null);
     try {
-      final rooms = await api.chat.publicRooms(
-        search: text.isEmpty ? null : text,
-      );
+      final query = _query;
+      final results = await Future.wait([
+        chat.publicRooms(
+          search: query.isEmpty ? null : query,
+          page: _firstPage,
+        ),
+        chat.myRooms().catchError((Object _) => <api.MyRoomView>[]),
+      ]);
       if (!mounted || query != _query) return;
+      final rooms = results[0] as List<api.PublicRoomView>;
       setState(() {
-        _rooms
-          ..clear()
-          ..addAll(rooms);
-        _page = 1;
-        _more = rooms.length == ChatLimits.publicRoomsPage;
-        _loading = false;
+        _rooms = rooms;
+        _mine = {
+          for (final room in results[1] as List<api.MyRoomView>) room.id,
+        };
+        _page = _firstPage;
+        _more = rooms.length >= _pageSize;
       });
-    } on DioException {
-      if (!mounted || query != _query) return;
-      setState(() {
-        _loading = false;
-        _failed = true;
-      });
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = error);
     }
   }
 
   Future<void> _loadMore() async {
-    if (_loadingMore || !_more) return;
-    final query = _query;
-    final api = AppScope.of(context).api;
-    final text = _search.text.trim();
     setState(() => _loadingMore = true);
     try {
-      final rooms = await api.chat.publicRooms(
-        search: text.isEmpty ? null : text,
-        page: _page + 1,
-      );
-      if (!mounted || query != _query) return;
+      final next = await AppScope.of(context).api.chat
+          .publicRooms(search: _query.isEmpty ? null : _query, page: _page + 1);
+      if (!mounted) return;
       setState(() {
-        final known = {for (final r in _rooms) r.id};
-        _rooms.addAll(rooms.where((r) => !known.contains(r.id)));
-        _page += 1;
-        _more = rooms.length == ChatLimits.publicRoomsPage;
+        _rooms = [...?_rooms, ...next];
+        _page++;
+        _more = next.length >= _pageSize;
       });
-    } on DioException {
-      if (mounted) showToast(context, "Couldn't load more rooms. Try again.");
+    } on Object {
+      if (mounted) {
+        showToast(context, "Couldn't load more rooms.", kind: ToastKind.error);
+      }
     } finally {
       if (mounted) setState(() => _loadingMore = false);
     }
   }
 
-  void _onSearch(String _) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), _load);
+  void _submit(String text) {
+    _query = text.trim();
+    setState(() => _rooms = null);
+    unawaited(_load());
+  }
+
+  Future<void> _open(api.PublicRoomView room) async {
+    if (_mine.contains(room.id)) {
+      await context.push(Paths.room(room.id));
+      return;
+    }
+    await showRoomPreview(context, room);
   }
 
   @override
-  Widget build(BuildContext context) => TestId(
-    _id,
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Public rooms')),
+  Widget build(BuildContext context) {
+    final rooms = _rooms;
+    final error = _error;
+    return SolarisScaffold(
+      id: id,
+      appBar: const SolarisAppBar(id: id, title: 'Public rooms'),
+      onRefresh: _load,
       body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-              SolarisSpacing.s4,
-              SolarisSpacing.s2,
-              SolarisSpacing.s4,
-              SolarisSpacing.s2,
-            ),
-            child: TestId(
-              '$_id.search',
-              child: TextField(
-                controller: _search,
-                onChanged: _onSearch,
-                textInputAction: TextInputAction.search,
-                inputFormatters: [
-                  LengthLimitingTextInputFormatter(ChatLimits.searchMax),
-                ],
-                decoration: const InputDecoration(
-                  prefixIcon: Icon(Icons.search),
-                  hintText: 'Search rooms',
-                ),
-              ),
-            ),
+          SolarisTextField(
+            id: '$id.search',
+            label: 'Search rooms',
+            hint: 'Search rooms',
+            kind: TextFieldKind.search,
+            controller: _search,
+            maxLength: 100,
+            textInputAction: TextInputAction.search,
+            onSubmitted: _submit,
           ),
-          Expanded(child: _list()),
+          if (rooms != null && rooms.isEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: SolarisSpacing.s12),
+              child: EmptyState(
+                id: '$id.empty',
+                icon: Symbols.search_off_rounded,
+                title: 'No rooms found',
+                text: _query.isEmpty
+                    ? 'There are no public rooms yet. Start your own room.'
+                    : 'No public rooms match "$_query". Try another word, or start your own room.',
+                actionLabel: 'Create a room',
+                onAction: () => unawaited(context.push(Paths.createRoom)),
+                card: false,
+              ),
+            )
+          else ...[
+            const SectionLabel('Public rooms · most members first'),
+            if (rooms != null) ...[
+              for (final room in rooms)
+                _PublicRoomRow(
+                  room: room,
+                  member: _mine.contains(room.id),
+                  onTap: () => unawaited(_open(room)),
+                ),
+              if (_more)
+                Padding(
+                  padding: const EdgeInsets.only(top: SolarisSpacing.s4),
+                  child: Button.secondary(
+                    id: '$id.more',
+                    label: 'Show more',
+                    loading: _loadingMore,
+                    onPressed: _loadingMore
+                        ? null
+                        : () => unawaited(_loadMore()),
+                    expand: true,
+                  ),
+                ),
+            ] else if (error != null)
+              ErrorState(id: '$id.error', onRetry: () => unawaited(_load()))
+            else
+              const RowsLoading(),
+          ],
         ],
-      ),
-    ),
-  );
-
-  Widget _list() {
-    if (_failed) return LoadFailed(screenId: _id, retry: _load);
-    if (_loading && _rooms.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_rooms.isEmpty) {
-      // M-CHAT-02.no-public-rooms-found
-      return const Align(
-        alignment: Alignment.topCenter,
-        child: ChatEmpty(
-          screenId: _id,
-          icon: Icons.travel_explore,
-          title: 'No public rooms found',
-          text: 'Try another word, or start your own room.',
-        ),
-      );
-    }
-    return NotificationListener<ScrollNotification>(
-      onNotification: (scroll) {
-        if (scroll.metrics.extentAfter < 300) _loadMore();
-        return false;
-      },
-      child: ListView.builder(
-        itemCount: _rooms.length + (_more ? 1 : 0),
-        itemBuilder: (context, index) {
-          if (index == _rooms.length) {
-            return const Padding(
-              padding: EdgeInsets.all(SolarisSpacing.s4),
-              child: Center(child: CircularProgressIndicator()),
-            );
-          }
-          final room = _rooms[index];
-          return _PublicRoomRow(
-            room: room,
-            onTap: () => showRoomPreview(context, room),
-          );
-        },
       ),
     );
   }
 }
 
 class _PublicRoomRow extends StatelessWidget {
-  const _PublicRoomRow({required this.room, required this.onTap});
+  const _PublicRoomRow({
+    required this.room,
+    required this.member,
+    required this.onTap,
+  });
 
-  final PublicRoomView room;
+  final api.PublicRoomView room;
+  final bool member;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final full = room.members >= ChatLimits.roomMembers;
+    final colors = context.colors;
+    final type = context.type;
+    final full = room.members >= roomLimit;
     final owner = room.owner;
-    return TestId(
-      '${ScreenIds.discoverRooms}.room.${room.id}',
-      child: ListTile(
-        onTap: onTap,
-        isThreeLine: room.description != null,
-        leading: ChatAvatar(name: room.name),
-        title: Text(room.name, overflow: TextOverflow.ellipsis),
-        subtitle: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (owner != null) ChatUserName(user: owner),
-            if (room.description != null)
-              Text(
-                room.description!,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-          ],
-        ),
-        trailing: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Text(
-              '${room.members} / ${ChatLimits.roomMembers}',
-              style: SolarisText.monoS.copyWith(
-                color: full ? palette.textSecondary : palette.textPrimary,
-              ),
+    return withTestId(
+      'M-CHAT-02.room.${room.id}',
+      Semantics(
+        button: true,
+        label: [
+          room.name,
+          '${room.members} of $roomLimit members',
+          if (full) 'full',
+          if (member) 'you are a member',
+        ].join(', '),
+        excludeSemantics: true,
+        child: InkWell(
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s3),
+            decoration: BoxDecoration(
+              border: Border(bottom: BorderSide(color: colors.outlineSubtle)),
             ),
-            if (full)
-              Text(
-                'FULL',
-                style: SolarisText.monoS.copyWith(color: palette.warningText),
-              ),
-          ],
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                RoomTile(name: room.name),
+                const SizedBox(width: SolarisSpacing.s3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        room.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: type.titleM,
+                      ),
+                      if (owner != null)
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'by ${owner.username}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: type.bodyM.copyWith(
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                            if (owner.verified) ...[
+                              const SizedBox(width: SolarisSpacing.s1),
+                              const BlueTick(size: 14),
+                            ],
+                          ],
+                        ),
+                      if (room.description case final description?
+                          when description.trim().isNotEmpty)
+                        Text(
+                          description,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: type.bodyM.copyWith(
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: SolarisSpacing.s2),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(
+                      '${room.members} / $roomLimit',
+                      style: type.monoS.copyWith(color: colors.textSecondary),
+                    ),
+                    if (full) ...[
+                      const SizedBox(height: SolarisSpacing.s1),
+                      const _Tag('FULL'),
+                    ] else if (member) ...[
+                      const SizedBox(height: SolarisSpacing.s1),
+                      const _Tag('JOINED'),
+                    ],
+                  ],
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
-/// M-CHAT-03: a public room before joining it, without its messages (FR-11.2, FR-11.4).
-/// Join opens the room and says "You joined the room".
-Future<void> showRoomPreview(BuildContext context, PublicRoomView room) =>
-    showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (_) => _RoomPreview(room: room, parent: context),
-    );
+class _Tag extends StatelessWidget {
+  const _Tag(this.text);
 
-class _RoomPreview extends StatefulWidget {
-  const _RoomPreview({required this.room, required this.parent});
-
-  final PublicRoomView room;
-
-  /// The screen under the sheet: it opens the room after the sheet closes.
-  final BuildContext parent;
+  final String text;
 
   @override
-  State<_RoomPreview> createState() => _RoomPreviewState();
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: SolarisSpacing.s1 + 2,
+        vertical: 2,
+      ),
+      decoration: BoxDecoration(
+        border: Border.all(color: colors.outlineStrong),
+        borderRadius: BorderRadius.circular(SolarisRadius.xs),
+      ),
+      child: Text(
+        text,
+        style: context.type.monoS.copyWith(color: colors.textSecondary),
+      ),
+    );
+  }
 }
 
-class _RoomPreviewState extends State<_RoomPreview> {
-  static const _id = ScreenIds.roomPreview;
+/// M-CHAT-03 · Room preview as a sheet over Discover: name, owner, description and size, no
+/// messages ("Only members can read the messages."), and Join room; a full room cannot be
+/// joined. Joining opens the room with "You joined the room".
+Future<void> showRoomPreview(BuildContext context, api.PublicRoomView room) =>
+    showSolarisSheet<void>(
+      context: context,
+      builder: (sheet) => _PreviewSheet(room: room, host: context),
+    );
 
-  bool _joining = false;
+class _PreviewSheet extends StatelessWidget {
+  const _PreviewSheet({required this.room, required this.host});
+
+  final api.PublicRoomView room;
+
+  /// The screen under the sheet: it opens the room after joining.
+  final BuildContext host;
+
+  @override
+  Widget build(BuildContext context) => SolarisBottomSheet(
+    id: ScreenIds.roomPreview,
+    content: RoomPreview(
+      room: room,
+      onJoined: () {
+        Navigator.of(context).pop();
+        if (host.mounted) joinedRoom(host, room.id);
+      },
+    ),
+  );
+}
+
+/// After joining: the room opens in place of the screen that offered it, with a toast.
+void joinedRoom(BuildContext context, String roomId) {
+  showToast(context, 'You joined the room');
+  context.pushReplacement(Paths.room(roomId));
+}
+
+/// The preview's content, in the sheet and on its own route.
+class RoomPreview extends StatefulWidget {
+  const RoomPreview({super.key, required this.room, required this.onJoined});
+
+  final api.PublicRoomView room;
+  final VoidCallback onJoined;
+
+  @override
+  State<RoomPreview> createState() => _RoomPreviewState();
+}
+
+class _RoomPreviewState extends State<RoomPreview> {
+  static const id = ScreenIds.roomPreview;
+
+  var _joining = false;
   String? _error;
+  DateTime? _waitUntil;
+  var _full = false;
 
   Future<void> _join() async {
-    final api = AppScope.of(context).api;
     setState(() {
       _joining = true;
       _error = null;
     });
     try {
-      final membership = await api.chat.joinPublicRoom(room: widget.room.id);
+      await AppScope.of(context).api.chat.joinPublicRoom(room: widget.room.id);
+      if (mounted) widget.onJoined();
+    } on Object catch (raw) {
       if (!mounted) return;
-      final parent = widget.parent;
-      Navigator.of(context).pop();
-      if (!parent.mounted) return;
-      showToast(parent, 'You joined the room');
-      // The room replaces Discover: Back goes to the Rooms tab.
-      parent.pushReplacement(Routes.roomOf(membership.room));
-    } on DioException catch (error) {
-      if (!mounted) return;
+      final error = apiErrorOf(raw);
       setState(() {
-        _joining = false;
-        _error = joinErrorText(error);
+        if (error.status == 409) {
+          _full = true;
+        } else if (error.status == 404) {
+          _error = "This room isn't available any more.";
+        } else if (error.status == 429) {
+          _waitUntil = DateTime.now().add(
+            error.retryAfter ?? const Duration(minutes: 1),
+          );
+        } else {
+          _error = errorText(error);
+        }
       });
+    } finally {
+      if (mounted) setState(() => _joining = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final theme = Theme.of(context).textTheme;
+    final colors = context.colors;
+    final type = context.type;
     final room = widget.room;
-    final full = room.members >= ChatLimits.roomMembers;
+    final full = _full || room.members >= roomLimit;
     final owner = room.owner;
-    return TestId(
-      _id,
-      child: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            SolarisSpacing.s4,
-            0,
-            SolarisSpacing.s4,
-            SolarisSpacing.s4,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            RoomTile(name: room.name, size: 64),
+            const SizedBox(width: SolarisSpacing.s4),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  ChatAvatar(name: room.name, size: SolarisSize.avatarL / 1.5),
-                  const SizedBox(width: SolarisSpacing.s3),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Semantics(
+                    header: true,
+                    child: DisplayText(
+                      room.name,
+                      style: type.displayS,
+                      maxLines: 3,
+                    ),
+                  ),
+                  if (owner != null)
+                    Row(
                       children: [
-                        Text(room.name, style: theme.titleLarge),
-                        if (owner != null)
-                          ChatUserName(
-                            user: owner,
-                            style: theme.bodyMedium?.copyWith(
-                              color: palette.textSecondary,
+                        Flexible(
+                          child: Text(
+                            'by ${owner.username}',
+                            style: type.bodyM.copyWith(
+                              color: colors.textSecondary,
                             ),
                           ),
+                        ),
+                        if (owner.verified) ...[
+                          const SizedBox(width: SolarisSpacing.s1),
+                          const BlueTick(size: 14),
+                        ],
                       ],
                     ),
-                  ),
                 ],
               ),
-              if (room.description != null) ...[
-                const SizedBox(height: SolarisSpacing.s3),
-                Text(room.description!, style: theme.bodyLarge),
-              ],
-              const SizedBox(height: SolarisSpacing.s3),
-              Row(
-                children: [
-                  Icon(
-                    Icons.group_outlined,
-                    size: SolarisSpacing.s4,
-                    color: palette.textSecondary,
-                  ),
-                  const SizedBox(width: SolarisSpacing.s1),
-                  Text(
-                    '${room.members} / ${ChatLimits.roomMembers} members',
-                    style: theme.bodyMedium?.copyWith(
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-              if (_error != null) ...[
-                const SizedBox(height: SolarisSpacing.s3),
+            ),
+          ],
+        ),
+        if (room.description case final description?
+            when description.trim().isNotEmpty) ...[
+          const SizedBox(height: SolarisSpacing.s4),
+          Text(description, style: type.bodyL),
+        ],
+        const SizedBox(height: SolarisSpacing.s4),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: SolarisSpacing.s3,
+              vertical: SolarisSpacing.s1 + 2,
+            ),
+            decoration: BoxDecoration(
+              color: colors.surface2,
+              borderRadius: BorderRadius.circular(SolarisRadius.full),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Symbols.public_rounded,
+                  size: 16,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: SolarisSpacing.s2),
                 Text(
-                  _error!,
-                  style: theme.bodyMedium?.copyWith(color: palette.dangerText),
+                  '${room.members} / $roomLimit MEMBERS',
+                  style: type.monoS.copyWith(color: colors.textPrimary),
                 ),
               ],
-              const SizedBox(height: SolarisSpacing.s5),
-              TestId(
-                '$_id.join',
-                child: FilledButton(
-                  onPressed: full || _joining ? null : _join,
-                  child: Text(full ? 'This room is full' : 'Join room'),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
+        const SizedBox(height: SolarisSpacing.s3),
+        Row(
+          children: [
+            Icon(Symbols.lock_rounded, size: 16, color: colors.textTertiary),
+            const SizedBox(width: SolarisSpacing.s2),
+            Expanded(
+              child: Text(
+                'Only members can read the messages.',
+                style: type.labelM.copyWith(color: colors.textSecondary),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: SolarisSpacing.s4),
+        if (_error case final error?) ...[
+          withTestId(
+            '$id.error',
+            Text(error, style: type.bodyM.copyWith(color: colors.dangerText)),
+          ),
+          const SizedBox(height: SolarisSpacing.s3),
+        ],
+        if (full)
+          Button(
+            label: 'Join room',
+            onPressed: null,
+            disabledReason: roomFull,
+            expand: true,
+          )
+        else
+          Button(
+            id: '$id.join',
+            label: 'Join room',
+            loading: _joining,
+            loadingLabel: 'Joining',
+            rateLimitedUntil: _waitUntil,
+            onPressed: _joining ? null : () => unawaited(_join()),
+            expand: true,
+          ),
+      ],
+    );
+  }
+}
+
+/// M-CHAT-03 on its own route (`/rooms/:id/preview`, a shared link): the public room from
+/// [room] when Discover passed it; a room I am in opens directly; anything else is not found
+/// (there is no call that reads one public room by id).
+class RoomPreviewScreen extends StatefulWidget {
+  const RoomPreviewScreen({super.key, required this.roomId, this.room});
+
+  final String roomId;
+  final api.PublicRoomView? room;
+
+  @override
+  State<RoomPreviewScreen> createState() => _RoomPreviewScreenState();
+}
+
+class _RoomPreviewScreenState extends State<RoomPreviewScreen> {
+  var _missing = false;
+
+  /// The server's preview of an open public room I am not in (BG-CHAT-09).
+  api.PublicRoomView? _preview;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (widget.room == null && !_missing) unawaited(_check());
+  }
+
+  /// A member goes to the room; anyone else gets the server's preview of an open public room
+  /// (`GET /api/rooms/{id}/preview`, BG-CHAT-09, UI-032). A private, closed or unknown room
+  /// (a `404`, also the contract placeholder) is Not found, never why.
+  Future<void> _check() async {
+    final chat = AppScope.of(context).api.chat;
+    try {
+      await chat.room(room: widget.roomId);
+      if (mounted) context.replace(Paths.room(widget.roomId));
+      return;
+    } on Object {
+      // Not a member: the preview says whether it is an open public room.
+    }
+    try {
+      final preview = await chat.roomPreview(room: widget.roomId);
+      if (mounted) setState(() => _preview = preview);
+    } on Object {
+      if (mounted) setState(() => _missing = true);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room ?? _preview;
+    if (room == null) {
+      return _missing
+          ? const RoomNotFound(screenId: ScreenIds.roomPreview)
+          : const SolarisScaffold(
+              id: ScreenIds.roomPreview,
+              appBar: SolarisAppBar(),
+              body: RowsLoading(),
+            );
+    }
+    return SolarisScaffold(
+      id: ScreenIds.roomPreview,
+      appBar: const SolarisAppBar(id: ScreenIds.roomPreview, title: 'Room'),
+      body: RoomPreview(
+        room: room,
+        onJoined: () => joinedRoom(context, room.id),
       ),
     );
   }

@@ -222,7 +222,7 @@ class Component extends DCLogic {
   renderVals() {
     const rows = [
       {key:'A',title:'Set up my cinema',desc:'My cinema (empty) → Edit → photo → crop → favorites → Save → finished lobby',items:[
-        lobby('A1','M-PROFILE-02.first-time · My cinema · first time',{u:ME({photo:CURTAIN,bio:''}),secs:emptySecs(false),notes:['Empty frames invite setup; the default photo is a velvet curtain under a spotlight','"Set up my cinema" and "Edit cinema" both enter edit mode']}),
+        lobby('A1','M-PROFILE-02.first-time · My cinema · first time',{u:{...ME({photo:CURTAIN,bio:'Add a line about your taste'}),bioColor:'#9A8B84'},secs:emptySecs(false),notes:['Empty frames invite setup; the default photo is a velvet curtain under a spotlight','"Set up my cinema" and "Edit cinema" both enter edit mode']}),
         ar('Edit cinema'),
         lobby('A2','M-PROFILE-02.edit-mode · Edit mode',{edit:true,u:{...ME({photo:CURTAIN,bio:'Add a line about your taste',edit:true}),bioColor:'#9A8B84'},secs:emptySecs(true),notes:['The same lobby, dressed for editing: dashed outlines and a camera badge','Name and bio open the text editor (F1); frames open the picker','Coming Soon and shelves fill themselves, so they are not editable here']}),
         ar('Tap photo'),

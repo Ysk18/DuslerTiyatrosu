@@ -24,9 +24,17 @@ class Application {
     this.decidedByName,
     required this.description,
 
+    /// The applicant's display name; `null` when they have none or their profile is hidden from
+    /// this Admin (show `@username`). Admin answers only (BG-STAFF-02).
+    this.displayName,
+
     /// Id of one verification application.
     required this.id,
     required this.link,
+
+    /// The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no
+    /// photo, or hidden from this Admin.
+    this.photoVersion,
 
     /// When the applicant's account was created ("Joined" on W-ADMIN-08).
     required this.registeredAt,
@@ -67,8 +75,10 @@ class Application {
           ? json["decided_by_name"] as String?
           : null,
       description: json["description"] as String,
+      displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
       id: ApplicationId.fromJson(json["id"]),
       link: json["link"] as String,
+      photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
       registeredAt: DateTime.parse(json["registered_at"] as String).toUtc(),
       rejectionReason: json.containsKey("rejection_reason")
           ? json["rejection_reason"] as String?
@@ -110,10 +120,18 @@ class Application {
 
   final String description;
 
+  /// The applicant's display name; `null` when they have none or their profile is hidden from
+  /// this Admin (show `@username`). Admin answers only (BG-STAFF-02).
+  final String? displayName;
+
   /// Id of one verification application.
   final ApplicationId id;
 
   final String link;
+
+  /// The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no
+  /// photo, or hidden from this Admin.
+  final String? photoVersion;
 
   /// When the applicant's account was created ("Joined" on W-ADMIN-08).
   final DateTime registeredAt;
@@ -143,8 +161,10 @@ class Application {
     "decided_by",
     "decided_by_name",
     "description",
+    "display_name",
     "id",
     "link",
+    "photo_version",
     "registered_at",
     "rejection_reason",
     "revocation_reason",
@@ -165,8 +185,10 @@ class Application {
     if (this.decidedBy != null) "decided_by": this.decidedBy,
     if (this.decidedByName != null) "decided_by_name": this.decidedByName,
     "description": this.description,
+    if (this.displayName != null) "display_name": this.displayName,
     "id": this.id.toJson(),
     "link": this.link,
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     "registered_at": this.registeredAt.toUtc().toIso8601String(),
     if (this.rejectionReason != null) "rejection_reason": this.rejectionReason,
     if (this.revocationReason != null) "revocation_reason": this.revocationReason,

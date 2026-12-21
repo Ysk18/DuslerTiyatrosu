@@ -6,6 +6,9 @@ import 'room_role.dart';
 /// A member and their role (FR-11.16).
 class MemberView {
   const MemberView({
+    /// RFC 3339 UTC: when the member joined the room.
+    required this.joinedAt,
+
     /// A member's role inside one room (FR-11.6). It is separate from the platform role
     /// (`kernel::Role`). Direct rooms have two `Member`s and no owner.
     required this.role,
@@ -17,6 +20,7 @@ class MemberView {
   });
 
   factory MemberView.fromJson(Map<String, Object?> json) => MemberView(
+    joinedAt: json["joined_at"] as String,
     role: RoomRole.fromJson(json["role"]),
     user: ChatUser.fromJson(json["user"] as Map<String, Object?>),
     additionalProperties: {
@@ -24,6 +28,9 @@ class MemberView {
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
+
+  /// RFC 3339 UTC: when the member joined the room.
+  final String joinedAt;
 
   /// A member's role inside one room (FR-11.6). It is separate from the platform role
   /// (`kernel::Role`). Direct rooms have two `Member`s and no owner.
@@ -33,13 +40,14 @@ class MemberView {
   /// wherever a name does (FR-03.4). Read for a whole answer at once (design D15).
   final ChatUser user;
 
-  static const _knownKeys = <String>{"role", "user"};
+  static const _knownKeys = <String>{"joined_at", "role", "user"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "joined_at": this.joinedAt,
     "role": this.role.toJson(),
     "user": this.user.toJson(),
   };

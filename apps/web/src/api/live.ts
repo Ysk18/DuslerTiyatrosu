@@ -1,6 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useRef } from 'react';
-import { callWithFreshToken } from '../features/identity/bearer.ts';
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { callWithFreshToken } from '../auth/bearer.ts';
 import { ApiError } from './errors.ts';
 import { getSession, markSuspended, onSessionChange, signOutLocally } from './session.ts';
 
@@ -22,7 +22,13 @@ import { getSession, markSuspended, onSessionChange, signOutLocally } from './se
  *   and never sooner than a `429`'s `Retry-After`.
  * - A screen whose `frame` or `resync` throws is reported in the console; the other screens
  *   still get theirs.
+ * - `useLiveStatus()` says how it is: `idle` (nobody listens, signed out, or replaced by a newer
+ *   tab), `connecting` (the first time), `open`, `reconnecting` (it was open and dropped, or a
+ *   try failed). A room shows "Reconnecting…" from it (W-CHAT-07.reconnecting).
  */
+
+/** How the live connection is doing (see the comment above). */
+export type LiveStatus = 'idle' | 'connecting' | 'open' | 'reconnecting';
 
 /** A frame from the server: `type` names it (`chat.message`), `data` is its body. */
 export interface LiveFrame {
@@ -50,6 +56,32 @@ let failures = 0;
 let generation = 0;
 let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let lingerTimer: ReturnType<typeof setTimeout> | undefined;
+let status: LiveStatus = 'idle';
+/** It opened since the last stop: a new attempt is a reconnect. */
+let wasOpen = false;
+const statusListeners = new Set<() => void>();
+
+function setStatus(next: LiveStatus) {
+  if (next === status) return;
+  status = next;
+  for (const listener of [...statusListeners]) listener();
+}
+
+/** The connection's status now. */
+export function liveStatus(): LiveStatus {
+  return status;
+}
+
+/** Calls `listener` each time the status changes; returns the function that stops it. */
+export function onLiveStatus(listener: () => void): () => void {
+  statusListeners.add(listener);
+  return () => statusListeners.delete(listener);
+}
+
+/** The connection's status for a component, updated as it changes. */
+export function useLiveStatus(): LiveStatus {
+  return useSyncExternalStore(onLiveStatus, liveStatus, () => 'idle');
+}
 
 /** Listens to the live connection; returns the function that stops listening. */
 export function listen(listener: LiveListener): () => void {
@@ -95,6 +127,8 @@ function stop() {
   clearTimeout(retryTimer);
   phase = 'idle';
   failures = 0;
+  wasOpen = false;
+  setStatus('idle');
   const open = socket;
   socket = null;
   open?.close(1000);
@@ -104,6 +138,7 @@ async function connect() {
   const run = ++generation;
   clearTimeout(retryTimer);
   phase = 'connecting';
+  setStatus(wasOpen ? 'reconnecting' : 'connecting');
   let ticket: string;
   try {
     ticket = (
@@ -131,6 +166,8 @@ async function connect() {
     if (socket !== opened) return;
     phase = 'open';
     failures = 0;
+    wasOpen = true;
+    setStatus('open');
     tell((listener) => listener.resync?.());
   };
   opened.onmessage = (event: MessageEvent) => {
@@ -168,6 +205,7 @@ function closed(code: number) {
       return;
     case 4008:
       phase = 'replaced';
+      setStatus('idle');
       return;
     default:
       retryLater();
@@ -180,6 +218,7 @@ function closed(code: number) {
  */
 function retryLater(error?: unknown) {
   phase = 'waiting';
+  setStatus(wasOpen ? 'reconnecting' : 'connecting');
   const [shortest, longest] = FIRST_WAIT_MS;
   const first = shortest + Math.random() * (longest - shortest);
   const told = error instanceof ApiError ? (error.retryAfterSeconds ?? 0) * 1000 : 0;

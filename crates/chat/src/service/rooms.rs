@@ -1,14 +1,14 @@
 //! Rooms: create, edit, list, join and leave (FR-11.1, FR-11.2, FR-11.6, FR-11.7, FR-11.14).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push};
+use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push, timeline_item};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -81,20 +81,74 @@ impl ChatService {
         Ok(())
     }
 
-    /// The room as `actor`, a member, sees it. `NotFound` for anyone else.
+    /// The room as `actor`, a member, sees it. `NotFound` for anyone else, and for a private
+    /// conversation while a block exists between its two members (FR-11.12, SEC-CHAT-13).
     pub async fn room(&self, actor: &Actor, room: RoomId) -> Result<RoomDetails, AppError> {
-        let (kind, name, description, role, members) =
+        let (kind, name, description, role, muted, members) =
             store::room_details(&self.db, room.0, actor.id.0)
                 .await?
                 .ok_or(AppError::NotFound)?;
+        let (kind, role) = (parse_kind(&kind)?, parse_role(&role)?);
+        let other = match kind {
+            RoomKind::Direct => self.other_in_conversation(actor.id, room).await?,
+            RoomKind::Public | RoomKind::Private => None,
+        };
+        let successor = match role {
+            RoomRole::Owner => self.next_owner(actor, room).await?,
+            RoomRole::Moderator | RoomRole::Member => None,
+        };
+        let people = self
+            .people(Some(actor), successor.into_iter().chain(other))
+            .await?;
         Ok(RoomDetails {
             id: room,
-            kind: parse_kind(&kind)?,
+            kind,
             name,
             description,
             members,
-            role: parse_role(&role)?,
+            role,
+            successor: successor.and_then(|user| people.get(user)),
+            other: other.and_then(|user| people.get(user)),
+            muted,
         })
+    }
+
+    /// Who becomes the owner of `room` if `owner` leaves now (BG-CHAT-05): the rule of
+    /// [`leave_locked`], read without the room lock, so someone may join or leave before the
+    /// owner does; the leave itself decides.
+    async fn next_owner(&self, owner: &Actor, room: RoomId) -> Result<Option<UserId>, AppError> {
+        let mut others = members_with_roles(&self.db, room).await?;
+        others.retain(|(user, _)| *user != owner.id.0);
+        Ok(domain::next_owner(&others).map(UserId))
+    }
+
+    /// An open public room as Discover shows it, for any logged-in user, member or not
+    /// (BG-CHAT-09). `NotFound` for a private room, a private conversation, a closed or removed
+    /// room and an unknown id alike.
+    pub async fn public_room(&self, room: RoomId) -> Result<PublicRoom, AppError> {
+        store::public_room(&self.db, room.0)
+            .await?
+            .map(public_room)
+            .ok_or(AppError::NotFound)
+    }
+
+    /// `actor` mutes (`true`) or unmutes the counters of `room` (BG-CHAT-12): a per-member switch
+    /// with no end time, gone when they leave. The room's `unread` is still counted: the clients
+    /// leave a muted room out of their totals. A muted private conversation publishes no
+    /// `DirectMessageSent` for `actor`, so it causes no notice ([`ChatService::send`]). Twice is
+    /// fine. `NotFound` for a non-member.
+    pub async fn set_muted(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+        muted: bool,
+    ) -> Result<(), AppError> {
+        self.ensure_member(actor.id, room).await?;
+        match store::set_muted(&self.db, room.0, actor.id.0, muted).await? {
+            // They left or were removed since the check above.
+            0 => Err(AppError::NotFound),
+            _ => Ok(()),
+        }
     }
 
     /// One page of the public rooms, most members first, optionally only those whose name
@@ -119,16 +173,7 @@ impl ChatService {
             i64::from(page) * PUBLIC_ROOMS_PAGE,
         )
         .await?;
-        Ok(rows
-            .into_iter()
-            .map(|(id, name, description, owner, members)| PublicRoom {
-                id: RoomId(id),
-                name,
-                description,
-                owner: UserId(owner),
-                members,
-            })
-            .collect())
+        Ok(rows.into_iter().map(public_room).collect())
     }
 
     /// `actor` joins a public room (FR-11.2). Joining a room one is already in returns the
@@ -189,15 +234,16 @@ impl ChatService {
                 "A private conversation cannot be left.".into(),
             ));
         }
-        let closed = leave_locked(&mut tx, room, actor.id, role).await?;
+        let left = leave_locked(&mut tx, room, actor.id, role).await?;
         tx.commit().await?;
 
-        announce_left(&self.hub, &self.events, room, actor.id, closed);
+        announce_left(&self.hub, &self.events, room, actor.id, left);
         Ok(())
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,
-    /// with their unread counters (FR-11.14, FR-11.16). A conversation with a user blocked with
+    /// with their unread counters (FR-11.14, FR-11.16) and the newest item `actor` sees
+    /// (BG-CHAT-10). A conversation with a user blocked with
     /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
     /// ([`ChatService::hidden_authors`]).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
@@ -210,9 +256,16 @@ impl ChatService {
             .map(|user| user.0)
             .collect();
         let hidden = self.hidden_authors(actor).await?;
-        store::my_rooms(&self.db, actor.id.0, &hidden, &blocked)
+        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked).await?;
+        let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
+        let mut last = store::items(&self.db, &newest)
             .await?
             .into_iter()
+            // Removed by moderation since the rooms were read.
+            .filter(|item| !item.removed)
+            .map(|item| Ok((item.id, timeline_item(item)?)))
+            .collect::<Result<HashMap<_, _>, AppError>>()?;
+        rows.into_iter()
             .map(|row| {
                 Ok(MyRoom {
                     id: RoomId(row.id),
@@ -222,6 +275,8 @@ impl ChatService {
                     role: parse_role(&row.role)?,
                     members: row.members,
                     unread: row.unread,
+                    muted: row.muted,
+                    last: row.last_item.and_then(|item| last.remove(&item)),
                 })
             })
             .collect()
@@ -240,13 +295,18 @@ impl ChatService {
         actor: &Actor,
         connection: ConnectionId,
     ) -> Result<(), AppError> {
-        let rooms = store::open_room_ids(&self.db, actor.id.0).await?;
+        let rooms: Vec<Uuid> = store::open_room_ids(&self.db, actor.id.0)
+            .await?
+            .into_iter()
+            .map(|(room, _)| room)
+            .collect();
         for room in &rooms {
             self.hub.subscribe(connection, RoomId(*room));
         }
         let still: HashSet<Uuid> = store::open_room_ids(&self.db, actor.id.0)
             .await?
             .into_iter()
+            .map(|(room, _)| room)
             .collect();
         for room in rooms.into_iter().filter(|room| !still.contains(room)) {
             self.hub.leave_room(actor.id, RoomId(room));
@@ -254,10 +314,19 @@ impl ChatService {
         Ok(())
     }
 
-    /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14).
+    /// `actor` opened `room`: its unread counter goes back to 0 (FR-11.14), and a private
+    /// conversation's message notice is read too (BG-CHAT-14). Group rooms cause no message
+    /// notices. The read mark is what counts: if the notice cannot be marked, that is only logged
+    /// and the next read repairs the bell.
     pub async fn mark_read(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
-        self.ensure_member(actor.id, room).await?;
+        let membership = self.ensure_member(actor.id, room).await?;
         store::mark_read(&self.db, room.0, actor.id.0).await?;
+        if membership.kind == RoomKind::Direct
+            && let Some(notifications) = &self.notifications
+            && let Err(error) = notifications.mark_conversation_read(actor, room).await
+        {
+            tracing::warn!(%error, "could not mark the message notice of a conversation read");
+        }
         Ok(())
     }
 
@@ -297,6 +366,16 @@ impl ChatService {
     }
 }
 
+fn public_room((id, name, description, owner, members): store::PublicRoomRow) -> PublicRoom {
+    PublicRoom {
+        id: RoomId(id),
+        name,
+        description,
+        owner: UserId(owner),
+        members,
+    }
+}
+
 /// Refuses a new room for `user` who is already in `ROOMS_PER_USER` open rooms (design D13).
 /// Holds `user`'s joins until the transaction ends, so two joins at once cannot both pass.
 async fn ensure_room_slot(
@@ -312,10 +391,31 @@ async fn ensure_room_slot(
     Ok(())
 }
 
+/// The members of `room` with their roles, longest-standing first: what `domain::next_owner` takes.
+async fn members_with_roles(
+    db: impl PgExecutor<'_>,
+    room: RoomId,
+) -> Result<Vec<(Uuid, RoomRole)>, AppError> {
+    store::members_with_roles(db, room.0)
+        .await?
+        .into_iter()
+        .map(|(user, role)| Ok((user, parse_role(&role)?)))
+        .collect()
+}
+
+/// What a leave did to the room besides removing the member.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Left {
+    /// The last member left, so the room is closed.
+    closed: bool,
+    /// Who became the owner because the owner left.
+    new_owner: Option<UserId>,
+}
+
 /// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
 /// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
 /// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
-/// closed (FR-11.7). Returns whether it closed the room. Shared by `leave_room` and account
+/// closed (FR-11.7). Shared by `leave_room` and account
 /// deletion (`AccountDeletion`), so the rule exists once. Publishes nothing: call
 /// [`announce_left`] after the commit.
 pub(super) async fn leave_locked(
@@ -323,48 +423,48 @@ pub(super) async fn leave_locked(
     room: RoomId,
     user: UserId,
     role: RoomRole,
-) -> Result<bool, AppError> {
+) -> Result<Left, AppError> {
     store::delete_member(&mut *conn, room.0, user.0).await?;
     if role != RoomRole::Owner {
-        return Ok(false);
+        return Ok(Left {
+            closed: false,
+            new_owner: None,
+        });
     }
-    let remaining = store::members_with_roles(&mut *conn, room.0)
-        .await?
-        .into_iter()
-        .map(|(user, role)| Ok((user, parse_role(&role)?)))
-        .collect::<Result<Vec<_>, AppError>>()?;
-    match domain::next_owner(&remaining) {
-        Some(next) => {
-            store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
-            Ok(false)
-        }
-        None => {
-            store::close_room(&mut *conn, room.0).await?;
-            Ok(true)
-        }
-    }
+    let remaining = members_with_roles(&mut *conn, room).await?;
+    let new_owner = domain::next_owner(&remaining);
+    match new_owner {
+        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
+        None => store::close_room(&mut *conn, room.0).await?,
+    };
+    Ok(Left {
+        closed: new_owner.is_none(),
+        new_owner: new_owner.map(UserId),
+    })
 }
 
-/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left`,
-/// then the user's sockets leave the room, screenings gets `RoomMemberLeft` and, when the room
-/// closed, `RoomClosed`. The frame goes first, so the user's other devices hear it too
+/// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with
+/// the new owner, if any, then the user's sockets leave the room, screenings gets
+/// `RoomMemberLeft` and, when the room closed, `RoomClosed`. `RoomOwnerChanged` is for the new
+/// owner's notice (BG-CHAT-13). The frame goes first, so the user's other devices hear it too
 /// (design D17).
-pub(super) fn announce_left(
-    hub: &Hub,
-    events: &EventBus,
-    room: RoomId,
-    user: UserId,
-    closed: bool,
-) {
+pub(super) fn announce_left(hub: &Hub, events: &EventBus, room: RoomId, user: UserId, left: Left) {
     push(
         hub,
         room,
         "chat.member_left",
-        &MemberLeftFrame { room, user },
+        &MemberLeftFrame {
+            room,
+            user,
+            owner: left.new_owner,
+        },
     );
     hub.leave_room(user, room);
     events.publish(DomainEvent::RoomMemberLeft { room, user });
-    if closed {
+    if let Some(owner) = left.new_owner {
+        events.publish(DomainEvent::RoomOwnerChanged { room, owner });
+    }
+    if left.closed {
         events.publish(DomainEvent::RoomClosed { room });
     }
 }

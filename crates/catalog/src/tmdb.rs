@@ -190,8 +190,13 @@ impl TmdbClient {
     }
 
     /// A person's biography and dates, for the person page (FR-05.4).
+    /// The person with their film credits (`movie_credits`, BG-CAT-07), in one request.
     pub async fn person(&self, id: i64) -> Result<PersonDetails, TmdbError> {
-        self.get(&format!("/person/{id}"), &[]).await
+        self.get(
+            &format!("/person/{id}"),
+            &[("append_to_response", "movie_credits".to_owned())],
+        )
+        .await
     }
 
     async fn get<T: DeserializeOwned>(
@@ -302,6 +307,8 @@ pub struct DiscoverFilm {
     pub id: i64,
     pub title: String,
     pub original_title: String,
+    #[serde(default)]
+    pub overview: String,
     #[serde(default)]
     pub original_language: String,
     #[serde(default)]
@@ -472,6 +479,32 @@ pub struct PersonDetails {
     pub birthday: Option<String>,
     #[serde(default)]
     pub deathday: Option<String>,
+    /// Every film TMDB credits them with (BG-CAT-07); empty when absent.
+    #[serde(default)]
+    pub movie_credits: MovieCredits,
+}
+
+/// `movie_credits` of `/person/{id}`: only what `catalog.person_films` keeps.
+#[derive(Debug, Default, Deserialize)]
+pub struct MovieCredits {
+    #[serde(default)]
+    pub cast: Vec<PersonCastCredit>,
+    #[serde(default)]
+    pub crew: Vec<PersonCrewCredit>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PersonCastCredit {
+    pub id: i64,
+    #[serde(default)]
+    pub character: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PersonCrewCredit {
+    pub id: i64,
+    #[serde(default)]
+    pub job: String,
 }
 
 #[cfg(test)]

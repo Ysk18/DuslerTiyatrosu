@@ -1,12 +1,54 @@
 //! `/api/users/me/privacy`: the caller's privacy settings (FR-02.3, FR-02.12, UC-02.1).
 
-use axum::{Json, Router, extract::State, routing::get};
+use axum::{
+    Json, Router,
+    extract::{Query, State, rejection::QueryRejection},
+    routing::get,
+};
 use kernel::{Actor, AppError, JsonBody};
+use serde::Deserialize;
+use utoipa::IntoParams;
 
-use crate::{IdentityService, PrivacyChange, PrivacySettings};
+use crate::{IdentityService, PreviewViewer, PrivacyChange, PrivacyPreview, PrivacySettings};
 
 pub(crate) fn router() -> Router<IdentityService> {
-    Router::new().route("/users/me/privacy", get(privacy).patch(change_privacy))
+    Router::new()
+        .route("/users/me/privacy", get(privacy).patch(change_privacy))
+        .route("/users/me/privacy/preview", get(privacy_preview))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct PreviewQuery {
+    /// `visitor`, `logged_in` or `match`.
+    #[param(inline)]
+    viewer: PreviewViewer,
+}
+
+/// Which parts of the caller's cinema a kind of viewer would see now (W-PRIVACY-01,
+/// M-PRIVACY-02; BG-ID-06). The same rule as every visiting read.
+#[utoipa::path(
+    get,
+    path = "/api/users/me/privacy/preview",
+    tag = "users",
+    security(("bearer" = [])),
+    params(PreviewQuery),
+    responses(
+        (status = 200, description = "What that viewer would see", body = PrivacyPreview),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`account_suspended`"),
+        (status = 422, description = "`validation`: missing or unknown `viewer`"),
+    )
+)]
+pub(crate) async fn privacy_preview(
+    State(service): State<IdentityService>,
+    actor: Actor,
+    query: Result<Query<PreviewQuery>, QueryRejection>,
+) -> Result<Json<PrivacyPreview>, AppError> {
+    let Query(query) = query.map_err(|_| {
+        AppError::Validation("`viewer` must be visitor, logged_in or match".to_owned())
+    })?;
+    Ok(Json(service.privacy_preview(&actor, query.viewer).await?))
 }
 
 /// The caller's privacy levels and "Use my ratings for film twins"; a new account has every

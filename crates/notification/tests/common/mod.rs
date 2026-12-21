@@ -5,11 +5,17 @@
     reason = "each test file uses a different part of the helpers"
 )]
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
-use identity::{IdentityService, VerificationService, mail::MemoryMailer, testing};
-use kernel::{Actor, DomainEvent, MessageId, RoomId, UserId};
-use notification::{NotificationKind, NotificationService, NotificationView};
+use async_trait::async_trait;
+use identity::{
+    AccountType, ApplicationForm, IdentityService, VerificationService, mail::MemoryMailer, testing,
+};
+use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, Role, RoomId, SessionId, UserId};
+use notification::{
+    NoticeSubjects, NotificationKind, NotificationService, NotificationView, Subject, SubjectFilm,
+    SubjectOf,
+};
 use realtime::{Connection, Envelope, Hub, Outgoing};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -42,12 +48,83 @@ pub fn harness(db: &PgPool) -> Harness {
     }
 }
 
+/// The names chat, screenings and profile would give (BG-SOC-07): the same `subject` for every
+/// question, or an error for `None`. It keeps the questions.
+pub struct FakeSubjects {
+    subject: Option<Subject>,
+    asked: Mutex<Vec<SubjectOf>>,
+}
+
+impl FakeSubjects {
+    pub fn asked(&self) -> Vec<SubjectOf> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl NoticeSubjects for FakeSubjects {
+    async fn subject(&self, of: SubjectOf) -> Result<Subject, AppError> {
+        self.asked.lock().unwrap().push(of);
+        self.subject
+            .clone()
+            .ok_or_else(|| AppError::Internal("the lookup failed".into()))
+    }
+}
+
+/// A subject's film with a poster.
+pub fn subject_film(id: i64, title: &str) -> SubjectFilm {
+    SubjectFilm {
+        id: FilmId(id),
+        title: title.into(),
+        poster_path: Some(format!("/{id}.jpg")),
+    }
+}
+
+/// A film in catalog's cache: a notice that names one refers to it.
+pub async fn film(db: &PgPool, id: i64, title: &str) -> FilmId {
+    sqlx::query("INSERT INTO catalog.films (id, title, original_title) VALUES ($1, $2, $2)")
+        .bind(id)
+        .bind(title)
+        .execute(db)
+        .await
+        .unwrap();
+    FilmId(id)
+}
+
 impl Harness {
+    /// From now on notices ask for names and get `subject` (`None`: the lookup fails).
+    pub fn name_subjects(&mut self, subject: Option<Subject>) -> Arc<FakeSubjects> {
+        let fake = Arc::new(FakeSubjects {
+            subject,
+            asked: Mutex::default(),
+        });
+        self.notifications = self.notifications.clone().with_subjects(fake.clone());
+        fake
+    }
+
     /// A verified account named `name`, logged in.
     pub async fn account(&self, name: &str) -> Actor {
         let email = format!("{name}@solaris.test");
         testing::register_and_verify(&self.identity, &self.mailer, &email, name, PASSWORD).await;
         testing::log_in(&self.identity, &email, PASSWORD).await
+    }
+
+    /// Gives `actor` the blue tick as `account_type`: an application an Admin approves.
+    pub async fn verify(&self, actor: &Actor, account_type: AccountType) {
+        let verification = VerificationService::new(self.db.clone());
+        let admin = Actor {
+            id: testing::user(&self.db).await,
+            role: Role::Admin,
+            session: SessionId(Uuid::now_v7()),
+        };
+        testing::set_role(&self.db, admin.id, Role::Admin).await;
+        let form = ApplicationForm {
+            account_type,
+            description: "Weekly screenings and reviews since 2019.".into(),
+            link: "https://solaris.test".into(),
+        };
+        let application = verification.apply(actor, form).await.unwrap();
+        verification.approve(&admin, application.id).await.unwrap();
     }
 
     pub async fn handle(&self, event: DomainEvent) {

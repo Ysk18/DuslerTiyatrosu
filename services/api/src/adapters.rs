@@ -4,12 +4,19 @@
 use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
-use catalog::CatalogService;
+use catalog::{CatalogService, FilmTextScreen};
+use chat::{ChatPhotos, RoomNames};
 use kernel::{Actor, AppError, FilmId, UserId};
-use moderation::{ContentKind, ContentRef, ContentSnapshot, ContentSource, ModerationService};
-use notification::{ReleaseWatchers, ReleasedFilm};
+use moderation::{
+    ContentContext, ContentKind, ContentRef, ContentSnapshot, ContentSource, ContextReview,
+    ModerationService,
+};
+use notification::{
+    NoticeSubjects, ReleaseWatchers, ReleasedFilm, Subject, SubjectFilm, SubjectOf,
+};
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
+use screenings::ScreeningSubjects;
 use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
@@ -50,6 +57,18 @@ impl TextScreen for ModerationTextScreen {
     }
 }
 
+/// `catalog`'s screen for upcoming films from TMDB, by the same filter (SEC-CAT-06). It holds
+/// only the word lists, not the `ModerationService`: moderation's review source holds catalog,
+/// and the service would close a reference cycle that keeps the state alive.
+#[derive(Clone)]
+pub struct ModerationFilmScreen(pub moderation::TextCheck);
+
+impl FilmTextScreen for ModerationFilmScreen {
+    fn allows(&self, text: &str) -> bool {
+        self.0.allows(text)
+    }
+}
+
 /// Moderation's `ContentSource` for reviews (`ContentKind::Review`, K5), over profile's
 /// [`ReviewSource`]. It only maps types: the rules are profile's.
 #[derive(Clone)]
@@ -72,6 +91,24 @@ impl ContentSource for ProfileReviewSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.reviews.remove(id).await
+    }
+
+    /// The review's film, rating and spoiler mark for the queue panel (BG-STAFF-05); `around`
+    /// does not apply to a review.
+    async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
+        Ok(self.reviews.context(id).await?.map(|facts| ContentContext {
+            room: None,
+            around: Vec::new(),
+            review: Some(ContextReview {
+                entry: facts.entry,
+                film: facts.film,
+                film_title: facts.film_title,
+                film_year: facts.film_year,
+                half_stars: facts.half_stars,
+                spoiler: facts.spoiler,
+                watched_on: facts.watched_on,
+            }),
+        }))
     }
 }
 
@@ -187,7 +224,113 @@ impl ReleaseWatchers for WatchlistReleaseWatchers {
             .collect();
         Ok(Some(ReleasedFilm {
             title: summary.title,
+            poster_path: summary.poster_path,
             watchers,
         }))
+    }
+}
+
+/// Chat's `ChatPhotos` over profile's photo versions (BG-CHAT-01): the lobby's privacy rule for
+/// the viewer is profile's. It only forwards.
+#[derive(Clone)]
+pub struct ProfileChatPhotos {
+    profile: ProfileService,
+}
+
+impl ProfileChatPhotos {
+    pub fn new(profile: ProfileService) -> Self {
+        Self { profile }
+    }
+}
+
+#[async_trait]
+impl ChatPhotos for ProfileChatPhotos {
+    async fn photo_versions(
+        &self,
+        viewer: Option<&Actor>,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        self.profile.photo_versions(viewer, users).await
+    }
+}
+
+/// Notification's `NoticeSubjects` (BG-SOC-07) over chat's room names, screenings' night and
+/// event subjects, profile's review films and list titles and catalog's titles and posters. It
+/// holds pool-only lookups for chat and screenings and no service that holds notification, so
+/// there is no reference cycle. It only maps and forwards.
+#[derive(Clone)]
+pub struct NoticeSubjectsAdapter {
+    rooms: RoomNames,
+    screenings: ScreeningSubjects,
+    profile: ProfileService,
+    catalog: CatalogService,
+}
+
+impl NoticeSubjectsAdapter {
+    pub fn new(
+        rooms: RoomNames,
+        screenings: ScreeningSubjects,
+        profile: ProfileService,
+        catalog: CatalogService,
+    ) -> Self {
+        Self {
+            rooms,
+            screenings,
+            profile,
+            catalog,
+        }
+    }
+
+    /// `film`'s title and poster from the catalogue.
+    async fn film(&self, film: Option<FilmId>) -> Result<Option<SubjectFilm>, AppError> {
+        let Some(id) = film else { return Ok(None) };
+        let summary = self.catalog.summaries(&[id]).await?.remove(&id);
+        Ok(summary.map(|film| SubjectFilm {
+            id,
+            title: film.title,
+            poster_path: film.poster_path,
+        }))
+    }
+}
+
+#[async_trait]
+impl NoticeSubjects for NoticeSubjectsAdapter {
+    async fn subject(&self, of: SubjectOf) -> Result<Subject, AppError> {
+        Ok(match of {
+            SubjectOf::Room(room) => Subject {
+                room: self.rooms.room_name(room).await?,
+                ..Subject::default()
+            },
+            SubjectOf::MovieNight(night) => {
+                let Some(night) = self.screenings.night_subject(night).await? else {
+                    return Ok(Subject::default());
+                };
+                Subject {
+                    room: self.rooms.room_name(night.room).await?,
+                    night_title: night.title,
+                    film: self.film(night.winner).await?,
+                    ..Subject::default()
+                }
+            }
+            SubjectOf::FilmEvent(event) => {
+                let Some(event) = self.screenings.event_subject(event).await? else {
+                    return Ok(Subject::default());
+                };
+                Subject {
+                    room: self.rooms.room_name(event.room).await?,
+                    film: self.film(Some(event.film)).await?,
+                    venue: Some(event.venue_name),
+                    ..Subject::default()
+                }
+            }
+            SubjectOf::Review(review) => Subject {
+                film: self.film(self.profile.review_film(review).await?).await?,
+                ..Subject::default()
+            },
+            SubjectOf::List(list) => Subject {
+                list_title: self.profile.list_title(list).await?,
+                ..Subject::default()
+            },
+        })
     }
 }

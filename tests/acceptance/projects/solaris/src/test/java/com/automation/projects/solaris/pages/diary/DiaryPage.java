@@ -31,14 +31,21 @@ public class DiaryPage {
     public static final Locator EDIT_ENTRY = Locator.accessibilityId("Edit entry: Arrival")
             .web(Locator.css("#panel-diary button[aria-label='Edit entry: Arrival']"));
 
+    /**
+     * App only: the entry's ⋮ ("More actions: Arrival"), which holds Write / Edit review and Delete
+     * entry (UI-071); the web shows those actions on the row.
+     */
+    public static final Locator ENTRY_MORE = Locator.accessibilityId("More actions: Arrival");
+
+    /** In the app inside {@link #ENTRY_MORE}. */
     public static final Locator DELETE_ENTRY = Locator.accessibilityId("Delete entry: Arrival")
             .web(Locator.css("#panel-diary button[aria-label='Delete entry: Arrival']"));
 
-    /** Shown while the entry has no review. */
+    /** Shown while the entry has no review (in the app inside {@link #ENTRY_MORE}). */
     public static final Locator WRITE_REVIEW = Locator.accessibilityId("Write review: Arrival")
             .web(Locator.css("#panel-diary button[aria-label='Write review: Arrival']"));
 
-    /** Shown once the entry has a review. */
+    /** Shown once the entry has a review (in the app inside {@link #ENTRY_MORE}). */
     public static final Locator EDIT_REVIEW = Locator.accessibilityId("Edit review: Arrival")
             .web(Locator.css("#panel-diary button[aria-label='Edit review: Arrival']"));
 
@@ -61,7 +68,14 @@ public class DiaryPage {
     public static final Locator SHOW_SPOILER = Locator.androidUiAutomator(
                     "new UiSelector().resourceIdMatches(\"M-DIARY-04.entry-.+.show-spoiler\")")
             .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-04.entry-' AND name ENDSWITH '.show-spoiler'"))
-            .web(Locator.xpath("//*[@id='panel-diary']//button[@aria-label='Contains spoilers · show']"));
+            .web(Locator.css("#panel-diary [data-testid$='.show-spoiler']"));
+
+    /**
+     * The SPOILER label on the author's own spoiler review, which the author reads open in their
+     * diary (W-DIARY-03.entry-in-a-side-panel); visitors get "Show spoiler" instead. Web only.
+     */
+    public static final Locator SPOILER_LABEL =
+            Locator.css("#panel-diary [data-testid^='W-DIARY-03.entry-'][data-testid$='.spoiler-label']");
 
     /**
      * The text of an entry's review, once shown ({@code M-DIARY-04.entry-<id>.text},
@@ -82,15 +96,15 @@ public class DiaryPage {
 
     // ---- Month filter (app only: the web diary has no year or month filter yet, FR-08.5) ----
 
-    /** The month button above the list ("All entries" or the chosen month). */
-    public static final Locator MONTH = Locator.testId("M-DIARY-04.month");
+    /** The month filter: the app shows the months as chips above the list, "All" first. */
+    public static final Locator MONTH = Locator.testId("M-DIARY-04.month-all");
 
-    /** "All entries" in the month sheet. */
+    /** "All" in the month chips. */
     public static final Locator ALL_MONTHS = Locator.testId("M-DIARY-04.month-all");
 
     /**
-     * The current month in the month sheet: its id is {@code M-DIARY-04.month-<yyyy>-<mm>} and the
-     * sheet lists the newest month first, so the first match is this month.
+     * The current month in the month chips: its id is {@code M-DIARY-04.month-<yyyy>-<mm>} and the
+     * chips list the newest month first, so the first match is this month.
      */
     public static final Locator THIS_MONTH = Locator.androidUiAutomator(
                     "new UiSelector().resourceIdMatches(\"M-DIARY-04.month-[0-9]{4}-[0-9]{2}\")")

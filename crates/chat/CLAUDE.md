@@ -5,7 +5,7 @@ Public rooms (verified users), private rooms with invite codes, room moderators,
 - **Plan:** T-11 Chat Rooms & Private Messages
 - **Owner:** @tahacali
 - **Layer:** 4 (see the layer graph in `/CLAUDE.md`)
-- **May depend on:** `kernel`, `identity`, `moderation`, `recommender`, `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
+- **May depend on:** `kernel`, `identity`, `moderation`, `recommender`, `notification` (read marks of message notices, BG-CHAT-14), `realtime` (already in `Cargo.toml`; do not add crates from the same or a higher layer)
 - **Used by:** `screenings`
 
 ## Layout
@@ -24,14 +24,16 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   all need login
 - Jobs: the hourly job calls `retain_recent_limits` (rate-limit keys, D12)
 - Events: publishes `MessageSent` (plus `DirectMessageSent` with the recipient in a private
-  conversation, for `notification`), `RoomModeratorAppointed`, `RoomMemberRemoved`,
-  `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`), `SpoilerMarked` and
-  `SpoilerMarkRemoved` (the author's notice). Listens to nothing yet:
+  conversation, for `notification`; not when the recipient muted it), `RoomModeratorAppointed`,
+  `RoomMemberRemoved`, `RoomMemberLeft` and `RoomClosed` (the last two for `screenings`),
+  `RoomOwnerChanged` (the new owner's notice, when an owner leaves or deletes their account),
+  `SpoilerMarked` and `SpoilerMarkRemoved` (the author's notice). Listens to nothing yet:
   blocks and suspensions are checked through identity on every request.
 - Frames to `Topic::Room` (`service/frames.rs`, design D17; each `data` is a schema in the
   contract): `chat.message` (a `MessageView`, the same JSON as the history),
   `chat.message_deleted` and `chat.message_removed` (`MessageGoneFrame`), `chat.member_left`
-  (`MemberLeftFrame`, also to the user who left, before their sockets leave the room),
+  (`MemberLeftFrame` with the new `owner` when the owner left, also to the user who left, before
+  their sockets leave the room),
   `chat.room_closed` (`RoomClosedFrame`), `chat.spoiler_mark` (`SpoilerMarkFrame { room, id,
 marked }`). Other areas send their own frames with
   `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
@@ -53,21 +55,35 @@ Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-
 Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). Every one takes
 `actor: &Actor`; the routes (`http/`) only map HTTP to them:
 
-- Rooms: `create_room`, `edit_room`, `room`, `public_rooms(search, page)`, `join_public_room`,
-  `leave_room` (ownership transfer, closing), `my_rooms` (unread counters), `mark_read`.
+- Rooms: `create_room`, `edit_room`, `room` (with `successor` for the owner and `other` in a
+  private conversation), `public_rooms(search, page)`, `public_room` (the preview of one, for
+  `GET /api/rooms/{room}/preview`), `join_public_room`, `leave_room` (ownership transfer,
+  closing), `my_rooms` (unread counters, the newest item the user sees), `mark_read` (in a private
+  conversation also its message notice), `set_muted`.
 - `AccountDeletion::new(&chat)`: chat's part of account deletion (identity's
   `AccountDeletionStep`, ADR 0023). Holds the bus and the hub, never a `ChatService`.
 - Members: `member_list`, `remove_member`, `removed_users(page)`, `lift_removal`,
-  `set_room_role`, `create_invite`, `invites`, `revoke_invite`, `join_with_code(actor, ip, code)`.
-- Messages: `send`, `history(before)`, `delete_message`; `broadcast` for other areas' live
+  `set_room_role`, `create_invite`, `invites`, `earlier_invites` (ended in the last 30 days, at most
+  20), `revoke_invite`, `join_with_code(actor, ip, code)`.
+- Messages: `send` (optionally as a reply, `NewMessage.reply_to`), `history(before)`, `delete_message`; `broadcast` for other areas' live
   updates (`screenings.night_updated`).
 - Live: `subscribe_rooms(actor, connection)` subscribes a new `/ws` connection to the user's
   open rooms and conversations, reading them twice so a concurrent leave is not missed.
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
-  built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. They
+  built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. Their
+  `context` (BG-CHAT-16) gives staff the room and up to 10 items before and after a message,
+  deleted and removed ones included; of a private conversation only the message itself. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
-- `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`.
+- `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then
+  `with_photos(ChatPhotos)` (profile photos on `ChatUser`, BG-CHAT-01; `ProfileChatPhotos` in
+  `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
+- `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
+  a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+- `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
+  for a private conversation or an unknown room), for notification's subjects. It checks no
+  membership, block or suspension and must **never back an HTTP answer**: the publishing area
+  chooses who sees the notice.
 - `RoomAccess::new(&chat)`: `ensure_member(user, room)` (the same answer as
   `ChatService::ensure_member`) and `broadcast(room, kind, data)` (the same function as
   `ChatService::broadcast`, `chat.*` refused), holding only the pool and the hub, for other
@@ -116,16 +132,22 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
 - Everything a user creates again and again has a rate limit (`service/limits.rs`, D12), and
   every list is bounded or paged (D13): at most 100 open rooms per user, 10 active invite codes
   per room, removals in pages of 50. A new list or a new thing users create gets one too.
-- Answers that show a user name them with `ChatUser { id, username, verified }` (FR-03.4,
-  D15), read once per answer with `service.people(ids)`. Path ids answer `404` and query values
+- Answers that show a user name them with `ChatUser { id, username, verified, photo_version }`
+  (FR-03.4, D15, BG-CHAT-01), read once per answer with `service.people(viewer, ids)`: the photo
+  follows profile's privacy rule for that viewer. A live frame goes to a whole room, so it passes
+  `None` (what anyone may see). Path ids answer `404` and query values
   `422` through `http::params` (D14).
 - Membership changes lock the room row first (`store::lock_room`), so the member limit and the
   ownership transfer cannot race.
 - Blocks and suspensions (FR-02.6, FR-02.10, FR-11.9, FR-11.12, FR-11.13): every history and
   unread counter leaves out `hidden_authors(actor)`; `ensure_member` answers `NotFound` for a
   private conversation while its two members are blocked with each other; a new message is
-  pushed with `push_except`, skipping the members blocked with its author. Tests:
-  `tests/blocks.rs`.
+  pushed with `push_except`, skipping the members blocked with its author or with the author it
+  quotes. Tests: `tests/blocks.rs`, `tests/replies.rs`.
+- Replies (BG-CHAT-11): `TimelineItem.reply` is the quoted row as stored; only `ReplyView::new`
+  decides what a reader sees of it, so every answer with a quote passes the reader's
+  `hidden_authors`. A refused reply has one text for every reason: it must not tell that a message
+  exists which the sender cannot see.
 - The room contract is used by `screenings` (critical path R-07): changing it needs the screenings owner's review.
 
 ## Using identity
@@ -141,7 +163,8 @@ available once identity's auth-core is on `develop`.
   `identity = { workspace = true, features = ["test-util"] }`).
 - Every user column references `identity.users(id)` (ADR 0020; table in the backend design,
   D11). The user's own data is `CASCADE`; a card's author and `removed_by`, `created_by`,
-  `deleted_by` are `SET NULL`. A new user column chooses one in the migration that adds it.
+  `deleted_by` are `SET NULL` (`removed_by` with the snapshot `removed_by_name`, which the removed
+  users list shows). A new user column chooses one in the migration that adds it.
   Account deletion calls chat first: `AccountDeletion` (`service/deletion.rs`) is identity's
   `AccountDeletionStep` (ADR 0023), registered in `services/api/src/state.rs`. In the
   deletion's transaction it leaves every group room through `leave_locked` (the core of

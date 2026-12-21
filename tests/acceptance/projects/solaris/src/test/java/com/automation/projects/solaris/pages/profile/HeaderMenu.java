@@ -12,7 +12,7 @@ public class HeaderMenu {
     /** Guests: "Log in". */
     public static final Locator LOG_IN = Locator.testId("W-SYSTEM-05.log-in");
 
-    /** Signed in: the avatar (below 1024 px: the gear on the member's own cinema) that opens the menu. */
+    /** Signed in: the "@username" button that opens the menu. */
     public static final Locator USER_MENU = Locator.testId("W-SYSTEM-05.user-menu");
 
     /** In the open menu: "My cinema", which opens /u/<own username>. */

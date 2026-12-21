@@ -49,12 +49,16 @@ types and forward the call, with no rules of their own.
   `404 not_found` in the error contract. `limits::apply` wraps `/api` and `/ws` together, and the
   `TrustedProxies` extension is added outside it, so both key by the visitor behind Caddy (a
   layer on the `/api` router alone never reaches `/ws`). `MIGRATOR` embeds `db/migrations`.
+  `api_pool()` is the running API's pool: PostgreSQL ends a query after `REQUEST_TIMEOUT`;
+  `main.rs` runs the migrations on a connection without that limit.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), a
+  smaller one for `limits::SEARCH_ROUTES` (600 a minute),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
   `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
-  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
+  `UPLOAD_TIMEOUT`, ADR 0030). It also adds `catalog::FetchClient` (the same key) to every
+  request, catalog's share of on-demand TMDB fetches. `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -64,7 +68,7 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; moderation's linked content scan every five
   minutes; every hour, catalog's upcoming sync (runs once a day) and the release reminders of
-  the day). `close_ended_connections` is the hub's own event
+  the day, and catalog's clean-up of film details (30 days without a view, or over the cap)). `close_ended_connections` is the hub's own event
   subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
   verification the shared bus (`with_events`); `tests/catalog_events.rs` and
   `tests/verification_http.rs` check it.

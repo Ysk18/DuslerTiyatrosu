@@ -1,0 +1,6 @@
+# Visual tests write screenshots for the design comparison and render the brand images; they
+# are slow and need the real fonts. A plain `flutter test` skips them; run them with
+# `flutter test --tags visual --run-skipped` (test/visual/).
+tags:
+  visual:
+    skip: 'Screenshots: run with flutter test --tags visual --run-skipped'

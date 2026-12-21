@@ -2,6 +2,7 @@
 
 - **Status:** Accepted (Emre agreed, 2026-12-03); the 30 s rule is partly amended by
   [0030](0030-longer-time-limit-for-uploads.md): the upload routes get 120 s
+- **Amended:** 2026-12-15 (SR-26, #279): searches get limits of their own, see Consequences
 - **Date:** 2026-12-03
 - **Deciders:** @eemreyazc (identity owner, security review)
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (limits also outside the use cases)
@@ -45,6 +46,11 @@ The kernel is closed (ADR 0016), and `AppError` has no variant for `413` or for 
 - Every route gets a limit, including routes added later, without code in their crate.
 - Many users behind one address share one budget. The default leaves room for a classroom.
   `API_RATE_LIMIT_PER_MINUTE` raises it.
+- One budget counts requests, not what they cost: 1200 slow searches fit in it and could hold
+  all 10 database connections (SR-26). So film and people searches have a smaller budget per
+  client IP (600 a minute, `limits::SEARCH_ROUTES`), catalog runs at most 3 of them at once, and
+  PostgreSQL ends a query of the API after the 30 s of a request. A new public route with an
+  expensive query needs the same look.
 - Counters stay in memory, per instance (as ADR 0015 already accepts).
 - A new external host (images, scripts, an API called from the browser) must be added to the
   Caddyfile and to the check script, or browsers block it in production but not in development.

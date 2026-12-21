@@ -2,7 +2,7 @@
 
 use axum::{
     Json, Router,
-    extract::State,
+    extract::{Query, State, rejection::QueryRejection},
     http::StatusCode,
     http::header,
     response::{IntoResponse, Response},
@@ -10,10 +10,10 @@ use axum::{
 };
 use kernel::{Actor, AppError, JsonBody};
 use serde::Deserialize;
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use super::transport::clear_refresh_cookie;
-use crate::{DeleteAccountInput, IdentityService, Me};
+use crate::{ClientIp, Country, DeleteAccountInput, IdentityService, Me, UsernameAvailability};
 
 pub(crate) fn router() -> Router<IdentityService> {
     Router::new()
@@ -22,6 +22,59 @@ pub(crate) fn router() -> Router<IdentityService> {
         .route("/users/me/username", patch(change_username))
         .route("/users/me/country", patch(change_country))
         .route("/auth/account", delete(delete_account))
+        .route("/users/username-available", get(username_available))
+        .route("/users/countries", get(countries))
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct UsernameQuery {
+    /// The username to check, as typed (case does not matter).
+    username: String,
+}
+
+/// Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01; BG-ID-01). Login is optional: a
+/// logged-in caller's own current name is available. Same format and reserved-name rules as
+/// registration; a problem answers `available: false` with the reason.
+#[utoipa::path(
+    get,
+    path = "/api/users/username-available",
+    tag = "users",
+    params(UsernameQuery),
+    responses(
+        (status = 200, description = "The answer", body = UsernameAvailability),
+        (status = 401, description = "`unauthorized`: an invalid token (no token is fine)"),
+        (status = 422, description = "`validation`: the `username` parameter is missing"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+    )
+)]
+pub(crate) async fn username_available(
+    State(service): State<IdentityService>,
+    actor: Option<Actor>,
+    ClientIp(ip): ClientIp,
+    query: Result<Query<UsernameQuery>, QueryRejection>,
+) -> Result<Json<UsernameAvailability>, AppError> {
+    let Query(query) =
+        query.map_err(|_| AppError::Validation("`username` is required".to_owned()))?;
+    Ok(Json(
+        service
+            .username_available(actor.as_ref(), &query.username, ip)
+            .await?,
+    ))
+}
+
+/// Every country of "Where to watch" a user can choose, sorted by name (W-SETTINGS-01,
+/// M-SETTINGS-01; BG-ID-07). Anonymous.
+#[utoipa::path(
+    get,
+    path = "/api/users/countries",
+    tag = "users",
+    responses(
+        (status = 200, description = "The countries", body = [Country]),
+    )
+)]
+pub(crate) async fn countries(State(service): State<IdentityService>) -> Json<Vec<Country>> {
+    Json(service.countries())
 }
 
 /// The logged-in user's account (same shape as `TokenResponse.user`).
@@ -104,7 +157,7 @@ pub(crate) async fn change_username(
 
 #[derive(Deserialize, ToSchema)]
 pub(crate) struct ChangeCountryRequest {
-    /// One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.
+    /// One of `GET /api/users/countries`; case and surrounding spaces do not matter.
     #[schema(example = "DE")]
     country: String,
 }
@@ -119,7 +172,7 @@ pub(crate) struct ChangeCountryRequest {
     responses(
         (status = 200, description = "Changed", body = Me),
         (status = 401, description = "`unauthorized`"),
-        (status = 422, description = "`validation`: not a supported country"),
+        (status = 422, description = "`validation`: not one of `GET /api/users/countries`"),
     )
 )]
 pub(crate) async fn change_country(

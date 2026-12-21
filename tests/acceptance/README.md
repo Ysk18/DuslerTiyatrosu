@@ -71,7 +71,9 @@ The Solaris app is built with Flutter. Its test ids (`TestId` in `apps/mobile`) 
 `Semantics(identifier:)`, which Android shows as the `resource-id` that `Locator.testId` looks for
 (checked in the first live Android run, 2026-12-10). On the phone, typing taps the field first (a
 Flutter text field takes text only while it has the focus) and closes the keyboard afterwards (a field
-the keyboard covers is not on screen, so Flutter leaves it out of what Appium sees). If an id is not
+the keyboard covers is not on screen, so Flutter leaves it out of what Appium sees). On Android it
+closes the keyboard with Back, not with Appium's hideKeyboard: that sends Escape first, and Flutter
+closes a bottom sheet or dialog on Escape. If an id is not
 found, see the screen XML that a failure saves in `target/failure-evidence/`.
 
 The emulator needs free space for the debug app (about 200 MB, more while installing): with
@@ -148,7 +150,7 @@ Write the scenario **before** the screen (test-first, WBS-17.1); it fails until 
    - `@smoke` for the few scenarios that show the app works at all.
 
    Use the generic steps (section 3): `I open`, `I use … page`, `I should be on … page`, `I tap on`,
-   `I send … to …`, `I verify page for following items`, `… should not be visible`, `I press …`,
+   `I send … to …`, `I scroll to …`, `I verify page for following items`, `… should not be visible`, `I press …`,
    `… should have the keyboard focus`, `I go back/forward in the browser`. A step only your feature needs goes in
    `projects/solaris/src/test/java/.../solaris/steps/`.
 
@@ -325,6 +327,7 @@ web, of failures are attached).
 | `I verify page for following items` + table | All listed elements must be visible (one shared timeout; all missing ones reported together).                                                                                                                   |
 | `I send "text" to "KEY"`                    | Clear the field and type. `${key}` placeholders come from test data.                                                                                                                                            |
 | `I tap on "KEY"`                            | Wait until visible and enabled, then tap (click on web).                                                                                                                                                        |
+| `I scroll to "KEY"`                         | Scroll until the element is on screen: on a phone, rows below the screen are not visible until scrolled to (a Flutter app leaves them out). Web: scrolls it into view.                                          |
 | `I open "/login"`                           | **Web only.** Load `web.baseUrl` + path, or a full URL (`I open "https://..."`). `${key}` placeholders work.                                                                                                    |
 | `"KEY" should not be visible`               | No matching element is shown (missing or hidden). Passes at once if absent, else waits for it to go. Web and app. Check something that **is** on the screen first: a screen still loading shows nothing either. |
 | `I go back in the browser`                  | **Web only.** The browser's Back button. Follow it with `I should be on "..." page`.                                                                                                                            |
@@ -454,6 +457,7 @@ generic key. `true`/`false` and numbers are converted; wrap a value in quotes to
 | `driver.reuseBetweenScenarios`                  | `false`                 | `true`: keep one session for the whole run (faster, less isolated)                   |
 | `screenshot.onFailure` / `pageSource.onFailure` | `true`                  | failure evidence in `evidence.dir` and the report                                    |
 | `capability.noReset`                            | `false`                 | `true` keeps app data between sessions                                               |
+| `capability.enforceAppInstall`                  | `true`                  | installs `capability.app` even when the device has the same version                  |
 
 > `.properties` files do not support comments at the end of a line: `key=value # note` makes
 > `value # note` the value. Put comments on their own line.
@@ -471,6 +475,7 @@ generic key. `true`/`false` and numbers are converted; wrap a value in quotes to
 | `... has no locator value yet`                                                                       | Fill in that constant in the page class.                                                                                                                                                                                                                                                                                                     |
 | `Page 'X' not found ... Available pages: ...`                                                        | Check the class name / `@Page`, and `pages.package` in `project.properties`.                                                                                                                                                                                                                                                                 |
 | Scenario starts on the wrong screen                                                                  | With `noReset=true` the app resumes where it was. Add `android.capability.forceAppLaunch=true` and `android.capability.shouldTerminateApp=true`, or keep `noReset=false`.                                                                                                                                                                    |
+| The app behaves like an older build (old screens, "No connection")                                   | Appium keeps an installed app of the same version unless `capability.enforceAppInstall=true` (the default). If you turned it off, run `adb install -r` with the new build or `adb uninstall <package>`.                                                                                                                                      |
 | `Could not find artifact com.automation:framework-core`                                              | Add `-am` to the Maven command.                                                                                                                                                                                                                                                                                                              |
 | `accessibilityId locators only work on android, ios; add .web(...)`                                  | Use `Locator.testId(...)`, or add `.web(Locator.css(...))` to that constant.                                                                                                                                                                                                                                                                 |
 | `'I open "..."' only works on web` (also `I press`, focus, back/forward)                             | Tag that scenario (e.g. `@web`) and run it only with `-Dplatform=web`.                                                                                                                                                                                                                                                                       |
