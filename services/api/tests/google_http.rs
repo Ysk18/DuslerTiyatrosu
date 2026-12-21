@@ -111,7 +111,7 @@ async fn created_is_in_the_answer_and_the_web_gets_the_cookie(db: PgPool) {
         .get(header::SET_COOKIE)
         .and_then(|value| value.to_str().ok())
         .unwrap();
-    assert!(cookie.starts_with("solaris_refresh="), "{cookie}");
+    assert!(cookie.starts_with("__Host-solaris_refresh="), "{cookie}");
     assert!(cookie.contains("HttpOnly"));
 
     let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;

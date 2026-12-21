@@ -103,7 +103,7 @@ async fn secrets_never_reach_the_logs(db: PgPool) {
     secrets.push(
         cookie
             .unwrap()
-            .trim_start_matches("solaris_refresh=")
+            .trim_start_matches("__Host-solaris_refresh=")
             .to_owned(),
     );
 
