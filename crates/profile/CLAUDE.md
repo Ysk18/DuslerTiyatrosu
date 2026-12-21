@@ -81,7 +81,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
   animated files, with three texts for a wrong type, an unreadable file and an animated
   one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding; a JPEG is walked to the
-  EOI that ends the image, between scans too, and cut there; a WebP frame must match its VP8X
+  EOI that ends the image, between scans too, and cut there; only segments decoders need are
+  kept and a second frame header is refused; a WebP frame must match its VP8X
   canvas, SR-38), `remove_photo(user)`,
   `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
   is `None` without a photo. Files go to a `PhotoStore` (`photos/`): `S3PhotoStore`
