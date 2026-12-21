@@ -128,6 +128,8 @@ const ITEM_COLUMNS: &str = "
 /// with AND. `source` is `reports`, `filter` or `spoiler_marks`.
 #[derive(Clone, Copy)]
 pub(crate) struct QueueFilter<'a> {
+    /// The staff member reading: items about their own content are left out (SR-18).
+    pub(crate) viewer: Uuid,
     pub(crate) kind: Option<&'a str>,
     pub(crate) source: Option<&'a str>,
     pub(crate) report_reason: Option<&'a str>,
@@ -135,10 +137,11 @@ pub(crate) struct QueueFilter<'a> {
 }
 
 /// The `WHERE` shared by [`open_items`] and [`count_open_items`]: open items matching the
-/// filter bound as `$1` to `$4`. The `EXISTS` use `reports`' `(item_id, reporter_id)` key,
+/// filter bound as `$1` to `$4`, not about the viewer's own content (`$5`, SR-18). The `EXISTS` use `reports`' `(item_id, reporter_id)` key,
 /// `flags_item` and the spoiler marks' key.
 const OPEN_ITEMS_WHERE: &str = "
     i.closed_at IS NULL
+    AND i.author_id IS DISTINCT FROM $5
     AND ($1::text IS NULL OR i.kind = $1)
     AND ($2::text IS NULL
          OR ($2 = 'reports'
@@ -166,16 +169,17 @@ pub(crate) async fn open_items(
         "SELECT {ITEM_COLUMNS}
            FROM moderation.queue_items i
           WHERE {OPEN_ITEMS_WHERE}
-            AND ($5::uuid IS NULL OR (i.opened_at, i.id) >
-                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $5))
+            AND ($6::uuid IS NULL OR (i.opened_at, i.id) >
+                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $6))
           ORDER BY i.opened_at, i.id
-          LIMIT $6"
+          LIMIT $7"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(filter.kind)
         .bind(filter.source)
         .bind(filter.report_reason)
         .bind(filter.filter_reason)
+        .bind(filter.viewer)
         .bind(after)
         .bind(limit)
         .fetch_all(conn)
@@ -193,6 +197,7 @@ pub(crate) async fn count_open_items(
         .bind(filter.source)
         .bind(filter.report_reason)
         .bind(filter.filter_reason)
+        .bind(filter.viewer)
         .fetch_one(conn)
         .await
 }
