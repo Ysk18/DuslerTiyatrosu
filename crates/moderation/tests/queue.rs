@@ -1160,3 +1160,37 @@ async fn a_private_authors_card_has_no_display_name(db: PgPool) {
     let shown = shown.expect("positive control");
     assert_eq!(shown.display_name.as_deref(), Some("Ada Lovelace"));
 }
+
+/// SR-24 (#277): a later signal does not change who an open item is about. A filter flag and
+/// a report on one target used to set the author each time, so the author could flip with the
+/// latest signal (and so could SEC-MOD-04's check).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_later_signal_keeps_the_author_of_an_open_item(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let bob = world.user("bob", Role::User).await;
+    let cem = world.user("cem", Role::User).await;
+    let deniz = world.user("deniz", Role::Moderator).await;
+    flag_word(&world, "rubbish");
+    let target = world.content(ContentKind::Review, &ada, "rubbish film");
+    world
+        .moderation
+        .report(&cem, report(target, ReportReason::Spam))
+        .await
+        .unwrap();
+
+    world
+        .moderation
+        .screen(bob.id, target, "rubbish film, rewritten")
+        .await
+        .unwrap();
+
+    let items = world.moderation.queue(&deniz, all()).await.unwrap().items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].author_id, Some(ada.id.0));
+    assert_eq!(items[0].author_name, "ada");
+    assert_eq!(
+        items[0].text, "rubbish film, rewritten",
+        "the copy is refreshed"
+    );
+}
