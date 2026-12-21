@@ -381,10 +381,11 @@ void main() {
   });
 
   group('M-PROFILE-01 a visited cinema', () {
+    /// [relation] is what `GET /api/matches/relation/{id}` answers (`none`, `request_sent`,
+    /// `request_received`, `matched`).
     Map<String, Answer> deniz({
       Answer? twinAnswer,
-      Map<String, Object?>? matches,
-      Map<String, Object?>? requests,
+      String relation = 'none',
       Map<String, Answer> more = const {},
     }) => {
       ...cinemaRoutes(
@@ -392,9 +393,8 @@ void main() {
         lobbyJson: lobby(username: 'deniz', id: denizId, name: 'Deniz Kaya'),
       ),
       'GET /api/matches/twins/$denizId': twinAnswer ?? (_) => json(200, twin()),
-      'GET /api/matches': (_) => json(200, matches ?? {'matches': <Object?>[]}),
-      'GET /api/matches/requests': (_) =>
-          json(200, requests ?? {'received': <Object?>[], 'sent': <Object?>[]}),
+      'GET /api/matches/relation/$denizId': (_) =>
+          json(200, {'relation': relation}),
       ...more,
     };
 
@@ -417,6 +417,28 @@ void main() {
       expect(byId('M-PROFILE-01.year-in-film'), findsNothing);
       expect(byId('M-PROFILE-01.new-list'), findsNothing);
     });
+
+    testWidgets(
+      'the relation comes from its own route, also for a match past the lists',
+      (tester) async {
+        // Not a twin (no badge), and `GET /api/matches` stops at 200: only the relation route
+        // knows they are matched.
+        final app = await signedIn(
+          tester,
+          safetyApi(
+            deniz(
+              twinAnswer: (_) => apiError(404, 'not_found'),
+              relation: 'matched',
+            ),
+          ),
+          at: '/u/deniz',
+        );
+        expect(byId('C-RELATION-BUTTON.message'), findsOneWidget);
+        expect(byId('C-RELATION-BUTTON.send'), findsNothing);
+        expect(sent(app, 'GET', '/api/matches'), isEmpty);
+        expect(sent(app, 'GET', '/api/matches/requests'), isEmpty);
+      },
+    );
 
     testWidgets('no match percent (404): no badge', (tester) async {
       await signedIn(
@@ -455,15 +477,7 @@ void main() {
         tester,
         safetyApi(
           deniz(
-            requests: {
-              'received': [
-                {
-                  'user': userCard(denizId, 'deniz'),
-                  'sent_at': '2026-12-01T10:00:00Z',
-                },
-              ],
-              'sent': <Object?>[],
-            },
+            relation: 'request_received',
             more: {
               'POST /api/matches/requests/$denizId/approve': (_) => noContent(),
             },
@@ -484,14 +498,7 @@ void main() {
         tester,
         safetyApi(
           deniz(
-            matches: {
-              'matches': [
-                {
-                  'user': userCard(denizId, 'deniz'),
-                  'matched_at': '2026-12-01T10:00:00Z',
-                },
-              ],
-            },
+            relation: 'matched',
             more: {
               'POST /api/conversations': (_) => json(200, {
                 'room': 'room-1',
@@ -519,14 +526,7 @@ void main() {
           tester,
           safetyApi(
             deniz(
-              matches: {
-                'matches': [
-                  {
-                    'user': userCard(denizId, 'deniz'),
-                    'matched_at': '2026-12-01T10:00:00Z',
-                  },
-                ],
-              },
+              relation: 'matched',
               more: {
                 'POST /api/conversations': (_) => json(200, {
                   'room': 'room-1',
