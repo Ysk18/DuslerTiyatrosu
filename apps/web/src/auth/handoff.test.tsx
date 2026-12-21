@@ -80,7 +80,10 @@ describe('redeemHandoffCode', () => {
   test('a logged-in browser sends its session with the code and never logs out first', async () => {
     const server = fakeApi({
       'POST /api/auth/logout': empty(204),
-      'POST /api/auth/web-handoff/redeem': empty(204),
+      // The same user: a new access token for this session, no cookie.
+      'POST /api/auth/web-handoff/redeem': json(
+        tokenResponse('fresh', user({ username: 'grace' })),
+      ),
     });
     startSessionWith(tokenResponse('old', user({ username: 'grace' })));
 
@@ -89,8 +92,7 @@ describe('redeemHandoffCode', () => {
     expect(server.count('POST /api/auth/logout')).toBe(0);
     const [{ init }] = server.calls('POST /api/auth/web-handoff/redeem');
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer old');
-    // Already logged in as the code's user: the server keeps this session.
-    expect(getAccessToken()).toBe('old');
+    expect(getAccessToken()).toBe('fresh');
     expect(getSession()).toEqual({ status: 'authenticated', user: user({ username: 'grace' }) });
   });
 

@@ -22,8 +22,8 @@ export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
  *
  * A browser that is already logged in keeps its session (SR-09, ADR 0036): the redeem carries its
  * access token, and the server refuses a code of another user (`401`, `expired` here: a link
- * from someone else's app can neither log this browser out nor plant that account in it) and
- * answers `204` for the same user's code, which starts no second session.
+ * from someone else's app can neither log this browser out nor plant that account in it); for
+ * the same user's code it starts no second session and answers a new access token for this one.
  */
 export async function redeemHandoffCode(code: string): Promise<HandoffResult> {
   // A startup refresh still in flight must not end after the redeem and replace its session.
@@ -32,12 +32,12 @@ export async function redeemHandoffCode(code: string): Promise<HandoffResult> {
   // `401` and look like an expired code.
   if (getSession().status === 'authenticated' && accessTokenExpiresSoon()) await refreshSession();
   try {
-    const answer = await api<Schemas['TokenResponse'] | undefined>('/api/auth/web-handoff/redeem', {
+    // Already logged in as the code's user: a new access token for the same session (no cookie).
+    const answer = await api<Schemas['TokenResponse']>('/api/auth/web-handoff/redeem', {
       method: 'POST',
       body: { code },
     });
-    // `204`: already logged in as the code's user; the session stays as it is.
-    if (answer) startSessionWith(answer);
+    startSessionWith(answer);
     return 'signed-in';
   } catch (error) {
     if (!(error instanceof ApiError)) return 'failed';
