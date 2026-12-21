@@ -6,7 +6,7 @@ types and forward the call, with no rules of their own.
 
 ## Files
 
-- `src/main.rs`: config, connection pool, migrations on startup, moderation's stored word lists
+- `src/main.rs`: config, the schema (`schema::prepare`), connection pool, moderation's stored word lists
   (`load_filter`), server, graceful shutdown.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
@@ -50,7 +50,13 @@ types and forward the call, with no rules of their own.
   `TrustedProxies` extension is added outside it, so both key by the visitor behind Caddy (a
   layer on the `/api` router alone never reaches `/ws`). `MIGRATOR` embeds `db/migrations`.
   `api_pool()` is the running API's pool: PostgreSQL ends a query after `REQUEST_TIMEOUT`;
-  `main.rs` runs the migrations on a connection without that limit.
+  `schema::prepare` uses a connection without that limit.
+- `src/schema.rs` (ADR 0033, SEC-OPS-02): a program that starts calls `schema::prepare`: it migrates a
+  local database and only checks any other. On a server the API's role can read and write rows, no
+  more, so never call `MIGRATOR.run` or change the schema from the API or an operator command.
+  `src/bin/migrate.rs` migrates a server (run by the deploy; `MIGRATION_DATABASE_URL`, never in the
+  API's environment) and gives the API's role its rights. Tests: `tests/database_roles.rs`, which
+  runs the SQL of `infra/deploy/database/`.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
   client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), a
   smaller one for `limits::SEARCH_ROUTES` (600 a minute),

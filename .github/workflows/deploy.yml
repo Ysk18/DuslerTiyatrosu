@@ -111,6 +111,8 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: |
+          # The migrations run first, with their own database role (ADR 0033): if they fail, the
+          # version that is running stays.
           # The images are private: log in with this job's short-lived token, log out after.
           # TAG (a commit hash) and GHCR_USER (a GitHub login) expand here on purpose.
           # shellcheck disable=SC2029
@@ -118,6 +120,7 @@ jobs:
           # shellcheck disable=SC2029
           ssh "$SSH_USER@$HOST" "cd /opt/solaris \
             && IMAGE_TAG='$TAG' docker compose pull \
+            && IMAGE_TAG='$TAG' docker compose run --rm migrate \
             && IMAGE_TAG='$TAG' docker compose up -d --remove-orphans; \
             status=\$?; docker logout ghcr.io; exit \$status"
       - name: Health check
