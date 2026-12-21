@@ -70,10 +70,8 @@ impl Mailer for SmtpMailer {
     async fn send(&self, mail: Mail) -> Result<(), AppError> {
         let template = mail.template;
         let domain = recipient_domain(&mail.to).to_owned();
-        let to: Mailbox = mail
-            .to
-            .parse()
-            .map_err(|_| AppError::internal(format!("invalid recipient for {template} mail")))?;
+        let to = recipient(&mail.to)
+            .ok_or_else(|| AppError::internal(format!("invalid recipient for {template} mail")))?;
         let builder = Message::builder()
             .from(self.from.clone())
             .to(to)
@@ -150,6 +148,16 @@ impl<M: Mailer + ?Sized> Mailer for Arc<M> {
     async fn send(&self, mail: Mail) -> Result<(), AppError> {
         (**self).send(mail).await
     }
+}
+
+/// The recipient of a mail: the stored address as a bare addr-spec, never parsed as a mailbox
+/// (a display name or angle brackets would deliver it somewhere other than the stored string;
+/// SR-32, #285). `None` when it is not a bare address.
+fn recipient(address: &str) -> Option<Mailbox> {
+    address
+        .parse::<lettre::Address>()
+        .ok()
+        .map(|address| Mailbox::new(None, address))
 }
 
 /// The part after `@`, the only part of an address that is logged.
@@ -333,6 +341,20 @@ mod tests {
     use super::*;
 
     const LINK: &str = "http://localhost:8080/verify-email#token=abc";
+
+    #[test]
+    fn the_recipient_is_the_bare_address_never_a_mailbox() {
+        let to = recipient("ada@solaris.test").unwrap();
+        assert_eq!(to.name, None);
+        assert_eq!(to.email.to_string(), "ada@solaris.test");
+        for mailbox in [
+            "<victim@example.com>",
+            "a<victim@example.com>",
+            "Victim <victim@example.com>",
+        ] {
+            assert!(recipient(mailbox).is_none(), "{mailbox}");
+        }
+    }
 
     #[tokio::test]
     async fn memory_mailer_records_mail() {

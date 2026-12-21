@@ -528,7 +528,8 @@ async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
     // "Attempt" notices and resends must not use up the reset mails of an address (spec §22).
     let (svc, mailer, _) = ada(&db).await;
     for n in 0..3u8 {
-        // Each spends the shared resend budget (verified address: E-02 notices).
+        // Each spends the shared resend budget (verified address: E-02 notices); the
+        // verification mail of `ada`'s own registration spent the first of its three.
         let mut input = input("ada@solaris.test", &format!("other_{n}"));
         input.ip = ip(30 + n);
         svc.register(input).await.unwrap();
@@ -539,7 +540,7 @@ async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
             .iter()
             .filter(|m| m.template == "attempt")
             .count(),
-        3
+        2
     );
     svc.forgot_password("ada@solaris.test", ip(40))
         .await

@@ -58,12 +58,19 @@ fn invalid(message: &str) -> AppError {
     AppError::Validation(message.to_owned())
 }
 
+/// Characters of mailbox syntax (display names, angle brackets, comments, quoting, address
+/// literals, lists): none of them is part of an address the app accepts.
+const MAILBOX_SYNTAX: &[char] = &['<', '>', '(', ')', '[', ']', ',', ';', ':', '\\', '"'];
+
 /// Trimmed, at most 254 characters, exactly one `@`, a non-empty local part, a domain with a dot
-/// (not at either end), no whitespace.
+/// (not at either end), no whitespace or control characters, and only a bare address
+/// (addr-spec) as the mailer reads it: mailbox syntax such as `Name <a@b.c>` is rejected, so the
+/// stored string is the address mail is delivered to (SR-32, #285).
 pub fn parse_email(raw: &str) -> Result<Email, AppError> {
     let email = raw.trim();
     let error = || invalid("enter an e-mail like name@example.com");
-    if email.is_empty() || email.chars().count() > 254 || email.chars().any(char::is_whitespace) {
+    let bad_char = |c: char| c.is_whitespace() || c.is_control() || MAILBOX_SYNTAX.contains(&c);
+    if email.is_empty() || email.chars().count() > 254 || email.chars().any(bad_char) {
         return Err(error());
     }
     let (local, domain) = email.split_once('@').ok_or_else(error)?;
@@ -74,6 +81,7 @@ pub fn parse_email(raw: &str) -> Result<Email, AppError> {
     if local.is_empty() || !domain_ok {
         return Err(error());
     }
+    email.parse::<lettre::Address>().map_err(|_| error())?;
     Ok(Email(email.to_owned()))
 }
 
@@ -543,10 +551,20 @@ mod tests {
 
     #[test]
     fn email_longer_than_254_is_rejected() {
-        let long = format!("{}@example.com", "a".repeat(243));
-        assert_eq!(long.len(), 255);
-        assert!(parse_email(&long).is_err());
-        assert!(parse_email(&long[1..]).is_ok());
+        // The local part stops at 64 characters (RFC 5321), so the length comes from the domain.
+        let address = |last_label: usize| {
+            format!(
+                "{}@{}.{}.{}.com",
+                "a".repeat(64),
+                "b".repeat(63),
+                "c".repeat(63),
+                "d".repeat(last_label)
+            )
+        };
+        assert_eq!(address(58).len(), 255);
+        assert!(parse_email(&address(58)).is_err());
+        assert!(parse_email(&address(57)).is_ok());
+        assert!(parse_email(&format!("{}@example.com", "a".repeat(65))).is_err());
     }
 
     #[test]

@@ -48,6 +48,7 @@ async fn register_with_a_verified_email_sends_a_notice_and_creates_nothing(db: P
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn attempt_notices_share_the_resend_budget(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
+    // The verification mail of the registration spent the first of the three (SR-32).
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     for n in 0..4u8 {
         let mut input = input("ada@solaris.test", &format!("other_{n}"));
@@ -59,7 +60,7 @@ async fn attempt_notices_share_the_resend_budget(db: PgPool) {
         .iter()
         .filter(|m| m.template == "attempt")
         .count();
-    assert_eq!(attempts, 3);
+    assert_eq!(attempts, 2);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

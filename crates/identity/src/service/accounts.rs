@@ -68,6 +68,13 @@ impl IdentityService {
             }
             return Ok(());
         }
+        // A verification mail spends the address's resend budget too, so registering the same
+        // address again and again cannot flood its inbox (SR-32, #285). Over it, nothing changes:
+        // the pending account and the link it was sent stay as they are.
+        if limits.check(Rule::ResendPerEmail, &email.key()).is_err() {
+            tx.rollback().await?;
+            return Ok(());
+        }
         if let Some(pending) = pending {
             users::delete(&mut tx, pending).await?;
         }
