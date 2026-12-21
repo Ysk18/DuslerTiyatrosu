@@ -4,10 +4,11 @@
 - **Date:** 2026-12-21
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0021](0021-auth-additions.md) (point 2, the web hand-off code: the web session it
-  makes); the rest of 0021 stays
-- **Findings:** SR-27 (#280) and SR-09 (#262) of the 2026-12 security review;
-  `docs/security.md` SEC-ID-05, SEC-WEB-11
-- **Design:** identity auth spec, sections 7.2, 8.6 and 32
+  makes) and [0020](0020-account-deletion.md) ("its e-mail address and username are free at
+  once"); the rest of both stays
+- **Findings:** SR-27 (#280), SR-09 (#262) and SR-29 (#282) of the 2026-12 security review;
+  `docs/security.md` SEC-ID-05, SEC-WEB-11, SEC-ID-04
+- **Design:** identity auth spec, sections 6.1, 7.2, 8.6 and 32
 
 ## Context
 
@@ -24,6 +25,11 @@ The redeem's only CSRF defence was the `Origin` check, and the site's own page m
 any page could send a logged-in victim to `/stats#code=<a code of the attacker's account>`. The
 web page logged the victim out first and then redeemed the code, so the victim went on using the
 attacker's account, where the attacker could read everything they did (login CSRF, SR-09).
+
+ADR 0020 deletes the user row at once and frees the e-mail address and username at once. A user
+who is reported, or whose suspension has ended, can delete the account and register again minutes
+later under the same address and name: the blocks of the people they harassed and their sanction
+history are gone, and staff see a new account (SR-29).
 
 ## Decision
 
@@ -43,6 +49,17 @@ attacker's account, where the attacker could read everything they did (login CSR
    longer logs out before the redeem; the redeem carries the browser's bearer. A code of another
    user is `401` (the answer of an expired code; the code is used up and the browser keeps its
    session); a code of the same user is `204` and starts no second session.
+5. **A deleted account's e-mail address and username wait 30 days.** The deletion stores a
+   tombstone in the same transaction (`identity.deletion_tombstones`): HMAC-SHA-256 hashes of the
+   lowercased address and username under a key derived from `JWT_SECRET`, and the deletion time;
+   nothing else. For 30 days:
+   - registering the address answers `202` as for an address that has an account, and creates
+     and sends nothing (the "you already have an account" mail would be wrong: there is none);
+   - a Google sign-up with it is refused as one Google cannot vouch for (`409 conflict`);
+   - the username is taken for the availability check, register, a username change and the name
+     a Google sign-up generates.
+     The hourly clean-up deletes tombstones older than 30 days. The sanction history the review
+     also suggested keeping is not built.
 
 ## Consequences
 
@@ -57,6 +74,12 @@ attacker's account, where the attacker could read everything they did (login CSR
   browser that is not logged in can still be signed in to the link's account (accepted: it has
   no session of its own to lose).
 - The redeem route answers a new `204`; the web is its only client.
+- A deleted user cannot come back as the same address and name for 30 days. After that, or with
+  another address and name, they still can; blocks and sanction history do not carry over.
+- A user who deletes by mistake cannot register again with that address for 30 days, and gets no
+  mail saying why; the web's Google refusal reads as for an existing account (no new copy).
+- Rotating `JWT_SECRET` forgets every tombstone (it also ends every session). A copy of the table
+  alone cannot be checked against a list of addresses.
 
 ## Alternatives considered
 
@@ -71,3 +94,7 @@ attacker's account, where the attacker could read everything they did (login CSR
   frame, and a user can still click through; refusing keeps the browser as it was.
 - **End the browser's old session inside the redeem and switch it:** closes the forced logout
   only, not the planting.
+- **Plain SHA-256 of the address:** anyone with a copy of the table could test addresses
+  against it; the server already has a secret to key it with, so no new secret is needed.
+- **Keep a sanction summary keyed by the e-mail hash** (the review's suggestion): links a new
+  account to a deleted one's record; left for later.

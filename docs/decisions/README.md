@@ -24,7 +24,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0017](0017-same-layer-ports.md)                          | Same-layer crates talk through ports and adapters in `services/api`             | Accepted                                           |
 | [0018](0018-web-unit-tests.md)                            | Unit tests for web code with Vitest, jsdom and Testing Library                  | Proposed, amended by 0024                          |
 | [0019](0019-design-handoff.md)                            | The design lives in `design/`: one token source, frozen screen IDs              | Proposed, partly superseded by 0029                |
-| [0020](0020-account-deletion.md)                          | Deleting an account removes the user row at once (CASCADE, name snapshots)      | Accepted, amended by 0023                          |
+| [0020](0020-account-deletion.md)                          | Deleting an account removes the user row at once (CASCADE, name snapshots)      | Accepted, amended by 0023 and 0036                 |
 | [0021](0021-auth-additions.md)                            | First Admin binary, web hand-off code, privacy additions, shared limiter        | Accepted, amended by 0036                          |
 | [0022](0022-json-body-extractor.md)                       | Request bodies use `kernel::JsonBody` (rejections in the error contract)        | Accepted                                           |
 | [0023](0023-account-deletion-steps.md)                    | Account deletion runs other areas' steps in its transaction (chat ownership)    | Accepted                                           |
@@ -39,7 +39,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0032](0032-passkeys-not-built.md)                        | Passkeys are not built in this release (FR-01.16, a Could, is not met)          | Accepted, amends 0013                              |
 | [0033](0033-separate-role-for-migrations.md)              | The migrations have their own database role; the API only reads and writes rows | Proposed, amends part of 0031                      |
 | [0034](0034-host-locked-refresh-cookie.md)                | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)        | Accepted, amends 0013                              |
-| [0036](0036-handoff-sessions-and-deletion-cooling-off.md) | Hand-off sessions follow the app; a link never switches accounts (SR-27, SR-09) | Accepted, amends 0021                              |
+| [0036](0036-handoff-sessions-and-deletion-cooling-off.md) | App-bound hand-off sessions; no account switch; 30-day hold after deletion      | Accepted, amends 0020 and 0021                     |
 
 ## Writing a new record
 

@@ -22,6 +22,7 @@ mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
 mod tokens;
+mod tombstone;
 mod verification;
 
 pub use admin::{

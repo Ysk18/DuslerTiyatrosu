@@ -17,7 +17,8 @@ use crate::{
     domain::{google_username_base, parse_email, parse_username, username_candidate},
     mail::google_linked_mail,
     rate_limit::{Rule, ip_limit_key},
-    store::{oauth, suspensions, unique_violation, users},
+    store::{oauth, suspensions, tombstones, unique_violation, users},
+    tombstone::{TombstoneHasher, held_since},
 };
 
 /// How many numbered names (`ece2`, `ece3`, …) a first Google sign-in tries before a random one.
@@ -174,11 +175,24 @@ impl IdentityService {
             return Ok(Some((user, Found::AutoLinked(now))));
         }
 
+        // An account with this address was deleted in the last 30 days (SR-29, ADR 0036):
+        // refused as for an address that has an account Google cannot vouch for.
+        let hasher = self.tombstone_hasher();
+        let since = held_since(now);
+        if tombstones::email_held(&mut tx, &hasher.email(&email.key()), since).await? {
+            return Err(AppError::Conflict(NOT_VOUCHED.to_owned()));
+        }
         // A new account. An unverified one with this e-mail holds no data: it is replaced, and
-        // its username counts as free (as for a new registration, spec §6).
+        // its username counts as free (as for a new registration, spec §6). A name an account
+        // deleted in the last 30 days had is not free.
         let pending = existing.map(|user| user.id);
         let local_part = email.as_str().split('@').next().unwrap_or_default();
-        let username = free_username(&mut tx, &google_username_base(local_part), pending).await?;
+        let held = Held {
+            hasher: &hasher,
+            since,
+        };
+        let username =
+            free_username(&mut tx, &google_username_base(local_part), pending, &held).await?;
         if let Some(pending) = pending {
             users::delete(&mut tx, pending).await?;
         }
@@ -343,13 +357,22 @@ impl IdentityService {
     }
 }
 
+/// The deletion cooling-off's names (SR-29): a name of an account deleted after `since` is not
+/// free.
+struct Held<'a> {
+    hasher: &'a TombstoneHasher,
+    since: OffsetDateTime,
+}
+
 /// The first free, allowed name: `base`, `base2`, `base3`, … ([`NUMBERED_NAMES`] tries), then
-/// `base` with a random number (10 tries). `except`'s own name counts as free. Each group is
-/// looked up in one query, so at most two run inside the sign-up's transaction (review of #151).
+/// `base` with a random number (10 tries). `except`'s own name counts as free; a `held` one does
+/// not. Each group is looked up in two queries (accounts, tombstones), so at most four run inside
+/// the sign-up's transaction (review of #151).
 async fn free_username(
     conn: &mut PgConnection,
     base: &str,
     except: Option<Uuid>,
+    held: &Held<'_>,
 ) -> Result<String, AppError> {
     let random = || {
         // The random part of a UUIDv7.
@@ -357,11 +380,11 @@ async fn free_username(
         1000 + u32::from_be_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]) % 9_000_000
     };
     let numbered: Vec<u32> = (1..=NUMBERED_NAMES).collect();
-    if let Some(name) = first_free(conn, base, &numbered, except).await? {
+    if let Some(name) = first_free(conn, base, &numbered, except, held).await? {
         return Ok(name);
     }
     let random: Vec<u32> = std::iter::repeat_with(random).take(10).collect();
-    first_free(conn, base, &random, except)
+    first_free(conn, base, &random, except, held)
         .await?
         .ok_or_else(|| AppError::internal("no free username for a Google sign-up"))
 }
@@ -373,6 +396,7 @@ async fn first_free(
     base: &str,
     numbers: &[u32],
     except: Option<Uuid>,
+    held: &Held<'_>,
 ) -> Result<Option<String>, AppError> {
     let candidates: Vec<String> = numbers
         .iter()
@@ -386,7 +410,17 @@ async fn first_free(
         .await?
         .into_iter()
         .collect();
+    let hashes: Vec<[u8; 32]> = candidates
+        .iter()
+        .map(|candidate| held.hasher.username(candidate))
+        .collect();
+    let deleted: HashSet<Vec<u8>> = tombstones::usernames_held(conn, &hashes, held.since)
+        .await?
+        .into_iter()
+        .collect();
     Ok(candidates
         .into_iter()
-        .find(|candidate| !taken.contains(candidate)))
+        .zip(hashes)
+        .find(|(candidate, hash)| !taken.contains(candidate) && !deleted.contains(hash.as_slice()))
+        .map(|(candidate, _)| candidate))
 }
