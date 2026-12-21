@@ -1,4 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
+import { vi } from 'vitest';
 import { fakeApi, type Handler, json } from '../../test/api.ts';
 
 /**
@@ -116,3 +117,19 @@ export const SHELL: Record<string, Handler> = {
 /** `fakeApi` with the shell's calls answered. */
 export const discoveryApi = (routes: Record<string, Handler | Handler[]>) =>
   fakeApi({ ...SHELL, ...routes });
+
+/** The window's scroll position, which jsdom does not keep: `at` scrolls, `y` reads. */
+export function scrolledTo() {
+  let top = 0;
+  vi.stubGlobal('scrollTo', (_x: number, y: number) => {
+    top = y;
+  });
+  vi.spyOn(window, 'scrollY', 'get').mockImplementation(() => top);
+  return {
+    at(y: number) {
+      top = y;
+      window.dispatchEvent(new Event('scroll'));
+    },
+    y: () => top,
+  };
+}
