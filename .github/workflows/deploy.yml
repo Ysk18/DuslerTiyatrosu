@@ -120,7 +120,7 @@ jobs:
           # shellcheck disable=SC2029
           ssh "$SSH_USER@$HOST" "cd /opt/solaris \
             && IMAGE_TAG='$TAG' docker compose pull \
-            && IMAGE_TAG='$TAG' docker compose run --rm migrate \
+            && IMAGE_TAG='$TAG' docker compose run --rm -T migrate \
             && IMAGE_TAG='$TAG' docker compose up -d --remove-orphans; \
             status=\$?; docker logout ghcr.io; exit \$status"
       - name: Health check

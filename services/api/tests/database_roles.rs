@@ -205,6 +205,20 @@ async fn a_server_with_one_role_is_split_while_the_old_version_can_still_restart
 
     server.run(SPLIT_BEFORE).await;
     old_version_starts().await.unwrap();
+    // The old version may still bring a migration: its table belongs to the API's role, and
+    // `migrate` stops until the first file has run again.
+    server
+        .login(&server.api)
+        .await
+        .execute("CREATE TABLE profile.late (id int)")
+        .await
+        .unwrap();
+    let error = server.migrate().await.unwrap_err();
+    assert!(
+        format!("{error:#}").contains("permission denied"),
+        "{error:#}"
+    );
+    server.run(SPLIT_BEFORE).await;
     server.migrate().await.unwrap();
     old_version_starts().await.unwrap();
 

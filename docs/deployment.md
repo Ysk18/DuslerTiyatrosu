@@ -267,8 +267,9 @@ sudoedit /opt/solaris/.env.migrate   # one line: MIGRATION_DATABASE_URL=postgres
 **A new server, before the first deploy:** run `new.sql`, set both passwords, and fill in
 `DATABASE_URL` and `.env.migrate`.
 
-**A server set up with one role (staging, once).** The site stays up; do steps 1 to 3 before the
-first version with ADR 0033 is merged into `develop`:
+**A server set up with one role (staging, once).** The site stays up. Do steps 1 to 3 when the pull
+request that brings ADR 0033 is approved and ready, and merge nothing else into `develop` before
+step 4. If another merge with a migration did get in between, run `split-1-before.sql` again:
 
 1. Run `split-1-before.sql`. The running API keeps working and can still restart.
 2. Set a password for `solaris_migrator`. `solaris_api` keeps its own; `.env` does not change.
@@ -299,6 +300,9 @@ FROM pg_namespace n
 WHERE n.nspname IN ('identity', 'catalog', 'profile', 'moderation', 'recommender',
                     'notification', 'chat', 'screenings', 'solaris_api')
 ORDER BY 1;
+
+-- No row: solaris_api owns no table either.
+SELECT oid::regclass FROM pg_class WHERE relowner = 'solaris_api'::regrole;
 
 -- solaris_api._sqlx_migrations, not public._sqlx_migrations.
 SELECT to_regclass('solaris_api._sqlx_migrations'), to_regclass('public._sqlx_migrations');

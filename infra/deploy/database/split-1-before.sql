@@ -4,8 +4,16 @@
 --
 -- Moves everything solaris_api owns to a new role, solaris_migrator. Until step 2, solaris_api is
 -- a member of it, so the version that is running keeps working and can restart.
+--
+-- Safe to run again. Do so when a version from before the `migrate` step was deployed after the
+-- first run and brought a migration: its new tables belong to solaris_api, and `migrate` stops
+-- with "permission denied" until they are moved too.
 BEGIN;
-CREATE ROLE solaris_migrator LOGIN;
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'solaris_migrator') THEN
+    CREATE ROLE solaris_migrator LOGIN;
+  END IF;
+END $$;
 GRANT USAGE ON SCHEMA extensions TO solaris_migrator;
 DO $$ BEGIN
   EXECUTE format('GRANT CREATE ON DATABASE %I TO solaris_migrator', current_database());
