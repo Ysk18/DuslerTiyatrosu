@@ -69,22 +69,85 @@ describe('W-AUTH-05 · Forgot password', () => {
 });
 
 describe('W-AUTH-07 · Verify e-mail', () => {
-  test('a good link verifies once, removes the token from the address and offers Log in', async () => {
-    const server = fakeApi({
-      'POST /api/auth/verify-email': () => new Response(null, { status: 204 }),
-    });
+  const PASSWORD = 'correct horse battery staple';
+  const account = () => json({ username: 'ada', created_at: '2026-11-14T12:04:00Z' });
+
+  test('opening the link verifies nothing: it names the account and asks for the password', async () => {
+    const server = fakeApi({ 'POST /api/auth/verify-email/check': account() });
     const router = renderApp('/verify-email#token=abc');
 
-    expect(await screen.findByText("You're verified")).toBeInTheDocument();
-    expect(server.bodies('POST /api/auth/verify-email')).toEqual([{ token: 'abc' }]);
+    const page = await screen.findByTestId('W-AUTH-07');
+    expect(await screen.findByTestId('W-AUTH-07.account')).toHaveTextContent('@ada');
+    expect(screen.getByTestId('W-AUTH-07.account')).toHaveTextContent('Created 14 Nov 2026');
+    expect(page).toHaveTextContent('Verify your e-mail');
+    expect(screen.getByTestId('W-AUTH-07.password')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/verify-email/check')).toEqual([{ token: 'abc' }]);
+    // SR-04: a mail scanner or a stranger opening the link must not verify the account.
+    expect(server.count('POST /api/auth/verify-email')).toBe(0);
     expect(router.state.location.hash).toBe('');
+    expect(screen.getByTestId('W-AUTH-07.forgot-password')).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+  });
+
+  test('the password and the button verify once and offer Log in', async () => {
+    const server = fakeApi({
+      'POST /api/auth/verify-email/check': account(),
+      'POST /api/auth/verify-email': () => new Response(null, { status: 204 }),
+    });
+    renderApp('/verify-email#token=abc');
+
+    await userEvent.type(await screen.findByTestId('W-AUTH-07.password'), PASSWORD);
+    await userEvent.click(screen.getByTestId('W-AUTH-07.verify'));
+
+    expect(await screen.findByText("You're verified")).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/verify-email')).toEqual([
+      { token: 'abc', password: PASSWORD },
+    ]);
     expect(screen.getByTestId('W-AUTH-07.log-in')).toHaveAttribute('href', '/login');
     expect(screen.queryByTestId('W-SYSTEM-05.header')).not.toBeInTheDocument();
   });
 
+  test('a wrong password is explained and the same link can try again', async () => {
+    const server = fakeApi({
+      'POST /api/auth/verify-email/check': account(),
+      'POST /api/auth/verify-email': [
+        failure(401, 'unauthorized'),
+        () => new Response(null, { status: 204 }),
+      ],
+    });
+    renderApp('/verify-email#token=abc');
+
+    await userEvent.type(await screen.findByTestId('W-AUTH-07.password'), 'not my password');
+    await userEvent.click(screen.getByTestId('W-AUTH-07.verify'));
+
+    expect(await screen.findByTestId('W-AUTH-07.password-error')).toHaveTextContent(
+      "That password isn't right for this account. Try again.",
+    );
+    await userEvent.clear(screen.getByTestId('W-AUTH-07.password'));
+    await userEvent.type(screen.getByTestId('W-AUTH-07.password'), PASSWORD);
+    await userEvent.click(screen.getByTestId('W-AUTH-07.verify'));
+
+    expect(await screen.findByText("You're verified")).toBeInTheDocument();
+    expect(server.count('POST /api/auth/verify-email')).toBe(2);
+  });
+
+  test('an empty password is explained before anything is sent', async () => {
+    const server = fakeApi({ 'POST /api/auth/verify-email/check': account() });
+    renderApp('/verify-email#token=abc');
+
+    await userEvent.click(await screen.findByTestId('W-AUTH-07.verify'));
+
+    expect(await screen.findByTestId('W-AUTH-07.password-error')).toHaveTextContent(
+      'Enter your password.',
+    );
+    expect(server.count('POST /api/auth/verify-email')).toBe(0);
+  });
+
   test('a used or expired link offers a new link and Log in (UI-059)', async () => {
     const server = fakeApi({
-      'POST /api/auth/verify-email': failure(422, 'validation', 'invalid or expired link'),
+      'POST /api/auth/verify-email/check': failure(422, 'validation', 'invalid or expired link'),
       'POST /api/auth/verify-email/resend': accepted,
     });
     const router = renderApp('/verify-email#token=old');
@@ -101,21 +164,20 @@ describe('W-AUTH-07 · Verify e-mail', () => {
     expect(server.bodies('POST /api/auth/verify-email/resend')).toEqual([
       { email: 'ece@solaris.test' },
     ]);
+    expect(server.count('POST /api/auth/verify-email')).toBe(0);
   });
 
-  test('no connection can try the same link again', async () => {
+  test('no connection can check the same link again', async () => {
     const server = fakeApi({
-      'POST /api/auth/verify-email': [
-        failure(503, 'unknown'),
-        () => new Response(null, { status: 204 }),
-      ],
+      'POST /api/auth/verify-email/check': [failure(503, 'unknown'), account()],
     });
     renderApp('/verify-email#token=abc');
 
     await userEvent.click(await screen.findByTestId('W-AUTH-07.try-again'));
 
-    expect(await screen.findByText("You're verified")).toBeInTheDocument();
-    expect(server.count('POST /api/auth/verify-email')).toBe(2);
+    expect(await screen.findByTestId('W-AUTH-07.password')).toBeInTheDocument();
+    expect(server.count('POST /api/auth/verify-email/check')).toBe(2);
+    expect(server.count('POST /api/auth/verify-email')).toBe(0);
   });
 });
 
