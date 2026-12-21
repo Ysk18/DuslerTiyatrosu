@@ -14,7 +14,12 @@ use crate::{
     IdentityService, IssuedTokens, Me, SessionClient, service::sessions::REFRESH_LIFETIME,
 };
 
-pub(crate) const REFRESH_COOKIE: &str = "solaris_refresh";
+/// The web's refresh cookie. `__Host-` makes the browser refuse it from any other host and
+/// with a `Domain`, so a sibling host under a shared parent domain (staging's free
+/// `*.cloudapp.azure.com` name, which is not on the Public Suffix List) cannot plant or shadow it
+/// (SR-51, ADR 0033). The prefix needs `Path=/`; only the refresh, logout and suspension-notice
+/// routes read it.
+pub(crate) const REFRESH_COOKIE: &str = "__Host-solaris_refresh";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Transport {
@@ -117,18 +122,18 @@ fn with_cookie(mut response: Response, cookie: Option<HeaderValue>) -> Response 
     response
 }
 
-/// `HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=2592000` (30 days).
+/// `HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000` (30 days).
 pub(crate) fn set_refresh_cookie(token: &str) -> HeaderValue {
     let max_age = REFRESH_LIFETIME.whole_seconds();
     HeaderValue::from_str(&format!(
-        "{REFRESH_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age={max_age}"
+        "{REFRESH_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={max_age}"
     ))
     .expect("base64url tokens are valid header values")
 }
 
 pub(crate) fn clear_refresh_cookie() -> HeaderValue {
     HeaderValue::from_static(
-        "solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=0",
+        "__Host-solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
     )
 }
 

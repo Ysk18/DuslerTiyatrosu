@@ -37,6 +37,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0030](0030-longer-time-limit-for-uploads.md)   | Uploads get 120 s instead of the 30 s request limit (`UPLOAD_ROUTES`)        | Accepted, amends part of 0028                      |
 | [0031](0031-staging-size-and-region.md)         | Staging VM in Sweden Central on 1 GiB; the API's own database role           | Proposed, amends 0025                              |
 | [0032](0032-passkeys-not-built.md)              | Passkeys are not built in this release (FR-01.16, a Could, is not met)       | Accepted, amends 0013                              |
+| [0033](0033-host-locked-refresh-cookie.md)      | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)     | Accepted, amends 0013                              |
 
 ## Writing a new record
 

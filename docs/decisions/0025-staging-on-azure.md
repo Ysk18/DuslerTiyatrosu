@@ -47,7 +47,8 @@ plan), was chosen.
   (ADR 0014 already uses `smtps://…:465`).
 - The free host name is shared ground (added 2026-12-15, SR-51, SR-52). `azure.com` names of
   other customers count as the same site, so `SameSite=Strict` does not keep them out; the
-  `Origin` check on refresh and logout does (SEC-100). And the name is free for anyone once the
+  `Origin` check on refresh and logout does (SEC-100), and the `__Host-` prefix keeps them from
+  planting the refresh cookie (ADR 0033). And the name is free for anyone once the
   server is deleted. Production needs a bought domain for both reasons.
 - Port 22 is open to everyone, because GitHub's runners have no fixed addresses. Passwords and
   root login are off and only keys log in (SEC-OPS-08).
