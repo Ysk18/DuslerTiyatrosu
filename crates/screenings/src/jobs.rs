@@ -2,9 +2,10 @@
 
 use crate::ScreeningsService;
 
-/// Hourly: forget idle keys of the write limit (SEC-SCR-01).
+/// Hourly: forget idle keys of the write and create limits (SEC-SCR-01, SR-25).
 pub fn hourly(service: &ScreeningsService) {
     service.write_limit.retain_recent();
+    service.create_limit.retain_recent();
 }
 
 /// How often `services/api` runs [`every_minute`].
