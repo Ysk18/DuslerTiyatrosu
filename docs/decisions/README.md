@@ -39,7 +39,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0032](0032-passkeys-not-built.md)              | Passkeys are not built in this release (FR-01.16, a Could, is not met)          | Accepted, amends 0013                              |
 | [0033](0033-separate-role-for-migrations.md)    | The migrations have their own database role; the API only reads and writes rows | Proposed, amends part of 0031                      |
 | [0034](0034-host-locked-refresh-cookie.md)      | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)        | Accepted, amends 0013                              |
-| [0035](0035-identity-limits-count-failures.md)  | Identity limits count failures, per e-mail and address (SR-10)                  | Accepted, amends 0015                              |
+| [0035](0035-identity-limits-count-failures.md)  | Identity limits count failures, per e-mail and address (SR-10, SR-07)           | Accepted, amends 0015                              |
 
 ## Writing a new record
 

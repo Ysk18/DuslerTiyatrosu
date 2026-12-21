@@ -164,8 +164,9 @@ impl LoginAttempt {
 
 impl IdentityService {
     /// Counts a password attempt for `email` from `ip` before the password is verified, so
-    /// concurrent guesses cannot all slip under the limits. Only a well-formed address (at most
-    /// 254 characters) becomes a failure key; malformed input cannot match an account and is
+    /// concurrent guesses cannot all slip under the limits. Only failures count, per IP too, so
+    /// a classroom behind one address can log in (SR-07). Only a well-formed address (at most
+    /// 254 characters) becomes a per-e-mail key; malformed input cannot match an account and is
     /// throttled by `LoginPerIp` alone. Failures count per e-mail and address together, so
     /// someone else's failures do not keep the owner out, and per e-mail from every address up
     /// to a ceiling (SR-10). A refused attempt counts in none of the rules.
@@ -176,17 +177,15 @@ impl IdentityService {
     ) -> Result<LoginAttempt, AppError> {
         let limits = &self.inner.limits;
         let address = ip_limit_key(ip);
-        limits.check(Rule::LoginPerIp, &address)?;
-        let failures = match email {
-            Some(email) => vec![
-                (
-                    Rule::LoginFailuresPerEmailIp,
-                    format!("{} {address}", email.key()),
-                ),
-                (Rule::LoginFailuresPerEmail, email.key()),
-            ],
-            None => Vec::new(),
-        };
+        let mut failures = Vec::with_capacity(3);
+        if let Some(email) = email {
+            failures.push((
+                Rule::LoginFailuresPerEmailIp,
+                format!("{} {address}", email.key()),
+            ));
+            failures.push((Rule::LoginFailuresPerEmail, email.key()));
+        }
+        failures.push((Rule::LoginPerIp, address));
         limits.check_all(&failures)?;
         Ok(LoginAttempt {
             limits: limits.clone(),
@@ -329,11 +328,21 @@ impl IdentityService {
     /// Rotates the refresh token (spec §7.2). A token that was already used revokes its whole
     /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session,
     /// a deleted user or an e-mail that is no longer verified. A suspended user gets
-    /// `AccountSuspended`.
+    /// `AccountSuspended`. Only failed refreshes count against the IP's limit (SR-07): checked
+    /// before the lookup, given back after a rotation.
     pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
-        self.inner
-            .limits
-            .check(Rule::RefreshPerIp, &ip_limit_key(ip))?;
+        let limits = &self.inner.limits;
+        let address = ip_limit_key(ip);
+        limits.check(Rule::RefreshPerIp, &address)?;
+        let rotated = self.rotate_refresh(refresh_token).await;
+        if rotated.is_ok() {
+            limits.refund(Rule::RefreshPerIp, &address);
+        }
+        rotated
+    }
+
+    /// [`Self::refresh`] after its limit.
+    async fn rotate_refresh(&self, refresh_token: &str) -> Result<IssuedTokens, AppError> {
         let now = self.now();
         let hash = hash_opaque(refresh_token);
         let mut tx = self.inner.db.begin().await?;

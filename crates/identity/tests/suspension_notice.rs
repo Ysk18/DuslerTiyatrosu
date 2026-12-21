@@ -259,13 +259,22 @@ async fn unknown_email_is_401(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn eleventh_password_proof_in_a_minute_from_one_ip_is_rate_limited(db: PgPool) {
+async fn password_proofs_share_logins_per_ip_failure_limit(db: PgPool) {
+    // Login's limits (ADR 0035): correct proofs never count per IP (SR-07), failed ones do.
     let (svc, _, clock, ada) = ada(&db).await;
     suspension(&db, ada, "Spam.", clock.now() - Duration::minutes(1), None).await;
-    for _ in 0..10 {
+    for _ in 0..31 {
         svc.suspension_notice(password(PASSWORD), ip(3))
             .await
             .unwrap();
+    }
+    for n in 0..30 {
+        let unknown = SuspensionProof::Password {
+            email: format!("nobody{n}@solaris.test"),
+            password: PASSWORD.to_owned(),
+        };
+        let result = svc.suspension_notice(unknown, ip(3)).await.map(|_| ());
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     }
     let result = svc.suspension_notice(password(PASSWORD), ip(3)).await;
     assert!(

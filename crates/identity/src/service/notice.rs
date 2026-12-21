@@ -84,15 +84,23 @@ impl IdentityService {
     /// The owner of a current refresh token of a live session, as `refresh` would accept it,
     /// without rotating it. An old (rotated) token is `Unauthorized` and revokes nothing: this
     /// route issues nothing, so there is no reuse to stop.
+    /// Refresh's limit: only a failed proof counts (SR-07).
     async fn refresh_token_owner(&self, token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
-        self.inner
-            .limits
-            .check(Rule::RefreshPerIp, &ip_limit_key(ip))?;
-        let mut conn = self.inner.db.acquire().await?;
-        let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
-            .await?
-            .ok_or(AppError::Unauthorized)?;
-        Self::verified(&mut conn, user).await
+        let limits = &self.inner.limits;
+        let address = ip_limit_key(ip);
+        limits.check(Rule::RefreshPerIp, &address)?;
+        let owner = async {
+            let mut conn = self.inner.db.acquire().await?;
+            let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
+                .await?
+                .ok_or(AppError::Unauthorized)?;
+            Self::verified(&mut conn, user).await
+        }
+        .await;
+        if owner.is_ok() {
+            limits.refund(Rule::RefreshPerIp, &address);
+        }
+        owner
     }
 
     /// Login's checks without the session: its limits (a wrong password counts as a login
