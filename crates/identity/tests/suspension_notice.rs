@@ -220,17 +220,25 @@ async fn wrong_password_is_401_and_counts_as_a_login_failure(db: PgPool) {
             .await;
         assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     }
-    // Five failures for this address: login's own budget is spent too.
-    let result = svc
-        .login(LoginInput {
+    // Five failures for this e-mail from this address: login's own budget there is spent too
+    // (failures count per e-mail and address, ADR 0035).
+    let login = |last| {
+        svc.login(LoginInput {
             email: "ada@solaris.test".to_owned(),
             password: PASSWORD.to_owned(),
             user_agent: None,
-            ip: ip(2),
+            ip: ip(last),
         })
-        .await;
+    };
+    let result = login(1).await.map(|_| ());
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // From another address the right password is refused only for the suspension.
+    let result = login(2).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::AccountSuspended)),
         "{result:?}"
     );
 }

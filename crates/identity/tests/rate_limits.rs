@@ -88,6 +88,7 @@ fn identity_rules_have_the_spec_quotas() {
     let limits = RateLimiter::new();
     let cases = [
         (Rule::LoginPerIp, 10),
+        (Rule::LoginFailuresPerEmailIp, 5),
         (Rule::LoginFailuresPerEmail, 50),
         (Rule::RegisterPerIp, 5),
         (Rule::ResendPerEmail, 3),

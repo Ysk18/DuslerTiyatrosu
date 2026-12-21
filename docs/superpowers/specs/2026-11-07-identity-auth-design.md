@@ -1000,7 +1000,8 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | Rule                           | Key           | Limit                                                                                                                                                     |
 | ------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | login per IP                   | IP            | 10 / minute                                                                                                                                               |
-| login failures per e-mail      | e-mail        | 5 failed attempts / 15 minutes (counted before verifying, refunded after correct credentials; only failures consume) — throttles, never locks the account |
+| login failures per e-mail + IP | e-mail and IP | 5 failed attempts / 15 minutes per e-mail and IP together (counted before verifying, refunded after correct credentials; only failures consume), ADR 0035 |
+| login failures per e-mail      | e-mail        | 50 failed attempts / hour from all IPs together, the ceiling across addresses; counted and refunded like the rule above (ADR 0035)                        |
 | register                       | IP            | 5 / hour                                                                                                                                                  |
 | forgot / resend                | e-mail and IP | 3 / hour per e-mail, 10 / hour per IP, a separate budget each; over the limit still `202`, nothing is sent                                                |
 | password reset                 | IP            | 30 / minute (auth-recovery, section 22)                                                                                                                   |
@@ -1013,6 +1014,11 @@ cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 | username change                | user          | 5 / day                                                                                                                                                   |
 | account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
 | Google link and unlink         | user          | 10 / hour, both together (auth-google)                                                                                                                    |
+
+**No cheap lockout** (ADR 0035, SR-10): login failures count per e-mail and IP together, so
+failures from another address never refuse the owner's password; only the ceiling of 50 an hour
+per e-mail, which needs several addresses, throttles an e-mail everywhere. A refused attempt
+counts in none of the login rules (`RateLimiter::check_all`).
 
 **Limits for every request** (authz-hardening, section 28, ADR 0028): on top of the rules above,
 `services/api` gives every client IP a budget of 1200 requests a minute for all of `/api` and the

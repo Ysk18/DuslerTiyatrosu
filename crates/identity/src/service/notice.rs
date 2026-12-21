@@ -103,13 +103,8 @@ impl IdentityService {
         password: String,
         ip: IpAddr,
     ) -> Result<uuid::Uuid, AppError> {
-        let limits = &self.inner.limits;
-        limits.check(Rule::LoginPerIp, &ip_limit_key(ip))?;
         let email = parse_email(email).ok();
-        let failure_key = email.as_ref().map(|email| email.key());
-        if let Some(key) = &failure_key {
-            limits.check(Rule::LoginFailuresPerEmail, key)?;
-        }
+        let attempt = self.count_login_attempt(email.as_ref(), ip)?;
         let mut conn = self.inner.db.acquire().await?;
         let user = match &email {
             Some(email) => users::find_by_email(&mut conn, email.as_str(), false).await?,
@@ -120,9 +115,7 @@ impl IdentityService {
         let Some(user) = user.filter(|_| ok) else {
             return Err(AppError::Unauthorized);
         };
-        if let Some(key) = &failure_key {
-            limits.refund(Rule::LoginFailuresPerEmail, key);
-        }
+        attempt.succeeded();
         if user.email_verified_at.is_none() {
             return Err(AppError::NotFound);
         }

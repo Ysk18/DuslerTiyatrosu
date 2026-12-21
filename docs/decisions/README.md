@@ -19,7 +19,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0012](0012-task-branches.md)                   | Task branches with part branches; task PRs wait for review                      | Accepted                                           |
 | [0013](0013-authentication-and-sessions.md)     | Own auth: JWT + rotating refresh, verified e-mail, Google (passkeys: 0032)      | Accepted, amended by 0021, 0027 and 0032           |
 | [0014](0014-email-delivery.md)                  | E-mail over SMTP: Mailpit in dev, Gmail then Resend                             | Accepted (passkey items: see 0032)                 |
-| [0015](0015-rate-limiting-and-client-ip.md)     | Keyed in-memory rate limits; client IP from trusted Caddy only                  | Accepted, amended by 0021                          |
+| [0015](0015-rate-limiting-and-client-ip.md)     | Keyed in-memory rate limits; client IP from trusted Caddy only                  | Accepted, amended by 0021 and 0035                 |
 | [0016](0016-closed-kernel.md)                   | Kernel changes need an ADR (events and ids stay free)                           | Accepted                                           |
 | [0017](0017-same-layer-ports.md)                | Same-layer crates talk through ports and adapters in `services/api`             | Accepted                                           |
 | [0018](0018-web-unit-tests.md)                  | Unit tests for web code with Vitest, jsdom and Testing Library                  | Proposed, amended by 0024                          |
@@ -39,6 +39,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0032](0032-passkeys-not-built.md)              | Passkeys are not built in this release (FR-01.16, a Could, is not met)          | Accepted, amends 0013                              |
 | [0033](0033-separate-role-for-migrations.md)    | The migrations have their own database role; the API only reads and writes rows | Proposed, amends part of 0031                      |
 | [0034](0034-host-locked-refresh-cookie.md)      | The web refresh cookie is `__Host-solaris_refresh` with `Path=/` (SR-51)        | Accepted, amends 0013                              |
+| [0035](0035-identity-limits-count-failures.md)  | Identity limits count failures, per e-mail and address (SR-10)                  | Accepted, amends 0015                              |
 
 ## Writing a new record
 

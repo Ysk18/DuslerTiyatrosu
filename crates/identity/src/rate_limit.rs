@@ -147,7 +147,13 @@ fn prune(hits: &mut VecDeque<Instant>, now: Instant, period: Duration) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rule {
     LoginPerIp,
-    /// Only failed logins count: `check` before verifying, `refund` after correct credentials.
+    /// Failed logins per e-mail and client address together (the key is the e-mail, a space and
+    /// the address's [`ip_limit_key`]), so someone else's failures do not keep the owner out
+    /// (SR-10, ADR 0035). Only failures count: `check` before verifying, `refund` after correct
+    /// credentials.
+    LoginFailuresPerEmailIp,
+    /// Failed logins per e-mail from every address: the ceiling across addresses (ADR 0035).
+    /// Counted and refunded like [`Rule::LoginFailuresPerEmailIp`].
     LoginFailuresPerEmail,
     RegisterPerIp,
     /// Resend and the "attempt" notice (E-02) share it; silent.
@@ -182,8 +188,9 @@ pub enum Rule {
 }
 
 impl Rule {
-    const ALL: [Rule; 21] = [
+    const ALL: [Rule; 22] = [
         Rule::LoginPerIp,
+        Rule::LoginFailuresPerEmailIp,
         Rule::LoginFailuresPerEmail,
         Rule::RegisterPerIp,
         Rule::ResendPerEmail,
@@ -209,10 +216,11 @@ impl Rule {
     fn spec(self) -> (&'static str, Quota) {
         match self {
             Rule::LoginPerIp => ("login_per_ip", Quota::per_minute(10)),
-            Rule::LoginFailuresPerEmail => (
-                "login_failures_per_email",
+            Rule::LoginFailuresPerEmailIp => (
+                "login_failures_per_email_ip",
                 Quota::new(5, Duration::from_secs(15 * 60)),
             ),
+            Rule::LoginFailuresPerEmail => ("login_failures_per_email", Quota::per_hour(50)),
             Rule::RegisterPerIp => ("register_per_ip", Quota::per_hour(5)),
             Rule::ResendPerEmail => ("resend_per_email", Quota::per_hour(3)),
             Rule::ResendPerIp => ("resend_per_ip", Quota::per_hour(10)),
@@ -272,6 +280,25 @@ impl RateLimiter {
 
     pub fn refund(&self, rule: Rule, key: &str) {
         self.limits[&rule].refund(key);
+    }
+
+    /// Counts one attempt in each rule, in order. The first refusal gives back the attempts
+    /// already counted, so a refused request counts in none of them.
+    pub fn check_all<K: AsRef<str>>(&self, checks: &[(Rule, K)]) -> Result<(), AppError> {
+        for (done, (rule, key)) in checks.iter().enumerate() {
+            if let Err(refused) = self.check(*rule, key.as_ref()) {
+                self.refund_all(&checks[..done]);
+                return Err(refused);
+            }
+        }
+        Ok(())
+    }
+
+    /// Gives back one attempt in each rule ([`Self::refund`]).
+    pub fn refund_all<K: AsRef<str>>(&self, checks: &[(Rule, K)]) {
+        for (rule, key) in checks {
+            self.refund(*rule, key.as_ref());
+        }
     }
 
     pub fn retain_recent(&self) {
