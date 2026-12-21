@@ -672,3 +672,132 @@ async fn a_refused_second_decision_tells_nobody_again(db: PgPool) {
     assert!(matches!(second, Err(AppError::Conflict(_))));
     assert!(drain(&mut events).is_empty());
 }
+
+// SR-19 (#272): separation of duties and undoing a removal.
+
+/// A staff member who filed a report on an item does not decide it: the reporter and the judge
+/// are two people (D9 extended).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_staff_reporter_does_not_decide_the_item(db: PgPool) {
+    let c = Case::new(db).await;
+    let mia = c.world.user("mia", Role::Moderator).await;
+    let target = c.world.message(&c.ada, "more tickets");
+    c.world
+        .moderation
+        .report(&c.deniz, report(target, ReportReason::Spam))
+        .await
+        .unwrap();
+    let item = item_of(&c.world, &mia, target).await;
+
+    for input in [dismiss(), remove(ReportReason::Spam, None)] {
+        let refused = c.world.moderation.decide(&c.deniz, item, input).await;
+        assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
+    }
+    c.world
+        .moderation
+        .decide(&mia, item, dismiss())
+        .await
+        .expect("another moderator decides");
+}
+
+/// Decisions have their own hourly limit per staff member (SR-19): one account cannot clear or
+/// remove the queue in a burst.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_staff_member_makes_at_most_100_decisions_an_hour(db: PgPool) {
+    let c = Case::new(db).await;
+    c.world.moderation.set_filter(moderation::Filter::new(
+        [("rubbish", moderation::WordAction::Flag)],
+        Vec::<&str>::new(),
+    ));
+    assert_eq!(moderation::DECISIONS_PER_HOUR, 100);
+    let mut items = vec![c.item];
+    for _ in 0..moderation::DECISIONS_PER_HOUR {
+        let target = c.world.message(&c.ada, "rubbish");
+        c.world
+            .moderation
+            .screen(c.ada.id, target, "rubbish")
+            .await
+            .unwrap();
+        // Read in the database: the queue answers 50 a page.
+        let item: uuid::Uuid =
+            sqlx::query_scalar("SELECT id FROM moderation.queue_items WHERE target_id = $1")
+                .bind(target.id)
+                .fetch_one(&c.world.db)
+                .await
+                .unwrap();
+        items.push(item);
+    }
+    for item in &items[..100] {
+        c.world
+            .moderation
+            .decide(&c.deniz, *item, dismiss())
+            .await
+            .unwrap();
+    }
+
+    let refused = c.world.moderation.decide(&c.deniz, items[100], dismiss()).await;
+    assert!(
+        matches!(refused, Err(AppError::RateLimited { .. })),
+        "{refused:?}"
+    );
+    let mia = c.world.user("mia", Role::Moderator).await;
+    c.world
+        .moderation
+        .decide(&mia, items[100], dismiss())
+        .await
+        .expect("another staff member has their own limit");
+}
+
+/// A removal can be undone by an Admin (SR-19): the owner area restores the content and the
+/// decision says who restored it. Moderators cannot, a dismissal has nothing to restore, and a
+/// removal is restored once.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_admin_restores_a_removal_once(db: PgPool) {
+    let c = Case::new(db).await;
+    let ilker = c.world.user("ilker", Role::Admin).await;
+    let removal = c
+        .world
+        .moderation
+        .decide(&c.deniz, c.item, remove(ReportReason::Spam, None))
+        .await
+        .unwrap();
+    assert_eq!(removal.restored_at, None);
+
+    let refused = c.world.moderation.restore(&c.deniz, removal.id).await;
+    assert!(matches!(refused, Err(AppError::Forbidden)), "{refused:?}");
+    assert!(c.world.source.restored().is_empty());
+
+    let restored = c.world.moderation.restore(&ilker, removal.id).await.unwrap();
+    assert!(restored.restored_at.is_some());
+    assert_eq!(restored.restored_by_name.as_deref(), Some("ilker"));
+    assert_eq!(c.world.source.restored(), vec![c.target.id]);
+
+    let again = c.world.moderation.restore(&ilker, removal.id).await;
+    assert!(matches!(again, Err(AppError::Conflict(_))), "{again:?}");
+    let history = c
+        .world
+        .moderation
+        .content_history(&ilker, c.target)
+        .await
+        .unwrap();
+    assert!(history[0].decision.as_ref().unwrap().restored_at.is_some());
+
+    let other = c.world.message(&c.ada, "other tickets");
+    c.world
+        .moderation
+        .report(&c.bob, report(other, ReportReason::Spam))
+        .await
+        .unwrap();
+    let item = item_of(&c.world, &c.deniz, other).await;
+    let dismissal = c
+        .world
+        .moderation
+        .decide(&c.deniz, item, dismiss())
+        .await
+        .unwrap();
+    let nothing = c.world.moderation.restore(&ilker, dismissal.id).await;
+    assert!(matches!(nothing, Err(AppError::Conflict(_))), "{nothing:?}");
+    let unknown = c.world.moderation.restore(&ilker, uuid::Uuid::now_v7()).await;
+    assert!(matches!(unknown, Err(AppError::NotFound)), "{unknown:?}");
+    assert_eq!(c.world.source.restored(), vec![c.target.id]);
+}
