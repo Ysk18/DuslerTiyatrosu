@@ -107,6 +107,31 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     assert_not_found(h.moderation.report(&h.account("cem").await, report()).await);
 }
 
+/// SR-45: a conversation hidden by a block is hidden from reports too.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_message_of_a_blocked_conversation_cannot_be_reported(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (h.account("ada").await, h.account("deniz").await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
+    h.moderation
+        .set_source(ContentKind::Message, Arc::new(MessageSource::new(&h.chat)));
+    let report = || NewReport {
+        target: ContentRef {
+            kind: ContentKind::Message,
+            id: sent.id.0,
+        },
+        reason: ReportReason::Harassment,
+        comment: None,
+    };
+    identity::testing::block(&db, ada.id, deniz.id).await;
+
+    assert_not_found(h.moderation.report(&deniz, report()).await);
+
+    h.identity.unblock(&ada, deniz.id).await.unwrap();
+    h.moderation.report(&deniz, report()).await.unwrap();
+}
+
 // Rooms
 
 #[sqlx::test(migrations = "../../db/migrations")]
