@@ -12,7 +12,8 @@
   [0016](../../decisions/0016-closed-kernel.md) (kernel changes need an ADR),
   [0020](../../decisions/0020-account-deletion.md) (account deletion),
   [0021](../../decisions/0021-auth-additions.md) (first Admin, web hand-off code, privacy
-  additions; amends 0013)
+  additions; amends 0013), [0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md)
+  (hand-off sessions end with the app session; amends 0021; section 32)
 - **Security register:** every measure below is listed in [`docs/security.md`](../../security.md)
 - **Passkeys are not built** ([ADR 0032](../../decisions/0032-passkeys-not-built.md), section 31):
   everything below about passkeys describes FR-01.16 (a Could) as designed, not as built.
@@ -385,8 +386,8 @@ request.
   no grace window; clients must make refreshes single-flight (section 20).
 - **Refresh also checks** the session is alive and the user is not suspended (`403
 account_suspended`) and still verified.
-- **Logout** revokes the session the refresh token belongs to (idempotent: `204` even without a
-  valid token) and clears the cookie. **Log out of all devices** revokes every session of the
+- **Logout** revokes the session the refresh token belongs to, and the web sessions its hand-off
+  codes made (section 8.6; idempotent: `204` even without a valid token), and clears the cookie. **Log out of all devices** revokes every session of the
   user. **Password reset** revokes every session. **Password change** revokes every session
   except the current one _(designer's call: the user stays logged in where they changed it)_;
   the current session is `actor.session`.
@@ -615,7 +616,9 @@ sequenceDiagram
   `Actor` and its expiry. Redeeming removes it.
 - **Redemption** re-checks that the issuing session is alive and the user not suspended. It then
   creates a **new** session, because the browser is another device; the web session never shares
-  the app's refresh family.
+  the app's refresh family. **The new session's parent is the issuing app session** (ADR 0036,
+  section 32): it ends when the app session is revoked (logout, refresh reuse, logout-all,
+  reset, deletion) or reaches its end, and `session_access` treats it as ended from then on.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
 - **Only the app's sessions issue codes** (fixes the known vulnerability of the auth-core
@@ -1575,3 +1578,15 @@ this design that stay unbuilt:
 The design frames stay (W-AUTH-02's passkey button and `.passkey-not-recognised`, W-ACCOUNT-01's
 passkey row and `.google-only-no-passkeys`, W-ACCOUNT-03); `design/screen-map.md` marks them
 "not built (ADR 0032)".
+
+## 32. Hand-off sessions and the security review (2026-12-21)
+
+[ADR 0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md), from the 2026-12
+security review.
+
+| Choice                                                                                                                                                                                                   | Why                                                                                                                                                    |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280) | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                             |
+| `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                          | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree |
+| A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                           | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                |
+| Logout locks the user row, then the session, before it revokes the session and its children                                                                                                              | The order of a refresh and of a reuse revocation (parent before children), so a logout racing a reuse of the same session waits instead of deadlocking |

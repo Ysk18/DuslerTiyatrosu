@@ -106,6 +106,9 @@ impl IdentityService {
             Some(actor.session.0),
         )
         .await?;
+        // The caller proved the password: a browser session a hand-off code made no longer ends
+        // with the app session just revoked (ADR 0036).
+        sessions::detach(&mut tx, actor.session.0).await?;
         tx.commit().await?;
         if !revoked.is_empty() {
             self.publish_revoked(actor.id, revoked);

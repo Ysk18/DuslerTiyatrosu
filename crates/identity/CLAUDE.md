@@ -23,7 +23,7 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
-  password, notice e-mail)
+  password, notice e-mail), 0036 (hand-off sessions end with the app session)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -253,6 +253,10 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
 /api/auth/google` calls `google_sign_in_from(client, input)`, so a Google sign-in in the app
   can issue hand-off codes too.
+- A redeemed hand-off code's web session records the issuing app session as `sessions.parent_id`
+  (ADR 0036): `sessions::revoke` revokes a session with its children, and `session_access` ends a
+  child whose parent is revoked, expired or gone. A new path that revokes one session uses
+  `sessions::revoke` and publishes every id it returns.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
