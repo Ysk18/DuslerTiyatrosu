@@ -225,18 +225,23 @@ whether an account exists.
   A username held by the pending account that this registration replaces counts as free (the
   user lost the first mail and registers again) _(designer's call)_.
 
-**Verification:** `POST /api/auth/verify-email {token}` sets `email_verified_at`, marks the token
-used, answers `204`; the user then logs in (the link may be opened on another device than the
-one that registered). Invalid, used or expired token → `422 validation` ("invalid or expired
-link"). `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
+**Verification** (ADR 0037, SR-04): `POST /api/auth/verify-email {token, password}` sets
+`email_verified_at`, marks the token used, answers `204`; the user then logs in (the link may be
+opened on another device than the one that registered). The password must be the account's: it is
+checked like a login and spends login's limits (10 a minute per IP, 5 wrong per address in 15
+minutes); wrong → `401` and the link stays usable. Invalid, used or expired token → `422
+validation` ("invalid or expired link"). Opening the link verifies nothing: the page asks
+`POST /api/auth/verify-email/check {token}` for the username and the creation time (`200`; same
+`422`; the 30-a-minute per-IP budget of the reset check), shows them and asks for the password. `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
 only when the account exists and is unverified (older `verify_email` tokens of that user are
 invalidated). A job deletes accounts still unverified after 7 days, so nobody can squat an
 e-mail or username.
 
-**Residual risk accepted:** someone registers with another person's e-mail and that person
-clicks the unexpected verification link. The verification e-mail says "if you did not create
-this account, ignore this e-mail"; the real owner can always take the account over with a
-password reset.
+**Pre-registration (SR-04, ADR 0037):** someone registers with another person's e-mail. Opening
+the link, by the person or by a mail scanner, no longer verifies it: verifying needs the password
+the registrant chose, so a verified account's password was always given by someone holding the
+mailbox. The verification e-mail says "if you did not create this account, ignore this e-mail";
+the account is deleted after 7 days. Google auto-link (D8) therefore needs no extra step.
 
 ### 6.1 Account deletion (FR-01.19, UC-01.6; ADR 0020)
 
@@ -441,9 +446,12 @@ sequenceDiagram
         A-->>W: 202
     end
     U->>W: opens the link
-    W->>A: POST /api/auth/verify-email {token}
-    A->>DB: token valid, unused, not expired → mark used, set email_verified_at
-    A-->>W: 204, user logs in
+    W->>A: POST /api/auth/verify-email/check {token}
+    A-->>W: 200 {username, created_at} (nothing verified)
+    U->>W: password, Verify
+    W->>A: POST /api/auth/verify-email {token, password}
+    A->>DB: token valid, unused, not expired; password right → mark used, set email_verified_at
+    A-->>W: 204, user logs in (wrong password: 401, the link stays usable)
 ```
 
 ### 8.2 Login, using the API, refresh
@@ -692,7 +700,8 @@ Confirmed with the web shell (#46, Q4/Q5):
 | Route                                              | Auth                        | Request                                      | Success                                   | Errors                                                                                       | Session           |
 | -------------------------------------------------- | --------------------------- | -------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------- |
 | `POST /auth/register`                              | —                           | `{email, username, password}`                | `202`                                     | `409` username taken, `422`, `429`                                                           | auth-core         |
-| `POST /auth/verify-email`                          | —                           | `{token}`                                    | `204`                                     | `422` invalid/expired                                                                        | auth-core         |
+| `POST /auth/verify-email`                          | —                           | `{token, password}` (ADR 0037)               | `204`                                     | `401` wrong password, `422` invalid/expired, `429`                                           | auth-core         |
+| `POST /auth/verify-email/check`                    | —                           | `{token}`                                    | `200 {username, created_at}`              | `422` invalid/expired, `429`                                                                 | ADR 0037          |
 | `POST /auth/verify-email/resend`                   | —                           | `{email}`                                    | `202` always                              | `422` malformed e-mail                                                                       | auth-core         |
 | `POST /auth/login`                                 | —                           | `{email, password}`                          | `200 TokenResponse` (+ cookie)            | `401`, `403 email_not_verified`, `403 account_suspended`, `429`                              | auth-core         |
 | `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                            | `200 TokenResponse` (+ cookie)            | `401`, `403 account_suspended`, `429`                                                        | auth-core         |
@@ -716,7 +725,7 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                            | list / `204`                              | `401`, `404`                                                                                 | auth-passkey      |
 | `GET /admin/users`                                 | Bearer, Admin               | `?q&role&verified&status&sort&page&per_page` | `200 UserPage`                            | `401`, `403`, `422`                                                                          | admin-api         |
 | `GET /admin/users/{id}`                            | Bearer, Admin               | —                                            | `200 AdminUserDetail`                     | `401`, `403`, `404`                                                                          | admin-api         |
-| `PUT /admin/users/{id}/role`                       | Bearer, Admin               | `{role}`                                     | `204`                                     | `401`, `403` own role, `404`, `409` staff for a suspended user, `422`, `429`                 | admin-api         |
+| `PUT /admin/users/{id}/role`                       | Bearer, Admin               | `{role, password \| google_id_token}`        | `204`                                     | `401`, `403` own role, `404`, `409` staff for a suspended user, `422`, `429`                 | admin-api         |
 | `POST /admin/users/{id}/suspension`                | Bearer, Admin               | `{reason, ends_at}` (`null`: until lifted)   | `204`                                     | `401`, `403` oneself or staff, `404`, `409` already, `422`, `429`                            | admin-api         |
 | `DELETE /admin/users/{id}/suspension`              | Bearer, Admin               | `{reason}`                                   | `204`                                     | `401`, `403`, `404`, `409` not suspended, `422`, `429`                                       | admin-api         |
 | `GET /admin/users/{id}/history`                    | Bearer, Admin               | `?page`                                      | `200 HistoryPage`                         | `401`, `403`, `404`, `422`                                                                   | admin-api         |
@@ -1542,6 +1551,8 @@ as `AppState::admin`. FR-04.6 (verification decisions) stays with T-03's routes 
 | A role change, a suspension and a lift lock the decider's and the target's rows in id order and read the decider's role again under the lock                                                                                          | Two Admins demoting each other at once would otherwise leave none; id order avoids a deadlock between the two transactions                                                                                  |
 | A staff role for a user with an active suspension is `409`; the operator's `grant_admin` refuses a suspended account too                                                                                                              | `suspend` never makes a suspended Moderator (§25); promotion must not either. Lift first                                                                                                                    |
 | 30 role changes and 60 suspensions or lifts per hour per Admin, refused ones included                                                                                                                                                 | FR-02.9 asks every write to be limited; an Admin changes a few roles a day                                                                                                                                  |
+| Every role change carries the acting Admin's `password`, or `google_id_token` for an Admin without one (deletion's check, `422 wrong password`); 5 wrong ones per 15 minutes per Admin                                                | SR-08, ADR 0037: a stolen access token alone must not make or remove staff, as it cannot delete an account (SEC-ID-03)                                                                                      |
+| After the commit, E-06 "A staff role changed on Solaris" goes to every Admin and to the user; nothing on a refused or unchanged request                                                                                               | SR-08, ADR 0037: every Admin learns of a change at once, outside the session that made it                                                                                                                   |
 | `IdentityService::suspend` stays the moderation queue's door; `AdminService::suspend` shares its rules. Each suspension records `origin` and the decider's role                                                                       | The history shows "by Deniz · Moderator · from the moderation queue" (W-ADMIN-03); no change to #124's call                                                                                                 |
 | The admin panel has no Moderator powers: suspend and lift are Admin-only; Moderators suspend from the queue (≤ 30 days)                                                                                                               | FR-04.4 gives Moderators only FR-15.7's suspension                                                                                                                                                          |
 | Lifting: `DELETE …/suspension`, `204`; `409` when there is no active suspension (never, lifted, or ended by itself). No event                                                                                                         | A stale page learns the suspension already ended; every request reads the suspension, and the kernel has no lift event (ADR 0016)                                                                           |

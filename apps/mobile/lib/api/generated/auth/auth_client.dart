@@ -23,6 +23,8 @@ import 'models/reset_password_request.dart' as models show ResetPasswordRequest;
 import 'models/suspension_notice.dart' as models show SuspensionNotice;
 import 'models/suspension_proof_request.dart' as models show SuspensionProofRequest;
 import 'models/token_response.dart' as models show TokenResponse;
+import 'models/verify_check_request.dart' as models show VerifyCheckRequest;
+import 'models/verify_check_response.dart' as models show VerifyCheckResponse;
 import 'models/verify_email_request.dart' as models show VerifyEmailRequest;
 import 'models/web_handoff.dart' as models show WebHandoff;
 import 'models/ws_ticket.dart' as models show WsTicket;
@@ -377,8 +379,7 @@ class AuthClient {
   }
 
   /// E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
-  /// its first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over
-  /// the address's limit.
+  /// its first password). Always `202`, also over the limit (nothing is sent then).
   Future<void> forgotPassword({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -555,7 +556,9 @@ class AuthClient {
     return models.SuspensionNotice.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Verifies the e-mail address with the token from the link.
+  /// Verifies the e-mail address with the token from the link and the account's password, so
+  /// whoever verifies holds both the mailbox and the credential (ADR 0037). Opening the link does
+  /// nothing by itself: the page asks for the password first.
   Future<void> verifyEmail({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -582,8 +585,37 @@ class AuthClient {
     );
   }
 
-  /// Sends a new verification link if the account exists and is not verified. `202`, also over
-  /// the e-mail's limit (nothing is sent then); `429` over the address's limit.
+  /// Whose account a verification link verifies: the username and when it was created, nothing
+  /// else. The token travels in the body, never in the URL; the link is not used up and nothing is
+  /// verified (ADR 0037).
+  Future<models.VerifyCheckResponse> checkVerifyLink({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+    required models.VerifyCheckRequest body,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/auth/verify-email/check",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+    return models.VerifyCheckResponse.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// Sends a new verification link if the account exists and is not verified. Always `202`.
   Future<void> resendVerification({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -645,9 +677,7 @@ class AuthClient {
   }
 
   /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-  /// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
-  /// is then `401` and the browser keeps its session; a code of the same user starts no second
-  /// session and answers a new access token for the bearer's own session, without a cookie (SR-09).
+  /// `Origin` to be this site.
   Future<models.TokenResponse> redeemWebHandoff({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,

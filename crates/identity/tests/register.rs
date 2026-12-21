@@ -97,10 +97,10 @@ async fn register_with_a_pending_email_replaces_the_pending_account(db: PgPool) 
 
     assert_eq!(user_count(&db).await, 1);
     assert!(matches!(
-        svc.verify_email(&old).await,
+        svc.verify_email(verify(&old)).await,
         Err(AppError::Validation(_))
     ));
-    svc.verify_email(&new).await.unwrap();
+    svc.verify_email(verify(&new)).await.unwrap();
     let username: String = sqlx::query_scalar(
         "SELECT username::text FROM identity.users WHERE email = 'ada@solaris.test'",
     )
@@ -233,4 +233,13 @@ async fn register_answers_202_when_the_mail_service_is_down(db: PgPool) {
     assert!(logs_contain("mail not sent"));
     assert!(!logs_contain("token="));
     assert!(!logs_contain("ada@solaris.test"));
+}
+
+/// What the verify page sends: the link's token and the account's password (ADR 0037).
+fn verify(token: &str) -> identity::VerifyEmailInput {
+    identity::VerifyEmailInput {
+        token: token.to_owned(),
+        password: PASSWORD.to_owned(),
+        ip: ip(1),
+    }
 }

@@ -40,6 +40,8 @@ export 'auth/models/reset_password_request.dart';
 export 'auth/models/suspension_notice.dart';
 export 'auth/models/suspension_proof_request.dart';
 export 'auth/models/token_response.dart';
+export 'auth/models/verify_check_request.dart';
+export 'auth/models/verify_check_response.dart';
 export 'auth/models/verify_email_request.dart';
 export 'auth/models/web_handoff.dart';
 export 'auth/models/ws_ticket.dart';

@@ -424,13 +424,12 @@ async fn register_and_verify_over_http(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+    let verify = json!({"token": token, "password": PASSWORD});
     let (status, _, _) = app
-        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .post("/api/auth/verify-email", &[], Some(verify.clone()))
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _, _) = app
-        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
-        .await;
+    let (status, _, _) = app.post("/api/auth/verify-email", &[], Some(verify)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (status, _, _) = app
         .post(
@@ -440,6 +439,88 @@ async fn register_and_verify_over_http(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
+}
+
+/// SR-04 (ADR 0037): verifying needs the link and the account's password. Without the password
+/// the body is `422`, a wrong one `401`; both leave the account unverified and the link usable.
+/// Opening the link (a scanner's `GET`) does nothing. The check answers the username and the
+/// creation time without verifying.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn verify_needs_the_password_over_http(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let (status, _, _) = app
+        .post(
+            "/api/auth/register",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "username": "ada", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+    let verified = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT email_verified_at IS NOT NULL FROM identity.users WHERE email = 'ada@solaris.test'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
+
+    // A mail scanner opening the link, or a GET of the route, changes nothing.
+    for uri in [
+        format!("/api/auth/verify-email?token={token}"),
+        "/api/auth/verify-email".to_owned(),
+    ] {
+        let (status, _, _) = app
+            .send(Request::get(uri).body(Body::empty()).unwrap())
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let (status, _, body) = app
+        .post(
+            "/api/auth/verify-email/check",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["username"], "ada");
+    assert!(body["created_at"].is_string(), "{body}");
+    assert_eq!(body.as_object().unwrap().len(), 2, "nothing else: {body}");
+    assert!(!verified().await);
+
+    let (status, _, body) = app
+        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, _, body) = app
+        .post(
+            "/api/auth/verify-email",
+            &[],
+            Some(json!({"token": token, "password": "not the password at all"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(!verified().await);
+
+    let (status, _, _) = app
+        .post(
+            "/api/auth/verify-email",
+            &[],
+            Some(json!({"token": token, "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(verified().await);
+    let (status, _, _) = app
+        .post(
+            "/api/auth/verify-email/check",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

@@ -112,8 +112,8 @@ class _BlockSheetState extends State<_BlockSheet> {
         id: _id,
         title: 'Block @${widget.username}?',
         text:
-            "They won't see your cinema or messages, and you won't see theirs. They won't be "
-            'told. You can unblock them later in Settings → Blocked users.',
+            "They can't contact you or see your cinema while signed in, and you won't see "
+            "theirs. They won't be told. You can unblock them later in Settings → Blocked users.",
         content: _error == null
             ? null
             : Text(

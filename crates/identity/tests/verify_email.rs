@@ -1,4 +1,6 @@
 //! E-mail verification and resend (identity auth spec §6; SEC-30, SEC-66, SEC-69, NFR-37).
+//! Verifying needs the link and the account's password, so whoever verifies holds both the
+//! mailbox and the credential (ADR 0037, SR-04).
 
 mod common;
 
@@ -6,11 +8,25 @@ use std::sync::Arc;
 
 use common::*;
 use identity::{
+    VerifyEmailInput,
     mail::MemoryMailer,
     testing::{FixedClock, link_token, service_with_mailer, test_service},
 };
 use kernel::AppError;
 use sqlx::PgPool;
+
+/// What the verify page sends: the token and the account's password.
+fn verify(token: &str) -> VerifyEmailInput {
+    with_password(token, PASSWORD)
+}
+
+fn with_password(token: &str, password: &str) -> VerifyEmailInput {
+    VerifyEmailInput {
+        token: token.to_owned(),
+        password: password.to_owned(),
+        ip: ip(1),
+    }
+}
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn valid_link_verifies_once(db: PgPool) {
@@ -18,10 +34,10 @@ async fn valid_link_verifies_once(db: PgPool) {
     register(&svc, "ada@solaris.test", "ada").await;
     let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
 
-    svc.verify_email(&token).await.unwrap();
+    svc.verify_email(verify(&token)).await.unwrap();
     assert!(is_verified(&db, "ada@solaris.test").await);
     assert!(matches!(
-        svc.verify_email(&token).await,
+        svc.verify_email(verify(&token)).await,
         Err(AppError::Validation(_))
     ));
 }
@@ -30,7 +46,7 @@ async fn valid_link_verifies_once(db: PgPool) {
 async fn unknown_link_is_rejected(db: PgPool) {
     let (svc, _) = test_service(db);
     assert!(matches!(
-        svc.verify_email("nope").await,
+        svc.verify_email(verify("nope")).await,
         Err(AppError::Validation(_))
     ));
 }
@@ -45,7 +61,7 @@ async fn expired_link_is_rejected(db: PgPool) {
 
     clock.advance(24 * 60 * 60 + 1);
     assert!(matches!(
-        svc.verify_email(&token).await,
+        svc.verify_email(verify(&token)).await,
         Err(AppError::Validation(_))
     ));
     assert!(!is_verified(&db, "ada@solaris.test").await);
@@ -84,8 +100,8 @@ async fn resend_invalidates_older_links(db: PgPool) {
     let new = link_token(&mailer.last_to("ada@solaris.test").unwrap());
 
     assert_ne!(old, new);
-    assert!(svc.verify_email(&old).await.is_err());
-    svc.verify_email(&new).await.unwrap();
+    assert!(svc.verify_email(verify(&old)).await.is_err());
+    svc.verify_email(verify(&new)).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -145,7 +161,7 @@ async fn resend_works_after_the_mail_service_is_back(db: PgPool) {
         .await
         .unwrap();
     let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
-    svc.verify_email(&token).await.unwrap();
+    svc.verify_email(verify(&token)).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -164,7 +180,7 @@ async fn verify_racing_deletion_never_fails_internally(db: PgPool) {
         .unwrap();
     let verify = tokio::spawn({
         let svc = svc.clone();
-        async move { svc.verify_email(&token).await }
+        async move { svc.verify_email(verify(&token)).await }
     });
     wait_for_lock_waiters(&db, 1).await;
     let deleted = sqlx::query("DELETE FROM identity.users WHERE id = $1")
@@ -176,4 +192,113 @@ async fn verify_racing_deletion_never_fails_internally(db: PgPool) {
 
     let result = verify.await.unwrap();
     assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+}
+
+// --- the account's password with the link (ADR 0037, SR-04) ---
+
+/// A wrong or empty password verifies nothing, says `Unauthorized` (login's answer), and the
+/// link stays usable for the right one.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_wrong_password_does_not_verify_and_keeps_the_link(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+
+    for wrong in ["", "not the password at all"] {
+        assert!(matches!(
+            svc.verify_email(with_password(&token, wrong)).await,
+            Err(AppError::Unauthorized)
+        ));
+    }
+    assert!(!is_verified(&db, "ada@solaris.test").await);
+    svc.verify_email(verify(&token)).await.unwrap();
+    assert!(is_verified(&db, "ada@solaris.test").await);
+}
+
+/// Path A of SR-04: Mallory registers Ada's pending address again. The newest link in Ada's
+/// inbox is Mallory's account, and Ada's password does not verify it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_newest_link_of_someone_elses_registration_needs_their_password(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let mut mallory = input("ada@solaris.test", "mallory");
+    mallory.password = "mallory's own long passphrase".to_owned();
+    mallory.ip = ip(2);
+    svc.register(mallory).await.unwrap();
+    let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+
+    assert!(matches!(
+        svc.verify_email(verify(&token)).await,
+        Err(AppError::Unauthorized)
+    ));
+    assert!(!is_verified(&db, "ada@solaris.test").await);
+}
+
+/// Wrong passwords spend login's failure budget of the address (5 in 15 minutes), so the link
+/// gives no extra guesses; over it even the right password waits.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_passwords_share_the_login_failure_budget(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+    for _ in 0..5 {
+        assert!(matches!(
+            svc.verify_email(with_password(&token, "wrong guess 123"))
+                .await,
+            Err(AppError::Unauthorized)
+        ));
+    }
+    assert!(matches!(
+        svc.verify_email(verify(&token)).await,
+        Err(AppError::RateLimited { .. })
+    ));
+    assert!(matches!(
+        svc.login(login_input("ada@solaris.test", PASSWORD)).await,
+        Err(AppError::RateLimited { .. })
+    ));
+    assert!(!is_verified(&db, "ada@solaris.test").await);
+}
+
+/// The page shows whose account the link verifies before asking for the password: the username
+/// and when it was created, nothing else, without using the link up.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_check_names_the_account_without_verifying(db: PgPool) {
+    let (svc, mailer) = test_service(db.clone());
+    register(&svc, "ada@solaris.test", "ada").await;
+    let token = link_token(&mailer.last_to("ada@solaris.test").unwrap());
+    let created: time::OffsetDateTime = sqlx::query_scalar(
+        "SELECT created_at FROM identity.users WHERE email = 'ada@solaris.test'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let link = svc.check_verify_link(&token, ip(1)).await.unwrap();
+    assert_eq!(link.username, "ada");
+    assert_eq!(link.created_at, created);
+    assert!(!is_verified(&db, "ada@solaris.test").await);
+
+    svc.verify_email(verify(&token)).await.unwrap();
+    for token in [token.as_str(), "nope"] {
+        assert!(matches!(
+            svc.check_verify_link(token, ip(1)).await,
+            Err(AppError::Validation(_))
+        ));
+    }
+}
+
+/// The check shares the per-IP budget of the other link checks (30 a minute).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn checks_are_rate_limited_per_ip(db: PgPool) {
+    let (svc, _) = test_service(db);
+    for _ in 0..30 {
+        assert!(matches!(
+            svc.check_verify_link("nope", ip(9)).await,
+            Err(AppError::Validation(_))
+        ));
+    }
+    assert!(matches!(
+        svc.check_verify_link("nope", ip(9)).await,
+        Err(AppError::RateLimited { .. })
+    ));
 }

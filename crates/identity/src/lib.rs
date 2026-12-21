@@ -51,6 +51,7 @@ pub use service::{
     PrivacySettings, RegisterInput, SessionClient, StaffUserCard, SuspensionNotice,
     SuspensionProof, UserRole, UsernameAvailability, UsernameProblem, WebHandoff, WsTicket,
 };
+pub use service::{Confirmation, VerifyEmailInput, VerifyLink};
 pub use stats::{PlatformCount, StatsSource};
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,
