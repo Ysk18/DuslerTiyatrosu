@@ -148,10 +148,11 @@ impl IdentityService {
     /// right, so whoever verifies holds the mailbox and the credential (ADR 0037, SR-04).
     ///
     /// - `LoginPerIp` first; unknown, used or expired link → `Validation` ("invalid or expired
-    ///   link").
-    /// - The password is checked like a login and spends the same failure budget of the address
-    ///   (`LoginFailuresPerEmail`: counted before, given back when right): wrong or empty →
-    ///   `Unauthorized`, and the link stays usable.
+    ///   link"), and the attempt keeps counting as the address's failure.
+    /// - The password is checked like a login and spends the same failure budgets (per e-mail
+    ///   and address, per e-mail, per address: [`Self::count_login_attempt`], ADR 0035; counted
+    ///   before, given back when right): wrong or empty → `Unauthorized`, and the link stays
+    ///   usable.
     /// - Then, in one transaction: user row lock, the token used up, `email_verified_at` set.
     pub async fn verify_email(&self, input: VerifyEmailInput) -> Result<(), AppError> {
         let limits = &self.inner.limits;
@@ -170,15 +171,14 @@ impl IdentityService {
                 .await?
                 .ok_or_else(invalid)?
         };
-        // Login's failure key of the address, so the link gives no extra guesses.
-        let failure_key = parse_email(&user.email)
-            .map(|email| email.key())
-            .unwrap_or_else(|_| user.email.to_lowercase());
-        limits.check(Rule::LoginFailuresPerEmail, &failure_key)?;
+        // A valid link: the password attempt counts in login's own budgets instead, so the link
+        // gives no extra guesses.
+        limits.refund(Rule::LoginPerIp, &ip_limit_key(input.ip));
+        let attempt = self.count_login_attempt(parse_email(&user.email).ok().as_ref(), input.ip)?;
         if !verify_password(input.password, user.password_hash.clone()).await? {
             return Err(AppError::Unauthorized);
         }
-        limits.refund(Rule::LoginFailuresPerEmail, &failure_key);
+        attempt.succeeded();
 
         let mut tx = self.inner.db.begin().await?;
         // User row first, then the token: the lock order of account deletion (spec §22).
