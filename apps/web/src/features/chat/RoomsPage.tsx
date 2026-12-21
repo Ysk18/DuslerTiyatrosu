@@ -17,6 +17,10 @@ const DESKTOP: ShellOptions = { topBar: false, sidebar: 'collapsed', bleed: 'ful
 const PHONE_LIST: ShellOptions = { bleed: true };
 const FULL_SCREEN: ShellOptions = { bare: true, fit: true };
 
+/** The list reloads this long after the last frame, but never later than this after the first. */
+const RELOAD_AFTER_MS = 400;
+const RELOAD_AT_MOST_MS = 2000;
+
 /**
  * W-CHAT-07 (C-CHAT-LIST + the right pane): the rooms page. From 768 px the list (Rooms /
  * Messages) stays on the left and the pane shows the room, Discover or "Pick a room"; under
@@ -37,6 +41,8 @@ export default function RoomsPage() {
   const [loaded, reload] = useApiData<MyRoom[]>('/api/rooms/mine');
   const [read, setRead] = useState<Set<string>>(() => new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When the first frame since the last reload came; `null` when none waits. */
+  const waiting = useRef<number | null>(null);
   /** Other rooms with a message since the last reload: their unread counts show again. */
   const arrived = useRef(new Set<string>());
 
@@ -65,12 +71,19 @@ export default function RoomsPage() {
       if (frame.type === 'chat.message' && frame.data.room !== roomId)
         arrived.current.add(frame.data.room);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        const unread = arrived.current;
-        arrived.current = new Set();
-        setRead((current) => new Set([...current].filter((id) => !unread.has(id))));
-        reload();
-      }, 400);
+      const now = Date.now();
+      waiting.current ??= now;
+      const left = Math.max(0, waiting.current + RELOAD_AT_MOST_MS - now);
+      timer.current = setTimeout(
+        () => {
+          waiting.current = null;
+          const unread = arrived.current;
+          arrived.current = new Set();
+          setRead((current) => new Set([...current].filter((id) => !unread.has(id))));
+          reload();
+        },
+        Math.min(RELOAD_AFTER_MS, left),
+      );
     },
     resync: reload,
   });
