@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/users/models/privacy_level.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/session/session_controller.dart';
+import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/design/design.dart';
 
 import '../../support/accounts.dart';
@@ -391,6 +393,42 @@ void main() {
         {'diary': 'private'},
       ]);
       expect(api.settings['diary'], 'private');
+    });
+
+    // SR-64: a change queued by one account is never sent for the next one.
+    testWidgets('the queue stops when the session changes', (tester) async {
+      final api = _PrivacyApi();
+      final first = Completer<void>();
+      var calls = 0;
+      api.patch = (request) async {
+        calls++;
+        if (calls == 1) await first.future;
+        return null;
+      };
+      final app = await _open(tester, api);
+
+      await tester.ensureVisible(byId('$_id.diary.private'));
+      await tester.tap(byId('$_id.diary.private'));
+      await tester.pump();
+      await tester.ensureVisible(byId('$_id.statistics.matches-only'));
+      await tester.tap(byId('$_id.statistics.matches-only'));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+      }
+      expect(_patches(app), hasLength(1));
+
+      // The user logs out and another account signs in while the first change is on its way.
+      await app.session.end(SessionEnd.loggedOut);
+      await app.session.signIn(
+        const Tokens(accessToken: 'b-access', refreshToken: 'b-refresh'),
+      );
+      first.complete();
+      await tester.pumpAndSettle();
+
+      expect(_patches(app), [
+        {'diary': 'private'},
+      ]);
+      expect(api.settings['stats'], 'public');
     });
 
     testWidgets('a change that fails after leaving still says so', (
