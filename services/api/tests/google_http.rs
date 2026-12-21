@@ -102,7 +102,9 @@ async fn created_is_in_the_answer_and_the_web_gets_the_cookie(db: PgPool) {
     assert_eq!(body["created"], json!(true));
     assert_eq!(body["token_type"], json!("Bearer"));
     assert_eq!(body["expires_in"], json!(900));
-    assert_eq!(body["user"]["username"], json!("ece"));
+    // A neutral generated name, nothing of the e-mail (SR-28).
+    let username = body["user"]["username"].as_str().unwrap();
+    assert!(username.starts_with("cinema_"), "{username}");
     assert_eq!(body["user"]["has_password"], json!(false));
     assert_eq!(body["user"]["google_linked"], json!(true));
     assert_eq!(body["user"]["google_email"], json!("ece@gmail.com"));

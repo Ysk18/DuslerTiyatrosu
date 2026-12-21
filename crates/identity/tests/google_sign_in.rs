@@ -20,6 +20,15 @@ use uuid::Uuid;
 
 const SUB: &str = "110169484474386276334";
 
+/// A generated username (SR-28, ADR 0035): `cinema_` and eight digits, nothing of the e-mail.
+fn assert_neutral(name: &str) {
+    let digits = name.strip_prefix("cinema_").unwrap_or_default();
+    assert!(
+        digits.len() == 8 && digits.bytes().all(|b| b.is_ascii_digit()),
+        "{name}"
+    );
+}
+
 async fn sessions_of(db: &PgPool, user: Uuid) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM identity.sessions WHERE user_id = $1")
         .bind(user)
@@ -48,7 +57,7 @@ async fn a_new_google_user_gets_a_verified_account_without_password(db: PgPool) 
     assert!(signed_in.created);
     let me = &signed_in.tokens.user;
     assert_eq!(me.email, "Ece.Yilmaz@gmail.com");
-    assert_eq!(me.username, "ece_yilmaz");
+    assert_neutral(&me.username);
     assert!(!me.has_password);
     assert!(me.google_linked);
     assert_eq!(me.google_email.as_deref(), Some("Ece.Yilmaz@gmail.com"));
@@ -129,31 +138,29 @@ async fn a_pending_account_is_replaced_by_a_verified_google_account(db: PgPool) 
         .await
         .unwrap();
     // A Google sign-in never takes over an unverified account's data: it is deleted, and a new
-    // verified account takes its e-mail (and its username, which counts as free).
+    // verified account takes its e-mail, with a generated name.
     assert!(signed_in.created);
     assert_ne!(signed_in.tokens.user.id, pending);
-    assert_eq!(signed_in.tokens.user.username, "ada");
+    assert_neutral(&signed_in.tokens.user.username);
     assert!(!signed_in.tokens.user.has_password);
     assert_eq!(user_count(&db).await, 1);
     assert!(common::is_verified(&db, "ada@gmail.com").await);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn generated_username_skips_taken_and_reserved_names(db: PgPool) {
-    let (svc, mailer, keys) = google_test_service(db.clone());
-    register_and_verify(&svc, &mailer, "ece@solaris.test", "ece", PASSWORD).await;
-    register_and_verify(&svc, &mailer, "ece2@solaris.test", "ece2", PASSWORD).await;
-    // A pending account holds a name too, until the clean-up removes it.
-    register(&svc, "ece3@solaris.test", "ece3").await;
-
-    let ece = google_sign_in(&svc, &keys, "1", "ece@gmail.com")
+async fn a_generated_username_tells_nothing_about_the_e_mail(db: PgPool) {
+    // SR-28 (#281): `ece.yilmaz` + `@gmail.com` would be the login address.
+    let (svc, _, keys) = google_test_service(db.clone());
+    let ece = google_sign_in(&svc, &keys, "1", "ece.yilmaz@gmail.com")
         .await
         .unwrap();
-    assert_eq!(ece.tokens.user.username, "ece4");
     let admin = google_sign_in(&svc, &keys, "2", "Admin@gmail.com")
         .await
         .unwrap();
-    assert_eq!(admin.tokens.user.username, "admin2");
+    let (ece, admin) = (ece.tokens.user.username, admin.tokens.user.username);
+    assert_neutral(&ece);
+    assert_neutral(&admin);
+    assert_ne!(ece, admin);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -519,35 +526,17 @@ async fn a_mail_failure_on_auto_link_keeps_the_link_and_the_session(db: PgPool) 
     assert!(!logs_contain(&token));
 }
 
-/// The names a first Google sign-in tries (spec §8.3, auth-google): `base`, `base2`, …,
-/// `base100`, then `base` with a random number of 4 to 7 digits. They are looked up in at most
-/// two queries, not one per name (review of #151): the sign-up holds a transaction, and the row
-/// lock of a pending account it replaces, while it searches.
+/// A first Google sign-in draws its name (`cinema_` and eight random digits) from a batch looked
+/// up in one query (review of #151): the sign-up holds a transaction, and the row lock of a
+/// pending account it replaces, while it searches.
 #[sqlx::test(migrations = "../../db/migrations")]
 #[tracing_test::traced_test]
-async fn generated_username_falls_back_to_a_random_number_in_two_lookups(db: PgPool) {
-    // `ece`, `ece2`, …, `ece100` are taken.
-    sqlx::query(
-        "INSERT INTO identity.users (id, email, username, email_verified_at)
-         SELECT gen_random_uuid(), 'ece' || n || '@solaris.test',
-                CASE WHEN n = 1 THEN 'ece' ELSE 'ece' || n END, now()
-           FROM generate_series(1, 100) AS n",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
+async fn generated_username_is_found_in_one_lookup(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
     let ece = google_sign_in(&svc, &keys, SUB, "ece@gmail.com")
         .await
         .unwrap();
-
-    let name = ece.tokens.user.username;
-    let number = name.strip_prefix("ece").unwrap_or_default();
-    assert!(
-        (4..=7).contains(&number.len()) && number.bytes().all(|b| b.is_ascii_digit()),
-        "{name}"
-    );
-    assert!(number.parse::<u32>().unwrap() >= 1000, "{name}");
+    assert_neutral(&ece.tokens.user.username);
     // sqlx logs every statement (`sqlx::query`, debug), its text on one line.
     logs_assert(|lines: &[&str]| {
         let lookups = lines
@@ -558,7 +547,7 @@ async fn generated_username_falls_back_to_a_random_number_in_two_lookups(db: PgP
                     && line.contains("WHERE username")
             })
             .count();
-        if lookups <= 2 {
+        if lookups == 1 {
             Ok(())
         } else {
             Err(format!("{lookups} username lookups"))
