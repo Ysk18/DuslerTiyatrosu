@@ -211,7 +211,9 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 ```
 
 - Key by `actor.id` for logged-in routes; by `ClientIp` (an extractor that works with any router
-  state) for anonymous ones. Never read `X-Forwarded-For` or `X-Real-IP` yourself.
+  state) for anonymous ones, always through `ClientIp::limit_key()` / `ip_limit_key(ip)` (an
+  IPv6 client counts as its /64, as the global budget does; SR-35), never `ip.to_string()`.
+  Never read `X-Forwarded-For` or `X-Real-IP` yourself.
 - Rules where only failures count: `check(key)` before the attempt, `refund(key)` after a
   success. `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
 - Call `retain_recent()` on each of your limits from your crate's hourly job.

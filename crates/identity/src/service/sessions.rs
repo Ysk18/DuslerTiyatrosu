@@ -12,7 +12,7 @@ use super::{IdentityService, resolver::session_access};
 use crate::{
     domain::parse_email,
     password::{hash_password, needs_rehash, verify_password},
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{oauth, sessions, suspensions, users},
     tokens::{ACCESS_TOKEN_SECS, hash_opaque, issue_access_token, new_opaque_token},
 };
@@ -165,7 +165,7 @@ impl IdentityService {
         input: LoginInput,
     ) -> Result<IssuedTokens, AppError> {
         let limits = &self.inner.limits;
-        limits.check(Rule::LoginPerIp, &input.ip.to_string())?;
+        limits.check(Rule::LoginPerIp, &ip_limit_key(input.ip))?;
         let email = parse_email(&input.email).ok();
         // Only a well-formed address (at most 254 characters) becomes a per-e-mail key; malformed
         // input cannot match an account and is throttled by `LoginPerIp` alone.
@@ -301,7 +301,7 @@ impl IdentityService {
     pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
         self.inner
             .limits
-            .check(Rule::RefreshPerIp, &ip.to_string())?;
+            .check(Rule::RefreshPerIp, &ip_limit_key(ip))?;
         let now = self.now();
         let hash = hash_opaque(refresh_token);
         let mut tx = self.inner.db.begin().await?;

@@ -10,7 +10,7 @@ use crate::{
     domain::{check_password, parse_email, parse_username},
     mail::{password_changed_mail, reset_password_mail},
     password::hash_password,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
         sessions, users,
@@ -33,7 +33,7 @@ impl IdentityService {
     pub async fn forgot_password(&self, email: &str, ip: IpAddr) -> Result<(), AppError> {
         let email = parse_email(email)?;
         let limits = &self.inner.limits;
-        if limits.check(Rule::ForgotPerIp, &ip.to_string()).is_err()
+        if limits.check(Rule::ForgotPerIp, &ip_limit_key(ip)).is_err()
             || limits.check(Rule::ForgotPerEmail, &email.key()).is_err()
         {
             return Ok(());
@@ -75,7 +75,9 @@ impl IdentityService {
         new_password: String,
         ip: IpAddr,
     ) -> Result<(), AppError> {
-        self.inner.limits.check(Rule::ResetPerIp, &ip.to_string())?;
+        self.inner
+            .limits
+            .check(Rule::ResetPerIp, &ip_limit_key(ip))?;
         let hash = hash_opaque(token);
         let user = {
             let mut conn = self.inner.db.acquire().await?;

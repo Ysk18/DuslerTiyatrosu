@@ -13,7 +13,7 @@ use super::IdentityService;
 use crate::{
     domain::parse_email,
     password::verify_password,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{oauth, sessions, suspensions, users},
     tokens::hash_opaque,
 };
@@ -87,7 +87,7 @@ impl IdentityService {
     async fn refresh_token_owner(&self, token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
         self.inner
             .limits
-            .check(Rule::RefreshPerIp, &ip.to_string())?;
+            .check(Rule::RefreshPerIp, &ip_limit_key(ip))?;
         let mut conn = self.inner.db.acquire().await?;
         let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
             .await?
@@ -104,7 +104,7 @@ impl IdentityService {
         ip: IpAddr,
     ) -> Result<uuid::Uuid, AppError> {
         let limits = &self.inner.limits;
-        limits.check(Rule::LoginPerIp, &ip.to_string())?;
+        limits.check(Rule::LoginPerIp, &ip_limit_key(ip))?;
         let email = parse_email(email).ok();
         let failure_key = email.as_ref().map(|email| email.key());
         if let Some(key) = &failure_key {
@@ -134,7 +134,7 @@ impl IdentityService {
     async fn google_owner(&self, id_token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
         self.inner
             .limits
-            .check(Rule::GooglePerIp, &ip.to_string())?;
+            .check(Rule::GooglePerIp, &ip_limit_key(ip))?;
         let google = self.verify_google(id_token).await?;
         let mut conn = self.inner.db.acquire().await?;
         let user = oauth::user_of(&mut conn, &google.subject)
