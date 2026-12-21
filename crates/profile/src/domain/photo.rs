@@ -2,8 +2,10 @@
 //! never from its name or `Content-Type`; size and dimensions are limited; metadata that can
 //! carry personal data (EXIF with the GPS position, XMP, text comments) is removed before the
 //! photo is stored, and a JPEG is cut at the end of its image, so nothing appended after it
-//! (motion-photo clips, MPF images, arbitrary bytes) is stored (SR-38). Pure byte handling: nothing is decoded, so a crafted image cannot make the
-//! server allocate a huge bitmap.
+//! (motion-photo clips, MPF images) is stored (SR-38). Pure byte handling: nothing is decoded, so
+//! a crafted image cannot make the server allocate a huge bitmap. Without re-encoding, the kept
+//! segments and the scan data can still carry arbitrary bytes; `nosniff` and `CSP: sandbox` on
+//! the photo route contain those.
 
 use kernel::AppError;
 
@@ -163,16 +165,18 @@ fn le32(bytes: &[u8], at: usize) -> Option<u32> {
 
 // ---- JPEG -------------------------------------------------------------------------------------
 
-/// Segments dropped from a JPEG, before and between scans: APP1 (EXIF with GPS, XMP), APP2 other
-/// than an ICC profile (an MPF index pointing at hidden images), APP3–APP13, APP15 and comments.
-/// Kept: APP0 (JFIF), an ICC colour profile in APP2 and APP14 (Adobe colour transform), which
-/// decoders need to show the right colours.
-fn jpeg_drops(marker: u8, segment: &[u8]) -> bool {
+/// Segments kept in a JPEG, before and between scans: only those decoders need. Frame headers,
+/// Huffman, arithmetic and quantization tables, the restart interval, APP0 (JFIF), an ICC colour
+/// profile in APP2 and APP14 (Adobe colour transform). All others are dropped: EXIF with GPS and
+/// XMP (APP1), an MPF index pointing at hidden images (APP2), comments, reserved markers. The
+/// scan header is handled by the walk itself.
+fn jpeg_keeps(marker: u8, segment: &[u8]) -> bool {
     match marker {
-        0xE2 => !segment
+        0xE2 => segment
             .get(4..)
             .is_some_and(|data| data.starts_with(b"ICC_PROFILE\0")),
-        _ => matches!(marker, 0xE1 | 0xE3..=0xED | 0xEF | 0xFE),
+        0xC4 | 0xCC | 0xDB | 0xDD | 0xE0 | 0xEE => true,
+        _ => jpeg_is_frame(marker),
     }
 }
 
@@ -248,8 +252,14 @@ fn jpeg(bytes: &[u8]) -> Result<Cleaned, Refusal> {
         let end = at + 2 + length;
         let segment = bytes.get(at..end).broken()?;
         if jpeg_is_frame(marker) {
-            let height = be16(bytes, at + 5).broken()?;
-            let width = be16(bytes, at + 7).broken()?;
+            // One frame per image: decoders allocate for the first header, so a second one (also
+            // between scans) must not replace its size.
+            if size.is_some() {
+                return Err(Refusal::Broken);
+            }
+            // Read from the segment, so a short header cannot take its size from the next one.
+            let height = be16(segment, 5).broken()?;
+            let width = be16(segment, 7).broken()?;
             size = Some((width, height));
         }
         if marker == 0xDA {
@@ -260,7 +270,7 @@ fn jpeg(bytes: &[u8]) -> Result<Cleaned, Refusal> {
             scanned = true;
             continue;
         }
-        if !jpeg_drops(marker, segment) {
+        if jpeg_keeps(marker, segment) {
             out.extend_from_slice(segment);
         }
         at = end;
@@ -631,7 +641,7 @@ mod tests {
     }
 
     #[test]
-    fn segments_between_scans_follow_the_drop_list() {
+    fn segments_between_scans_are_cleaned_too() {
         let mut between = segment(0xFE, b"comment 41.0N");
         between.extend(segment(0xE1, b"Exif\0\0GPS 41.0N"));
         between.extend(segment(0xC4, b"\x00huffman table"));
