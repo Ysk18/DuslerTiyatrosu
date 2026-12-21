@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Outlet, type RouteObject } from 'react-router';
+import type { RouteObject } from 'react-router';
 import SuspendedGate from '../auth/SuspendedGate.tsx';
 import { NotFound, ToastProvider } from '../design/index.ts';
 import { routes as chatRoutes } from '../features/chat/routes.tsx';
@@ -21,6 +21,7 @@ import {
 import { routes as staffRoutes } from '../features/staff/routes.tsx';
 import ErrorPage from './ErrorPage.tsx';
 import HomeOrLanding from './HomeOrLanding.tsx';
+import Page from './Page.tsx';
 import Shell from './Shell.tsx';
 
 /** `/__design`: every component and token (development builds only, never in production). */
@@ -56,7 +57,7 @@ export const appRoutes: RouteObject[] = [
     element: (
       <SuspendedGate>
         <ToastProvider>
-          <Outlet />
+          <Page />
         </ToastProvider>
       </SuspendedGate>
     ),

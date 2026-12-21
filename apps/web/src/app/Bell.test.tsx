@@ -1,9 +1,10 @@
+import type { Schemas } from '@solaris/api-types';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { signIn, signOutLocally } from '../api/session.ts';
+import { refreshSession, setUser, signIn, signOutLocally } from '../api/session.ts';
 import { appRoutes } from './router.tsx';
 import { type FakeSocket, fakeSockets } from '../test/fakeSocket.ts';
 import {
@@ -390,5 +391,62 @@ describe('live', () => {
 
     expect(await bell(5)).toBeInTheDocument();
     expect(api.count('GET /api/notifications/unread')).toBe(2);
+  });
+});
+
+describe('the counter and the session', () => {
+  const ada: Schemas['Me'] = {
+    id: '0195f3a0-0000-7000-8000-000000000001',
+    username: 'ada',
+    email: 'ada@example.com',
+    role: 'user',
+    country: 'TR',
+    created_at: '2026-11-01T00:00:00Z',
+    google_linked: false,
+    has_password: true,
+    passkey_count: 0,
+  };
+
+  test('a refreshed access token keeps the counter', async () => {
+    signIn('token', ada);
+    const { api, sockets } = renderApp({
+      'POST /api/auth/refresh': json({
+        access_token: 'token-2',
+        token_type: 'Bearer',
+        expires_in: 900,
+        user: ada,
+      }),
+    });
+    // The open connection stays open, so nothing reads the counter again.
+    await connected(sockets, api);
+
+    await act(async () => {
+      await refreshSession();
+    });
+    await settle();
+
+    expect(api.count('POST /api/auth/refresh')).toBe(1);
+    expect(await bell(2)).toHaveTextContent('2');
+    expect(document.title).toBe('(2) Solaris');
+  });
+
+  test('a changed setting of the account keeps the counter', async () => {
+    signIn('token', ada);
+    renderApp();
+    await bell(2);
+
+    act(() => setUser({ ...ada, country: 'DE' }));
+
+    expect(await bell(2)).toHaveTextContent('2');
+  });
+
+  test('another account does not see the counter of the one before', async () => {
+    signIn('token', ada);
+    renderApp();
+    await bell(2);
+
+    act(() => signIn('token-b', { ...ada, id: '0195f3a0-0000-7000-8000-000000000002' }));
+
+    expect(await bell(0)).toBeInTheDocument();
   });
 });
