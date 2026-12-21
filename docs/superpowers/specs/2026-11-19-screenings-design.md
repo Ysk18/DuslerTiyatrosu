@@ -308,7 +308,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
-  #57). One new kernel variant (free under ADR 0016) carries all screening notices:
+  #57). A recipient who no longer sees the room is left out, a job's notice included: a block
+  hides a private conversation from both users (SR-23, added 2026-12-21). One new kernel variant (free under ADR 0016) carries all screening notices:
 
   ```rust
   /// A Movie Night or Film Event notice for `recipients` (FR-13.9, FR-13.10, FR-13.12,

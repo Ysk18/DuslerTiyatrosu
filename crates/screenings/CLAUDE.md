@@ -102,6 +102,8 @@ jobs, routes).
   `night_live`, `night_cancelled` (no film) to the participants, `night_pick_needed` to the
   creator (or the room moderators once the creator is gone), `vote_reminder` to the
   participants who have not voted on every candidate, `event_reminder` to everyone going.
+  Every notice leaves out whoever no longer sees the room (`chat.ensure_member`, for lists of
+  up to two): a block hides a private conversation from both users (SR-23).
   Not sent: a removal by moderation (the sources hold no bus) and a closed room.
 - `ScreeningsCounts::new(db)`: Movie Nights and Film Events not removed by moderation for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
