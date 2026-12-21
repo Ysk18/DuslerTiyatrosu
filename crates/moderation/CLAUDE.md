@@ -46,7 +46,9 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
-  20 per hour per reporter (SEC-MOD-01).
+  20 per hour per reporter (SEC-MOD-01). A user hidden from the reporter is still reported when
+  the two have met (`Encounters`, registered with `set_encounters` in `services/api`; the copy is
+  the username only; SR-20, SEC-MOD-10).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
   `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
   `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and

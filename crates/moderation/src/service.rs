@@ -62,6 +62,15 @@ pub trait ContentSource: Send + Sync {
     }
 }
 
+/// Who has met whom, for reporting a user (SR-20): a private conversation or a shared room
+/// (chat), a match or a match request (recommender). `moderation` cannot ask those areas, so
+/// `services/api` adapts them and registers the result with
+/// [`ModerationService::set_encounters`].
+#[async_trait]
+pub trait Encounters: Send + Sync {
+    async fn have_met(&self, a: UserId, b: UserId) -> Result<bool, AppError>;
+}
+
 /// What surrounds a content item, as its owner area returns it (BG-STAFF-05). Not serialised:
 /// moderation maps it to [`crate::ItemContext`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +137,9 @@ pub struct ModerationService {
     filter: Arc<RwLock<Filter>>,
     /// Bound after the owner areas are built, in `services/api/src/state.rs`.
     sources: Arc<RwLock<Sources>>,
+    /// SR-20: who has met whom (chat and recommender, adapted in `services/api`); registered
+    /// after construction, like the sources.
+    encounters: Arc<RwLock<Option<Arc<dyn Encounters>>>>,
     /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
     pub(crate) report_limit: KeyedLimit,
     /// Notices after a decision (D8); `services/api` passes the shared bus.
@@ -157,6 +169,7 @@ impl ModerationService {
             identity,
             filter: Arc::default(),
             sources: Arc::default(),
+            encounters: Arc::default(),
             report_limit: KeyedLimit::new(
                 "moderation_report_per_user",
                 Quota::per_hour(REPORTS_PER_HOUR),
@@ -379,10 +392,19 @@ impl ModerationService {
                 .map_err(blocked)?;
         }
 
-        let snapshot = self
+        let snapshot = match self
             .source(input.target.kind)?
             .snapshot(reporter, input.target.id)
-            .await?;
+            .await
+        {
+            Ok(snapshot) => snapshot,
+            // SR-20: whether a user can be reported is not theirs to decide. Someone who met them
+            // reports them after a block or while their profile is private.
+            Err(AppError::NotFound) if input.target.kind == ContentKind::User => {
+                self.met_user(reporter, UserId(input.target.id)).await?
+            }
+            Err(error) => return Err(error),
+        };
         if snapshot.author == reporter.id {
             return Err(AppError::Validation(
                 "You cannot report your own content.".into(),
@@ -1169,6 +1191,47 @@ impl ModerationService {
     }
 
     /// Registers the area that owns `kind`. Called once per kind in `services/api`.
+    /// Registers who has met whom (SR-20). Called once in `services/api`; without it, a user
+    /// hidden from the reporter is `NotFound` as before.
+    pub fn set_encounters(&self, encounters: Arc<dyn Encounters>) {
+        *self
+            .encounters
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(encounters);
+    }
+
+    /// SR-20: the snapshot of a user the reporter cannot see now but has met. It holds the
+    /// username only, so neither the reporter (`my_reports`) nor staff read a hidden profile
+    /// through it. `NotFound` for a user the reporter never met or an unknown account, so ids
+    /// cannot be probed.
+    async fn met_user(
+        &self,
+        reporter: &Actor,
+        target: UserId,
+    ) -> Result<ContentSnapshot, AppError> {
+        let encounters = self
+            .encounters
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(encounters) = encounters else {
+            return Err(AppError::NotFound);
+        };
+        if target == reporter.id || !encounters.have_met(reporter.id, target).await? {
+            return Err(AppError::NotFound);
+        }
+        let name = self
+            .identity
+            .usernames(&[target])
+            .await?
+            .remove(&target)
+            .ok_or(AppError::NotFound)?;
+        Ok(ContentSnapshot {
+            author: target,
+            text: format!("@{name} (the profile is hidden from the reporter)"),
+        })
+    }
+
     pub fn set_source(&self, kind: ContentKind, source: Arc<dyn ContentSource>) {
         self.sources
             .write()

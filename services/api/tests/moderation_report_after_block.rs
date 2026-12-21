@@ -65,7 +65,10 @@ async fn a_harasser_who_blocks_the_victim_can_still_be_reported(db: PgPool) {
     assert_eq!(item["author_id"], harry.id.to_string(), "{}", page.1);
     let text = item["text"].as_str().unwrap();
     assert!(text.contains("@harry"), "{text}");
-    assert!(!text.contains("secret bio") && !text.contains("Hidden Name"), "{text}");
+    assert!(
+        !text.contains("secret bio") && !text.contains("Hidden Name"),
+        "{text}"
+    );
     let mine = app.get("/api/reports/mine", vera.bearer()).await;
     let shown = mine.1.to_string();
     assert!(!shown.contains("secret bio"), "{shown}");
