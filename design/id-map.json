@@ -4394,6 +4394,32 @@
   "title": "/verify-email · link used or expired"
  },
  {
+  "id": "W-AUTH-07",
+  "full": "W-AUTH-07.verify-email-confirm-password",
+  "screen": "Verify e-mail page",
+  "state": "verify-email-confirm-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "AUTH",
+  "device": "",
+  "path": "web/shell.dc.html",
+  "frame": "E8",
+  "title": "/verify-email · confirm with the password"
+ },
+ {
+  "id": "W-AUTH-07",
+  "full": "W-AUTH-07.verify-email-wrong-password",
+  "screen": "Verify e-mail page",
+  "state": "verify-email-wrong-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "AUTH",
+  "device": "",
+  "path": "web/shell.dc.html",
+  "frame": "E9",
+  "title": "/verify-email · wrong password"
+ },
+ {
   "id": "W-AUTH-08",
   "full": "W-AUTH-08.reset-password-new-password",
   "screen": "Reset password page",

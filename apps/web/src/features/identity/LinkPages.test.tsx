@@ -76,10 +76,9 @@ describe('W-AUTH-07 · Verify e-mail', () => {
     const server = fakeApi({ 'POST /api/auth/verify-email/check': account() });
     const router = renderApp('/verify-email#token=abc');
 
-    const page = await screen.findByTestId('W-AUTH-07');
     expect(await screen.findByTestId('W-AUTH-07.account')).toHaveTextContent('@ada');
     expect(screen.getByTestId('W-AUTH-07.account')).toHaveTextContent('Created 14 Nov 2026');
-    expect(page).toHaveTextContent('Verify your e-mail');
+    expect(screen.getByTestId('W-AUTH-07')).toHaveTextContent('Verify your e-mail');
     expect(screen.getByTestId('W-AUTH-07.password')).toBeInTheDocument();
     expect(server.bodies('POST /api/auth/verify-email/check')).toEqual([{ token: 'abc' }]);
     // SR-04: a mail scanner or a stranger opening the link must not verify the account.
