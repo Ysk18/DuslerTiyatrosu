@@ -46,8 +46,9 @@ valid, and a Google auto-link merged the owner into that account without removin
    link and no token. Nothing is sent when nothing changed (same role) or the change was refused.
    As for E-05, a mail failure is logged and does not undo the change (ADR 0014, NFR-37).
 4. **Verifying needs the link and the account's password.** `POST /api/auth/verify-email` takes
-   `{token, password}`. The password is checked like a login and spends login's failure budget of
-   the address (5 wrong in 15 minutes, `LoginFailuresPerEmail`) and its per-IP limit; a wrong one
+   `{token, password}`. The password is checked like a login and spends login's failure
+   budgets (ADR 0035: 5 wrong in 15 minutes per e-mail and address, 50 an hour per e-mail, and the
+   per-IP limit); a wrong one
    is `401` and the link stays usable, an invalid link is `422` as before. Opening the link does
    nothing: `POST /api/auth/verify-email/check {token}` answers only the username and the
    account's creation time (shares the 30-a-minute per-IP budget of the reset check), and the page
