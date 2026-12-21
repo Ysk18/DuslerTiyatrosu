@@ -91,13 +91,27 @@ impl TestApp {
     }
 }
 
-/// The `solaris_refresh=…` part of the Set-Cookie header, if any.
+/// The `__Host-solaris_refresh=…` part of the Set-Cookie header, if any.
 fn refresh_cookie(headers: &HeaderMap) -> Option<String> {
     headers
         .get_all(header::SET_COOKIE)
         .iter()
         .map(|value| value.to_str().unwrap().to_owned())
-        .find(|cookie| cookie.starts_with("solaris_refresh="))
+        .find(|cookie| cookie.starts_with("__Host-solaris_refresh="))
+}
+
+/// The Set-Cookie that expires the cookie of the old name (`solaris_refresh`, `Path=/api/auth`,
+/// before ADR 0034), if any.
+fn old_cookie_cleared(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|value| value.to_str().unwrap())
+        .any(|cookie| {
+            cookie.starts_with("solaris_refresh=;")
+                && cookie.contains("Path=/api/auth;")
+                && cookie.contains("Max-Age=0")
+        })
 }
 
 fn cookie_value(set_cookie: &str) -> String {
@@ -105,7 +119,7 @@ fn cookie_value(set_cookie: &str) -> String {
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn web_login_sets_a_strict_http_only_cookie(db: PgPool) {
+async fn web_login_sets_a_strict_http_only_host_cookie(db: PgPool) {
     let app = TestApp::new(db);
     app.user().await;
     let (body, cookie) = app.web_login().await;
@@ -123,13 +137,70 @@ async fn web_login_sets_a_strict_http_only_cookie(db: PgPool) {
         "HttpOnly",
         "Secure",
         "SameSite=Strict",
-        "Path=/api/auth",
+        "Path=/;",
         "Max-Age=2592000",
     ] {
         assert!(
             cookie.contains(attribute),
             "{attribute} missing in {cookie}"
         );
+    }
+    // `__Host-` (SR-51): no `Domain`, so no other host under a shared parent domain (the free
+    // `*.cloudapp.azure.com` name of staging) can set or shadow it.
+    assert!(!cookie.contains("Domain"), "{cookie}");
+}
+
+/// A cookie that another host under the same registrable domain could plant (SR-51): the old
+/// name, without the `__Host-` prefix. It is not read, so it signs nobody in.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_refresh_cookie_without_the_host_prefix_is_ignored(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, cookie) = app.web_login().await;
+    let token = cookie_value(&cookie)
+        .trim_start_matches("__Host-solaris_refresh=")
+        .to_owned();
+    let planted = format!("solaris_refresh={token}");
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &planted), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert!(refresh_cookie(&headers).is_none());
+}
+
+/// With a planted cookie of the old name next to the real one, the real one is used, in either
+/// order the browser sends them.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn the_host_cookie_is_used_next_to_a_planted_one(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    let (_, mut cookie) = app.web_login().await;
+    for planted_first in [true, false] {
+        let real = cookie_value(&cookie);
+        let both = if planted_first {
+            format!("solaris_refresh=planted; {real}")
+        } else {
+            format!("{real}; solaris_refresh=planted")
+        };
+        let (status, headers, body) = app
+            .post(
+                "/api/auth/refresh",
+                &[("cookie", &both), ("origin", ORIGIN)],
+                None,
+            )
+            .await;
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "planted first: {planted_first}, {body}"
+        );
+        assert_eq!(body["user"]["username"], "ada");
+        // The refresh rotates the token: the next round sends the new cookie.
+        cookie = refresh_cookie(&headers).expect("a rotated cookie");
     }
 }
 
@@ -236,9 +307,12 @@ async fn logout_clears_the_cookie_and_ends_the_session(db: PgPool) {
     assert_eq!(status, StatusCode::NO_CONTENT);
     let cleared = refresh_cookie(&headers).expect("a clearing cookie");
     assert!(
-        cleared.contains("Max-Age=0") && cleared.contains("Path=/api/auth"),
+        cleared.contains("Max-Age=0") && cleared.contains("Path=/;"),
         "{cleared}"
     );
+    // A cookie of the old name from before ADR 0034 still holds a working token: logout expires
+    // it too, so it does not wait out its 30 days in the browser.
+    assert!(old_cookie_cleared(&headers), "{headers:?}");
 
     let (status, _, _) = app
         .post(
@@ -381,6 +455,7 @@ async fn delete_account_clears_the_cookie(db: PgPool) {
     let (status, headers, _) = app.send(request).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
     assert!(refresh_cookie(&headers).unwrap().contains("Max-Age=0"));
+    assert!(old_cookie_cleared(&headers), "{headers:?}");
     let (status, _, _) = app
         .post(
             "/api/auth/login",

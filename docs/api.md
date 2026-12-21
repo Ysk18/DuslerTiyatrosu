@@ -53,7 +53,7 @@ Where the **refresh token** lives depends on the client:
 
 | Client          | Sends                     | Gets the refresh token                                                               |
 | --------------- | ------------------------- | ------------------------------------------------------------------------------------ |
-| Web (same site) | nothing extra             | an `HttpOnly` cookie `solaris_refresh` (`Path=/api/auth`); JavaScript never sees it  |
+| Web (same site) | nothing extra             | an `HttpOnly` cookie `__Host-solaris_refresh` (`Path=/`); JavaScript never sees it   |
 | App or a tool   | header `X-Client: mobile` | `refresh_token` in the JSON body; send it back in the body of `refresh` and `logout` |
 
 - **Refresh tokens rotate:** each one works once. Using an old one again ends the whole session

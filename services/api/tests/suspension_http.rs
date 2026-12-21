@@ -85,7 +85,7 @@ async fn the_next_request_of_a_suspended_user_is_403(db: PgPool) {
 
 const ORIGIN: &str = "http://localhost:8080";
 
-/// The app with a suspended `ada` and the `solaris_refresh=…` pair of her web session.
+/// The app with a suspended `ada` and the `__Host-solaris_refresh=…` pair of her web session.
 async fn suspended_ada(db: PgPool) -> (axum::Router, String) {
     let mailer = Arc::new(MemoryMailer::default());
     let state = AppState::new(db.clone(), testing::test_config(), mailer.clone());
@@ -111,7 +111,7 @@ async fn suspended_ada(db: PgPool) -> (axum::Router, String) {
         .get_all(header::SET_COOKIE)
         .iter()
         .map(|value| value.to_str().unwrap().to_owned())
-        .find(|cookie| cookie.starts_with("solaris_refresh="))
+        .find(|cookie| cookie.starts_with("__Host-solaris_refresh="))
         .expect("a refresh cookie");
     let cookie = cookie.split(';').next().unwrap().to_owned();
     sqlx::query(
