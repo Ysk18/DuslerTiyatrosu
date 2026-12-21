@@ -752,7 +752,7 @@
             "description": "`not_found`: Google sign-in is not configured"
           },
           "409": {
-            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
+            "description": "`conflict`: Google does not vouch for the address (a Google account may sign in with it only through a link made in Account), or the account with this e-mail has another Google account; log in or sign up with the e-mail"
           },
           "422": {
             "description": "`validation`: no ID token"
@@ -1043,7 +1043,7 @@
     "/api/auth/password/forgot": {
       "post": {
         "tags": ["auth"],
-        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). Always `202`, also over the limit (nothing is sent then).",
+        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over\nthe address's limit.",
         "operationId": "forgot_password",
         "requestBody": {
           "content": {
@@ -1061,6 +1061,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }
@@ -1273,7 +1276,7 @@
     "/api/auth/verify-email/resend": {
       "post": {
         "tags": ["auth"],
-        "summary": "Sends a new verification link if the account exists and is not verified. Always `202`.",
+        "summary": "Sends a new verification link if the account exists and is not verified. `202`, also over\nthe e-mail's limit (nothing is sent then); `429` over the address's limit.",
         "operationId": "resend_verification",
         "requestBody": {
           "content": {
@@ -1291,6 +1294,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }

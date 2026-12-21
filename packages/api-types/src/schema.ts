@@ -395,7 +395,8 @@ export interface paths {
     put?: never;
     /**
      * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
-     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     *     its first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over
+     *     the address's limit.
      */
     post: operations['forgot_password'];
     delete?: never;
@@ -532,7 +533,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Sends a new verification link if the account exists and is not verified. Always `202`. */
+    /**
+     * Sends a new verification link if the account exists and is not verified. `202`, also over
+     *     the e-mail's limit (nothing is sent then); `429` over the address's limit.
+     */
     post: operations['resend_verification'];
     delete?: never;
     options?: never;
@@ -6147,7 +6151,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail */
+      /** @description `conflict`: Google does not vouch for the address (a Google account may sign in with it only through a link made in Account), or the account with this e-mail has another Google account; log in or sign up with the e-mail */
       409: {
         headers: {
           [name: string]: unknown;
@@ -6532,6 +6536,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   reset_password: {
@@ -6799,6 +6810,13 @@ export interface operations {
       };
       /** @description `validation`: malformed e-mail */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`) */
+      429: {
         headers: {
           [name: string]: unknown;
         };
