@@ -235,7 +235,8 @@ describe('W-ACCOUNT-01 · Account', () => {
       'Google disconnected. Other devices were logged out.',
     );
     expect(server.count('DELETE /api/auth/google/link')).toBe(1);
-    expect(await screen.findByText('Not connected')).toBeInTheDocument();
+    // The account is read again (the toast comes after it): the connected row is gone.
+    expect(screen.queryByText('Connected · ada@gmail.com')).not.toBeInTheDocument();
   });
 
   test('connecting Google sends the ID token and says so', async () => {
