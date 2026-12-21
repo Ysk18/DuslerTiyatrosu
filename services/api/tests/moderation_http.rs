@@ -31,10 +31,10 @@ struct OneMessage {
 impl ContentSource for OneMessage {
     async fn snapshot(&self, _viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
         if id == self.id {
-            Ok(ContentSnapshot {
-                author: self.author,
-                text: "buy followers here".into(),
-            })
+            Ok(ContentSnapshot::by(
+                self.author,
+                "buy followers here".into(),
+            ))
         } else {
             Err(AppError::NotFound)
         }

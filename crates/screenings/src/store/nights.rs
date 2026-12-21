@@ -465,9 +465,9 @@ pub async fn open_of_room(db: &PgPool, room: Uuid) -> sqlx::Result<Vec<Uuid>> {
 pub async fn snapshot(
     db: &PgPool,
     id: Uuid,
-) -> sqlx::Result<Option<(Uuid, Option<Uuid>, Option<String>, Option<String>)>> {
+) -> sqlx::Result<Option<(Uuid, Option<Uuid>, String, Option<String>, Option<String>)>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, title, cancel_note FROM screenings.movie_nights
+        "SELECT room_id, created_by, created_by_name, title, cancel_note FROM screenings.movie_nights
           WHERE id = $1 AND removed_at IS NULL",
     )
     .bind(id)

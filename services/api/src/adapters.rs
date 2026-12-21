@@ -86,7 +86,7 @@ impl ProfileReviewSource {
 impl ContentSource for ProfileReviewSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
         let (author, text) = self.reviews.snapshot(viewer, id).await?;
-        Ok(ContentSnapshot { author, text })
+        Ok(ContentSnapshot::by(author, text))
     }
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
@@ -162,7 +162,7 @@ impl ProfileListSource {
 impl ContentSource for ProfileListSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
         let (author, text) = self.lists.snapshot(viewer, id).await?;
-        Ok(ContentSnapshot { author, text })
+        Ok(ContentSnapshot::by(author, text))
     }
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
@@ -187,7 +187,7 @@ impl ProfileAboutSource {
 impl ContentSource for ProfileAboutSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
         let (author, text) = self.profiles.snapshot(viewer, id).await?;
-        Ok(ContentSnapshot { author, text })
+        Ok(ContentSnapshot::by(author, text))
     }
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {

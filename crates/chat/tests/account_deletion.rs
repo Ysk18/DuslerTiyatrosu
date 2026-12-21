@@ -323,7 +323,7 @@ async fn a_room_whose_owner_deleted_their_account_can_still_be_reported(db: PgPo
         .snapshot(&ada, room.0)
         .await
         .unwrap();
-    assert_eq!(snapshot.author, ada.id, "the new owner");
+    assert_eq!(snapshot.author, Some(ada.id), "the new owner");
     let staff = staff(&db).await;
     RoomSource::new(&h.chat)
         .snapshot(&staff, room.0)

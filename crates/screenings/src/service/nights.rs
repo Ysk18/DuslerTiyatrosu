@@ -903,7 +903,8 @@ impl ScreeningsService {
                 });
             // Not one's own, and not one without a creator: moderation answers NotFound for a
             // report with no author (#211 review).
-            let can_report = row.created_by.is_some_and(|creator| creator != actor.id.0);
+            // A deleted creator's night stays reportable (SR-22).
+            let can_report = row.created_by != Some(actor.id.0);
             let cancel = CancelView::of(
                 row.cancel_reason.as_deref() == Some(NightCancelReason::Creator.as_str()),
                 row.cancelled_by,

@@ -82,7 +82,10 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
   `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
-- `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content,
+- `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content;
+  a `ContentSnapshot` is `ContentSnapshot::by(author, text)` or, for content that stays after
+  its author deleted their account, `of_deleted_account(name, text)` (still reported, scanned
+  and removed; no suspension or author notice, SR-22),
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
   only (chat's message and room sources, profile's review source through its adapter).
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one

@@ -34,8 +34,34 @@ use crate::{
 /// The author and text of a content item, as its owner area returns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentSnapshot {
-    pub author: UserId,
+    /// `None`: the author deleted their account and the content stayed (a Movie Night or a Film
+    /// Event). It is still reported, scanned and removed; only a suspension and the author's
+    /// notice have nobody to go to (SR-22).
+    pub author: Option<UserId>,
+    /// The name shown for an author whose account is gone (the owner's snapshot, ADR 0020);
+    /// unused while `author` is set.
+    pub author_name: Option<String>,
     pub text: String,
+}
+
+impl ContentSnapshot {
+    /// Content of a user who still has an account.
+    pub fn by(author: UserId, text: String) -> Self {
+        Self {
+            author: Some(author),
+            author_name: None,
+            text,
+        }
+    }
+
+    /// Content whose author deleted their account, shown under `name` (SR-22).
+    pub fn of_deleted_account(name: String, text: String) -> Self {
+        Self {
+            author: None,
+            author_name: Some(name),
+            text,
+        }
+    }
 }
 
 /// Implemented by each area that owns reportable content, for its kinds (K5 of the moderation
@@ -217,7 +243,10 @@ impl ModerationService {
         let verdict = self.with_filter(|filter| filter.check(text));
         match verdict {
             Verdict::Allow => {}
-            Verdict::Flag(reasons) => self.store_flag(author, target, text, &reasons).await?,
+            Verdict::Flag(reasons) => {
+                self.store_flag(Some(author), None, target, text, &reasons)
+                    .await?
+            }
             Verdict::Block(reason) => return Err(blocked(reason)),
         }
         self.record_links(author, target, text).await
@@ -324,6 +353,7 @@ impl ModerationService {
         }
         self.store_flag(
             snapshot.author,
+            snapshot.author_name.as_deref(),
             ContentRef { kind, id },
             &snapshot.text,
             &[Reason::BlockedDomain],
@@ -383,21 +413,24 @@ impl ModerationService {
             .source(input.target.kind)?
             .snapshot(reporter, input.target.id)
             .await?;
-        if snapshot.author == reporter.id {
+        if snapshot.author == Some(reporter.id) {
             return Err(AppError::Validation(
                 "You cannot report your own content.".into(),
             ));
         }
 
-        let names = self.names(&[reporter.id, snapshot.author]).await?;
+        let mut ids = vec![reporter.id];
+        ids.extend(snapshot.author);
+        let names = self.names(&ids).await?;
+        let author_name = author_name(&snapshot, &names);
         let mut tx = self.db.begin().await?;
         let item_id = store::join_item(
             &mut tx,
             &Signal {
                 kind: input.target.kind.as_str(),
                 target_id: input.target.id,
-                author_id: snapshot.author.0,
-                author_name: &names[&snapshot.author],
+                author_id: snapshot.author.map(|author| author.0),
+                author_name: &author_name,
                 text: &snapshot.text,
             },
         )
@@ -747,12 +780,20 @@ impl ModerationService {
 
     async fn store_flag(
         &self,
-        author: UserId,
+        author: Option<UserId>,
+        deleted_author_name: Option<&str>,
         target: ContentRef,
         text: &str,
         reasons: &[Reason],
     ) -> Result<(), AppError> {
-        let names = self.names(&[author]).await?;
+        let author_name = match author {
+            Some(author) => self
+                .names(&[author])
+                .await?
+                .remove(&author)
+                .unwrap_or_default(),
+            None => deleted_author_name.unwrap_or_default().to_owned(),
+        };
         let reasons: Vec<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
         let mut tx = self.db.begin().await?;
         let item_id = store::join_item(
@@ -760,8 +801,8 @@ impl ModerationService {
             &Signal {
                 kind: target.kind.as_str(),
                 target_id: target.id,
-                author_id: author.0,
-                author_name: &names[&author],
+                author_id: author.map(|author| author.0),
+                author_name: &author_name,
                 text,
             },
         )
@@ -1216,6 +1257,15 @@ impl TextCheck {
                 .check(text),
             Verdict::Block(_)
         )
+    }
+}
+
+/// The name stored with a queue item: the author's current username, or the owner's
+/// snapshot of a deleted account's name (SR-22).
+fn author_name(snapshot: &ContentSnapshot, names: &HashMap<UserId, String>) -> String {
+    match snapshot.author {
+        Some(author) => names.get(&author).cloned().unwrap_or_default(),
+        None => snapshot.author_name.clone().unwrap_or_default(),
     }
 }
 

@@ -9,7 +9,8 @@ use uuid::Uuid;
 pub(crate) struct Signal<'a> {
     pub(crate) kind: &'a str,
     pub(crate) target_id: Uuid,
-    pub(crate) author_id: Uuid,
+    /// `None`: the author deleted their account (SR-22).
+    pub(crate) author_id: Option<Uuid>,
     pub(crate) author_name: &'a str,
     pub(crate) text: &'a str,
 }

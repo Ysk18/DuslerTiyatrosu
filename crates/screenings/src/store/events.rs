@@ -310,11 +310,12 @@ pub async fn upcoming_of_room(
 // Moderation (design M2, FR-15.6)
 // ---------------------------------------------------------------------------------------------
 
-/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
-/// cancel_note)` of an event that is not removed.
+/// `(room_id, created_by, created_by_name, venue_name, venue_address, note, festival_url,
+/// ticket_url, cancel_note)` of an event that is not removed.
 pub type EventSnapshotRow = (
     Uuid,
     Option<Uuid>,
+    String,
     String,
     String,
     Option<String>,
@@ -325,8 +326,8 @@ pub type EventSnapshotRow = (
 
 pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
-                cancel_note
+        "SELECT room_id, created_by, created_by_name, venue_name, venue_address, note,
+                festival_url, ticket_url, cancel_note
            FROM screenings.film_events
           WHERE id = $1 AND removed_at IS NULL",
     )

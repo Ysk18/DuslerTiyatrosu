@@ -104,7 +104,7 @@ async fn members_and_staff_read_a_night_and_outsiders_do_not(db: PgPool) {
 
     for viewer in [&r.ada, &r.staff] {
         let snapshot = source.snapshot(viewer, id.0).await.unwrap();
-        assert_eq!(snapshot.author, r.bob.id);
+        assert_eq!(snapshot.author, Some(r.bob.id));
         assert_eq!(snapshot.text, "Friday sci-fi");
     }
     assert_not_found(source.snapshot(&r.eve, id.0).await);
@@ -118,7 +118,7 @@ async fn an_events_texts_and_links_are_what_moderation_reads(db: PgPool) {
 
     let snapshot = r.events().snapshot(&r.ada, id.0).await.unwrap();
 
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert_eq!(
         snapshot.text,
         "Atlas 1948\nİstiklal Cd. 131\nMeet at the entrance.\nhttps://film.iksv.org/en"
@@ -276,10 +276,10 @@ async fn the_snapshot_holds_the_creators_cancel_note(db: PgPool) {
         .unwrap();
 
     let snapshot = r.nights().snapshot(&r.staff, night.0).await.unwrap();
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert_eq!(snapshot.text, "Friday sci-fi\nHalf of us are sick");
     let snapshot = r.events().snapshot(&r.staff, event.0).await.unwrap();
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert!(snapshot.text.ends_with("\nNo print"), "{}", snapshot.text);
 }
 

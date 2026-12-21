@@ -31,7 +31,7 @@ async fn members_and_staff_see_a_message_and_strangers_do_not(db: PgPool) {
 
     for viewer in [&deniz, &staff(&db).await] {
         let snapshot = source.snapshot(viewer, sent.id.0).await.unwrap();
-        assert_eq!(snapshot.author, ada.id);
+        assert_eq!(snapshot.author, Some(ada.id));
         assert_eq!(snapshot.text, "see you Friday");
     }
     assert_not_found(source.snapshot(&user(&db).await, sent.id.0).await);
@@ -122,7 +122,7 @@ async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
     let source = RoomSource::new(&h.chat);
 
     let seen = source.snapshot(&user(&db).await, public.0).await.unwrap();
-    assert_eq!(seen.author, owner.id);
+    assert_eq!(seen.author, Some(owner.id));
     assert_eq!(seen.text, "Test room");
 
     let seen = source.snapshot(&member, private.0).await.unwrap();
