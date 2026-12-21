@@ -7297,6 +7297,9 @@
           "401": {
             "description": "`unauthorized`"
           },
+          "403": {
+            "description": "`forbidden`: a verified account keeps its username (SR-34)"
+          },
           "409": {
             "description": "`conflict`: the username is taken"
           },
