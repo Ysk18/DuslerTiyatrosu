@@ -1,10 +1,10 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { failure, json, user } from '../../test/api.ts';
 import { renderApp } from '../../test/render.tsx';
-import { card, discoveryApi } from './testing.ts';
+import { card, discoveryApi, inception, reviews, scrolledTo } from './testing.ts';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => {
@@ -122,6 +122,62 @@ describe('W-SEARCH-02 results page', () => {
     await waitFor(() => expect(router.state.location.search).toBe('?q=incep&view=list'));
     const row = await screen.findByTestId('W-SEARCH-02.film.27205');
     expect(row).toHaveTextContent('Science Fiction');
+  });
+
+  // #408
+  test('Back from a film shows the same results at the same place, without asking again', async () => {
+    const calls = results({
+      'GET /api/films?q=incep&page=1': page([card()], true),
+      'GET /api/films?q=incep&page=2': page([card({ id: 64956, title: 'Cobol Job' })], false, 2),
+      'GET /api/films/64956': json(inception({ id: 64956, title: 'Cobol Job' })),
+      'GET /api/films/64956/reviews': json(reviews()),
+    });
+    const scroll = scrolledTo();
+    const router = renderApp('/search?q=incep');
+    await screen.findByTestId('W-SEARCH-02.person.525');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    await screen.findByTestId('W-SEARCH-02.film.64956');
+    // The view is part of the address: the place belongs to the address that was left.
+    fireEvent.click(screen.getByRole('radio', { name: 'List' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?q=incep&view=list'));
+    scroll.at(1500);
+
+    fireEvent.click(screen.getByTestId('W-SEARCH-02.film.64956'));
+    await waitFor(() => expect(screen.queryByTestId('W-SEARCH-02')).not.toBeInTheDocument());
+    await act(() => router.navigate(-1));
+
+    // At once, with the people that sit above the films.
+    expect(screen.getByTestId('W-SEARCH-02.film.27205')).toBeInTheDocument();
+    expect(screen.getByTestId('W-SEARCH-02.film.64956')).toBeInTheDocument();
+    expect(screen.getByTestId('W-SEARCH-02.person.525')).toBeInTheDocument();
+    expect(scroll.y()).toBe(1500);
+    expect(calls.count('GET /api/films?q=incep&page=1')).toBe(1);
+    expect(calls.count('GET /api/films?q=incep&page=2')).toBe(1);
+  });
+
+  test('Back between two searches shows the first one again, and it can load more', async () => {
+    const calls = results({
+      'GET /api/films?q=incep&page=1': page([card()], true),
+      'GET /api/films?q=incep&page=2': page([card({ id: 64956, title: 'Cobol Job' })], false, 2),
+      'GET /api/films?q=tenet&page=1': page([card({ id: 577922, title: 'Tenet' })]),
+      'GET /api/people?q=tenet': json([]),
+    });
+    const scroll = scrolledTo();
+    const router = renderApp('/search?q=incep');
+    await screen.findByTestId('W-SEARCH-02.film.27205');
+    scroll.at(700);
+
+    await act(() => router.navigate('/search?q=tenet'));
+    await screen.findByTestId('W-SEARCH-02.film.577922');
+    scroll.at(0);
+    await act(() => router.navigate(-1));
+
+    expect(screen.getByTestId('W-SEARCH-02.film.27205')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-SEARCH-02.film.577922')).not.toBeInTheDocument();
+    expect(scroll.y()).toBe(700);
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    expect(await screen.findByTestId('W-SEARCH-02.film.64956')).toBeInTheDocument();
+    expect(calls.count('GET /api/films?q=incep&page=1')).toBe(1);
   });
 
   test('Load more appends the next page; a failure keeps what is shown', async () => {
