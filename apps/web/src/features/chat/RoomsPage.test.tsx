@@ -1041,6 +1041,92 @@ describe('W-CHAT-07 last message in the list', () => {
     expect(card).toHaveTextContent('Movie Night');
     expect(card).not.toHaveTextContent('deniz: ');
   });
+
+  describe('live, with a room open (#404)', () => {
+    /** Opens Slow Cinema Club; the server's list can change while it is open. */
+    async function open(rooms: Schemas['MyRoomView'][]) {
+      const sockets = fakeSockets();
+      const server = { rooms };
+      chatApi({
+        extra: {
+          'POST /api/auth/ws-ticket': json({ ticket: 't' }),
+          'GET /api/rooms/mine': () => Response.json(server.rooms),
+          'GET /api/rooms/r-kadikoy': json(details(kadikoy)),
+          'GET /api/rooms/r-kadikoy/messages': json([]),
+          'GET /api/rooms/r-kadikoy/members': json([]),
+          'POST /api/rooms/r-kadikoy/read': empty(204),
+        },
+      });
+      renderApp('/rooms/r-club', { as: me });
+      await screen.findByTestId('W-CHAT-07.composer');
+      await waitFor(() => expect(sockets.all().length).toBe(1));
+      // Opened after the first list, so the frame below is all that changes the row.
+      await screen.findByTestId('W-CHAT-07.room-r-club');
+      return { server, socket: sockets.last() };
+    }
+
+    const names = () =>
+      screen
+        .getAllByTestId(/^W-CHAT-07\.room-r-[a-z]+$/)
+        .map((row) => row.getAttribute('data-testid'));
+
+    test('a message in the open room changes its row and moves it, without an unread count', async () => {
+      const newer = { ...kadikoy, last_message: last(deniz, { preview: 'Tickets are out' }) };
+      const { server, socket } = await open([newer, { ...club, unread: 0 }]);
+      expect(names()).toEqual(['W-CHAT-07.room-r-kadikoy', 'W-CHAT-07.room-r-club']);
+
+      // The server may count the message before this page has marked it read.
+      server.rooms = [
+        { ...club, unread: 1, last_message: last(selin, { preview: 'Doors at 19:30' }) },
+        newer,
+      ];
+      act(() =>
+        socket.receive({ type: 'chat.message', data: text('m-live', selin, 'Doors at 19:30') }),
+      );
+
+      const row = screen.getByTestId('W-CHAT-07.room-r-club');
+      await waitFor(() => expect(row).toHaveTextContent('selin: Doors at 19:30'));
+      expect(row).toHaveTextContent('21:02');
+      expect(names()).toEqual(['W-CHAT-07.room-r-club', 'W-CHAT-07.room-r-kadikoy']);
+      expect(screen.queryByTestId('W-CHAT-07.room-r-club.unread')).not.toBeInTheDocument();
+    });
+
+    test('a busy open room does not keep the list waiting', async () => {
+      const { server, socket } = await open([{ ...club, unread: 0 }, kadikoy]);
+      server.rooms = [club, { ...kadikoy, unread: 1 }];
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+
+      // A message every 300 ms, so the room is never quiet for the usual 400 ms.
+      for (let i = 0; i < 8; i++) {
+        await act(async () => {
+          socket.receive({ type: 'chat.message', data: text(`m-${i}`, selin, 'and then', 40 + i) });
+          await vi.advanceTimersByTimeAsync(300);
+        });
+      }
+
+      expect(screen.getByTestId('W-CHAT-07.room-r-kadikoy.unread')).toHaveTextContent('1');
+    });
+
+    test('a message in the open room does not hide the count of another room', async () => {
+      const { server, socket } = await open([{ ...club, unread: 0 }, kadikoy]);
+      // Kadıköy was read here a moment ago: the new message must count again.
+      const name = () => screen.findByTestId('W-CHAT-07.room-name');
+      await userEvent.click(screen.getByTestId('W-CHAT-07.room-r-kadikoy'));
+      await waitFor(async () => expect(await name()).toHaveTextContent('Kadıköy'));
+      await userEvent.click(screen.getByTestId('W-CHAT-07.room-r-club'));
+      await waitFor(async () => expect(await name()).toHaveTextContent('Slow Cinema Club'));
+
+      server.rooms = [club, { ...kadikoy, unread: 1 }];
+      act(() => {
+        const other = text('m-other', deniz, 'Tickets are out', 40, { room: 'r-kadikoy' });
+        socket.receive({ type: 'chat.message', data: other });
+        socket.receive({ type: 'chat.message', data: text('m-live', selin, 'Doors at 19:30') });
+      });
+
+      expect(await screen.findByTestId('W-CHAT-07.room-r-kadikoy.unread')).toHaveTextContent('1');
+      expect(screen.queryByTestId('W-CHAT-07.room-r-club.unread')).not.toBeInTheDocument();
+    });
+  });
 });
 
 // BG-CHAT-12 (frames M-CHAT-07 "Mute counters · Off", M-CHAT-10.room-header "Mute room"):

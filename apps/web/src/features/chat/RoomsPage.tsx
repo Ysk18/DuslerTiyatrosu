@@ -17,6 +17,10 @@ const DESKTOP: ShellOptions = { topBar: false, sidebar: 'collapsed', bleed: 'ful
 const PHONE_LIST: ShellOptions = { bleed: true };
 const FULL_SCREEN: ShellOptions = { bare: true, fit: true };
 
+/** The list reloads this long after the last frame, but never later than this after the first. */
+const RELOAD_AFTER_MS = 400;
+const RELOAD_AT_MOST_MS = 2000;
+
 /**
  * W-CHAT-07 (C-CHAT-LIST + the right pane): the rooms page. From 768 px the list (Rooms /
  * Messages) stays on the left and the pane shows the room, Discover or "Pick a room"; under
@@ -37,6 +41,10 @@ export default function RoomsPage() {
   const [loaded, reload] = useApiData<MyRoom[]>('/api/rooms/mine');
   const [read, setRead] = useState<Set<string>>(() => new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When the first frame since the last reload came; `null` when none waits. */
+  const waiting = useRef<number | null>(null);
+  /** Other rooms with a message since the last reload: their unread counts show again. */
+  const arrived = useRef(new Set<string>());
 
   const rooms = useMemo(() => {
     if (loaded.status !== 'ready') return null;
@@ -44,29 +52,38 @@ export default function RoomsPage() {
   }, [loaded, read]);
 
   const reloadRooms = useCallback(() => {
-    setRead(new Set());
+    // The open room stays read.
+    setRead((current) => new Set(roomId && current.has(roomId) ? [roomId] : []));
     reload();
-  }, [reload]);
+  }, [reload, roomId]);
 
   const markListRead = useCallback((id: string) => {
+    arrived.current.delete(id);
     setRead((current) => (current.has(id) ? current : new Set(current).add(id)));
   }, []);
 
-  // A message in another room (or a room that changed) reloads the list a moment later.
+  // A message (or a room that changed) reloads the list a moment later. The open room gets its
+  // new last message and place too, but no unread count (#404).
   useLive({
     frame: (raw) => {
       const frame = chatFrame(raw);
       if (!frame) return;
-      if (frame.type === 'chat.message' && frame.data.room === roomId) return;
+      if (frame.type === 'chat.message' && frame.data.room !== roomId)
+        arrived.current.add(frame.data.room);
       clearTimeout(timer.current);
-      timer.current = setTimeout(() => {
-        setRead((current) => {
-          const next = new Set(current);
-          if (frame.type === 'chat.message') next.delete(frame.data.room);
-          return next;
-        });
-        reload();
-      }, 400);
+      const now = Date.now();
+      waiting.current ??= now;
+      const left = Math.max(0, waiting.current + RELOAD_AT_MOST_MS - now);
+      timer.current = setTimeout(
+        () => {
+          waiting.current = null;
+          const unread = arrived.current;
+          arrived.current = new Set();
+          setRead((current) => new Set([...current].filter((id) => !unread.has(id))));
+          reload();
+        },
+        Math.min(RELOAD_AFTER_MS, left),
+      );
     },
     resync: reload,
   });
