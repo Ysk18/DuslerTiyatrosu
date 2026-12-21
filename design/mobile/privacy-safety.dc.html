@@ -283,7 +283,7 @@ const MSGS = [
 ];
 const chat = (id,title,o={}) => fr(id,title,'Chat',{hd:{...ROOMHD,...(o.hd||{})},msgs:(o.msgs||MSGS).filter(m => !(o.hide||[]).includes(m.u)),toastBottom:'76px',...o});
 const BL = [{handle:'mertkareler',initials:'MK',bg:av(160),date:'3 Nov 2026'},{handle:'spoilerking',initials:'SK',bg:av(260),date:'21 Oct 2026'},{handle:'reel_talk_99',initials:'RT',bg:av(80),date:'2 Sep 2026'}];
-const blockSheet = h => ({title:`Block @${h}?`,text:"They won't see your cinema or messages, and you won't see theirs. They won't be told. You can unblock them later in Settings → Blocked users.",actions:[BTN('Block',{v:'destructive',icon:'block'}),BTN('Cancel',{v:'secondary'})]});
+const blockSheet = h => ({title:`Block @${h}?`,text:"They can't contact you or see your cinema while signed in, and you won't see theirs. They won't be told. You can unblock them later in Settings → Blocked users.",actions:[BTN('Block',{v:'destructive',icon:'block'}),BTN('Cancel',{v:'secondary'})]});
 const reportSheet = (title,sub,o={}) => ({title,sub,reasons:reasons(o.sel===undefined?-1:o.sel),comment:o.comment||'',count:`${(o.comment||'').length} / 500`,helper:o.sel===undefined?'Choose a reason to send.':'',actions:[BTN(o.st==='loading'?'Sending':'Send report',{st:o.sel===undefined?'disabled':(o.st||'default')})]});
 
 class Component extends DCLogic {
