@@ -183,26 +183,67 @@ async fn logins_from_one_ipv6_64_share_one_budget(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn five_failures_throttle_that_email_only(db: PgPool) {
+async fn five_failures_throttle_that_email_from_that_address_only(db: PgPool) {
+    // SR-10 (#263): the failure rule is keyed by e-mail and client address together, so someone
+    // else's failures do not keep the owner out (ADR 0035).
     let (svc, mailer) = test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
-    for n in 0..5u8 {
-        let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
-        input.ip = ip(100 + n);
-        assert!(matches!(
-            svc.login(input).await,
-            Err(AppError::Unauthorized)
-        ));
+    let from = |email: &str, password: &str, last: u8| {
+        let mut input = login_input(email, password);
+        input.ip = ip(last);
+        input
+    };
+    for _ in 0..5 {
+        let result = svc
+            .login(from("ada@solaris.test", "wrong horse battery staple", 100))
+            .await;
+        assert!(matches!(result, Err(AppError::Unauthorized)));
     }
-    let mut right = login_input("ada@solaris.test", PASSWORD);
-    right.ip = ip(200);
-    assert!(matches!(
-        svc.login(right).await,
-        Err(AppError::RateLimited { .. })
-    ));
+    // From that address the e-mail is throttled, even with the right password.
+    let result = svc
+        .login(from("ada@solaris.test", PASSWORD, 100))
+        .await
+        .map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // The owner's correct password from another address goes through.
+    svc.login(from("ada@solaris.test", PASSWORD, 200))
+        .await
+        .unwrap();
+    // Another e-mail from the throttled address goes through too.
+    svc.login(from("baran@solaris.test", PASSWORD, 100))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn fifty_failures_from_many_addresses_throttle_the_email_everywhere(db: PgPool) {
+    // SR-10 (#263): the cross-address ceiling, 50 failures an hour per e-mail.
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
+    for n in 0..50u8 {
+        let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
+        // Five failures from each of ten addresses: under the per-address rule everywhere.
+        input.ip = ip(100 + n / 5);
+        let result = svc.login(input).await.map(|_| ());
+        assert!(
+            matches!(result, Err(AppError::Unauthorized)),
+            "{n}: {result:?}"
+        );
+    }
+    let mut fresh = login_input("ada@solaris.test", PASSWORD);
+    fresh.ip = ip(250);
+    let result = svc.login(fresh).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
     let mut other = login_input("baran@solaris.test", PASSWORD);
-    other.ip = ip(100);
+    other.ip = ip(250);
     svc.login(other).await.unwrap();
 }
 
@@ -252,11 +293,12 @@ async fn concurrent_wrong_passwords_never_exceed_the_failure_limit(db: PgPool) {
     // verified. Counting comes before verifying now (throttle only, SEC-61).
     let (svc, _) = verified(&db).await;
     let mut attempts = tokio::task::JoinSet::new();
-    for n in 0..10u8 {
+    for _ in 0..10 {
         let svc = svc.clone();
         attempts.spawn(async move {
             let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
-            input.ip = ip(150 + n);
+            // One address: the per-address rule is the one ten parallel guesses meet first.
+            input.ip = ip(150);
             svc.login(input).await
         });
     }
