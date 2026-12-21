@@ -37,6 +37,8 @@ export default function RoomsPage() {
   const [loaded, reload] = useApiData<MyRoom[]>('/api/rooms/mine');
   const [read, setRead] = useState<Set<string>>(() => new Set());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** Other rooms with a message since the last reload: their unread counts show again. */
+  const arrived = useRef(new Set<string>());
 
   const rooms = useMemo(() => {
     if (loaded.status !== 'ready') return null;
@@ -44,27 +46,29 @@ export default function RoomsPage() {
   }, [loaded, read]);
 
   const reloadRooms = useCallback(() => {
-    setRead(new Set());
+    // The open room stays read.
+    setRead((current) => new Set(roomId && current.has(roomId) ? [roomId] : []));
     reload();
-  }, [reload]);
+  }, [reload, roomId]);
 
   const markListRead = useCallback((id: string) => {
+    arrived.current.delete(id);
     setRead((current) => (current.has(id) ? current : new Set(current).add(id)));
   }, []);
 
-  // A message in another room (or a room that changed) reloads the list a moment later.
+  // A message (or a room that changed) reloads the list a moment later. The open room gets its
+  // new last message and place too, but no unread count (#404).
   useLive({
     frame: (raw) => {
       const frame = chatFrame(raw);
       if (!frame) return;
-      if (frame.type === 'chat.message' && frame.data.room === roomId) return;
+      if (frame.type === 'chat.message' && frame.data.room !== roomId)
+        arrived.current.add(frame.data.room);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => {
-        setRead((current) => {
-          const next = new Set(current);
-          if (frame.type === 'chat.message') next.delete(frame.data.room);
-          return next;
-        });
+        const unread = arrived.current;
+        arrived.current = new Set();
+        setRead((current) => new Set([...current].filter((id) => !unread.has(id))));
         reload();
       }, 400);
     },
