@@ -19,21 +19,24 @@ push to develop ──► .github/workflows/deploy.yml
                       ├─ image api  (infra/docker/api.Dockerfile)  ─┐
                       ├─ image web  (infra/docker/web.Dockerfile)  ─┴─► ghcr.io/ysk18/duslertiyatrosu/{api,web}
                       └─ staging (only when STAGING_HOST is set): copy infra/deploy/compose.yaml,
-                         docker compose pull + up -d, then GET https://<host>/api/health
+                         docker compose pull, run migrate, up -d, then GET https://<host>/api/health
 
 VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:3000)  +  api (Rust)
                   .env holds the settings and secrets; the database is on Supabase
+                  .env.migrate holds the migrations' own database login (ADR 0033)
 ```
 
-- **`api` image:** the server plus `catalog_import`, `grant_admin` and `staging_demo_seed`; migrations run at
-  startup. Built on distroless (no shell, package manager or system tools), runs as uid 65532,
+- **`api` image:** the server plus `catalog_import`, `grant_admin`, `staging_demo_seed` and `migrate`,
+  which the deploy runs before it starts the new version ("Database roles" below). Built on distroless (no shell, package manager or system tools), runs as uid 65532,
   port 3000, not published on the host.
 - **`web` image:** Caddy with the built web app and `infra/caddy/Caddyfile`. Caddy gets the
   Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers
   (a Content-Security-Policy and COOP among them, "Content security policy" below), overwrites
   `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
 - **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
-  rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server.
+  rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server, without
+  `migrate`: an older version starts on a newer schema. For one from before ADR 0033, see
+  "Database roles".
 - **Only `develop` pushes images and deploys.** Pull requests that change the images or the
   workflow, and the workflow started by hand on another branch, build and scan without pushing.
 
@@ -160,7 +163,7 @@ goes first, in this order:
    shared APK. The host name is built into it and the app cannot be told a new one.
 3. **GitHub:** disable the deploy workflow's staging job, or a later push to `develop` fails or
    reaches the new owner of the name. Then delete the secrets of the `staging` environment.
-4. **Secrets:** make the ones in `/opt/solaris/.env` worthless: the database role's password, the
+4. **Secrets:** make the ones in `/opt/solaris/.env` and `.env.migrate` worthless: both database roles' passwords, the
    `S3_*` keys, the SMTP password and the TMDB token. `DEMO_PASSWORD` and `JWT_SECRET` must not be
    used again anywhere.
 5. **Server:** `az group delete --name solaris-staging` deletes the VM, the disk and the IP, and
@@ -186,10 +189,10 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    (`services/api/certs/`, valid until April 2031), so nothing is set up for it (SEC-OPS-01).
 2. **Data API off** (Project Settings → Data API), and `REVOKE ALL` on every area schema from the
    `anon` and `authenticated` roles (SEC-42). Do this in the setup, not in a migration: these
-   roles do not exist in the local database. The SQL is in "Database role for the API" below,
+   roles do not exist in the local database. The SQL is in "Database roles" below,
    after the first deploy.
-3. **A database role for the API** that owns the area schemas, instead of Supabase's `postgres`
-   role (SEC-OPS-02): "Database role for the API" below, before the first deploy.
+3. **Two database roles** instead of Supabase's `postgres`: one for the migrations, one for the API
+   (SEC-OPS-02): "Database roles" below, before the first deploy.
 4. **Photo storage:** a private Storage bucket for profile photos (issue #52), and its S3
    connection in `.env`: `S3_ENDPOINT` (`https://<project-ref>.storage.supabase.co/storage/v1/s3`),
    `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`. Without
@@ -197,7 +200,7 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
    (`MemoryPhotoStore`), where they are lost at every restart and each active user can hold up
    to about 50 MB until the hourly sweep (SEC-PROF-06, #99).
 5. **Secrets** in GitHub Actions secrets and the server environment only, never in the
-   repository: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
+   repository: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `TMDB_ACCESS_TOKEN` (TMDB's API Read Access Token), the storage
    keys (`S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`), `JWT_SECRET`, `SMTP_URL`, `MAIL_FROM` (identity auth spec, section 14).
    `GOOGLE_CLIENT_IDS` is not a secret (see "Google sign-in" below); it sits in the same `.env`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
@@ -237,40 +240,48 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 11. **Update `docs/security.md`:** move SEC-42, SEC-OPS-01, SEC-OPS-02 and SEC-OPS-03 to `in force` with
     the date they were checked.
 
-## Database role for the API
+## Database roles
 
-The API connects as `solaris_api`, not as Supabase's `postgres` (SEC-OPS-02, ADR 0031). It
-runs the migrations itself at startup, so it creates the area schemas and owns them; a separate
-role for the migrations is planned (SEC-OPS-02, #306). Run the
-SQL in the Supabase SQL Editor, which runs as `postgres`.
+Two roles, neither of them Supabase's `postgres` (SEC-OPS-02, ADR 0033):
 
-**Before the first deploy.** Make the password with `openssl rand -hex 32` (letters and
-digits only, so it needs no escaping in `DATABASE_URL`), put it in place of `<password>`,
-run, and then delete the query from the SQL Editor: it holds the password.
+| Role               | Used by                              | May                            | Its URL is in                                          |
+| ------------------ | ------------------------------------ | ------------------------------ | ------------------------------------------------------ |
+| `solaris_migrator` | the `migrate` step of a deploy, only | own and change schemas, tables | `/opt/solaris/.env.migrate` (`MIGRATION_DATABASE_URL`) |
+| `solaris_api`      | the running API, operator commands   | read and write rows            | `/opt/solaris/.env` (`DATABASE_URL`)                   |
 
-```sql
--- Extensions the migrations use. Installing one needs more rights than the API has, so
--- postgres installs them; the migrations' CREATE EXTENSION IF NOT EXISTS then does nothing.
-CREATE EXTENSION IF NOT EXISTS citext  WITH SCHEMA extensions;
-CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+Never put the migrator's URL in `.env`: the API gets that whole file. The SQL is in
+`infra/deploy/database/`; run it in the Supabase SQL Editor, which runs as `postgres`.
 
-CREATE ROLE solaris_api LOGIN PASSWORD '<password>';
-GRANT CREATE ON DATABASE postgres TO solaris_api;  -- the migrations create the area schemas
-GRANT USAGE ON SCHEMA extensions TO solaris_api;   -- citext and pg_trgm
+**A password for a role:** make it with `openssl rand -hex 32` (letters and digits only, so it needs
+no escaping in the URL), run `ALTER ROLE <role> PASSWORD '<password>';`, then delete the query from
+the SQL Editor: it holds the password. The URL is the Session pooler string from Connect, with the
+user changed to `<role>.<project ref>`, that password, and `?sslmode=require` at the end.
 
--- sqlx keeps _sqlx_migrations in the first schema of the search path: give the role its own
--- schema, so nothing lands in public (the schema the Data API serves). Supabase's postgres is
--- not a superuser, so it joins the role for the moment it takes to make the schema.
-GRANT solaris_api TO postgres;
-CREATE SCHEMA solaris_api AUTHORIZATION solaris_api;
-REVOKE solaris_api FROM postgres;
-ALTER ROLE solaris_api SET search_path = solaris_api, extensions;
+**The migrations' file**, as the admin on the server:
+
+```sh
+sudo install -m 600 -o deploy -g deploy /dev/null /opt/solaris/.env.migrate
+sudoedit /opt/solaris/.env.migrate   # one line: MIGRATION_DATABASE_URL=postgres://...
 ```
 
-`DATABASE_URL` is the Session pooler string from Connect, with the user changed to
-`solaris_api.<project ref>` and the password to the one above, plus `?sslmode=require`.
+**A new server, before the first deploy:** run `new.sql`, set both passwords, and fill in
+`DATABASE_URL` and `.env.migrate`.
 
-**After the first deploy** (the API has created its schemas), take every right on them away
+**A server set up with one role (staging, once).** The site stays up; do steps 1 to 3 before the
+first version with ADR 0033 is merged into `develop`:
+
+1. Run `split-1-before.sql`. The running API keeps working and can still restart.
+2. Set a password for `solaris_migrator`. `solaris_api` keeps its own; `.env` does not change.
+3. Make `.env.migrate`. Without it the deploy stops before it touches the running version.
+4. Merge, and wait until the deploy has succeeded.
+5. Run `split-2-after.sql`. Only now does `solaris_api` lose its extra rights.
+6. Restart the API once (`sudo docker restart solaris-api-1`) and open `/api/health`: it proves
+   that the API starts with the rights it has left.
+
+To go back to an image from before ADR 0033, run `GRANT solaris_migrator TO solaris_api;` first:
+those versions migrate when they start.
+
+**After the first deploy** (the migrations have created the schemas), take every right on them away
 from Supabase's `anon` and `authenticated` roles, then check:
 
 ```sql
@@ -279,10 +290,11 @@ REVOKE ALL ON SCHEMA identity, catalog, profile, moderation, recommender, notifi
 REVOKE ALL ON ALL TABLES IN SCHEMA identity, catalog, profile, moderation, recommender,
   notification, chat, screenings, solaris_api FROM anon, authenticated;
 
--- Every row: owner solaris_api, both columns false.
+-- Every row: owner solaris_migrator, all three columns false.
 SELECT n.nspname, n.nspowner::regrole AS owner,
        has_schema_privilege('anon', n.oid, 'USAGE') AS anon,
-       has_schema_privilege('authenticated', n.oid, 'USAGE') AS authenticated
+       has_schema_privilege('authenticated', n.oid, 'USAGE') AS authenticated,
+       has_schema_privilege('solaris_api', n.oid, 'CREATE') AS api_may_create
 FROM pg_namespace n
 WHERE n.nspname IN ('identity', 'catalog', 'profile', 'moderation', 'recommender',
                     'notification', 'chat', 'screenings', 'solaris_api')

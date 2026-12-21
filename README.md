@@ -132,7 +132,7 @@ tests/acceptance/ acceptance tests (Cucumber + Selenium + Appium), run on the ho
 
 Production and staging use **Supabase** as a managed PostgreSQL 17 and for photo storage. The
 code treats it as a plain PostgreSQL server: there is no `supabase/` folder and no Supabase CLI.
-The schema comes from `db/migrations`, which the API applies on startup. Locally you always
+The schema comes from `db/migrations`, which the API applies on startup (on a server the deploy does, ADR 0033). Locally you always
 work on your own PostgreSQL in the dev container. Details, including which connection string
 to use: [`docs/decisions/0004-supabase.md`](docs/decisions/0004-supabase.md).
 
