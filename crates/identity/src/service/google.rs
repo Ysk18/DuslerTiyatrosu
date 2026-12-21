@@ -391,14 +391,15 @@ mod tests {
 
     async fn take(db: &sqlx::PgPool, username: &str) -> Uuid {
         let id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO identity.users (id, email, username, email_verified_at)
-             VALUES ($1, $2, $3, now())",
+        let mut conn = db.acquire().await.unwrap();
+        let email = format!("{username}@solaris.test");
+        users::insert_verified_without_password(
+            &mut conn,
+            id,
+            &email,
+            username,
+            OffsetDateTime::now_utc(),
         )
-        .bind(id)
-        .bind(format!("{username}@solaris.test"))
-        .bind(username)
-        .execute(db)
         .await
         .unwrap();
         id
