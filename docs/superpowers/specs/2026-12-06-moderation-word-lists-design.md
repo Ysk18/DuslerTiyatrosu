@@ -11,11 +11,12 @@ Not in this design: scanning stored content for a newly blocked domain (FR-15.4,
 
 ## 1. Storage (schema `moderation`)
 
-| Table             | Columns                                                                                                                                    | Rules                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------- |
-| `word_entries`    | `id`, `list` (`en` / `tr`), `word` (as typed, trimmed), `word_key`, `action` (`block` / `flag`), `added_by`, `added_by_name`, `created_at` | `UNIQUE (list, word_key)`     |
-| `blocked_domains` | `domain` (normalized, primary key), `added_by`, `added_by_name`, `created_at`                                                              | —                             |
-| `settings`        | one row: `flag_only`, `changed_by`, `changed_by_name`, `changed_at`                                                                        | the migration inserts the row |
+| Table             | Columns                                                                                                                                                                                                                               | Rules                                 |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| `word_entries`    | `id`, `list` (`en` / `tr`), `word` (as typed, trimmed), `word_key`, `action` (`block` / `flag`), `added_by`, `added_by_name`, `created_at`                                                                                            | `UNIQUE (list, word_key)`             |
+| `blocked_domains` | `domain` (normalized, primary key), `added_by`, `added_by_name`, `created_at`                                                                                                                                                         | —                                     |
+| `settings`        | one row: `flag_only`, `changed_by`, `changed_by_name`, `changed_at`                                                                                                                                                                   | the migration inserts the row         |
+| `list_changes`    | `id`, `changed_at`, `actor_id`, `actor_name`, `change` (`word_added` / `word_changed` / `word_removed` / `domain_blocked` / `domain_unblocked` / `flag_only_changed`), `list`, `word`, `from_action`, `action`, `domain`, `flag_only` | append-only (SR-50, added 2026-12-21) |
 
 `added_by` and `changed_by` reference `identity.users(id)` `ON DELETE SET NULL` with a name
 snapshot (ADR 0020): the screens show who added an entry.
@@ -68,7 +69,10 @@ queue routes.
 - SEC-MOD-05: only staff read or change the lists; only an Admin turns flag-only mode on or off.
   Tested over HTTP for a user (`403`) and, for the mode, a Moderator (`403`).
 - SEC-MOD-06: the lists are bounded (W4) and every entry is validated on the server (W1, W3).
-- The words themselves are never logged.
+- SEC-MOD-05 (SR-50): every change that took effect is appended to `list_changes` in the change's
+  transaction, so turning blocking off entry by entry leaves a trace; removing what is not there
+  adds nothing.
+- The words themselves are never logged (the log line names the actor and the entry id).
 
 ## 6. Tests
 

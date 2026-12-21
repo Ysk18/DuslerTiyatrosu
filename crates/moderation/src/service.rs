@@ -26,8 +26,8 @@ use crate::{
         removal_notice,
     },
     store::{
-        self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
-        WordRow,
+        self, DecisionRow, DomainRow, ItemRow, ListChange, NewDecision, NewReportRow,
+        NewSpoilerMark, Signal, WordRow,
     },
 };
 
@@ -1067,7 +1067,13 @@ impl ModerationService {
                 .ok_or_else(|| AppError::internal("a word list conflict without an entry"))?;
             return Err(already_listed(input.list, &existing, typed));
         };
+        let mut change = ListChange::new(actor.id.0, &name, "word_added");
+        change.list = Some(list);
+        change.word = Some(&added.word);
+        change.action = Some(&added.action);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %added.id, "word list entry added");
         self.load_filter().await?;
         word_entry(added)
     }
@@ -1080,10 +1086,21 @@ impl ModerationService {
         action: WordAction,
     ) -> Result<WordEntry, AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let changed = store::set_word_action(&mut *self.db.acquire().await?, id, action.as_str())
+        let mut tx = self.db.begin().await?;
+        let (before, changed) = store::set_word_action(&mut tx, id, action.as_str())
             .await?
             .ok_or(AppError::NotFound)?;
+        let mut change = ListChange::new(actor.id.0, &name, "word_changed");
+        change.list = Some(&changed.list);
+        change.word = Some(&changed.word);
+        change.from_action = Some(&before);
+        change.action = Some(&changed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, %before, after = %changed.action,
+            "word list entry changed");
         self.load_filter().await?;
         word_entry(changed)
     }
@@ -1091,8 +1108,19 @@ impl ModerationService {
     /// Removes an entry; items already in the queue stay. Staff only; removing twice is `Ok`.
     pub async fn remove_word(&self, actor: &Actor, id: Uuid) -> Result<(), AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_word(&mut *self.db.acquire().await?, id).await?;
+        let mut tx = self.db.begin().await?;
+        let Some(removed) = store::delete_word(&mut tx, id).await? else {
+            return Ok(());
+        };
+        let mut change = ListChange::new(actor.id.0, &name, "word_removed");
+        change.list = Some(&removed.list);
+        change.word = Some(&removed.word);
+        change.from_action = Some(&removed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, "word list entry removed");
         self.load_filter().await
     }
 
@@ -1124,7 +1152,11 @@ impl ModerationService {
         let added = store::insert_domain(&mut tx, &domain, actor.id.0, &name)
             .await?
             .ok_or_else(|| AppError::Conflict(format!("{domain} is already blocked.")))?;
+        let mut change = ListChange::new(actor.id.0, &name, "domain_blocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain blocked");
         self.load_filter().await?;
         Ok(blocked_domain(added))
     }
@@ -1136,8 +1168,17 @@ impl ModerationService {
         let Ok(domain) = parse_domain(domain) else {
             return Ok(());
         };
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_domain(&mut *self.db.acquire().await?, &domain).await?;
+        let mut tx = self.db.begin().await?;
+        if !store::delete_domain(&mut tx, &domain).await? {
+            return Ok(());
+        }
+        let mut change = ListChange::new(actor.id.0, &name, "domain_unblocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain unblocked");
         self.load_filter().await
     }
 
@@ -1157,8 +1198,13 @@ impl ModerationService {
         actor.require(Role::Admin)?;
         let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let row =
-            store::set_flag_only(&mut *self.db.acquire().await?, on, actor.id.0, &name).await?;
+        let mut tx = self.db.begin().await?;
+        let row = store::set_flag_only(&mut tx, on, actor.id.0, &name).await?;
+        let mut change = ListChange::new(actor.id.0, &name, "flag_only_changed");
+        change.flag_only = Some(on);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, flag_only = on, "flag-only mode changed");
         self.load_filter().await?;
         Ok(moderation_settings(row))
     }
