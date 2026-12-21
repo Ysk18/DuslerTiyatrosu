@@ -218,6 +218,39 @@ pub async fn insert_entry(
     Ok(())
 }
 
+/// Serialises `user`'s new diary entries until the transaction ends, so the daily cap
+/// (SR-14) is checked and kept by one log at a time.
+pub async fn lock_user_logs(db: &mut PgConnection, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('profile.diary_entries:' || $1::text, 0))",
+    )
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The user's diary entries created in the last 24 hours, those in the Undo trash included
+/// (deleting and restoring does not make room), and the seconds until the oldest of them is 24
+/// hours old (`0` without entries).
+pub async fn recent_logs(db: &mut PgConnection, user: UserId) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT count(*),
+                COALESCE(ceil(EXTRACT(EPOCH FROM min(created_at) + interval '1 day'
+                                              - clock_timestamp()))::int8, 0)
+         FROM (
+             SELECT created_at FROM profile.diary_entries
+             WHERE user_id = $1 AND created_at > clock_timestamp() - interval '1 day'
+             UNION ALL
+             SELECT created_at FROM profile.deleted_diary_entries
+             WHERE user_id = $1 AND created_at > clock_timestamp() - interval '1 day'
+         ) recent",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
+}
+
 /// Changes the user's diary entry; returns its film, or `None` when the user has no such entry.
 pub async fn update_entry(
     db: impl PgExecutor<'_>,
@@ -614,11 +647,13 @@ pub async fn shelves(
 // ---------------------------------------------------------------------------------------------
 
 /// The films the user watched in `year`: `(film, viewings that year, current rating in half
-/// stars)`. The year is a date range, so the `(user_id, watched_on)` index is used.
+/// stars)`, at most `limit` of them: the most watched, then the most recently watched (SR-14).
+/// The year is a date range, so the `(user_id, watched_on)` index is used.
 pub async fn year_films(
     db: &PgPool,
     user: UserId,
     year: i32,
+    limit: i64,
 ) -> Result<Vec<(FilmId, i64, Option<i16>)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT e.film_id, count(*), r.half_stars
@@ -627,10 +662,12 @@ pub async fn year_films(
          WHERE e.user_id = $1
            AND e.watched_on >= make_date($2, 1, 1) AND e.watched_on < make_date($2 + 1, 1, 1)
          GROUP BY e.film_id, r.half_stars
-         ORDER BY e.film_id",
+         ORDER BY count(*) DESC, max(e.watched_on) DESC, e.film_id DESC
+         LIMIT $3",
     )
     .bind(user)
     .bind(year)
+    .bind(limit)
     .fetch_all(db)
     .await
 }
@@ -719,22 +756,30 @@ pub async fn film_rating_counts(
     .await
 }
 
-/// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
-/// first. Only ids: the texts of one page are read with [`reviews_by_id`].
+/// The newest review of the film by each author, authors in `excluded` left out, then the
+/// newest `limit` of those, as `(review, author)`, newest first (SR-12: one account takes one
+/// slot of the window, so it cannot push other reviews out of reach). Removed reviews are not
+/// read. Only ids: the texts of one page are read with [`reviews_by_id`].
 pub async fn film_review_window(
     db: &PgPool,
     film: FilmId,
+    excluded: &[UserId],
     limit: i64,
 ) -> Result<Vec<(Uuid, UserId)>, sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
     sqlx::query_as(
-        "SELECT r.id, e.user_id
-         FROM profile.diary_entries e
-         JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.film_id = $1 AND r.removed_at IS NULL
-         ORDER BY r.created_at DESC, r.id DESC
-         LIMIT $2",
+        "SELECT id, user_id FROM (
+             SELECT DISTINCT ON (e.user_id) r.id, e.user_id, r.created_at
+             FROM profile.diary_entries e
+             JOIN profile.reviews r ON r.entry_id = e.id
+             WHERE e.film_id = $1 AND r.removed_at IS NULL AND e.user_id <> ALL($2)
+             ORDER BY e.user_id, r.created_at DESC, r.id DESC
+         ) newest
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3",
     )
     .bind(film)
+    .bind(&excluded)
     .bind(limit)
     .fetch_all(db)
     .await
