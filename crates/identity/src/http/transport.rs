@@ -17,7 +17,7 @@ use crate::{
 /// The web's refresh cookie. `__Host-` makes the browser refuse it from any other host and
 /// with a `Domain`, so a sibling host under a shared parent domain (staging's free
 /// `*.cloudapp.azure.com` name, which is not on the Public Suffix List) cannot plant or shadow it
-/// (SR-51, ADR 0033). The prefix needs `Path=/`; only the refresh, logout and suspension-notice
+/// (SR-51, ADR 0034). The prefix needs `Path=/`; only the refresh, logout and suspension-notice
 /// routes read it.
 pub(crate) const REFRESH_COOKIE: &str = "__Host-solaris_refresh";
 
@@ -132,7 +132,7 @@ pub(crate) fn set_refresh_cookie(token: &str) -> HeaderValue {
 }
 
 /// Expires the refresh cookie, and the cookie of its old name (`solaris_refresh`,
-/// `Path=/api/auth`, before ADR 0033), which may still hold a working token.
+/// `Path=/api/auth`, before ADR 0034), which may still hold a working token.
 pub(crate) fn clear_refresh_cookies(response: &mut Response) {
     let headers = response.headers_mut();
     headers.append(

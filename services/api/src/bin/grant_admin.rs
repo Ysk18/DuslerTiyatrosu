@@ -2,7 +2,7 @@
 //! the server. There is no HTTP route for this; afterwards Admins appoint each other (FR-04.3).
 //!
 //! `yarn admin:grant <email>` (or `cargo run -p api --bin grant_admin -- <email>`). Needs only
-//! `DATABASE_URL`; the API must have run its migrations once. Safe to run again.
+//! `DATABASE_URL`; the database must be migrated. Safe to run again.
 //! Exit code 0: granted, or already an Admin. Exit code 1: unknown or unverified e-mail.
 
 use anyhow::{Context, bail};

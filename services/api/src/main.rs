@@ -3,7 +3,6 @@ use std::{net::SocketAddr, sync::Arc};
 use anyhow::Context;
 use api::{AppState, config::Config};
 use identity::mail::SmtpMailer;
-use sqlx::{Connection, PgConnection};
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -18,16 +17,7 @@ async fn main() -> anyhow::Result<()> {
 
     let config = Config::from_env()?;
 
-    // On a connection of its own: a migration may take longer than the pool lets a query run.
-    let mut connection = PgConnection::connect_with(&config.database)
-        .await
-        .context("failed to connect to the database")?;
-    api::MIGRATOR
-        .run(&mut connection)
-        .await
-        .context("failed to run database migrations")?;
-    connection.close().await.ok();
-
+    api::schema::prepare(&config.database).await?;
     let db = api::api_pool()
         .connect_with(config.database)
         .await

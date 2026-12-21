@@ -101,7 +101,7 @@ fn refresh_cookie(headers: &HeaderMap) -> Option<String> {
 }
 
 /// The Set-Cookie that expires the cookie of the old name (`solaris_refresh`, `Path=/api/auth`,
-/// before ADR 0033), if any.
+/// before ADR 0034), if any.
 fn old_cookie_cleared(headers: &HeaderMap) -> bool {
     headers
         .get_all(header::SET_COOKIE)
@@ -310,7 +310,7 @@ async fn logout_clears_the_cookie_and_ends_the_session(db: PgPool) {
         cleared.contains("Max-Age=0") && cleared.contains("Path=/;"),
         "{cleared}"
     );
-    // A cookie of the old name from before ADR 0033 still holds a working token: logout expires
+    // A cookie of the old name from before ADR 0034 still holds a working token: logout expires
     // it too, so it does not wait out its 30 days in the browser.
     assert!(old_cookie_cleared(&headers), "{headers:?}");
 

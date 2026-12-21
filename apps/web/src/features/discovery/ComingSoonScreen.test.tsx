@@ -1,10 +1,10 @@
 import type { Schemas } from '@solaris/api-types';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
 import { renderApp } from '../../test/render.tsx';
-import { discoveryApi } from './testing.ts';
+import { discoveryApi, inception, reviews, scrolledTo } from './testing.ts';
 
 afterEach(() => {
   signOutLocally();
@@ -43,12 +43,12 @@ const page = (films = FILMS, more = false, number = 1) =>
   json({ films, page: number, has_more: more });
 const GENRES = json([
   { id: 27, name: 'Horror' },
-  { id: 37, name: 'Western' },
+  { id: 18, name: 'Drama' },
 ]);
 
 function soon(routes: Parameters<typeof discoveryApi>[0] = {}) {
   return discoveryApi({
-    'GET /api/genres': GENRES,
+    'GET /api/releases/upcoming/genres': GENRES,
     'GET /api/releases/upcoming': page(),
     'GET /api/profiles/me/films?ids=9100001,9100002,9100003': json({
       films: [9100001, 9100002, 9100003].map((film_id) => ({
@@ -94,12 +94,28 @@ describe('W-SOON-01 Coming soon', () => {
     expect(screen.getByTestId('W-SOON-01.genre-27')).toHaveAttribute('aria-checked', 'true');
   });
 
+  // #409: only the genres that have films, not every genre of the catalogue.
+  test('only the genres with upcoming films are offered', async () => {
+    const calls = soon({
+      'GET /api/genres': json([
+        { id: 27, name: 'Horror' },
+        { id: 37, name: 'Western' },
+      ]),
+    });
+    renderApp('/coming-soon');
+
+    expect(await screen.findByTestId('W-SOON-01.genre-27')).toHaveTextContent('Horror');
+    expect(screen.getByTestId('W-SOON-01.genre-18')).toHaveTextContent('Drama');
+    expect(screen.queryByTestId('W-SOON-01.genre-37')).not.toBeInTheDocument();
+    expect(calls.count('GET /api/genres')).toBe(0);
+  });
+
   test('a genre with nothing coming says so and leads back to all genres', async () => {
     soon({ 'GET /api/releases/upcoming?genre=37': page([]) });
     const router = renderApp('/coming-soon?genre=37');
 
-    const empty = await screen.findByText('No Western coming soon');
-    expect(empty).toBeInTheDocument();
+    // An old link: the genre is not offered any more, so its name is not known.
+    expect(await screen.findByText('No films coming soon')).toBeInTheDocument();
     expect(screen.getByText('Nothing in this genre is announced yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('W-SOON-01.show-all'));
     await waitFor(() => expect(router.state.location.search).toBe(''));
@@ -171,6 +187,49 @@ describe('W-SOON-01 Coming soon', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByTestId('W-SOON-01.film-9100003')).toBeInTheDocument();
     expect(screen.getByText("That's everything announced so far.")).toBeInTheDocument();
+  });
+
+  // #408
+  test('Back from a film shows the same films at the same place, without asking again', async () => {
+    const calls = soon({
+      'GET /api/releases/upcoming': page([FILMS[0]], true),
+      'GET /api/releases/upcoming?page=2': page([FILMS[2]], false, 2),
+      'GET /api/films/9100003': json(inception({ id: 9100003, title: 'Harbour of Echoes' })),
+      'GET /api/films/9100003/reviews': json(reviews()),
+    });
+    const scroll = scrolledTo();
+    const router = renderApp('/coming-soon');
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    const last = await screen.findByTestId('W-SOON-01.film-9100003');
+    scroll.at(1200);
+
+    fireEvent.click(last);
+    await waitFor(() => expect(screen.queryByTestId('W-SOON-01')).not.toBeInTheDocument());
+    expect(scroll.y()).toBe(0);
+    await act(() => router.navigate(-1));
+
+    // At once: no skeleton, and the genre row that sits above the films is there too.
+    expect(screen.getByTestId('W-SOON-01.film-9100001')).toBeInTheDocument();
+    expect(screen.getByTestId('W-SOON-01.film-9100003')).toBeInTheDocument();
+    expect(screen.getByTestId('W-SOON-01.genre-27')).toBeInTheDocument();
+    expect(scroll.y()).toBe(1200);
+    expect(calls.count('GET /api/releases/upcoming')).toBe(1);
+    expect(calls.count('GET /api/releases/upcoming?page=2')).toBe(1);
+  });
+
+  test('opened again from a link, it starts at its top with fresh films', async () => {
+    const calls = soon();
+    const scroll = scrolledTo();
+    const router = renderApp('/coming-soon');
+    await screen.findByTestId('W-SOON-01.film-9100001');
+    scroll.at(900);
+
+    await act(() => router.navigate('/search'));
+    await act(() => router.navigate('/coming-soon'));
+
+    expect(await screen.findByTestId('W-SOON-01.film-9100001')).toBeInTheDocument();
+    expect(scroll.y()).toBe(0);
+    expect(calls.count('GET /api/releases/upcoming')).toBe(2);
   });
 
   test('a failed load offers Try again', async () => {

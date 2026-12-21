@@ -1,4 +1,4 @@
-# 0033. The web refresh cookie is locked to the host
+# 0034. The web refresh cookie is locked to the host
 
 - **Status:** Accepted
 - **Date:** 2026-12-21

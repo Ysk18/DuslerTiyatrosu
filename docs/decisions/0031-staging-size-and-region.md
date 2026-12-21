@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-07
 - **Deciders:** @akifdundar (deployment owner, issue #65)
+- **Amended by:** [0033](0033-separate-role-for-migrations.md) (the database role)
 - **Amends:** [0025](0025-staging-on-azure.md) (size, region and price)
 
 ## Context

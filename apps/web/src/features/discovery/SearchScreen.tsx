@@ -1,6 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { type FormEvent, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
+import { useKeptPlace } from '../../app/kept.ts';
 import { useShellOptions } from '../../app/shellOptions.ts';
 import {
   Button,
@@ -46,9 +47,9 @@ const PLAIN = {} as const;
 
 /**
  * W-SEARCH-02 · Search results (FR-05.5, FR-05.6), open to guests. The words and filters live in
- * the address, so a result can be shared and Back restores it. From 1280 px the filters are a
- * side panel; below, a "Filters · n" button opens them in a sheet and the active ones show as
- * removable chips. People match by name only; filters narrow the films.
+ * the address, so a result can be shared; Back shows the same films at the same place. From
+ * 1280 px the filters are a side panel; below, a "Filters · n" button opens them in a sheet and
+ * the active ones show as removable chips. People match by name only; filters narrow the films.
  */
 export default function SearchScreen() {
   const [params] = useSearchParams();
@@ -57,7 +58,7 @@ export default function SearchScreen() {
   const member = useMember();
   const query = readQuery(params);
   const [sheet, setSheet] = useState(false);
-  const [genres] = useApi<Genre[]>('/api/genres');
+  const [genres] = useApi<Genre[]>('/api/genres', { keep: true });
   const genreList = genres.status === 'ok' ? genres.data : genres.status === 'loading' ? null : [];
 
   const filters = filterCount(query);
@@ -65,6 +66,7 @@ export default function SearchScreen() {
   const { state: films, loadMore, retry } = useFilmPages(query, searching);
   const [people] = useApi<Schemas['PersonCardDto'][]>(
     query.q ? `/api/people?q=${encodeURIComponent(query.q)}` : null,
+    { keep: true },
   );
   const shownPeople = query.q && people.status === 'ok' ? people.data : [];
   // BG-PROF-09: watched marks for every page of results, in one call per page.
@@ -72,6 +74,8 @@ export default function SearchScreen() {
     member,
     films.status === 'ok' ? films.films.map((film) => film.id) : [],
   );
+
+  useKeptPlace();
 
   const go = (next: SearchQuery) => navigate(writeQuery(next), { replace: true });
   const wide = layout === 'wide';

@@ -3,8 +3,12 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solaris/app/live_updates.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/live/live_connection.dart';
+import 'package:solaris/features/chat/room_screen.dart';
 
 import '../../support/app.dart';
 import '../screenings/fixtures.dart' as screenings;
@@ -212,6 +216,123 @@ void main() {
         expect(byId('M-CHAT-10.menu.delete'), findsNothing);
       },
     );
+
+    // #383: the room and its first page are still on their way when these come.
+    group('while the room loads', () {
+      final arrived = message('m-live', selin, 'Doors at 19:30', minute: 50);
+
+      /// Opens the room with its messages held, lets [during] happen, then answers [page]
+      /// (newest first); a later read answers [later].
+      Future<void> opening(
+        WidgetTester tester, {
+        required void Function(LiveUpdates room) during,
+        required List<Map<String, Object?>> page,
+        List<Map<String, Object?>> later = const [],
+      }) async {
+        final held = Completer<ResponseBody>();
+        var asked = 0;
+        // Typed, so `openChat` knows it as a function that may answer later.
+        FutureOr<ResponseBody> history(RequestOptions _) =>
+            asked++ == 0 ? held.future : json(200, later);
+        await openChat(tester, Paths.rooms, {
+          ...roomAnswers(),
+          'GET /api/rooms/r-club/messages': history,
+          // A new answer each time: what is read again is marked read again.
+          'POST /api/rooms/r-club/read': (RequestOptions _) => noContent(),
+        });
+        // The loading placeholder never settles, so the room opens frame by frame.
+        final context = tester.element(find.byType(Scaffold).first);
+        GoRouter.of(context).go(Paths.room('r-club'));
+        for (var i = 0; i < 20 && asked == 0; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(asked, 1);
+        during(tester.state(find.byType(RoomScreen)) as LiveUpdates);
+        held.complete(json(200, page));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a message that arrives then is shown after', (tester) async {
+        await opening(
+          tester,
+          during: (room) =>
+              room.onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+        expect(byId('M-CHAT-10.message.m-1'), findsOneWidget);
+      });
+
+      testWidgets('a message the page already has is not doubled', (
+        tester,
+      ) async {
+        await opening(
+          tester,
+          during: (room) =>
+              room.onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [arrived, hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+      });
+
+      testWidgets('a message deleted then does not come back', (tester) async {
+        await opening(
+          tester,
+          during: (room) => room.onLiveFrame(
+            const LiveFrame('chat.message_deleted', {
+              'room': 'r-club',
+              'id': 'm-1',
+            }),
+          ),
+          page: [hello],
+        );
+
+        expect(byId('M-CHAT-10.message.m-1'), findsOneWidget);
+        expect(
+          find.text('Who else watched Perfect Days this week?'),
+          findsNothing,
+        );
+      });
+
+      testWidgets('a message missed before the connection keeps its place', (
+        tester,
+      ) async {
+        final missed = message(
+          'm-0',
+          deniz,
+          'Who has the tickets?',
+          minute: 40,
+        );
+        await opening(
+          tester,
+          during: (room) => room
+            ..onLiveResync()
+            ..onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [hello],
+          later: [arrived, missed, hello],
+        );
+
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('Who has the tickets?'), lessThan(top('Doors at 19:30')));
+        // Nobody was offline: this was the first connection.
+        expect(find.textContaining('Back online'), findsNothing);
+      });
+
+      testWidgets('the connection opening then reads the messages again', (
+        tester,
+      ) async {
+        await opening(
+          tester,
+          during: (room) => room.onLiveResync(),
+          page: [hello],
+          later: [arrived, hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+      });
+    });
 
     testWidgets('a hidden or missing room is Not found', (tester) async {
       await openChat(tester, Paths.room('r-gone'), roomAnswers());

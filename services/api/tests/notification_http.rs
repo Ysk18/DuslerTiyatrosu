@@ -279,6 +279,59 @@ async fn published_events_become_notifications(db: PgPool) {
     assert_eq!(unread, 1);
 }
 
+/// Waits until `token`'s bell shows `expected` unread notifications (events are handled after
+/// the publishing call returns).
+async fn bell_reaches(app: &TestApp, token: &str, expected: i64) {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let (_, count) = app.call("GET", "/api/notifications/unread", token).await;
+            if count["unread"] == expected {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("the bell never showed {expected}"));
+}
+
+/// Answering a match request, by Decline or by Accept, marks the target's "Match request from
+/// …" notice read, so their bell drops (BG-SOC-05, #360). The requester learns nothing of a
+/// decline (SEC-REC-03).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn answering_a_request_drops_the_bell_count(db: PgPool) {
+    let app = TestApp::new(db);
+    let (ada, ada_token) = app.user("ada").await;
+    let (cem, _) = app.user("cem").await;
+    let (bob, bob_token) = app.user("bob").await;
+    api::jobs::notify_from_events(&app.state);
+
+    app.state
+        .recommender
+        .request_match(&ada, bob.id)
+        .await
+        .unwrap();
+    bell_reaches(&app, &bob_token, 1).await;
+    app.state.recommender.decline(&bob, ada.id).await.unwrap();
+    bell_reaches(&app, &bob_token, 0).await;
+    let (_, ada_count) = app
+        .call("GET", "/api/notifications/unread", &ada_token)
+        .await;
+    assert_eq!(
+        ada_count["unread"], 0,
+        "a decline tells the requester nothing"
+    );
+
+    app.state
+        .recommender
+        .request_match(&cem, bob.id)
+        .await
+        .unwrap();
+    bell_reaches(&app, &bob_token, 1).await;
+    app.state.recommender.approve(&bob, cem.id).await.unwrap();
+    bell_reaches(&app, &bob_token, 0).await;
+}
+
 #[test]
 fn every_notification_frame_is_in_the_contract() {
     let doc = api::openapi::document();

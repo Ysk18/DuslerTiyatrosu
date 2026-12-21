@@ -5,6 +5,7 @@ import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useLive } from '../../api/live.ts';
 import {
+  type ChatFrame,
   chatFrame,
   HISTORY_PAGE,
   type Member,
@@ -41,6 +42,11 @@ export function useRoom(roomId: string, me: string) {
   const [attempt, setAttempt] = useState(0);
   const loaded = useRef(false);
   const known = useRef(new Set<string>());
+  /**
+   * What came while the room was loading: applied, or read again, once it has loaded (#383).
+   * `null` when it is not loading, also after a failed load: Try again reads everything anew.
+   */
+  const early = useRef<{ frames: ChatFrame[]; resync: boolean } | null>(null);
   const base = roomPath(roomId);
 
   const markRead = useCallback(() => {
@@ -55,49 +61,6 @@ export function useRoom(roomId: string, me: string) {
       .catch(() => {});
   }, [base]);
 
-  // Opening: the details first (a hidden or unknown room is Not found), then the newest page.
-  useEffect(() => {
-    let live = true;
-    loaded.current = false;
-    known.current = new Set();
-    Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
-      .then(([room, page]) => {
-        if (!live) return;
-        const timeline = oldestFirst(page);
-        setDetails(room);
-        setMessages(timeline);
-        setHasOlder(page.length >= HISTORY_PAGE);
-        for (const message of timeline) known.current.add(message.id);
-        setLoad('ready');
-        loaded.current = true;
-        markRead();
-      })
-      .catch((error: unknown) => {
-        if (!live) return;
-        setLoad(error instanceof ApiError && error.status === 404 ? 'gone' : 'failed');
-      });
-    loadMembers();
-    return () => {
-      live = false;
-    };
-  }, [base, me, markRead, loadMembers, attempt]);
-
-  const loadOlder = useCallback(async () => {
-    const oldest = messages[0];
-    if (!oldest || loadingOlder || !hasOlder) return;
-    setLoadingOlder(true);
-    try {
-      const page = await api<Message[]>(`${base}/messages?before=${encodeURIComponent(oldest.id)}`);
-      for (const message of page) known.current.add(message.id);
-      setMessages((current) => mergeMessages(current, page));
-      setHasOlder(page.length >= HISTORY_PAGE);
-    } catch {
-      // The next scroll to the top tries again.
-    } finally {
-      setLoadingOlder(false);
-    }
-  }, [base, messages, loadingOlder, hasOlder]);
-
   const add = useCallback((message: Message) => {
     known.current.add(message.id);
     setMessages((current) => mergeMessages(current, [message]));
@@ -109,14 +72,11 @@ export function useRoom(roomId: string, me: string) {
     );
   }, []);
 
-  useLive({
-    frame: (raw) => {
-      const frame = chatFrame(raw);
-      if (!frame || frame.data.room !== roomId || !loaded.current) return;
+  const apply = useCallback(
+    (frame: ChatFrame) => {
       switch (frame.type) {
         case 'chat.message':
           add(frame.data);
-          if (frame.data.author?.id !== me && document.visibilityState !== 'hidden') markRead();
           break;
         case 'chat.message_deleted':
         case 'chat.message_removed':
@@ -160,10 +120,16 @@ export function useRoom(roomId: string, me: string) {
           break;
       }
     },
-    // Frames may have been missed while the connection was closed: the newest page is loaded
-    // again and what is new is counted for "Back online, {n} new messages" (UI-178).
-    resync: () => {
-      if (!loaded.current) return;
+    [me, add, change],
+  );
+
+  /**
+   * Reads the room and its newest page again, for frames that may have been missed. After a
+   * reconnect what is new is counted for "Back online, {n} new messages" (UI-178); a first
+   * connection that opened while the room loaded is no such return.
+   */
+  const catchUp = useCallback(
+    (reconnected: boolean) => {
       Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
         .then(([room, page]) => {
           setDetails(room);
@@ -173,7 +139,7 @@ export function useRoom(roomId: string, me: string) {
           for (const message of page) known.current.add(message.id);
           setMessages((current) => mergeMessages(current, page));
           if (fresh.length > 0) {
-            setCaughtUp({ count: fresh.length, first: fresh[0].id });
+            if (reconnected) setCaughtUp({ count: fresh.length, first: fresh[0].id });
             markRead();
           }
         })
@@ -182,6 +148,86 @@ export function useRoom(roomId: string, me: string) {
             setEnded((current) => current ?? 'removed');
         });
       loadMembers();
+    },
+    [base, me, markRead, loadMembers],
+  );
+
+  // Opening: the details first (a hidden or unknown room is Not found), then the newest page.
+  useEffect(() => {
+    let live = true;
+    loaded.current = false;
+    known.current = new Set();
+    early.current = { frames: [], resync: false };
+    Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
+      .then(([room, page]) => {
+        if (!live) return;
+        const timeline = oldestFirst(page);
+        setDetails(room);
+        setMessages(timeline);
+        setHasOlder(page.length >= HISTORY_PAGE);
+        for (const message of timeline) known.current.add(message.id);
+        setLoad('ready');
+        loaded.current = true;
+        const { frames, resync } = early.current ?? { frames: [], resync: false };
+        early.current = null;
+        for (const frame of frames) {
+          // The page is newer than the frame of a message it already has.
+          if (frame.type !== 'chat.message' || !known.current.has(frame.data.id)) apply(frame);
+        }
+        markRead();
+        if (resync) catchUp(false);
+      })
+      .catch((error: unknown) => {
+        if (!live) return;
+        early.current = null;
+        setLoad(error instanceof ApiError && error.status === 404 ? 'gone' : 'failed');
+      });
+    loadMembers();
+    return () => {
+      live = false;
+    };
+  }, [base, me, markRead, loadMembers, apply, catchUp, attempt]);
+
+  const loadOlder = useCallback(async () => {
+    const oldest = messages[0];
+    if (!oldest || loadingOlder || !hasOlder) return;
+    setLoadingOlder(true);
+    try {
+      const page = await api<Message[]>(`${base}/messages?before=${encodeURIComponent(oldest.id)}`);
+      for (const message of page) known.current.add(message.id);
+      setMessages((current) => mergeMessages(current, page));
+      setHasOlder(page.length >= HISTORY_PAGE);
+    } catch {
+      // The next scroll to the top tries again.
+    } finally {
+      setLoadingOlder(false);
+    }
+  }, [base, messages, loadingOlder, hasOlder]);
+
+  useLive({
+    frame: (raw) => {
+      const frame = chatFrame(raw);
+      if (!frame || frame.data.room !== roomId) return;
+      if (!loaded.current) {
+        if (!early.current) return;
+        // Someone who left is already out of the loaded member count, or not: read it again.
+        if (frame.type === 'chat.member_left' && frame.data.user !== me)
+          early.current.resync = true;
+        else early.current.frames.push(frame);
+        return;
+      }
+      apply(frame);
+      if (
+        frame.type === 'chat.message' &&
+        frame.data.author?.id !== me &&
+        document.visibilityState !== 'hidden'
+      )
+        markRead();
+    },
+    // Frames may have been missed while the connection was closed.
+    resync: () => {
+      if (loaded.current) catchUp(true);
+      else if (early.current) early.current.resync = true;
     },
   });
 
