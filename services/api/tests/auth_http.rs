@@ -387,7 +387,8 @@ async fn errors_have_the_contract_codes(db: PgPool) {
 async fn rate_limits_answer_429_with_retry_after_and_ignore_spoofed_ips(db: PgPool) {
     // No trusted proxy in the test config: X-Real-IP and X-Forwarded-For cannot pick the key.
     let app = TestApp::new(db);
-    for n in 0..5 {
+    // 30 registrations an hour per IP (SR-07, ADR 0035).
+    for n in 0..30 {
         let spoof = format!("203.0.113.{n}");
         let (status, _, body) = app
             .post(
@@ -402,7 +403,7 @@ async fn rate_limits_answer_429_with_retry_after_and_ignore_spoofed_ips(db: PgPo
         .post(
             "/api/auth/register",
             &[("x-real-ip", "203.0.113.99")],
-            Some(json!({"email": "u5@solaris.test", "username": "user_5", "password": PASSWORD})),
+            Some(json!({"email": "u30@solaris.test", "username": "user_30", "password": PASSWORD})),
         )
         .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
@@ -684,6 +685,32 @@ async fn forgot_over_the_limit_still_answers_202(db: PgPool) {
         assert_eq!(status, StatusCode::ACCEPTED);
         assert!(headers.get("retry-after").is_none());
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn forgot_over_the_ip_limit_answers_429_with_retry_after(db: PgPool) {
+    // SR-07 (#260): the per-IP budget (30 an hour) is not silent; the per-e-mail one is.
+    let app = TestApp::new(db);
+    for n in 0..30 {
+        let (status, _, body) = app
+            .post(
+                "/api/auth/password/forgot",
+                &[],
+                Some(json!({"email": format!("nobody{n}@solaris.test")})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/password/forgot",
+            &[],
+            Some(json!({"email": "someone@solaris.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "rate_limited");
+    assert!(headers.get("retry-after").is_some());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

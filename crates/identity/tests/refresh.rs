@@ -140,15 +140,28 @@ async fn refresh_for_suspended_user_is_forbidden(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn thirty_first_refresh_in_a_minute_from_one_ip_is_rate_limited(db: PgPool) {
+async fn successful_refreshes_from_one_address_are_not_limited(db: PgPool) {
+    // SR-07 (#260): every client behind one address refreshes every 15 minutes; only failed
+    // refreshes count per IP.
     let (svc, mut tokens, _) = logged_in(&db).await;
-    for _ in 0..30 {
+    for _ in 0..31 {
         tokens = svc.refresh(&tokens.refresh_token, ip(9)).await.unwrap();
     }
-    assert!(matches!(
-        svc.refresh(&tokens.refresh_token, ip(9)).await,
-        Err(AppError::RateLimited { .. })
-    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn thirty_failed_refreshes_in_a_minute_limit_the_address(db: PgPool) {
+    let (svc, tokens, _) = logged_in(&db).await;
+    for _ in 0..30 {
+        let result = svc.refresh("not-a-token", ip(9)).await.map(|_| ());
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+    let result = svc.refresh(&tokens.refresh_token, ip(9)).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    svc.refresh(&tokens.refresh_token, ip(10)).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

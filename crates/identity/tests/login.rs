@@ -148,30 +148,59 @@ async fn login_rehashes_outdated_hashes(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn eleventh_login_in_a_minute_is_rate_limited(db: PgPool) {
+async fn successful_logins_from_one_address_are_not_limited(db: PgPool) {
+    // SR-07 (#260): a classroom behind one address logs in; only failures count per IP.
     let (svc, _) = verified(&db).await;
-    for _ in 0..10 {
+    for _ in 0..31 {
         svc.login(login_input("ada@solaris.test", PASSWORD))
             .await
             .unwrap();
     }
-    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
-    assert!(matches!(result, Err(AppError::RateLimited { .. })));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn logins_from_one_ipv6_64_share_one_budget(db: PgPool) {
-    // SR-35 (#288): rotating addresses inside one /64 does not give a fresh login budget.
+async fn thirty_failed_logins_in_a_minute_limit_the_address(db: PgPool) {
+    // SR-07 (#260): failures still count per IP, over any e-mail (password spraying).
+    let (svc, _) = verified(&db).await;
+    for n in 0..30 {
+        let result = svc
+            .login(login_input(&format!("nobody{n}@solaris.test"), PASSWORD))
+            .await
+            .map(|_| ());
+        assert!(
+            matches!(result, Err(AppError::Unauthorized)),
+            "{n}: {result:?}"
+        );
+    }
+    let result = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    let mut elsewhere = login_input("ada@solaris.test", PASSWORD);
+    elsewhere.ip = ip(2);
+    svc.login(elsewhere).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_logins_from_one_ipv6_64_share_one_budget(db: PgPool) {
+    // SR-35 (#288): rotating addresses inside one /64 does not give a fresh failure budget.
     let (svc, _) = verified(&db).await;
     let v6 = |host: u16| std::net::IpAddr::from([0x2001, 0xdb8, 1, 2, 0, 0, 0, host]);
-    for n in 0..10u16 {
-        let mut input = login_input("ada@solaris.test", PASSWORD);
+    for n in 0..30u16 {
+        let mut input = login_input(&format!("nobody{n}@solaris.test"), PASSWORD);
         input.ip = v6(n + 1);
-        svc.login(input).await.unwrap();
+        assert!(matches!(
+            svc.login(input).await,
+            Err(AppError::Unauthorized)
+        ));
     }
-    let mut eleventh = login_input("ada@solaris.test", PASSWORD);
-    eleventh.ip = v6(0xffff);
-    let result = svc.login(eleventh).await.map(|_| ());
+    let mut next = login_input("ada@solaris.test", PASSWORD);
+    next.ip = v6(0xffff);
+    let result = svc.login(next).await.map(|_| ());
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
         "{result:?}"

@@ -15,7 +15,7 @@ fn retry_after(result: Result<(), AppError>) -> u64 {
 #[test]
 fn quota_allows_exactly_the_configured_number() {
     let limits = RateLimiter::new();
-    for _ in 0..10 {
+    for _ in 0..30 {
         limits.check(Rule::LoginPerIp, "203.0.113.7").unwrap();
     }
     let secs = retry_after(limits.check(Rule::LoginPerIp, "203.0.113.7"));
@@ -87,12 +87,12 @@ fn retain_recent_keeps_active_keys() {
 fn identity_rules_have_the_spec_quotas() {
     let limits = RateLimiter::new();
     let cases = [
-        (Rule::LoginPerIp, 10),
+        (Rule::LoginPerIp, 30),
         (Rule::LoginFailuresPerEmailIp, 5),
         (Rule::LoginFailuresPerEmail, 50),
-        (Rule::RegisterPerIp, 5),
+        (Rule::RegisterPerIp, 30),
         (Rule::ResendPerEmail, 3),
-        (Rule::ResendPerIp, 10),
+        (Rule::ResendPerIp, 30),
         (Rule::RefreshPerIp, 30),
         (Rule::PasswordChangePerUser, 5),
         (Rule::UsernameChangePerUser, 5),
@@ -101,7 +101,7 @@ fn identity_rules_have_the_spec_quotas() {
         (Rule::WebHandoffRedeemPerIp, 30),
         (Rule::WsTicketPerUser, 30),
         (Rule::ForgotPerEmail, 3),
-        (Rule::ForgotPerIp, 10),
+        (Rule::ForgotPerIp, 30),
         (Rule::ResetPerIp, 30),
     ];
     for (rule, quota) in cases {
