@@ -63,6 +63,29 @@ async fn attempt_notices_share_the_resend_budget(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn verification_mails_from_register_share_the_resend_budget(db: PgPool) {
+    // SR-32 (#285): registering a pending or unknown address again and again sent a
+    // verification mail every time; it now spends the address's resend budget (SEC-ID-06).
+    let (svc, mailer) = test_service(db.clone());
+    for n in 0..5u8 {
+        let mut input = input("ada@solaris.test", "ada");
+        input.ip = ip(10 + n);
+        svc.register(input).await.unwrap();
+    }
+    let verifications = mailer
+        .sent()
+        .iter()
+        .filter(|m| m.template == "verify")
+        .count();
+    assert_eq!(verifications, 3);
+    // A resend within the hour finds the budget spent too.
+    svc.resend_verification("ada@solaris.test", ip(40))
+        .await
+        .unwrap();
+    assert_eq!(mailer.sent().len(), 3);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn register_with_a_pending_email_replaces_the_pending_account(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     register(&svc, "ada@solaris.test", "ada").await;

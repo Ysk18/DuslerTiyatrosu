@@ -509,6 +509,39 @@ mod tests {
     }
 
     #[test]
+    fn email_must_be_a_bare_address_not_a_mailbox() {
+        // SR-32 (#285): the mailer read these as mailboxes and delivered them to
+        // victim@example.com, while uniqueness and the limits saw another string.
+        for bad in [
+            "<victim@example.com>",
+            "a<victim@example.com>",
+            "Victim <victim@example.com>",
+            "\"victim\"@example.com",
+            "\"a<b\"@example.com",
+            "victim@example.com>",
+            "a(comment)@example.com",
+            "a,b@example.com",
+            "a;b@example.com",
+            "a:b@example.com",
+            "a\\b@example.com",
+            "a@[192.0.2.1]",
+            "a@example.com]",
+            "a\0b@example.com",
+            "a\u{7f}@example.com",
+            "a@exam\u{1}ple.com",
+        ] {
+            assert!(parse_email(bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            "ada@solaris.test",
+            "a.b+c@sub.example.com",
+            "o'brien_1-x@mail.example.org",
+        ] {
+            assert_eq!(email(good).as_str(), good);
+        }
+    }
+
+    #[test]
     fn email_longer_than_254_is_rejected() {
         let long = format!("{}@example.com", "a".repeat(243));
         assert_eq!(long.len(), 255);
