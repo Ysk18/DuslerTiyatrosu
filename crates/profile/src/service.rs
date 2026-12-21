@@ -800,7 +800,9 @@ impl ProfileService {
         }
     }
 
-    /// Deletes the review of one of `user`'s entries; an entry without a review is fine.
+    /// Deletes the review of one of `user`'s entries; an entry without a review is fine. A
+    /// review a moderator removed is kept (SR-37: a later write is still `Conflict`), and the
+    /// answer is the same as for an entry without a review, so nothing new is told.
     ///
     /// - `NotFound`: `user` has no entry with this id.
     pub async fn delete_review(&self, user: UserId, entry: Uuid) -> Result<(), AppError> {

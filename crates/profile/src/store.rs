@@ -514,13 +514,15 @@ pub async fn upsert_review(
     Ok(written.rows_affected() > 0)
 }
 
-/// Deletes the review of the user's entry; returns whether the user has that entry.
+/// Deletes the review of the user's entry unless a moderator removed it: a removed review
+/// stays, so it cannot be written again (SR-37). Returns whether the user has that entry.
 pub async fn delete_review(db: &PgPool, user: UserId, entry: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "WITH owned AS (
              SELECT id FROM profile.diary_entries WHERE id = $1 AND user_id = $2
          ), gone AS (
-             DELETE FROM profile.reviews WHERE entry_id IN (SELECT id FROM owned)
+             DELETE FROM profile.reviews
+             WHERE entry_id IN (SELECT id FROM owned) AND removed_at IS NULL
          )
          SELECT EXISTS (SELECT 1 FROM owned)",
     )
