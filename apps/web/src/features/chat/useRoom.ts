@@ -42,8 +42,11 @@ export function useRoom(roomId: string, me: string) {
   const [attempt, setAttempt] = useState(0);
   const loaded = useRef(false);
   const known = useRef(new Set<string>());
-  /** What came while the room was loading: applied, or read again, once it has loaded (#383). */
-  const early = useRef<{ frames: ChatFrame[]; resync: boolean }>({ frames: [], resync: false });
+  /**
+   * What came while the room was loading: applied, or read again, once it has loaded (#383).
+   * `null` when it is not loading, also after a failed load: Try again reads everything anew.
+   */
+  const early = useRef<{ frames: ChatFrame[]; resync: boolean } | null>(null);
   const base = roomPath(roomId);
 
   const markRead = useCallback(() => {
@@ -121,29 +124,33 @@ export function useRoom(roomId: string, me: string) {
   );
 
   /**
-   * Reads the room and its newest page again, for frames that may have been missed: what is new
-   * is counted for "Back online, {n} new messages" (UI-178).
+   * Reads the room and its newest page again, for frames that may have been missed. After a
+   * reconnect what is new is counted for "Back online, {n} new messages" (UI-178); a first
+   * connection that opened while the room loaded is no such return.
    */
-  const catchUp = useCallback(() => {
-    Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
-      .then(([room, page]) => {
-        setDetails(room);
-        const fresh = oldestFirst(page).filter(
-          (message) => !known.current.has(message.id) && message.author?.id !== me,
-        );
-        for (const message of page) known.current.add(message.id);
-        setMessages((current) => mergeMessages(current, page));
-        if (fresh.length > 0) {
-          setCaughtUp({ count: fresh.length, first: fresh[0].id });
-          markRead();
-        }
-      })
-      .catch((error: unknown) => {
-        if (error instanceof ApiError && error.status === 404)
-          setEnded((current) => current ?? 'removed');
-      });
-    loadMembers();
-  }, [base, me, markRead, loadMembers]);
+  const catchUp = useCallback(
+    (reconnected: boolean) => {
+      Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
+        .then(([room, page]) => {
+          setDetails(room);
+          const fresh = oldestFirst(page).filter(
+            (message) => !known.current.has(message.id) && message.author?.id !== me,
+          );
+          for (const message of page) known.current.add(message.id);
+          setMessages((current) => mergeMessages(current, page));
+          if (fresh.length > 0) {
+            if (reconnected) setCaughtUp({ count: fresh.length, first: fresh[0].id });
+            markRead();
+          }
+        })
+        .catch((error: unknown) => {
+          if (error instanceof ApiError && error.status === 404)
+            setEnded((current) => current ?? 'removed');
+        });
+      loadMembers();
+    },
+    [base, me, markRead, loadMembers],
+  );
 
   // Opening: the details first (a hidden or unknown room is Not found), then the newest page.
   useEffect(() => {
@@ -161,17 +168,18 @@ export function useRoom(roomId: string, me: string) {
         for (const message of timeline) known.current.add(message.id);
         setLoad('ready');
         loaded.current = true;
-        const { frames, resync } = early.current;
-        early.current = { frames: [], resync: false };
+        const { frames, resync } = early.current ?? { frames: [], resync: false };
+        early.current = null;
         for (const frame of frames) {
           // The page is newer than the frame of a message it already has.
           if (frame.type !== 'chat.message' || !known.current.has(frame.data.id)) apply(frame);
         }
         markRead();
-        if (resync) catchUp();
+        if (resync) catchUp(false);
       })
       .catch((error: unknown) => {
         if (!live) return;
+        early.current = null;
         setLoad(error instanceof ApiError && error.status === 404 ? 'gone' : 'failed');
       });
     loadMembers();
@@ -201,6 +209,7 @@ export function useRoom(roomId: string, me: string) {
       const frame = chatFrame(raw);
       if (!frame || frame.data.room !== roomId) return;
       if (!loaded.current) {
+        if (!early.current) return;
         // Someone who left is already out of the loaded member count, or not: read it again.
         if (frame.type === 'chat.member_left' && frame.data.user !== me)
           early.current.resync = true;
@@ -217,8 +226,8 @@ export function useRoom(roomId: string, me: string) {
     },
     // Frames may have been missed while the connection was closed.
     resync: () => {
-      if (loaded.current) catchUp();
-      else early.current.resync = true;
+      if (loaded.current) catchUp(true);
+      else if (early.current) early.current.resync = true;
     },
   });
 

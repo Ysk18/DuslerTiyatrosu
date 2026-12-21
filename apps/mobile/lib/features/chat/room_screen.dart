@@ -151,7 +151,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         ..clear();
       if (_earlyResync) {
         _earlyResync = false;
-        onLiveResync();
+        _catchUp(reconnected: false);
       }
       unawaited(_markRead());
       if (room.kind == api.RoomKind.direct && room.other != null) {
@@ -254,7 +254,8 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     final data = frame.object;
     if (data == null || data['room'] != widget.roomId) return;
     if (_room == null) {
-      _early.add(frame);
+      // After a failed load, Try again reads everything anew.
+      if (_error == null && !_missing) _early.add(frame);
       return;
     }
     _apply(frame);
@@ -305,14 +306,19 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     }
   }
 
-  /// The connection opened again: the newest page is read again and what is new is marked
-  /// with the "New messages" line (UI-178).
   @override
   void onLiveResync() {
     if (_room == null) {
       _earlyResync = true;
       return;
     }
+    _catchUp(reconnected: true);
+  }
+
+  /// Reads the newest page again, for frames that may have been missed. After a reconnect what
+  /// is new is marked with the "New messages" line and counted for "Back online" (UI-178); a
+  /// first connection that opened while the room loaded is no such return.
+  void _catchUp({required bool reconnected}) {
     unawaited(() async {
       try {
         final page = await AppScope.of(context).api.chat
@@ -324,6 +330,11 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         for (final message in fresh) {
           _add(message);
         }
+        _askFilms(fresh);
+        if (!reconnected) {
+          if (fresh.isNotEmpty) unawaited(_markRead());
+          return;
+        }
         final firstNew = fresh
             .where((message) => message.author?.id != _me)
             .firstOrNull;
@@ -333,7 +344,6 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
               .where((message) => message.author?.id != _me)
               .length,
         );
-        _askFilms(fresh);
       } on Object {
         // The next resync tries again.
       }
@@ -342,7 +352,18 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
 
   void _add(api.MessageView message) {
     if (!_known.add(message.id)) return;
-    setState(() => _messages = [..._messages, message]);
+    // Before the newer ones: a message missed earlier may be read after a live one (#383).
+    final at = DateTime.parse(message.createdAt);
+    final before = _messages.lastIndexWhere(
+      (other) => !DateTime.parse(other.createdAt).isAfter(at),
+    );
+    setState(
+      () => _messages = [
+        ..._messages.take(before + 1),
+        message,
+        ..._messages.skip(before + 1),
+      ],
+    );
     _askFilms([message]);
   }
 
