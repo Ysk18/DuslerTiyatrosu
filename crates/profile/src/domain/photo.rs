@@ -652,6 +652,62 @@ mod tests {
         assert_eq!(check_photo(&photo.bytes).unwrap().bytes, photo.bytes);
     }
 
+    /// The first frame header gives the size decoders allocate for; a second one must not replace
+    /// it with a smaller size (SR-38).
+    #[test]
+    fn a_second_jpeg_frame_header_is_refused() {
+        let frame = |marker, side: u16| {
+            let [high, low] = side.to_be_bytes();
+            segment(marker, &[8, high, low, high, low, 1, 1, 0x11, 0])
+        };
+        let scan = [segment(0xDA, &[1, 1, 0, 0, 0x3F, 0]), vec![0x11, 0x22]].concat();
+        let file = |parts: &[&[u8]]| {
+            let mut file = vec![0xFF, 0xD8];
+            file.extend(parts.concat());
+            file.extend_from_slice(&[0xFF, 0xD9]);
+            file
+        };
+        let huge = frame(0xC2, 60_000);
+        let small = frame(0xC0, 10);
+        assert!(check_photo(&file(&[&small, &scan, &scan])).is_ok());
+        // Between two scans, before the first scan, and after the last one.
+        assert_eq!(refused(&file(&[&huge, &scan, &small, &scan])), UNREADABLE);
+        assert_eq!(refused(&file(&[&huge, &small, &scan])), UNREADABLE);
+        assert_eq!(refused(&file(&[&huge, &scan, &small])), UNREADABLE);
+    }
+
+    /// The size is read inside the frame header, never from the segment after it.
+    #[test]
+    fn a_short_jpeg_frame_header_is_refused() {
+        for data in [&[][..], &[8], &[8, 0, 10], &[8, 0, 10, 0]] {
+            let mut file = vec![0xFF, 0xD8];
+            file.extend(segment(0xC0, data));
+            file.extend(segment(0xDA, &[1, 1, 0, 0, 0x3F, 0]));
+            file.extend_from_slice(&[0x11, 0x22, 0xFF, 0xD9]);
+            assert_eq!(refused(&file), UNREADABLE, "{data:?}");
+        }
+    }
+
+    #[test]
+    fn segments_decoders_do_not_need_are_removed() {
+        // Reserved markers, JPG (C8) and JPG0-JPG13 (F0-FD).
+        let between: Vec<u8> = [0x02, 0xBF, 0xC8, 0xF0, 0xFD]
+            .into_iter()
+            .flat_map(|marker| segment(marker, b"hidden"))
+            .chain(segment(0xDB, b"\x00quantization table"))
+            .chain(segment(0xDD, &[0, 4]))
+            .collect();
+        let photo = check_photo(&two_scan_jpeg(&between, b"")).unwrap();
+        assert!(!contains(&photo.bytes, "hidden"));
+        assert!(contains(&photo.bytes, "quantization table"));
+        assert!(
+            photo
+                .bytes
+                .windows(6)
+                .any(|w| w == [0xFF, 0xDD, 0, 4, 0, 4])
+        );
+    }
+
     #[test]
     fn only_an_icc_profile_app2_is_kept() {
         let mut file = samples::jpeg(10, 10, "x");
