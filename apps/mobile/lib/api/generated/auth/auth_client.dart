@@ -379,7 +379,8 @@ class AuthClient {
   }
 
   /// E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
-  /// its first password). Always `202`, also over the limit (nothing is sent then).
+  /// its first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over
+  /// the address's limit.
   Future<void> forgotPassword({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -615,7 +616,8 @@ class AuthClient {
     return models.VerifyCheckResponse.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Sends a new verification link if the account exists and is not verified. Always `202`.
+  /// Sends a new verification link if the account exists and is not verified. `202`, also over
+  /// the e-mail's limit (nothing is sent then); `429` over the address's limit.
   Future<void> resendVerification({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -677,7 +679,9 @@ class AuthClient {
   }
 
   /// The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-  /// `Origin` to be this site.
+  /// `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+  /// is then `401` and the browser keeps its session; a code of the same user starts no second
+  /// session and answers a new access token for the bearer's own session, without a cookie (SR-09).
   Future<models.TokenResponse> redeemWebHandoff({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
