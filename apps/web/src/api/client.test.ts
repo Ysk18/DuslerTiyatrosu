@@ -651,7 +651,7 @@ describe('logging out', () => {
       const keys: string[] = [];
       const server = fakeApi({
         'POST /api/auth/logout': [
-          (init) => (keys.push('logout'), refused(init)),
+          () => (keys.push('logout'), refused()),
           () => (keys.push('logout'), new Response(null, { status: 204 })),
         ],
         'POST /api/auth/refresh': () => (
