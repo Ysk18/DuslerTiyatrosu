@@ -10,7 +10,8 @@ use chat::RoomAccess;
 use common::*;
 use kernel::{Actor, Role};
 use moderation::{
-    ContentKind, ContentRef, ContentSource, ModerationService, NewReport, ReportReason,
+    ContentKind, ContentRef, ContentSource, DecisionAction, DecisionInput, ModerationService,
+    NewBlockedDomain, NewReport, ReportReason,
 };
 use screenings::{FilmEventSource, MovieNightSource, NewFilmEvent, NewMovieNight, NightState};
 use sqlx::PgPool;
@@ -280,4 +281,118 @@ async fn the_snapshot_holds_the_creators_cancel_note(db: PgPool) {
     let snapshot = r.events().snapshot(&r.staff, event.0).await.unwrap();
     assert_eq!(snapshot.author, r.bob.id);
     assert!(snapshot.text.ends_with("\nNo print"), "{}", snapshot.text);
+}
+
+/// SR-22 (#275): deleting the account must not make a night's or an event's text permanent.
+/// The creator's content stays in the room, so it stays moderated: members still read and
+/// report it, the blocked-domain scan still finds its links, and staff still remove it. Only
+/// the suspension and the author's notice have nobody to go to.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_creators_night_and_event_are_still_reported_scanned_and_removed(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night(Some("Free tickets tonight")).await;
+    let event = r.event().await;
+    let moderation = ModerationService::new(r.world.db.clone(), r.world.identity.clone());
+    moderation.set_source(ContentKind::MovieNight, Arc::new(r.nights()));
+    moderation.set_source(ContentKind::FilmEvent, Arc::new(r.events()));
+    // The event's festival link is indexed as screenings stores it (FR-15.4).
+    moderation
+        .screen(
+            r.bob.id,
+            ContentRef {
+                kind: ContentKind::FilmEvent,
+                id: event.0,
+            },
+            "Atlas 1948 https://film.iksv.org/en",
+        )
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(r.bob.id.0)
+        .execute(&r.world.db)
+        .await
+        .unwrap();
+
+    for viewer in [&r.ada, &r.staff] {
+        let snapshot = r.nights().snapshot(viewer, night.0).await.unwrap();
+        assert_eq!(snapshot.author, None);
+        assert_eq!(snapshot.author_name.as_deref(), Some("bob"));
+        assert_eq!(snapshot.text, "Free tickets tonight");
+        let snapshot = r.events().snapshot(viewer, event.0).await.unwrap();
+        assert_eq!(snapshot.author, None);
+    }
+    assert_not_found(r.nights().snapshot(&r.eve, night.0).await);
+    let seen = r.world.screenings.film_event(&r.ada, event).await.unwrap();
+    assert!(seen.me.can_report, "a member may report it");
+
+    // A member's report and the domain scan both reach the queue.
+    moderation
+        .report(
+            &r.ada,
+            NewReport {
+                target: ContentRef {
+                    kind: ContentKind::MovieNight,
+                    id: night.0,
+                },
+                reason: ReportReason::Spam,
+                comment: None,
+            },
+        )
+        .await
+        .unwrap();
+    moderation
+        .block_domain(
+            &r.staff,
+            NewBlockedDomain {
+                domain: "film.iksv.org".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moderation.scan_linked_content().await.unwrap(), 1);
+    let items = moderation
+        .queue(&r.staff, Default::default())
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(items.len(), 2);
+    for item in &items {
+        assert_eq!(item.author_id, None);
+        assert_eq!(item.author_name, "bob");
+    }
+
+    // Staff remove both; a suspension has no account to go to.
+    for item in &items {
+        let refused = moderation
+            .decide(
+                &r.staff,
+                item.id,
+                DecisionInput {
+                    action: DecisionAction::Remove,
+                    reason: Some(ReportReason::Spam),
+                    details: None,
+                    suspend_days: Some(7),
+                },
+            )
+            .await;
+        assert!(
+            matches!(refused, Err(kernel::AppError::Validation(_))),
+            "{refused:?}"
+        );
+        moderation
+            .decide(
+                &r.staff,
+                item.id,
+                DecisionInput {
+                    action: DecisionAction::Remove,
+                    reason: Some(ReportReason::Spam),
+                    details: None,
+                    suspend_days: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert_not_found(r.world.screenings.movie_night(&r.ada, night).await);
+    assert_not_found(r.world.screenings.film_event(&r.ada, event).await);
 }
