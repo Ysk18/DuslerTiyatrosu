@@ -14,7 +14,9 @@ pub(crate) struct Signal<'a> {
     pub(crate) text: &'a str,
 }
 
-/// Joins the target's open item or opens one, and refreshes its copy. Returns the item id.
+/// Joins the target's open item or opens one, and refreshes its copy. Returns the item id. The
+/// author stays the one the item was opened for: a later signal (a filter flag passing whoever
+/// wrote the latest text) does not change who the item is about (SR-24).
 pub(crate) async fn join_item(
     conn: &mut PgConnection,
     signal: &Signal<'_>,
@@ -23,9 +25,7 @@ pub(crate) async fn join_item(
         "INSERT INTO moderation.queue_items (id, kind, target_id, author_id, author_name, text)
          VALUES ($1, $2, $3, $4, $5, $6)
          ON CONFLICT (kind, target_id) WHERE closed_at IS NULL
-         DO UPDATE SET author_id = EXCLUDED.author_id,
-                       author_name = EXCLUDED.author_name,
-                       text = EXCLUDED.text,
+         DO UPDATE SET text = EXCLUDED.text,
                        updated_at = clock_timestamp()
          RETURNING id",
     )

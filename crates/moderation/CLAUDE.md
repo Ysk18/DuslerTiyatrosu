@@ -47,7 +47,8 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01).
-- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only. An open item keeps
+  the author it was opened for when another signal joins it (`store::join_item`, SR-24).
   `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
   `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
   ignores `after` (BG-STAFF-03, one shared `WHERE` in `store`).
