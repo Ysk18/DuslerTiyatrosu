@@ -155,9 +155,12 @@ pub fn check_page(page: u32) -> Result<(), AppError> {
 }
 
 /// The film page reads at most this many of a film's newest reviews (FR-08.7): every page a
-/// request can ask for, plus one to tell whether more follow. Reviews hidden from the viewer
-/// inside it are skipped, so a viewer reaches the newest 3000 reviews, fewer when some are
-/// hidden. It bounds the read for a film with many reviews.
+/// request can ask for, plus one to tell whether more follow. The window holds one review per
+/// author (their newest) and leaves out suspended authors and those blocked with the viewer,
+/// so one account takes one slot at most (SR-12). Reviews of authors whose reviews are private
+/// to the viewer still take their slot and are skipped, so a viewer reaches the newest 3000
+/// authors' reviews, fewer when some are hidden. It bounds the read for a film with many
+/// reviews.
 pub const REVIEW_WINDOW: i64 = MAX_PAGE as i64 * PAGE_SIZE + 1;
 
 /// Rows to skip before `page` (1-based).

@@ -717,22 +717,30 @@ pub async fn film_rating_counts(
     .await
 }
 
-/// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
-/// first. Only ids: the texts of one page are read with [`reviews_by_id`].
+/// The newest review of the film by each author, authors in `excluded` left out, then the
+/// newest `limit` of those, as `(review, author)`, newest first (SR-12: one account takes one
+/// slot of the window, so it cannot push other reviews out of reach). Removed reviews are not
+/// read. Only ids: the texts of one page are read with [`reviews_by_id`].
 pub async fn film_review_window(
     db: &PgPool,
     film: FilmId,
+    excluded: &[UserId],
     limit: i64,
 ) -> Result<Vec<(Uuid, UserId)>, sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
     sqlx::query_as(
-        "SELECT r.id, e.user_id
-         FROM profile.diary_entries e
-         JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.film_id = $1 AND r.removed_at IS NULL
-         ORDER BY r.created_at DESC, r.id DESC
-         LIMIT $2",
+        "SELECT id, user_id FROM (
+             SELECT DISTINCT ON (e.user_id) r.id, e.user_id, r.created_at
+             FROM profile.diary_entries e
+             JOIN profile.reviews r ON r.entry_id = e.id
+             WHERE e.film_id = $1 AND r.removed_at IS NULL AND e.user_id <> ALL($2)
+             ORDER BY e.user_id, r.created_at DESC, r.id DESC
+         ) newest
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3",
     )
     .bind(film)
+    .bind(&excluded)
     .bind(limit)
     .fetch_all(db)
     .await

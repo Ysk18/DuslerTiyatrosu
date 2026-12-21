@@ -1799,8 +1799,10 @@ impl ProfileService {
     /// except those of suspended users, without a privacy check (see
     /// [`FilmReviews::average_rating`]), so it is the same for every viewer.
     ///
-    /// Bounded for a film with many reviews: only the newest [`domain::REVIEW_WINDOW`] review
-    /// ids are read, filtered by author, and the texts of the one page are read by id.
+    /// One review per author: their newest review of the film (SR-12; their diary still holds
+    /// all of them). Bounded for a film with many reviews: only the newest
+    /// [`domain::REVIEW_WINDOW`] of those ids are read, suspended and blocked authors left out
+    /// in SQL, filtered by privacy, and the texts of the one page are read by id.
     ///
     /// - `NotFound`: the film is not in the catalogue.
     /// - `Validation`: a bad page.
@@ -1832,20 +1834,21 @@ impl ProfileService {
             }
         }
 
-        // The newest review ids, then the visible authors among them, then the page by id.
-        let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
+        // The newest review of each author, without the suspended and blocked authors the
+        // service already knows (SR-12), then the visible authors among them (privacy), then
+        // the page by id.
+        let mut excluded = suspended;
+        if let Some(viewer) = viewer {
+            excluded.extend(policy.blocked_with(viewer.id).await?);
+        }
+        let window = store::film_review_window(&self.db, film, &excluded, domain::REVIEW_WINDOW)
             .await
             .map_err(AppError::internal)?;
-        let mut authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
-        authors.sort_unstable_by_key(|author| author.0);
-        authors.dedup();
-        let mut visible = policy
+        // One review per author, so the window's authors are distinct.
+        let authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
+        let visible = policy
             .visible_owners(viewer, &authors, Scope::Reviews)
             .await?;
-        if let Some(viewer) = viewer {
-            let blocked = policy.blocked_with(viewer.id).await?;
-            visible.retain(|author| !blocked.contains(author));
-        }
         let shown: Vec<Uuid> = window
             .into_iter()
             .filter(|(_, author)| visible.contains(author))
