@@ -461,6 +461,32 @@ mod tests {
     }
 
     #[test]
+    fn role_changed_mail_names_the_user_both_roles_and_the_admin() {
+        let mail = role_changed_mail(
+            "ece@solaris.test",
+            "ece",
+            "mertkaya",
+            "User",
+            "Moderator",
+            "bkoc",
+            datetime!(2026-11-19 11:05 UTC),
+        );
+        assert_eq!(mail.template, "role-changed");
+        assert_eq!(mail.to, "ece@solaris.test");
+        assert_eq!(mail.subject, "A staff role changed on Solaris");
+        let html = mail.html.clone().unwrap();
+        for body in [&mail.text, &html] {
+            assert!(body.contains("@mertkaya"), "{body}");
+            assert!(body.contains("@bkoc"), "{body}");
+            assert!(body.contains("User"), "{body}");
+            assert!(body.contains("Moderator"), "{body}");
+            assert!(body.contains("19 Nov 2026, 14:05 (Istanbul time, UTC+3)"));
+            assert!(body.contains("tell another Admin"), "{body}");
+        }
+        assert!(mail.text.contains("Hi ece,"));
+    }
+
+    #[test]
     fn istanbul_time_crosses_midnight() {
         assert_eq!(
             istanbul_time(datetime!(2026-01-05 22:30 UTC)),
@@ -483,6 +509,15 @@ mod tests {
                 datetime!(2026-11-19 11:05 UTC),
                 base,
                 base,
+            ),
+            role_changed_mail(
+                "a@b.test",
+                "ada",
+                "mertkaya",
+                "Moderator",
+                "Admin",
+                "bkoc",
+                datetime!(2026-11-19 11:05 UTC),
             ),
         ];
         for mail in mails {

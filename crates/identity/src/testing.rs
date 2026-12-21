@@ -320,6 +320,18 @@ pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
         .expect("update the role");
 }
 
+/// Gives `user` the password `password` directly (argon2id, as register stores it), without
+/// the strength rule, the limit, the session revocation or the mail of a password change.
+pub async fn set_password(db: &PgPool, user: UserId, password: &str) {
+    let hash = crate::password::hash_password(password.to_owned())
+        .await
+        .expect("hash the password");
+    let mut conn = db.acquire().await.expect("a connection");
+    users::set_password_hash(&mut conn, user.0, &hash, OffsetDateTime::now_utc())
+        .await
+        .expect("store the password");
+}
+
 /// Receives the events the service publishes from now on (`SessionsRevoked`, …).
 pub fn subscribe(svc: &IdentityService) -> tokio::sync::broadcast::Receiver<kernel::DomainEvent> {
     svc.inner.events.subscribe()
