@@ -85,6 +85,18 @@ async fn wait_until_gone(db: &PgPool, room: kernel::RoomId, user: kernel::UserId
     panic!("the member was never removed");
 }
 
+/// Waits until `wanted` is published: the rest of a leave runs right after the commit, without
+/// the request, and its event comes last (after the frame and the unsubscribe).
+async fn wait_for_event(h: &mut Harness, wanted: impl Fn(&kernel::DomainEvent) -> bool) {
+    for _ in 0..100 {
+        if h.published().iter().any(&wanted) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the event was never published");
+}
+
 /// Runs `request` until Postgres is applying its `COMMIT` (the trigger of
 /// [`slow_member_commits`] is sleeping), then drops it, as a client that goes away would.
 async fn drop_during_commit<T>(db: &PgPool, request: impl std::future::Future<Output = T>) {
@@ -123,14 +135,13 @@ async fn a_leave_dropped_during_its_commit_still_stops_the_room(db: PgPool) {
 
     drop_during_commit(&db, h.chat.leave_room(&ada, film_club)).await;
     wait_until_gone(&db, film_club, ada.id).await;
-    // The rest runs right after the commit, without the request.
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-    assert_eq!(h.hub.publish(Topic::Room(film_club), frame()), 0);
-    assert!(h.published().iter().any(|event| matches!(
+    wait_for_event(&mut h, |event| matches!(
         event,
         kernel::DomainEvent::RoomMemberLeft { room, user } if *room == film_club && *user == ada.id
-    )));
+    ))
+    .await;
+
+    assert_eq!(h.hub.publish(Topic::Room(film_club), frame()), 0);
 }
 
 /// SR-47: the same for a removal by a room moderator.
@@ -146,11 +157,11 @@ async fn a_removal_dropped_during_its_commit_still_stops_the_room(db: PgPool) {
 
     drop_during_commit(&db, h.chat.remove_member(&bob, film_club, ada.id)).await;
     wait_until_gone(&db, film_club, ada.id).await;
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-
-    assert_eq!(h.hub.publish(Topic::Room(film_club), frame()), 0);
-    assert!(h.published().iter().any(|event| matches!(
+    wait_for_event(&mut h, |event| matches!(
         event,
         kernel::DomainEvent::RoomMemberRemoved { room, user } if *room == film_club && *user == ada.id
-    )));
+    ))
+    .await;
+
+    assert_eq!(h.hub.publish(Topic::Room(film_club), frame()), 0);
 }
