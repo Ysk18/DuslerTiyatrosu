@@ -147,8 +147,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   in 24 hours, Undo trash included, then `RateLimited` (SR-14); `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 - Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
-  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
-  through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (the same cards, and
+  chat's `ChatPhotos` through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
   `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
   service: no reference cycle). All three go through one helper, `cards::visible_cards`
   (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name
