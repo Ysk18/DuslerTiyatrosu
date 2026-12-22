@@ -51,7 +51,9 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   20 per hour per reporter (SEC-MOD-01). A user hidden from the reporter is still reported when
   the two have met (`Encounters`, registered with `set_encounters` in `services/api`; the copy is
   the username only; SR-20, SEC-MOD-10).
-- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only, and never
+  an item about the caller's own content (left out of the queue and `total`, `NotFound` for the
+  detail, the content history and the caller's own decisions history; SR-18).
   `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
   `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
   ignores `after` (BG-STAFF-03, one shared `WHERE` in `store`).
