@@ -814,3 +814,73 @@ async fn an_admin_restores_a_removal_once(db: PgPool) {
     assert!(matches!(unknown, Err(AppError::NotFound)), "{unknown:?}");
     assert_eq!(c.world.source.restored(), vec![c.target.id]);
 }
+
+/// #425 review: restoring an older removal must not undo a newer one. A profile is removed,
+/// set again and removed again; the older removal waits until the newer one is restored.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_older_removal_is_restored_only_after_the_newer_one(db: PgPool) {
+    let c = Case::new(db).await;
+    let ilker = c.world.user("ilker", Role::Admin).await;
+    let first = c
+        .world
+        .moderation
+        .decide(&c.deniz, c.item, remove(ReportReason::Spam, None))
+        .await
+        .unwrap();
+    c.world
+        .moderation
+        .report(&c.bob, report(c.target, ReportReason::Harassment))
+        .await
+        .unwrap();
+    let item = item_of(&c.world, &c.deniz, c.target).await;
+    let second = c
+        .world
+        .moderation
+        .decide(&c.deniz, item, remove(ReportReason::Harassment, None))
+        .await
+        .unwrap();
+
+    let refused = c.world.moderation.restore(&ilker, first.id).await;
+    assert!(
+        matches!(&refused, Err(AppError::Conflict(message)) if message.contains("newer removal")),
+        "{refused:?}"
+    );
+    assert!(c.world.source.restored().is_empty());
+
+    c.world.moderation.restore(&ilker, second.id).await.unwrap();
+    c.world.moderation.restore(&ilker, first.id).await.unwrap();
+    assert_eq!(c.world.source.restored(), vec![c.target.id, c.target.id]);
+}
+
+/// A refused decision gives its attempt back (#425 review): only decisions made count.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_refused_decision_does_not_count_against_the_limit(db: PgPool) {
+    let c = Case::new(db).await;
+    for _ in 0..moderation::DECISIONS_PER_HOUR {
+        // A removal without a reason is refused (D3).
+        let refused = c
+            .world
+            .moderation
+            .decide(
+                &c.deniz,
+                c.item,
+                DecisionInput {
+                    action: DecisionAction::Remove,
+                    reason: None,
+                    details: None,
+                    suspend_days: None,
+                },
+            )
+            .await;
+        assert!(
+            matches!(refused, Err(AppError::Validation(_))),
+            "{refused:?}"
+        );
+    }
+
+    c.world
+        .moderation
+        .decide(&c.deniz, c.item, dismiss())
+        .await
+        .expect("the refused attempts were given back");
+}

@@ -342,3 +342,48 @@ async fn a_room_context_is_the_room(db: PgPool) {
     assert_eq!((context.around, context.review), (vec![], None));
     assert_eq!(source.context(Uuid::now_v7(), 3).await.unwrap(), None);
 }
+
+// SR-19 (#272): an Admin's restore shows removed content again.
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_message_is_back_in_the_history(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let sent = h
+        .chat
+        .send(&ada, room, text("fine after all"))
+        .await
+        .unwrap();
+    let source = MessageSource::new(&h.chat);
+    source.remove(sent.id.0).await.unwrap();
+
+    source.restore(sent.id.0).await.unwrap();
+    source.restore(sent.id.0).await.unwrap();
+
+    let history = h.chat.history(&deniz, room, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].id, sent.id);
+}
+
+/// A removed room opens again, unless it had been closed before the removal (by its last
+/// member): `remove_room` closes it only when it was open.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_room_opens_again_unless_it_was_closed_before(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let open = public_room(&h.chat, &owner, &[&member]).await;
+    let closed = public_room(&h.chat, &owner, &[&member]).await;
+    testing::close(&h.chat, closed).await;
+    let source = RoomSource::new(&h.chat);
+    for room in [open, closed] {
+        source.remove(room.0).await.unwrap();
+    }
+
+    for room in [open, closed] {
+        source.restore(room.0).await.unwrap();
+    }
+
+    h.chat.room(&member, open).await.unwrap();
+    assert_not_found(h.chat.room(&member, closed).await);
+}
