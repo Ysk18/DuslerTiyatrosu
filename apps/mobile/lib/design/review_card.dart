@@ -19,7 +19,7 @@ class ReviewCard extends StatefulWidget {
     this.id,
     required this.username,
     this.displayName,
-    this.photoUrl,
+    this.avatar,
     this.verified = false,
     this.rating,
     required this.text,
@@ -36,7 +36,9 @@ class ReviewCard extends StatefulWidget {
   final String? id;
   final String username;
   final String? displayName;
-  final String? photoUrl;
+
+  /// The author's avatar with their photo, [avatarSize] wide; the initials without it.
+  final Widget? avatar;
   final bool verified;
   final double? rating;
   final String text;
@@ -56,6 +58,8 @@ class ReviewCard extends StatefulWidget {
   final VoidCallback? onEdit;
   final VoidCallback? onDelete;
   final int clampLines;
+
+  static const double avatarSize = 28;
 
   @override
   State<ReviewCard> createState() => _ReviewCardState();
@@ -131,7 +135,8 @@ class _ReviewCardState extends State<ReviewCard> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Avatar(name: name, photoUrl: widget.photoUrl, size: 28),
+                        widget.avatar ??
+                            Avatar(name: name, size: ReviewCard.avatarSize),
                         const SizedBox(width: SolarisSpacing.s2),
                         Flexible(
                           child: Text(
