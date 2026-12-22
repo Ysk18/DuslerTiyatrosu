@@ -328,8 +328,9 @@ pub struct TimelineItem {
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
-    /// The author is blocked with the reader, who sees the message only because they run the
-    /// room (SR-16): shown collapsed. Set by `history` and the live message, `false` elsewhere.
+    /// The reader blocked the author and sees the message only because they run the room
+    /// (SR-16): shown collapsed. Never set when the author blocked the reader. Set by `history`
+    /// and the live message, `false` elsewhere.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub from_blocked: bool,
 }

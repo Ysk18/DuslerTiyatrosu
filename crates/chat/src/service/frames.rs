@@ -55,8 +55,9 @@ pub(crate) struct MessageView {
     /// The message this one answers, as the reader may see it now (BG-CHAT-11).
     #[serde(skip_serializing_if = "Option::is_none")]
     reply_to: Option<ReplyView>,
-    /// The author is blocked with the reader, who sees it only because they own or moderate the
-    /// room (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise.
+    /// The reader blocked the author and sees it only because they own or moderate the room
+    /// (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+    /// the author blocked the reader.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     from_blocked: bool,
 }

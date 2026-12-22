@@ -238,6 +238,18 @@ impl AccessPolicy {
             .collect())
     }
 
+    /// Only the users `user` blocked, never who blocked them: for showing `user` their own
+    /// choice, such as chat's collapsed messages for room staff (SR-16). Never use it to show
+    /// anyone else whether they were blocked (SEC-WEB-05); filter with [`Self::blocked_with`].
+    pub async fn blocks_of(&self, user: UserId) -> Result<HashSet<UserId>, AppError> {
+        let mut conn = self.db.acquire().await?;
+        Ok(blocks::blocks_of(&mut conn, user.0)
+            .await?
+            .into_iter()
+            .map(UserId)
+            .collect())
+    }
+
     pub async fn is_suspended(&self, user: UserId) -> Result<bool, AppError> {
         let mut conn = self.db.acquire().await?;
         Ok(suspensions::is_active(&mut conn, user.0, self.clock.now()).await?)

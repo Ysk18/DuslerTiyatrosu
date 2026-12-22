@@ -151,9 +151,11 @@ impl ChatService {
         Ok(Some(other))
     }
 
-    /// What `actor` sees of the messages of a room they are a member of (SR-16): the owner and
-    /// the room moderators see the messages of users blocked with them collapsed, everyone else
-    /// does not see them; suspended users stay hidden as in [`Self::hidden_authors`].
+    /// What `actor` sees of the messages of a room they are a member of (SR-16). The owner and
+    /// the room moderators see every member: the ones they blocked collapsed, the ones who
+    /// blocked them unmarked, so nothing tells them they were blocked (SEC-WEB-05). Everyone else
+    /// does not see users blocked with them; suspended users stay hidden as in
+    /// [`Self::hidden_authors`].
     pub(crate) async fn visibility(
         &self,
         actor: &Actor,
@@ -173,9 +175,10 @@ impl ChatService {
             Vec::new()
         };
         if runs_room(membership) {
+            let collapsed = policy.blocks_of(actor.id).await?;
             Ok(Visibility {
                 hidden,
-                collapsed: blocked,
+                collapsed: collapsed.into_iter().map(|user| user.0).collect(),
             })
         } else {
             hidden.extend(blocked);
@@ -249,8 +252,9 @@ impl ChatService {
     }
 
     /// SR-16: the owner and the room moderators among `skipped` who are blocked with the author
-    /// of `item` get it on their own topic, collapsed (`from_blocked`), with quotes as they may
-    /// see them. A card is not skipped for anyone, and a private conversation has no staff.
+    /// of `item` get it on their own topic, with quotes as they may see them: collapsed
+    /// (`from_blocked`) if they blocked the author, unmarked if the author blocked them. A card
+    /// is not skipped for anyone, and a private conversation has no staff.
     async fn push_to_room_staff(
         &self,
         item: TimelineItem,
@@ -293,9 +297,10 @@ impl ChatService {
                 .chain(suspended.iter().copied())
                 .map(|user| user.0)
                 .collect();
+            let from_blocked = policy.blocks_of(user).await?.contains(&author);
             let view = MessageView::new(
                 TimelineItem {
-                    from_blocked: true,
+                    from_blocked,
                     ..item.clone()
                 },
                 &people,

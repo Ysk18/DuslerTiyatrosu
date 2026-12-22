@@ -5,7 +5,9 @@ use moderation::{ContentKind, ContentRef};
 use uuid::Uuid;
 
 use super::{ChatService, MessageGoneFrame, timeline_item};
-use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
+use crate::domain::{
+    self, HISTORY_PAGE, ItemContent, Membership, NewMessage, RoomKind, TimelineItem,
+};
 use crate::store;
 
 /// The foreign key of `chat.messages.reply_to`.
@@ -32,7 +34,7 @@ impl ChatService {
         let membership = self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
         if let Some(quoted) = message.reply_to {
-            self.ensure_can_reply(actor, room, quoted).await?;
+            self.ensure_can_reply(actor, &membership, quoted).await?;
         }
         let id = Uuid::now_v7();
         let target = ContentRef {
@@ -85,9 +87,10 @@ impl ChatService {
     async fn ensure_can_reply(
         &self,
         actor: &Actor,
-        room: RoomId,
+        membership: &Membership,
         quoted: MessageId,
     ) -> Result<(), AppError> {
+        let room = membership.room;
         let row = store::item(&self.db, quoted.0)
             .await?
             .filter(|row| row.room_id == room.0 && !row.removed)
@@ -96,7 +99,13 @@ impl ChatService {
         let (ItemContent::Text { .. }, Some(author)) = (item.content, item.author) else {
             return Err(cannot_reply());
         };
-        if self.hidden_authors(actor).await?.contains(&author.0) {
+        // The room staff answer the messages they see (SR-16).
+        if self
+            .visibility(actor, membership)
+            .await?
+            .hidden
+            .contains(&author.0)
+        {
             return Err(cannot_reply());
         }
         Ok(())

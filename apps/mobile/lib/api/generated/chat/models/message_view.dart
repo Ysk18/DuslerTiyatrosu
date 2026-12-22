@@ -19,8 +19,9 @@ class MessageView {
     /// RFC 3339 UTC.
     required this.createdAt,
 
-    /// The author is blocked with the reader, who sees it only because they own or moderate the
-    /// room (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise.
+    /// The reader blocked the author and sees it only because they own or moderate the room
+    /// (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+    /// the author blocked the reader.
     this.fromBlocked,
     required this.id,
 
@@ -83,8 +84,9 @@ class MessageView {
   /// RFC 3339 UTC.
   final String createdAt;
 
-  /// The author is blocked with the reader, who sees it only because they own or moderate the
-  /// room (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise.
+  /// The reader blocked the author and sees it only because they own or moderate the room
+  /// (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+  /// the author blocked the reader.
   final bool? fromBlocked;
 
   final String id;
