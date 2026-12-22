@@ -116,8 +116,8 @@ export function cinemaRoutes(
     [`GET /api/profiles/${username}/diary?page=1&year=2026`]: json(diaryPage()),
     [`GET /api/profiles/${username}/stats?year=2026`]: json(stats()),
     [`GET /api/profiles/${username}/stats?year=${year}`]: json(stats()),
-    'GET /api/matches': json({ matches: [] }),
-    'GET /api/matches/requests': json({ received: [], sent: [] }),
+    // A signed-in visitor reads the button from the relation route; none unless a test says so.
+    [`GET /api/matches/relation/${shown.id ?? DENIZ_ID}`]: json({ relation: 'none' }),
     ...overrides,
   };
 }

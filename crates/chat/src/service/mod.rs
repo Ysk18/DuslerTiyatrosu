@@ -371,6 +371,36 @@ fn broadcast(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
     push(hub, room, kind, data);
 }
 
+/// Commits `tx`, which removes `user` from `room`, then runs `announce`: the frames, the hub
+/// change and the events that tell everyone (SEC-CHAT-01). Both run in a task of their own, so a
+/// request dropped while Postgres applies the commit (the client went away, or the 30 s timeout)
+/// cannot keep the change and skip the announcement, which would leave the user's sockets
+/// receiving the room (SR-47). When the commit fails, the user's sockets still leave the room:
+/// the commit may have been applied before its answer was lost, and a member who stops receiving
+/// a room only misses live updates until the next connection.
+async fn commit_leave(
+    tx: sqlx::Transaction<'static, sqlx::Postgres>,
+    hub: Hub,
+    user: UserId,
+    room: RoomId,
+    announce: impl FnOnce() + Send + 'static,
+) -> Result<(), AppError> {
+    let task = tokio::spawn(async move {
+        match tx.commit().await {
+            Ok(()) => {
+                announce();
+                Ok(())
+            }
+            Err(error) => {
+                hub.leave_room(user, room);
+                Err(AppError::from(error))
+            }
+        }
+    });
+    task.await
+        .map_err(|error| AppError::internal(format!("the commit of a leave stopped: {error}")))?
+}
+
 /// `ChatService::push`, shared with the moderation sources.
 fn push(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize) {
     push_except(hub, room, kind, data, &[]);
