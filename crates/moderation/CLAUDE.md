@@ -18,7 +18,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
   design), `spoiler_marks` (contract K6), `word_entries`, `blocked_domains`, `settings` (word
-  lists design), `linked_content`, `linked_scans` (linked content design). Migrations:
+  lists design), `list_changes` (who changed the lists or the mode, append-only, SR-50), `linked_content`, `linked_scans` (linked content design). Migrations:
   `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
@@ -41,12 +41,16 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
-- `ModerationService::allows(text)`: a text no user wrote (upcoming films from TMDB,
-  SEC-CAT-06): `false` when the filter blocks it; nothing is queued.
+- `ModerationService::text_check()`: a `TextCheck` over the shared word lists for a text no user
+  wrote (upcoming films from TMDB, SEC-CAT-06); its `allows(text)` is `false` when the filter
+  blocks it, and nothing is queued. It holds only the lists, so catalog keeps it without a
+  reference cycle (`services/api`'s `ModerationFilmScreen`).
 - `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
-  20 per hour per reporter (SEC-MOD-01).
+  20 per hour per reporter (SEC-MOD-01). A user hidden from the reporter is still reported when
+  the two have met (`Encounters`, registered with `set_encounters` in `services/api`; the copy is
+  the username only; SR-20, SEC-MOD-10).
 - `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
   `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
   `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
@@ -80,7 +84,8 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `docs/superpowers/specs/2026-12-06-moderation-word-lists-design.md`): `load_filter()` reads them
   from the database (`services/api` calls it at startup), and every change reloads it:
   `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
-  `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
+  `unblock_domain`, `settings`, `set_flag_only` (Admin); each change that took effect is appended
+  to `list_changes` in its transaction (SR-50). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
 - `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content,
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools

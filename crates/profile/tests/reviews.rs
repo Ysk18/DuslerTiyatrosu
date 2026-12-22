@@ -203,6 +203,39 @@ async fn a_moderator_reads_and_removes_a_review(db: PgPool) {
     ));
 }
 
+/// SR-37, SEC-PROF-04: the author cannot clear a moderator's removal by deleting the review
+/// first. The delete answers as for an entry without a review (nothing new is told), the
+/// removed row stays, the next write is still `Conflict`, and the review stays off the film
+/// page and the diary.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removed_review_stays_removed_after_the_author_deletes_it(db: PgPool) {
+    let service = setup(&db).await;
+    let author = new_user(&db).await;
+    let entry = logged(&service, author).await;
+    service
+        .write_review(author, entry, "Reported text.", false)
+        .await
+        .unwrap();
+    let id = review(&service, author).await.unwrap().id;
+    service.review_source().remove(id).await.unwrap();
+
+    service.delete_review(author, entry).await.unwrap();
+    assert!(matches!(
+        service
+            .write_review(author, entry, "Reported text.", false)
+            .await,
+        Err(AppError::Conflict(_))
+    ));
+    let removed: bool =
+        sqlx::query_scalar("SELECT removed_at IS NOT NULL FROM profile.reviews WHERE id = $1")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(removed);
+    assert_eq!(review(&service, author).await, None);
+}
+
 /// A reporter only gets a snapshot of a review they may see: a suspended author's review is
 /// hidden from other users, but not from staff.
 #[sqlx::test(migrations = "../../db/migrations")]

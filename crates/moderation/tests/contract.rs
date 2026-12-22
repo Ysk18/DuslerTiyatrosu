@@ -5,7 +5,9 @@ mod common;
 
 use common::*;
 use kernel::{AppError, Role, UserId};
-use moderation::{ContentKind, ContentRef, ModerationService, NewReport, ReportReason};
+use moderation::{
+    ContentKind, ContentRef, Filter, ModerationService, NewReport, ReportReason, WordAction,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -53,6 +55,24 @@ async fn blocked_text_is_refused_with_a_validation_reason(db: PgPool) {
         Err(AppError::Validation(reason)) => assert!(reason.contains("https"), "{reason}"),
         other => panic!("expected a validation error, got {other:?}"),
     }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_text_check_refuses_only_blocked_text_and_follows_list_changes(db: PgPool) {
+    let moderation = service(db);
+    // Taken before the lists change: a moderator's later change must reach it (SEC-CAT-06).
+    let check = moderation.text_check();
+    assert!(check.allows("Kumar Sitesi"));
+
+    moderation.set_filter(Filter::new(
+        [("kumar", WordAction::Block), ("supheli", WordAction::Flag)],
+        Vec::<&str>::new(),
+    ));
+
+    assert!(!check.allows("Kumar Sitesi"));
+    // Flagged text has no author to queue for, so it is allowed.
+    assert!(check.allows("Supheli Bir Film"));
+    assert!(check.allows("Dune"));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

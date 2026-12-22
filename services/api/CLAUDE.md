@@ -41,9 +41,11 @@ types and forward the call, with no rules of their own.
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
+  `ModerationService`), `ModerationFilmScreen` (`catalog::FilmTextScreen` over
+  `moderation::TextCheck`, not the service: a reference cycle, `tests/state_drop.rs`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
   `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
-  `ListSource`). Each adapter has a test in `tests/adapters.rs`.
+  `ListSource`), and `MetInChatOrMatches` (moderation's `Encounters` over chat's `SharedRooms` and
+  recommender's `MatchLookup`, pool-only, SR-20). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`, plus `/ws` outside it; an unknown `/api` path answers
   `404 not_found` in the error contract. `limits::apply` wraps `/api` and `/ws` together, and the

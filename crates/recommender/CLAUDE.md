@@ -82,6 +82,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
   must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
   `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
+- `MatchLookup::have_met(a, b)` (SR-20): matched, or a match request either way (declined ones
+  too), for moderation's reporting rule through `services/api` (`MetInChatOrMatches`).
 - Implements `identity::RelationshipLookup` twice: on the service, and on `MatchLookup`
   (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
   (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
