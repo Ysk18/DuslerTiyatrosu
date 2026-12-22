@@ -359,7 +359,8 @@ async fn a_restored_message_is_back_in_the_history(db: PgPool) {
     source.remove(sent.id.0).await.unwrap();
 
     source.restore(sent.id.0).await.unwrap();
-    source.restore(sent.id.0).await.unwrap();
+    // A message that is not removed has nothing to restore (#425 review).
+    assert_not_found(source.restore(sent.id.0).await);
 
     let history = h.chat.history(&deniz, room, None).await.unwrap();
     assert_eq!(history.len(), 1);
