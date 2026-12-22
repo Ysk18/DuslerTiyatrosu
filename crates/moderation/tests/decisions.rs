@@ -402,17 +402,20 @@ async fn item_of(
 
 /// Whether the item `item` about `target` is still open: nothing was decided.
 async fn is_open(c: &Case, target: moderation::ContentRef, item: uuid::Uuid) -> bool {
-    let history = c
-        .world
-        .moderation
-        .content_history(&c.deniz, target)
-        .await
-        .unwrap();
-    let entry = history
-        .iter()
-        .find(|entry| entry.item.id == item)
-        .expect("the item is in the content's history");
-    entry.closed_at.is_none() && entry.decision.is_none()
+    // Read in the database: the moderator may be the author, who sees no history (SR-18).
+    let (open, decided): (bool, bool) = sqlx::query_as(
+        "SELECT i.closed_at IS NULL,
+                EXISTS (SELECT 1 FROM moderation.decisions d WHERE d.item_id = i.id)
+           FROM moderation.queue_items i
+          WHERE i.id = $1 AND i.kind = $2 AND i.target_id = $3",
+    )
+    .bind(item)
+    .bind(target.kind.as_str())
+    .bind(target.id)
+    .fetch_one(&c.world.db)
+    .await
+    .expect("the item is about the target");
+    open && !decided
 }
 
 // FR-15.7, design section 4: suspending the author from the queue, through identity.
@@ -458,7 +461,9 @@ async fn staff_and_oneself_are_not_suspended_and_nothing_is_decided(db: PgPool) 
             .report(&c.bob, report(target, ReportReason::Harassment))
             .await
             .unwrap();
-        let item = item_of(&c.world, &c.deniz, target).await;
+        // Deniz does not see an item about their own message (SR-18): Mia finds it.
+        let finder = if target == by_deniz { &mia } else { &c.deniz };
+        let item = item_of(&c.world, finder, target).await;
 
         let refused = c.world.moderation.decide(&c.deniz, item, suspend(3)).await;
 
@@ -481,6 +486,8 @@ async fn staff_and_oneself_are_not_suspended_and_nothing_is_decided(db: PgPool) 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_moderator_does_not_decide_about_their_own_content(db: PgPool) {
     let c = Case::new(db).await;
+    // Deniz does not even see these items (SR-18): Mia finds them.
+    let mia = c.world.user("mia", Role::Moderator).await;
     let message = c.world.message(&c.deniz, "my own words");
     let profile = c
         .world
@@ -491,7 +498,7 @@ async fn a_moderator_does_not_decide_about_their_own_content(db: PgPool) {
             .report(&c.bob, report(target, ReportReason::Harassment))
             .await
             .unwrap();
-        let item = item_of(&c.world, &c.deniz, target).await;
+        let item = item_of(&c.world, &mia, target).await;
 
         for input in [dismiss(), remove(ReportReason::Harassment, None)] {
             let refused = c.world.moderation.decide(&c.deniz, item, input).await;
@@ -501,7 +508,6 @@ async fn a_moderator_does_not_decide_about_their_own_content(db: PgPool) {
     }
     assert!(c.world.source.removed().is_empty(), "nothing was removed");
 
-    let mia = c.world.user("mia", Role::Moderator).await;
     let item = item_of(&c.world, &mia, message).await;
     c.world
         .moderation
