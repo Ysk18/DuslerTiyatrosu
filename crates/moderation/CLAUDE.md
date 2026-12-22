@@ -41,8 +41,10 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
-- `ModerationService::allows(text)`: a text no user wrote (upcoming films from TMDB,
-  SEC-CAT-06): `false` when the filter blocks it; nothing is queued.
+- `ModerationService::text_check()`: a `TextCheck` over the shared word lists for a text no user
+  wrote (upcoming films from TMDB, SEC-CAT-06); its `allows(text)` is `false` when the filter
+  blocks it, and nothing is queued. It holds only the lists, so catalog keeps it without a
+  reference cycle (`services/api`'s `ModerationFilmScreen`).
 - `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
