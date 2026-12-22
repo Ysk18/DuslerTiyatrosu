@@ -9980,6 +9980,10 @@
             "type": "string",
             "description": "RFC 3339 UTC."
           },
+          "from_blocked": {
+            "type": "boolean",
+            "description": "The author is blocked with the reader, who sees it only because they own or moderate the\nroom (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise."
+          },
           "id": {
             "type": "string",
             "format": "uuid"

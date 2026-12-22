@@ -105,21 +105,27 @@ impl ChatService {
     /// One page of the room's timeline for a member: the 50 newest items before `before`
     /// (the id of the oldest item already shown), newest first (FR-11.9). Removed messages are
     /// missing, except for Moderators and Admins (FR-15.6), and so are the messages of users
-    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]).
+    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]). The owner
+    /// and the room moderators still get a blocked member's messages, with `from_blocked`, so a
+    /// block never hides a room's messages from the people who run it (SR-16).
     pub async fn history(
         &self,
         actor: &Actor,
         room: RoomId,
         before: Option<MessageId>,
     ) -> Result<Vec<TimelineItem>, AppError> {
-        self.ensure_member(actor.id, room).await?;
+        let membership = self.ensure_member(actor.id, room).await?;
         let staff = actor.role >= Role::Moderator;
-        let hidden = self.hidden_authors(actor).await?;
+        let seen = self.visibility(actor, &membership).await?;
         let before = before.map(|id| id.0);
-        store::history(&self.db, room.0, before, staff, &hidden, HISTORY_PAGE)
+        store::history(&self.db, room.0, before, staff, &seen.hidden, HISTORY_PAGE)
             .await?
             .into_iter()
-            .map(timeline_item)
+            .map(|row| {
+                let mut item = timeline_item(row)?;
+                item.from_blocked = seen.collapses(&item);
+                Ok(item)
+            })
             .collect()
     }
 
