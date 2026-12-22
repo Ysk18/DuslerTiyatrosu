@@ -1655,6 +1655,7 @@ dependencies = [
  "axum",
  "futures",
  "identity",
+ "idna",
  "kernel",
  "serde",
  "serde_json",

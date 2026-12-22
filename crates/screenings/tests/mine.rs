@@ -264,11 +264,23 @@ async fn a_night_in_a_blocked_conversation_is_not_mine(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn my_nights_page_by_20(db: PgPool) {
     let r = Rooms::new(db).await;
-    let mut soonest_first = Vec::new();
-    for _ in 0..=ROOM_LIST_PAGE {
-        soonest_first.push(r.night(&r.bob, r.room, hours(24), hours(48)).await);
-    }
     let screenings = &r.world.screenings;
+    // A room holds 5 open nights and a user creates 10 an hour (SR-25): five rooms, three
+    // creators taking turns, and Bob joins the nights he did not create.
+    let mut rooms = vec![r.room];
+    for _ in 0..4 {
+        rooms.push(r.world.room(&r.ada, &[&r.bob, &r.cem]).await);
+    }
+    let creators = [&r.ada, &r.bob, &r.cem];
+    let mut soonest_first = Vec::new();
+    for n in 0..=ROOM_LIST_PAGE {
+        let creator = creators[n % 3];
+        let night = r.night(creator, rooms[n % 5], hours(24), hours(48)).await;
+        if creator.id != r.bob.id {
+            screenings.join_night(&r.bob, night).await.unwrap();
+        }
+        soonest_first.push(night);
+    }
 
     let first = screenings.my_nights(&r.bob, 1).await.unwrap();
     let second = screenings.my_nights(&r.bob, 2).await.unwrap();

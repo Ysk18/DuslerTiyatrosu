@@ -24,12 +24,14 @@ impl ChatService {
     /// - `Validation`: one's own message, a card, a deleted message, or a message its author
     ///   already tagged as a spoiler.
     /// - Marking a marked message again is `Ok` and changes nothing.
+    /// - `RateLimited`: 30 marks set or removed by `actor` in an hour, both together (SR-17).
     pub async fn mark_spoiler(
         &self,
         actor: &Actor,
         room: RoomId,
         message: MessageId,
     ) -> Result<(), AppError> {
+        self.limits.spoiler_marks.check(&actor.id.to_string())?;
         let membership = self.ensure_member(actor.id, room).await?;
         ensure_room_moderator(&membership)?;
         let item = self.message_in(room, message).await?;
@@ -80,14 +82,15 @@ impl ChatService {
 
     /// The owner or a room moderator removes a spoiler mark (FR-11.17); the author cannot, also
     /// when they moderate the room (`Forbidden`). The mark no longer counts (FR-15.12) and an
-    /// unread notice about it goes. Removing a mark that is not there is `Ok`. `Forbidden` and
-    /// `NotFound` as for [`Self::mark_spoiler`].
+    /// unread notice about it goes. Removing a mark that is not there is `Ok`. `Forbidden`,
+    /// `NotFound` and `RateLimited` as for [`Self::mark_spoiler`].
     pub async fn unmark_spoiler(
         &self,
         actor: &Actor,
         room: RoomId,
         message: MessageId,
     ) -> Result<(), AppError> {
+        self.limits.spoiler_marks.check(&actor.id.to_string())?;
         let membership = self.ensure_member(actor.id, room).await?;
         ensure_room_moderator(&membership)?;
         let item = self.message_in(room, message).await?;

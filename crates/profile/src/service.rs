@@ -545,12 +545,25 @@ impl ProfileService {
     /// - `Validation`: a bad rating, a film that is not released yet, or a watch date that is
     ///   malformed, does not exist or is later than tomorrow in UTC.
     /// - `NotFound`: the film is not in the catalogue.
+    /// - `RateLimited`: `user` already logged [`domain::MAX_LOGS_PER_DAY`] films in the last 24
+    ///   hours (SR-14); nothing is stored.
     pub async fn log_film(&self, user: UserId, entry: LogFilm) -> Result<Uuid, AppError> {
         let stars = entry.rating.map(Stars::new).transpose()?;
         self.check_released(entry.film).await?;
         let half_stars = stars.map(Stars::half_stars);
         let mut tx = self.db.begin().await.map_err(AppError::internal)?;
         check_watch_date(&mut tx, &entry.watched_on).await?;
+        store::lock_user_logs(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        let (recent, retry_after) = store::recent_logs(&mut tx, user)
+            .await
+            .map_err(AppError::internal)?;
+        if recent >= domain::MAX_LOGS_PER_DAY {
+            return Err(AppError::RateLimited {
+                retry_after_secs: u64::try_from(retry_after).unwrap_or(0).max(1),
+            });
+        }
         let id = Uuid::now_v7();
         store::insert_entry(
             &mut *tx,
@@ -800,7 +813,9 @@ impl ProfileService {
         }
     }
 
-    /// Deletes the review of one of `user`'s entries; an entry without a review is fine.
+    /// Deletes the review of one of `user`'s entries; an entry without a review is fine. A
+    /// review a moderator removed is kept (SR-37: a later write is still `Conflict`), and the
+    /// answer is the same as for an entry without a review, so nothing new is told.
     ///
     /// - `NotFound`: `user` has no entry with this id.
     pub async fn delete_review(&self, user: UserId, entry: Uuid) -> Result<(), AppError> {
@@ -1598,22 +1613,34 @@ impl ProfileService {
                 .map_err(AppError::internal)?;
                 domain::split_page(rows)
             }
-            // The release year is catalog's: read every watched film (bounded by the owner's
-            // own diary), sort by it here, then cut the page.
+            // The release year is catalog's: read the most recently watched films (at most
+            // every film the pages can show, SR-14), sort them by the year of their shown
+            // release date here, then cut the page. Catalog takes the dates in chunks of its
+            // bound.
             domain::ShelfSort::Release => {
-                let rows = store::shelves(&self.db, owner, year, false, None, 0)
-                    .await
-                    .map_err(AppError::internal)?;
+                let mut rows = store::shelves(
+                    &self.db,
+                    owner,
+                    year,
+                    false,
+                    Some(domain::MAX_SHELF_SCAN),
+                    0,
+                )
+                .await
+                .map_err(AppError::internal)?;
                 let films: Vec<FilmId> = rows.iter().map(|(film, _, _)| *film).collect();
-                let years: HashMap<FilmId, Option<i32>> = self
-                    .cards(&films)
-                    .await?
-                    .into_iter()
-                    .map(|card| (card.id, card.release_year))
-                    .collect();
-                let mut rows = rows;
+                let mut years: HashMap<FilmId, i32> = HashMap::new();
+                for chunk in films.chunks(CATALOG_DATES_BOUND) {
+                    years.extend(
+                        self.catalog
+                            .release_dates(chunk)
+                            .await?
+                            .into_iter()
+                            .map(|(film, date)| (film, date.date.year())),
+                    );
+                }
                 rows.sort_by_key(|(film, last_watched, _)| {
-                    let year = years.get(film).copied().flatten();
+                    let year = years.get(film).copied();
                     (
                         std::cmp::Reverse(year.is_some()),
                         std::cmp::Reverse(year),
@@ -1753,7 +1780,8 @@ impl ProfileService {
     ) -> Result<domain::stats::YearStats, AppError> {
         domain::stats::check_year(year)?;
         let owner = self.visible_owner(viewer, username, Scope::Stats).await?;
-        let rows = store::year_films(&self.db, owner, year)
+        // At most MAX_STATS_FILMS films (SR-14); viewings per month count every viewing.
+        let rows = store::year_films(&self.db, owner, year, domain::MAX_STATS_FILMS)
             .await
             .map_err(AppError::internal)?;
         let months = store::year_months(&self.db, owner, year)
@@ -1799,8 +1827,10 @@ impl ProfileService {
     /// except those of suspended users, without a privacy check (see
     /// [`FilmReviews::average_rating`]), so it is the same for every viewer.
     ///
-    /// Bounded for a film with many reviews: only the newest [`domain::REVIEW_WINDOW`] review
-    /// ids are read, filtered by author, and the texts of the one page are read by id.
+    /// One review per author: their newest review of the film (SR-12; their diary still holds
+    /// all of them). Bounded for a film with many reviews: only the newest
+    /// [`domain::REVIEW_WINDOW`] of those ids are read, suspended and blocked authors left out
+    /// in SQL, filtered by privacy, and the texts of the one page are read by id.
     ///
     /// - `NotFound`: the film is not in the catalogue.
     /// - `Validation`: a bad page.
@@ -1832,20 +1862,21 @@ impl ProfileService {
             }
         }
 
-        // The newest review ids, then the visible authors among them, then the page by id.
-        let window = store::film_review_window(&self.db, film, domain::REVIEW_WINDOW)
+        // The newest review of each author, without the suspended and blocked authors the
+        // service already knows (SR-12), then the visible authors among them (privacy), then
+        // the page by id.
+        let mut excluded = suspended;
+        if let Some(viewer) = viewer {
+            excluded.extend(policy.blocked_with(viewer.id).await?);
+        }
+        let window = store::film_review_window(&self.db, film, &excluded, domain::REVIEW_WINDOW)
             .await
             .map_err(AppError::internal)?;
-        let mut authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
-        authors.sort_unstable_by_key(|author| author.0);
-        authors.dedup();
-        let mut visible = policy
+        // One review per author, so the window's authors are distinct.
+        let authors: Vec<UserId> = window.iter().map(|(_, author)| *author).collect();
+        let visible = policy
             .visible_owners(viewer, &authors, Scope::Reviews)
             .await?;
-        if let Some(viewer) = viewer {
-            let blocked = policy.blocked_with(viewer.id).await?;
-            visible.retain(|author| !blocked.contains(author));
-        }
         let shown: Vec<Uuid> = window
             .into_iter()
             .filter(|(_, author)| visible.contains(author))
@@ -2167,6 +2198,13 @@ impl ListSource {
             .await
             .map_err(AppError::internal)
     }
+
+    /// Shows a removed list again (SR-19, an Admin's restore); a list not removed is fine.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_list(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
 }
 
 /// How moderation reads and removes a profile: display name, bio and photo together
@@ -2205,19 +2243,40 @@ impl AboutSource {
 
     /// Clears the display name, bio and photo (FR-15.6); the lobby then shows the username and
     /// the default image. It does not hide the account: only identity's suspension does. The
-    /// user may set new ones, which pass the filter again. Twice, or an unknown id, is fine.
+    /// user may set new ones, which pass the filter again. The removed ones are kept for an
+    /// Admin's [`Self::restore`] (SR-19), the photo file too. Twice, or an unknown id, is fine.
     pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
-        let photo = store::clear_profile(&self.db, UserId(id))
+        let replaced = store::clear_profile(&self.db, UserId(id))
             .await
             .map_err(AppError::internal)?;
-        if let Some(key) = photo {
-            // The row is gone, so nobody can load the file; the hourly clean-up retries a
-            // failed delete.
-            if let Err(error) = self.photos.delete(&key).await {
-                tracing::warn!(%error, "profile: removing a moderated photo failed; the clean-up retries");
-            }
-        }
+        self.forget_photo(replaced).await;
         Ok(())
+    }
+
+    /// Puts a removed display name, bio and photo back, each where the user has not set a new
+    /// one (SR-19). `Conflict` when no copy is kept: restored already, or replaced by a later
+    /// removal (#425 review), so the Admin is not told it worked.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        let orphan = store::restore_profile(&self.db, UserId(id))
+            .await
+            .map_err(AppError::internal)?
+            .ok_or_else(|| {
+                AppError::Conflict(
+                    "Nothing of this profile is kept to restore: it was restored already or removed again since."
+                        .into(),
+                )
+            })?;
+        self.forget_photo(orphan).await;
+        Ok(())
+    }
+
+    /// Deletes a photo file no row names any more; the hourly clean-up retries a failure.
+    async fn forget_photo(&self, key: Option<String>) {
+        if let Some(key) = key
+            && let Err(error) = self.photos.delete(&key).await
+        {
+            tracing::warn!(%error, "profile: removing an unused photo failed; the clean-up retries");
+        }
     }
 }
 
@@ -2255,6 +2314,13 @@ impl ReviewSource {
     /// Hides the review from everyone (FR-15.6); twice, or an unknown id, is fine.
     pub async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         store::remove_review(&self.db, id)
+            .await
+            .map_err(AppError::internal)
+    }
+
+    /// Shows a removed review again (SR-19, an Admin's restore); one not removed is fine.
+    pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        store::restore_review(&self.db, id)
             .await
             .map_err(AppError::internal)
     }

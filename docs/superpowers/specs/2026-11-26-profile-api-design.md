@@ -139,7 +139,8 @@ A diary entry in an answer: `{id, film: FilmCard, watched_on, rating, rewatch}`.
 - **Moderation (K5, SEC-PROF-08):** `profile::AboutSource`, adapted as `ProfileAboutSource` for
   `ContentKind::User` (the content id is the `UserId`). The snapshot text is
   `Display name: …`, `Bio: …`, `Photo: set` on three lines (`(none)` for what is missing), read
-  behind `Scope::Profile`, so a report of an unknown or hidden user is `404`. A profile with
+  behind `Scope::Profile`, so a report of an unknown or hidden user is `404`, unless the reporter
+  has met them (moderation's SR-20 rule: the report then holds the username only). A profile with
   nothing set can still be reported. `remove` clears name, bio, photo row and photo file together
   (moderation contract: the three are judged as one); the account stays visible, and the user
   can set new texts, which pass the filter again.

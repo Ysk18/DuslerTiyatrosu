@@ -218,6 +218,39 @@ pub async fn insert_entry(
     Ok(())
 }
 
+/// Serialises `user`'s new diary entries until the transaction ends, so the daily cap
+/// (SR-14) is checked and kept by one log at a time.
+pub async fn lock_user_logs(db: &mut PgConnection, user: UserId) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('profile.diary_entries:' || $1::text, 0))",
+    )
+    .bind(user)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// The user's diary entries created in the last 24 hours, those in the Undo trash included
+/// (deleting and restoring does not make room), and the seconds until the oldest of them is 24
+/// hours old (`0` without entries).
+pub async fn recent_logs(db: &mut PgConnection, user: UserId) -> Result<(i64, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT count(*),
+                COALESCE(ceil(EXTRACT(EPOCH FROM min(created_at) + interval '1 day'
+                                              - clock_timestamp()))::int8, 0)
+         FROM (
+             SELECT created_at FROM profile.diary_entries
+             WHERE user_id = $1 AND created_at > clock_timestamp() - interval '1 day'
+             UNION ALL
+             SELECT created_at FROM profile.deleted_diary_entries
+             WHERE user_id = $1 AND created_at > clock_timestamp() - interval '1 day'
+         ) recent",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await
+}
+
 /// Changes the user's diary entry; returns its film, or `None` when the user has no such entry.
 pub async fn update_entry(
     db: impl PgExecutor<'_>,
@@ -514,13 +547,15 @@ pub async fn upsert_review(
     Ok(written.rows_affected() > 0)
 }
 
-/// Deletes the review of the user's entry; returns whether the user has that entry.
+/// Deletes the review of the user's entry unless a moderator removed it: a removed review
+/// stays, so it cannot be written again (SR-37). Returns whether the user has that entry.
 pub async fn delete_review(db: &PgPool, user: UserId, entry: Uuid) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "WITH owned AS (
              SELECT id FROM profile.diary_entries WHERE id = $1 AND user_id = $2
          ), gone AS (
-             DELETE FROM profile.reviews WHERE entry_id IN (SELECT id FROM owned)
+             DELETE FROM profile.reviews
+             WHERE entry_id IN (SELECT id FROM owned) AND removed_at IS NULL
          )
          SELECT EXISTS (SELECT 1 FROM owned)",
     )
@@ -612,11 +647,13 @@ pub async fn shelves(
 // ---------------------------------------------------------------------------------------------
 
 /// The films the user watched in `year`: `(film, viewings that year, current rating in half
-/// stars)`. The year is a date range, so the `(user_id, watched_on)` index is used.
+/// stars)`, at most `limit` of them: the most watched, then the most recently watched (SR-14).
+/// The year is a date range, so the `(user_id, watched_on)` index is used.
 pub async fn year_films(
     db: &PgPool,
     user: UserId,
     year: i32,
+    limit: i64,
 ) -> Result<Vec<(FilmId, i64, Option<i16>)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT e.film_id, count(*), r.half_stars
@@ -625,10 +662,12 @@ pub async fn year_films(
          WHERE e.user_id = $1
            AND e.watched_on >= make_date($2, 1, 1) AND e.watched_on < make_date($2 + 1, 1, 1)
          GROUP BY e.film_id, r.half_stars
-         ORDER BY e.film_id",
+         ORDER BY count(*) DESC, max(e.watched_on) DESC, e.film_id DESC
+         LIMIT $3",
     )
     .bind(user)
     .bind(year)
+    .bind(limit)
     .fetch_all(db)
     .await
 }
@@ -717,22 +756,30 @@ pub async fn film_rating_counts(
     .await
 }
 
-/// The newest `limit` reviews of the film that are not removed, as `(review, author)`, newest
-/// first. Only ids: the texts of one page are read with [`reviews_by_id`].
+/// The newest review of the film by each author, authors in `excluded` left out, then the
+/// newest `limit` of those, as `(review, author)`, newest first (SR-12: one account takes one
+/// slot of the window, so it cannot push other reviews out of reach). Removed reviews are not
+/// read. Only ids: the texts of one page are read with [`reviews_by_id`].
 pub async fn film_review_window(
     db: &PgPool,
     film: FilmId,
+    excluded: &[UserId],
     limit: i64,
 ) -> Result<Vec<(Uuid, UserId)>, sqlx::Error> {
+    let excluded: Vec<Uuid> = excluded.iter().map(|user| user.0).collect();
     sqlx::query_as(
-        "SELECT r.id, e.user_id
-         FROM profile.diary_entries e
-         JOIN profile.reviews r ON r.entry_id = e.id
-         WHERE e.film_id = $1 AND r.removed_at IS NULL
-         ORDER BY r.created_at DESC, r.id DESC
-         LIMIT $2",
+        "SELECT id, user_id FROM (
+             SELECT DISTINCT ON (e.user_id) r.id, e.user_id, r.created_at
+             FROM profile.diary_entries e
+             JOIN profile.reviews r ON r.entry_id = e.id
+             WHERE e.film_id = $1 AND r.removed_at IS NULL AND e.user_id <> ALL($2)
+             ORDER BY e.user_id, r.created_at DESC, r.id DESC
+         ) newest
+         ORDER BY created_at DESC, id DESC
+         LIMIT $3",
     )
     .bind(film)
+    .bind(&excluded)
     .bind(limit)
     .fetch_all(db)
     .await
@@ -1078,10 +1125,15 @@ pub async fn remove_photo(db: &PgPool, user: UserId) -> Result<Option<String>, s
 
 /// The keys among `keys` that a photo row names.
 pub async fn named_photo_keys(db: &PgPool, keys: &[String]) -> Result<Vec<String>, sqlx::Error> {
-    sqlx::query_scalar("SELECT object_key FROM profile.photos WHERE object_key = ANY($1)")
-        .bind(keys)
-        .fetch_all(db)
-        .await
+    // A removed profile's photo is kept for an Admin's restore (SR-19).
+    sqlx::query_scalar(
+        "SELECT object_key FROM profile.photos WHERE object_key = ANY($1)
+         UNION
+         SELECT photo_key FROM profile.removed_about WHERE photo_key = ANY($1)",
+    )
+    .bind(keys)
+    .fetch_all(db)
+    .await
 }
 
 /// `user`'s display name and bio; `None` when they have set neither (no row).
@@ -1126,22 +1178,145 @@ pub async fn delete_about(db: &PgPool, user: UserId) -> Result<(), sqlx::Error> 
     Ok(())
 }
 
-/// Removes `user`'s display name, bio and photo row together (moderation's removal of a
-/// profile, K5) and returns the photo's object key, so its file can be removed. Twice, or a
-/// user without them, changes nothing.
+/// Moves `user`'s display name, bio and photo into `profile.removed_about` (FR-15.6, SR-19), so
+/// an Admin can restore them. The photo file stays; the key of a copy this one replaces is
+/// returned, since no row names it any more.
 pub async fn clear_profile(db: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
     let mut tx = db.begin().await?;
-    sqlx::query("DELETE FROM profile.about WHERE user_id = $1")
-        .bind(user)
-        .execute(&mut *tx)
-        .await?;
-    let photo =
-        sqlx::query_scalar("DELETE FROM profile.photos WHERE user_id = $1 RETURNING object_key")
+    let about: Option<(Option<String>, Option<String>)> =
+        sqlx::query_as("DELETE FROM profile.about WHERE user_id = $1 RETURNING display_name, bio")
             .bind(user)
             .fetch_optional(&mut *tx)
             .await?;
+    let photo: Option<(String, String, i32)> = sqlx::query_as(
+        "DELETE FROM profile.photos WHERE user_id = $1
+         RETURNING object_key, content_type, byte_size",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?;
+    if about.is_none() && photo.is_none() {
+        tx.commit().await?;
+        return Ok(None);
+    }
+    let replaced: Option<Option<String>> =
+        sqlx::query_scalar("SELECT photo_key FROM profile.removed_about WHERE user_id = $1")
+            .bind(user)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let (display_name, bio) = about.unwrap_or_default();
+    let (key, content_type, size) = match photo {
+        Some((key, content_type, size)) => (Some(key), Some(content_type), Some(size)),
+        None => (None, None, None),
+    };
+    sqlx::query(
+        "INSERT INTO profile.removed_about
+                (user_id, display_name, bio, photo_key, photo_content_type, photo_byte_size)
+         VALUES ($1, $2, $3, $4, $5, $6)
+         ON CONFLICT (user_id) DO UPDATE
+         SET display_name = EXCLUDED.display_name, bio = EXCLUDED.bio,
+             photo_key = EXCLUDED.photo_key, photo_content_type = EXCLUDED.photo_content_type,
+             photo_byte_size = EXCLUDED.photo_byte_size, removed_at = now()",
+    )
+    .bind(user)
+    .bind(display_name)
+    .bind(bio)
+    .bind(&key)
+    .bind(content_type)
+    .bind(size)
+    .execute(&mut *tx)
+    .await?;
     tx.commit().await?;
-    Ok(photo)
+    Ok(replaced.flatten().filter(|old| Some(old) != key.as_ref()))
+}
+
+/// `(display_name, bio, photo_key, photo_content_type, photo_byte_size)` of a removed profile.
+type RemovedAboutRow = (
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<i32>,
+);
+
+/// Moves a removed profile back (SR-19): the display name, the bio and the photo each return
+/// where `user` has not set a new one since (#425 review). `None` when no copy is kept (restored
+/// already, or replaced by a later removal); otherwise the key of a photo that did not return,
+/// since no row names it any more.
+pub async fn restore_profile(
+    db: &PgPool,
+    user: UserId,
+) -> Result<Option<Option<String>>, sqlx::Error> {
+    let mut tx = db.begin().await?;
+    let removed: Option<RemovedAboutRow> = sqlx::query_as(
+        "DELETE FROM profile.removed_about WHERE user_id = $1
+             RETURNING display_name, bio, photo_key, photo_content_type, photo_byte_size",
+    )
+    .bind(user)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((display_name, bio, key, content_type, size)) = removed else {
+        tx.commit().await?;
+        return Ok(None);
+    };
+    if display_name.is_some() || bio.is_some() {
+        sqlx::query(
+            "INSERT INTO profile.about (user_id, display_name, bio) VALUES ($1, $2, $3)
+             ON CONFLICT (user_id) DO UPDATE
+             SET display_name = COALESCE(profile.about.display_name, EXCLUDED.display_name),
+                 bio = COALESCE(profile.about.bio, EXCLUDED.bio)",
+        )
+        .bind(user)
+        .bind(display_name)
+        .bind(bio)
+        .execute(&mut *tx)
+        .await?;
+    }
+    let mut orphan = None;
+    if let (Some(key), Some(content_type), Some(size)) = (key, content_type, size) {
+        let back = sqlx::query(
+            "INSERT INTO profile.photos (user_id, object_key, content_type, byte_size)
+             VALUES ($1, $2, $3, $4)
+             ON CONFLICT (user_id) DO NOTHING",
+        )
+        .bind(user)
+        .bind(&key)
+        .bind(content_type)
+        .bind(size)
+        .execute(&mut *tx)
+        .await?;
+        if back.rows_affected() == 0 {
+            orphan = Some(key);
+        }
+    }
+    tx.commit().await?;
+    Ok(Some(orphan))
+}
+
+/// Shows a removed review again (SR-19), in the diary or in the trash.
+pub async fn restore_review(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
+    let mut tx = db.begin().await?;
+    sqlx::query("UPDATE profile.reviews SET removed_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE profile.deleted_diary_entries SET review_removed_at = NULL WHERE review_id = $1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Shows a removed list again (SR-19).
+pub async fn restore_list(db: &PgPool, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE profile.lists SET removed_at = NULL WHERE id = $1")
+        .bind(id)
+        .execute(db)
+        .await?;
+    Ok(())
 }
 
 /// The admin statistics' counts (FR-04.7, ADR 0026): diary entries, and reviews moderation has
