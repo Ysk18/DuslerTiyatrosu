@@ -315,6 +315,14 @@ pub struct MatchLookup {
     db: PgPool,
 }
 
+impl MatchLookup {
+    /// Whether `a` and `b` are matched or one asked the other for a match, answered or not
+    /// (SR-20: moderation's reporting rule). Server-side only.
+    pub async fn have_met(&self, a: UserId, b: UserId) -> Result<bool, AppError> {
+        Ok(store::have_met(&self.db, a, b).await?)
+    }
+}
+
 impl RecommenderService {
     /// The lookup for `IdentityService::bind_relationships`.
     pub fn match_lookup(&self) -> MatchLookup {
