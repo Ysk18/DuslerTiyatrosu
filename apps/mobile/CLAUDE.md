@@ -208,7 +208,10 @@ assets/brand/          launcher icon and splash images, rendered by test/visual/
 
 `--dart-define=API_BASE_URL=https://…` at build time. Debug builds without it use the dev proxy
 (`http://10.0.2.2:8080` on the Android emulator, `http://localhost:8080` on the iOS simulator);
-plain HTTP is allowed only there (SEC-MOB-02). A release build without it does not start.
+plain HTTP is allowed only in debug builds (SEC-MOB-02). A release build without it, or with an
+address that is not `https://` (also `WEB_BASE_URL`), does not start: `ApiConfig` checks it,
+because Flutter lets Dart's HTTP client and WebSocket reach any `http://` address whatever the
+Android manifest or iOS ATS say.
 `--dart-define=WEB_BASE_URL=https://…` is the web app's address for pages opened in the browser
 (the statistics hand-off); without it the app uses the API address, since Caddy serves both.
 
