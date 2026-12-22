@@ -1,6 +1,5 @@
 //! Who inherits a room when its owner leaves or deletes their account (FR-11.7; SR-41 #294,
-//! SR-42 #295): a public room passes only to a verified member, otherwise it becomes private,
-//! and a suspended member inherits only when nobody else can.
+//! SR-42 #295): a public room passes only to a verified member, otherwise it becomes private.
 
 mod common;
 
@@ -63,25 +62,6 @@ async fn a_public_room_without_a_verified_member_becomes_private(db: PgPool) {
     // Gone from Discover: nobody can join it without an invite code now.
     assert_not_found(h.chat.public_room(room).await);
     assert_not_found(h.chat.join_public_room(&user(&db).await, room).await);
-}
-
-#[sqlx::test(migrations = "../../db/migrations")]
-async fn a_suspended_member_does_not_inherit_a_room(db: PgPool) {
-    let h = harness(&db);
-    let (moderator, member) = (user(&db).await, user(&db).await);
-    let (owner, room) = public_room_joined_by(&h, &db, &[&moderator, &member]).await;
-    h.chat
-        .set_room_role(&owner, room, moderator.id, RoomRole::Moderator)
-        .await
-        .unwrap();
-    verify(&db, &moderator).await;
-    verify(&db, &member).await;
-    identity::testing::suspend(&db, moderator.id).await;
-
-    h.chat.leave_room(&owner, room).await.unwrap();
-
-    assert_eq!(role(&h, &member, room).await, RoomRole::Owner);
-    assert_eq!(kind(&h, &member, room).await, RoomKind::Public);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

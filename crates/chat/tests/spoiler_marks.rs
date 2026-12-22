@@ -55,6 +55,20 @@ async fn say(h: &Harness, room: &Room, body: &str) -> MessageId {
         .id
 }
 
+/// `by` marks a message of the author in a new room of `by`'s. The marks of one room count once
+/// a day (SR-43), so tests that need several counted marks on one day spread them over rooms.
+async fn mark_elsewhere(h: &Harness, room: &Room, by: &Actor, body: &str) -> (RoomId, MessageId) {
+    let other = private_room(&h.chat, by, &[&room.author]).await;
+    let message = h
+        .chat
+        .send(&room.author, other, text(body))
+        .await
+        .unwrap()
+        .id;
+    h.chat.mark_spoiler(by, other, message).await.unwrap();
+    (other, message)
+}
+
 /// Moves the mark on `message` `days` days back.
 async fn age(db: &PgPool, message: MessageId, days: i32) {
     sqlx::query(
@@ -542,11 +556,13 @@ async fn a_fourth_counted_mark_joins_the_open_item(db: PgPool) {
 async fn after_a_dismissed_item_the_old_marks_no_longer_count(db: PgPool) {
     let h = harness(&db);
     let room = room(&h, &db).await;
-    let markers = [&room.owner, &room.moderator, &room.second_moderator];
-    for (body, by) in ["one", "two", "three"].into_iter().zip(markers) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    let one = say(&h, &room, "one").await;
+    h.chat
+        .mark_spoiler(&room.owner, room.id, one)
+        .await
+        .unwrap();
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
     let first_item = user_items(&h, &db).await[0].item.id;
     dismiss(&h, &db, first_item).await;
     // The marks stay on the messages.
@@ -566,10 +582,8 @@ async fn after_a_dismissed_item_the_old_marks_no_longer_count(db: PgPool) {
         "one new mark opens nothing"
     );
 
-    for (body, by) in ["five", "six"].into_iter().zip(&markers[1..]) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "five").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "six").await;
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1, "three new marks open a new item");
     assert_ne!(items[0].item.id, first_item);
@@ -602,13 +616,8 @@ async fn an_item_closed_for_reports_alone_does_not_reset_the_count(db: PgPool) {
     .await
     .unwrap();
 
-    for (body, by) in ["two", "three"]
-        .into_iter()
-        .zip([&room.moderator, &room.second_moderator])
-    {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1);
@@ -629,13 +638,8 @@ async fn a_deleted_marked_message_is_still_shown_to_the_moderator(db: PgPool) {
         .delete_message(&room.author, room.id, first)
         .await
         .unwrap();
-    for (body, by) in ["two", "three"]
-        .into_iter()
-        .zip([&room.moderator, &room.second_moderator])
-    {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1);
@@ -675,16 +679,16 @@ async fn a_removed_mark_is_not_counted(db: PgPool) {
 async fn a_mark_removed_later_leaves_the_open_item(db: PgPool) {
     let h = harness(&db);
     let room = room(&h, &db).await;
-    let markers = [&room.owner, &room.moderator, &room.second_moderator];
-    let mut messages = Vec::new();
-    for (body, by) in ["one", "two", "three"].into_iter().zip(markers) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-        messages.push(message);
-    }
+    let one = say(&h, &room, "one").await;
+    h.chat
+        .mark_spoiler(&room.owner, room.id, one)
+        .await
+        .unwrap();
+    let (second_room, two) = mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     h.chat
-        .unmark_spoiler(&room.owner, room.id, messages[1])
+        .unmark_spoiler(&room.moderator, second_room, two)
         .await
         .unwrap();
 

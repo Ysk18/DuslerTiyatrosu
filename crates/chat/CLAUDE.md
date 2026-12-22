@@ -102,7 +102,7 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   someone else's text message that is not deleted or tagged by its author; never in a private
   conversation. The author never removes a mark, also as a room moderator (`Forbidden`). The view shows a marked message with `spoiler: {film: null}` and
   `spoiler_marked: true`. After each change chat counts the author's marks (`domain.rs`: one per
-  room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
+  room and Istanbul day, whoever marked (SR-43), 3 within 30 days, after the last closed spoiler item) and
   hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
   change repairs it.
 
@@ -131,9 +131,11 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
 - A private conversation is a room of kind `Direct` (two `Member`s, no owner, never listed), one
   per pair, opened only between users with an approved match (`recommender::are_matched`).
 - Public rooms can be created only by verified users (`VerificationService::is_verified`,
-  FR-03.6). Rooms have at most 100 members.
+  FR-03.6), and pass only to a verified member when the owner leaves; with none, the room
+  becomes private (`domain::next_owner`, design D18). Rooms have at most 100 members.
 - Everything a user creates again and again has a rate limit (`service/limits.rs`, D12), and
-  every list is bounded or paged (D13): at most 100 open rooms per user, 10 active invite codes
+  every list is bounded or paged (D13): at most 100 open rooms and 200 private conversations per
+  user (a conversation hidden by a block does not count), 10 active invite codes
   per room, removals in pages of 50. A new list or a new thing users create gets one too.
 - Answers that show a user name them with `ChatUser { id, username, verified, photo_version }`
   (FR-03.4, D15, BG-CHAT-01), read once per answer with `service.people(viewer, ids)`: the photo
@@ -195,5 +197,5 @@ list reloads at most every 0.5 s. Report and Block (FR-02.11) use the safety are
 "Report room" in Room info for anyone but the owner, and the conversation header's ⋯
 (`SafetyMenuButton`, "Report @name", "Block @name"). A block drops the author's messages at
 once; in a conversation it goes back to the Rooms tab. Limits in
-`chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
+`chat_data.dart` mirror `domain.rs`, and `leaveText` names the server's `successor` (`next_owner`, design D18); the tests share the
 fake API in `test/features/chat/chat_kit.dart`.

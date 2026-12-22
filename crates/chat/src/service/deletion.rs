@@ -7,7 +7,7 @@ use kernel::{AppError, DomainEvent, EventBus, RoomId, UserId};
 use realtime::Hub;
 use sqlx::PgConnection;
 
-use super::rooms::{announce_left, leave_locked};
+use super::rooms::{Succession, announce_left, leave_locked};
 use super::{ChatService, RoomClosedFrame, parse_kind, parse_role, push};
 use crate::domain::RoomKind;
 use crate::store;
@@ -20,11 +20,13 @@ use crate::store;
 ///   their list; every call on it answers `NotFound`).
 ///
 /// The cascade then removes the user's own rows. Frames and events go out after the commit.
-/// Holds the bus and the hub, never a `ChatService` (no reference cycle through identity).
+/// Holds the bus, the hub and a pool-only succession lookup, never a `ChatService` (no
+/// reference cycle through identity).
 #[derive(Clone)]
 pub struct AccountDeletion {
     events: EventBus,
     hub: Hub,
+    succession: Succession,
 }
 
 impl AccountDeletion {
@@ -32,6 +34,7 @@ impl AccountDeletion {
         Self {
             events: chat.events.clone(),
             hub: chat.hub.clone(),
+            succession: Succession::pool_only(chat.db.clone()),
         }
     }
 }
@@ -75,11 +78,13 @@ impl AccountDeletion {
             if !open {
                 continue;
             }
-            if parse_kind(&kind)? == RoomKind::Direct {
+            let kind = parse_kind(&kind)?;
+            if kind == RoomKind::Direct {
                 store::close_room(&mut *conn, room.0).await?;
                 conversations.push(room);
             } else {
-                let outcome = leave_locked(conn, room, user, parse_role(&role)?).await?;
+                let role = parse_role(&role)?;
+                let outcome = leave_locked(conn, room, kind, user, role, &self.succession).await?;
                 left.push((room, outcome));
             }
         }

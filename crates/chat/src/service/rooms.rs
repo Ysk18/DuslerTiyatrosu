@@ -2,6 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use identity::VerificationService;
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
@@ -94,7 +95,7 @@ impl ChatService {
             RoomKind::Public | RoomKind::Private => None,
         };
         let successor = match role {
-            RoomRole::Owner => self.next_owner(actor, room).await?,
+            RoomRole::Owner => self.next_owner(actor, room, kind).await?,
             RoomRole::Moderator | RoomRole::Member => None,
         };
         let people = self
@@ -116,10 +117,23 @@ impl ChatService {
     /// Who becomes the owner of `room` if `owner` leaves now (BG-CHAT-05): the rule of
     /// [`leave_locked`], read without the room lock, so someone may join or leave before the
     /// owner does; the leave itself decides.
-    async fn next_owner(&self, owner: &Actor, room: RoomId) -> Result<Option<UserId>, AppError> {
+    async fn next_owner(
+        &self,
+        owner: &Actor,
+        room: RoomId,
+        kind: RoomKind,
+    ) -> Result<Option<UserId>, AppError> {
         let mut others = members_with_roles(&self.db, room).await?;
         others.retain(|(user, _)| *user != owner.id.0);
-        Ok(domain::next_owner(&others).map(UserId))
+        let heir = self.succession().heir(kind, &others).await?;
+        Ok(heir.map(|heir| UserId(heir.user)))
+    }
+
+    /// What [`leave_locked`] asks about the candidates for ownership.
+    pub(super) fn succession(&self) -> Succession {
+        Succession {
+            verification: self.verification.clone(),
+        }
     }
 
     /// An open public room as Discover shows it, for any logged-in user, member or not
@@ -229,12 +243,13 @@ impl ChatService {
             Some(role) if open => parse_role(&role)?,
             _ => return Err(AppError::NotFound),
         };
-        if parse_kind(&kind)? == RoomKind::Direct {
+        let kind = parse_kind(&kind)?;
+        if kind == RoomKind::Direct {
             return Err(AppError::Validation(
                 "A private conversation cannot be left.".into(),
             ));
         }
-        let left = leave_locked(&mut tx, room, actor.id, role).await?;
+        let left = leave_locked(&mut tx, room, kind, actor.id, role, &self.succession()).await?;
         tx.commit().await?;
 
         announce_left(&self.hub, &self.events, room, actor.id, left);
@@ -403,6 +418,44 @@ async fn members_with_roles(
         .collect()
 }
 
+/// Who may inherit a room (SR-41, SR-42): the blue tick for a public room, asked when the owner
+/// leaves. Held by `ChatService` and `AccountDeletion`.
+#[derive(Clone)]
+pub(super) struct Succession {
+    verification: VerificationService,
+}
+
+impl Succession {
+    /// For `AccountDeletion`, which identity holds: a verification service of its own with only
+    /// the pool, never one that reaches back to identity (profile cards; `tests/state_drop.rs`).
+    pub(super) fn pool_only(db: sqlx::PgPool) -> Self {
+        Self {
+            verification: VerificationService::new(db),
+        }
+    }
+
+    /// The heir among `members` (longest-standing first) of a room of `kind`, by
+    /// [`domain::next_owner`].
+    pub(super) async fn heir(
+        &self,
+        kind: RoomKind,
+        members: &[(Uuid, RoomRole)],
+    ) -> Result<Option<domain::Heir>, AppError> {
+        if members.is_empty() {
+            return Ok(None);
+        }
+        let public = kind == RoomKind::Public;
+        let verified: HashSet<Uuid> = if public {
+            let ids: Vec<UserId> = members.iter().map(|(user, _)| UserId(*user)).collect();
+            let ticks = self.verification.is_verified(&ids).await?;
+            ticks.into_iter().map(|user| user.0).collect()
+        } else {
+            HashSet::new()
+        };
+        Ok(domain::next_owner(members, public, &verified))
+    }
+}
+
 /// What a leave did to the room besides removing the member.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Left {
@@ -412,17 +465,19 @@ pub(super) struct Left {
     new_owner: Option<UserId>,
 }
 
-/// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
-/// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
-/// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
-/// closed (FR-11.7). Shared by `leave_room` and account
-/// deletion (`AccountDeletion`), so the rule exists once. Publishes nothing: call
-/// [`announce_left`] after the commit.
+/// `user` leaves the group room `room` of `kind`, whose row the caller holds locked
+/// (`store::lock_room`) and in which `user` has `role`. When the owner leaves, the heir of
+/// [`domain::next_owner`] becomes the owner (a public room without a verified member becomes
+/// private first); when nobody is left, the room is closed (FR-11.7; SR-41, SR-42). Shared by
+/// `leave_room` and account deletion (`AccountDeletion`), so the rule exists once. Publishes
+/// nothing: call [`announce_left`] after the commit.
 pub(super) async fn leave_locked(
     conn: &mut PgConnection,
     room: RoomId,
+    kind: RoomKind,
     user: UserId,
     role: RoomRole,
+    succession: &Succession,
 ) -> Result<Left, AppError> {
     store::delete_member(&mut *conn, room.0, user.0).await?;
     if role != RoomRole::Owner {
@@ -432,14 +487,21 @@ pub(super) async fn leave_locked(
         });
     }
     let remaining = members_with_roles(&mut *conn, room).await?;
-    let new_owner = domain::next_owner(&remaining);
-    match new_owner {
-        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
-        None => store::close_room(&mut *conn, room.0).await?,
-    };
+    let heir = succession.heir(kind, &remaining).await?;
+    match heir {
+        Some(heir) => {
+            if heir.becomes_private {
+                store::make_private(&mut *conn, room.0).await?;
+            }
+            store::set_role(&mut *conn, room.0, heir.user, RoomRole::Owner.as_str()).await?;
+        }
+        None => {
+            store::close_room(&mut *conn, room.0).await?;
+        }
+    }
     Ok(Left {
-        closed: new_owner.is_none(),
-        new_owner: new_owner.map(UserId),
+        closed: heir.is_none(),
+        new_owner: heir.map(|heir| UserId(heir.user)),
     })
 }
 

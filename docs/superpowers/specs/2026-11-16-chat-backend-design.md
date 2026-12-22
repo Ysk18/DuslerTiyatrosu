@@ -135,9 +135,10 @@ one person with many accounts. `join_with_code` takes the caller's address
 
 **D13. Bounded lists.** Every list chat answers is bounded or paged (`CLAUDE.md`, "Abuse"):
 
-- A user is in at most **100 open rooms**, private conversations included. Creating a room,
-  joining a public room and joining with a code answer `409 conflict` ("leave one first") at
-  the limit, so "my rooms" holds at most 100 rows. The check runs under an advisory lock per user
+- A user is in at most **100 open rooms** (public and private). Creating a room, joining a
+  public room and joining with a code answer `409 conflict` ("leave one first") at the limit.
+  Private conversations do not count (SR-44, #297): they have their own limit of 200 (D16), so
+  "my rooms" holds at most 300 rows (`store::my_rooms` stops there). The check runs under an advisory lock per user
   (`store::lock_rooms_of`, taken after the room lock), so parallel joins cannot both pass. A
   closed room does not count.
 - A room has at most **10 active invite codes**; the 11th answers `409` ("revoke one first").
@@ -191,10 +192,14 @@ author the same way (D17).
   layer; `ChatService::new` takes it). An unknown, suspended, blocked (`ensure_not_blocked`,
   `Ok` until authz-policy) or unmatched user is `404`, so the answer never says which. Yourself
   is `422`. A match ending does not close the conversation: there is no unmatch yet.
-- **The room limit counts on both sides (D13).** A new conversation is one of each user's 100
-  rooms. When either is at the limit, both sides get the same `409`: "A private conversation
-  can't be opened while one of you is in 100 rooms." It tells only that one list is full. An
-  existing conversation always opens.
+- **Conversations have their own limit (D13, changed 2026-12-22 for SR-44, #297).** A match can
+  open a conversation without the other side's choice, and a conversation cannot be left, so
+  conversations never use up the 100 rooms. A user has at most 200 open conversations
+  (`CONVERSATIONS_PER_USER`), counted on both sides; one hidden by a block does not count, so
+  blocking frees a place. When either is at the limit, both sides get the same `409`: "A private
+  conversation can't be opened while one of you has 200 conversations." It tells only that one
+  list is full. An existing conversation always opens. Residual: 200 matches the user accepted
+  can still fill the conversations, never the rooms.
 - **Races.** The two users' room locks (`lock_rooms_of`) are taken in the pair's order, so two
   openings cannot deadlock, and the pair is looked up again under them; `chat.conversations`
   keeps one room per pair. No room lock is taken.
@@ -229,3 +234,20 @@ updates:
   | `chat.room_closed`     | `RoomClosedFrame`  |
 
   `screenings.night_updated` is screenings' frame, sent through `broadcast`.
+
+**D18. Who inherits a room (added 2026-12-22, SR-41 #294, SR-42 #295).** Decided by @tahacali:
+
+- When the owner leaves or deletes their account, the room moderators come first, then the other
+  members, longest-standing first (FR-11.7).
+- A **public room passes only to a verified member**: the blue tick is what lets a room be public
+  (FR-03.6). With no verified member left, the room **becomes private** and passes by the same
+  order: it leaves Discover and is joined only with an invite code.
+- One rule, `domain::next_owner`, used by `leave_locked` (leave and account deletion) and by the
+  successor the owner is shown (`RoomDetails.successor`, BG-CHAT-05). `Succession` asks
+  `VerificationService::is_verified` for the candidates; account deletion uses a pool-only
+  `VerificationService`, because identity holds that step (`tests/state_drop.rs`).
+- Not changed: a revoked account keeps the public rooms it owns (verified accounts design,
+  FR-03.5), and the room's moderation snapshot still names the current owner as the author of its
+  name and description (SR-42's first point; the Moderator sees the room's history), and a
+  suspended member can still inherit (SR-42; a suspended account cannot use the app, so it
+  cannot run the room until the suspension ends).

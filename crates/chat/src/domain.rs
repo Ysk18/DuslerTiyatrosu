@@ -1,5 +1,7 @@
 //! Pure business rules of the chat area: plain Rust, no database, HTTP or async.
 
+use std::collections::HashSet;
+
 use kernel::{AppError, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, UtcOffset};
@@ -8,9 +10,13 @@ use uuid::Uuid;
 
 /// A room has at most this many members, the owner included (FR-11.4).
 pub const ROOM_MEMBER_LIMIT: i64 = 100;
-/// A user is a member of at most this many open rooms, private conversations included, so
-/// "my rooms" stays bounded (design D13).
+/// A user is a member of at most this many open public and private rooms, so "my rooms" stays
+/// bounded (design D13). Private conversations do not count: a match opens one without the
+/// other side's choice (SR-44, #297).
 pub const ROOMS_PER_USER: i64 = 100;
+/// A user has at most this many open private conversations, apart from the rooms (design D16,
+/// SR-44). One hidden by a block does not count, so a user can always free a place.
+pub const CONVERSATIONS_PER_USER: i64 = 200;
 /// A room has at most this many active invite codes (design D13).
 pub const ACTIVE_INVITES_PER_ROOM: i64 = 10;
 /// One page of a room's removals (design D13).
@@ -450,15 +456,45 @@ pub(crate) fn normalize_invite_code(input: &str) -> Option<String> {
     valid.then_some(code)
 }
 
-/// Who becomes the owner when the owner leaves (FR-11.7): the room moderator who has been a
-/// member longest, otherwise the member who has been a member longest. `members` are the
-/// remaining members, longest-standing first.
-pub(crate) fn next_owner(members: &[(Uuid, RoomRole)]) -> Option<Uuid> {
-    members
+/// The member who becomes the owner when the owner leaves, and whether the room becomes private
+/// on the way (FR-11.7; SR-41 #294, SR-42 #295).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Heir {
+    pub(crate) user: Uuid,
+    /// A public room whose remaining members have no blue tick becomes private (FR-03.6).
+    pub(crate) becomes_private: bool,
+}
+
+/// Who becomes the owner when the owner leaves (FR-11.7): the room moderators who have been
+/// members longest come first, then the other members, longest-standing first. A public room
+/// passes only to a verified member (SR-41, SR-42); with none, it becomes private and passes by
+/// the same order. `members` are the remaining members, longest-standing first; `None` when
+/// nobody is left.
+pub(crate) fn next_owner(
+    members: &[(Uuid, RoomRole)],
+    public: bool,
+    verified: &HashSet<Uuid>,
+) -> Option<Heir> {
+    let candidates: Vec<Uuid> = members
         .iter()
-        .find(|(_, role)| *role == RoomRole::Moderator)
-        .or_else(|| members.first())
+        .filter(|(_, role)| *role == RoomRole::Moderator)
+        .chain(
+            members
+                .iter()
+                .filter(|(_, role)| *role != RoomRole::Moderator),
+        )
         .map(|(user, _)| *user)
+        .collect();
+    if public && let Some(user) = candidates.iter().find(|user| verified.contains(user)) {
+        return Some(Heir {
+            user: *user,
+            becomes_private: false,
+        });
+    }
+    candidates.first().map(|user| Heir {
+        user: *user,
+        becomes_private: public,
+    })
 }
 
 /// The two users of a direct room in the stored order (`user_low < user_high`).
@@ -480,11 +516,10 @@ pub(crate) fn like_pattern(search: &str) -> String {
     pattern
 }
 
-/// One spoiler mark of an author, as FR-15.12 counts it. `marker` is `None` after the room
-/// moderator deleted their account.
+/// One spoiler mark of an author, as FR-15.12 counts it: the room it was made in and when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MarkTime {
-    pub(crate) marker: Option<UserId>,
+    pub(crate) room: Uuid,
     pub(crate) at: OffsetDateTime,
 }
 
@@ -495,14 +530,15 @@ fn istanbul_day(at: OffsetDateTime) -> time::Date {
 }
 
 /// Which of an author's marks count (FR-15.12), as indexes into `marks`, which are oldest
-/// first: a mark counts only if no counted mark from the same room moderator falls on the same
-/// day. Marks whose moderator deleted their account count together, as if from one moderator.
+/// first: a mark counts only if no counted mark of the same room falls on the same day,
+/// whichever room moderator made it. The owner appoints room moderators freely, so the
+/// markers of one room are not independent opinions (SR-43, #296).
 pub(crate) fn counted_marks(marks: &[MarkTime]) -> Vec<usize> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     marks
         .iter()
         .enumerate()
-        .filter(|(_, mark)| seen.insert((mark.marker, istanbul_day(mark.at))))
+        .filter(|(_, mark)| seen.insert((mark.room, istanbul_day(mark.at))))
         .map(|(index, _)| index)
         .collect()
 }
@@ -670,21 +706,15 @@ mod tests {
             (moderator, RoomRole::Moderator),
             (later, RoomRole::Moderator),
         ];
-        assert_eq!(
-            next_owner(&members, false, &none(), &none()),
-            heir(moderator, false)
-        );
+        assert_eq!(next_owner(&members, false, &none()), heir(moderator, false));
     }
 
     #[test]
     fn without_room_moderators_the_longest_standing_member_becomes_the_owner() {
         let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
         let members = [(first, RoomRole::Member), (second, RoomRole::Member)];
-        assert_eq!(
-            next_owner(&members, false, &none(), &none()),
-            heir(first, false)
-        );
-        assert_eq!(next_owner(&[], false, &none(), &none()), None);
+        assert_eq!(next_owner(&members, false, &none()), heir(first, false));
+        assert_eq!(next_owner(&[], false, &none()), None);
     }
 
     #[test]
@@ -697,41 +727,14 @@ mod tests {
             (verified, RoomRole::Member),
         ];
         let ticks = HashSet::from([verified]);
-        assert_eq!(
-            next_owner(&members, true, &ticks, &none()),
-            heir(verified, false)
-        );
+        assert_eq!(next_owner(&members, true, &ticks), heir(verified, false));
     }
 
     #[test]
     fn a_public_room_without_a_verified_member_becomes_private() {
         let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
         let members = [(member, RoomRole::Member), (moderator, RoomRole::Moderator)];
-        assert_eq!(
-            next_owner(&members, true, &none(), &none()),
-            heir(moderator, true)
-        );
-    }
-
-    #[test]
-    fn a_suspended_member_inherits_only_when_nobody_else_can() {
-        let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
-        let members = [(moderator, RoomRole::Moderator), (member, RoomRole::Member)];
-        let suspended = HashSet::from([moderator]);
-        assert_eq!(
-            next_owner(&members, false, &none(), &suspended),
-            heir(member, false)
-        );
-        // A verified but suspended member is passed over too.
-        assert_eq!(
-            next_owner(&members, true, &HashSet::from([moderator]), &suspended),
-            heir(member, true)
-        );
-        let everyone = HashSet::from([moderator, member]);
-        assert_eq!(
-            next_owner(&members, false, &none(), &everyone),
-            heir(moderator, false)
-        );
+        assert_eq!(next_owner(&members, true, &none()), heir(moderator, true));
     }
 
     #[test]
