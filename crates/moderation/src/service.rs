@@ -974,6 +974,31 @@ impl ModerationService {
         let restored = store::mark_restored(&mut tx, decision_id, actor.id.0, &name).await?;
         tx.commit().await?;
         tracing::info!(actor = %actor.id.0, decision = %decision_id, "removal restored");
+        // The removal took the content's links out of the index (L3); put them back, so a
+        // domain blocked later finds it again (#425 review). A failure here is only logged:
+        // the restore itself is done.
+        let system = Actor {
+            id: UserId(Uuid::nil()),
+            role: Role::Admin,
+            session: SessionId(Uuid::nil()),
+        };
+        let target = ContentRef {
+            kind,
+            id: row.target_id,
+        };
+        match self.source(kind)?.snapshot(&system, row.target_id).await {
+            Ok(snapshot) => {
+                if let Err(error) = self
+                    .record_links(snapshot.author, target, &snapshot.text)
+                    .await
+                {
+                    tracing::warn!(%error, decision = %decision_id, "restored links not indexed");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, decision = %decision_id, "restored content not read");
+            }
+        }
         decision(restored)
     }
 
