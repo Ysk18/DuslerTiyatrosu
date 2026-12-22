@@ -41,15 +41,19 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
   Block → `Validation`; flag → stored and queued.
-- `ModerationService::allows(text)`: a text no user wrote (upcoming films from TMDB,
-  SEC-CAT-06): `false` when the filter blocks it; nothing is queued.
+- `ModerationService::text_check()`: a `TextCheck` over the shared word lists for a text no user
+  wrote (upcoming films from TMDB, SEC-CAT-06); its `allows(text)` is `false` when the filter
+  blocks it, and nothing is queued. It holds only the lists, so catalog keeps it without a
+  reference cycle (`services/api`'s `ModerationFilmScreen`).
 - `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
   20 per hour per reporter (SEC-MOD-01). A user hidden from the reporter is still reported when
   the two have met (`Encounters`, registered with `set_encounters` in `services/api`; the copy is
   the username only; SR-20, SEC-MOD-10).
-- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only, and never
+  an item about the caller's own content (left out of the queue and `total`, `NotFound` for the
+  detail, the content history and the caller's own decisions history; SR-18).
   `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
   `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
   ignores `after` (BG-STAFF-03, one shared `WHERE` in `store`).

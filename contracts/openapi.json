@@ -6609,6 +6609,9 @@
           },
           "422": {
             "description": "`validation`: one's own message, a card, a deleted message, or one the author already tagged"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [
@@ -6655,6 +6658,9 @@
           },
           "404": {
             "description": "`not_found`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [

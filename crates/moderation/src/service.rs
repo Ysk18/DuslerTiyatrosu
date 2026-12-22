@@ -345,19 +345,9 @@ impl ModerationService {
         Ok(true)
     }
 
-    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
-    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
-    /// and no content to decide about.
-    pub fn allows(&self, text: &str) -> bool {
-        !matches!(
-            self.with_filter(|filter| filter.check(text)),
-            Verdict::Block(_)
-        )
-    }
-
-    /// The word filter alone, for a holder that must not keep the service: catalog's upcoming
-    /// films (SEC-CAT-06). It holds only the shared lists, so a source that holds that holder
-    /// makes no reference cycle; list changes reach it.
+    /// The word filter alone, for texts nobody here wrote: catalog's upcoming films from TMDB
+    /// (SEC-CAT-06). It holds only the shared lists, not the service, so a holder makes no
+    /// reference cycle, and list changes reach it.
     pub fn text_check(&self) -> TextCheck {
         TextCheck {
             filter: self.filter.clone(),
@@ -452,6 +442,7 @@ impl ModerationService {
         actor.require(Role::Moderator)?;
         let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
         let filter = store::QueueFilter {
+            viewer: actor.id.0,
             kind: query.kind.map(ContentKind::as_str),
             source: query.source.map(|source| match source {
                 QueueSource::Reports => "reports",
@@ -490,6 +481,8 @@ impl ModerationService {
         let mut conn = self.db.acquire().await?;
         let item = store::find_item(&mut conn, id)
             .await?
+            // SR-18: an item about the caller's own content shows nobody's report to them.
+            .filter(|item| item.author_id != Some(actor.id.0))
             .ok_or(AppError::NotFound)?;
         let reports = store::reports_of(&mut conn, id)
             .await?
@@ -918,6 +911,10 @@ impl ModerationService {
         before: Option<Uuid>,
     ) -> Result<DecisionPage, AppError> {
         actor.require(Role::Moderator)?;
+        // SR-18: the decisions about one's own content are left to the other staff.
+        if user == actor.id {
+            return Err(AppError::NotFound);
+        }
         // BG-STAFF-07: the header's card; no verified account is `NotFound`, as before.
         let card = self
             .moderated_user(actor, user, None)
@@ -962,6 +959,13 @@ impl ModerationService {
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut conn = self.db.acquire().await?;
         let rows = store::items_of_target(&mut conn, target.kind.as_str(), target.id, page).await?;
+        // SR-18: the history of the caller's own content is left to the other staff.
+        if rows
+            .iter()
+            .any(|row| row.item.author_id == Some(actor.id.0))
+        {
+            return Err(AppError::NotFound);
+        }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.item.id).collect();
         let mut decisions: HashMap<Uuid, DecisionRow> = store::decisions_of(&mut conn, &ids)
             .await?
@@ -1309,14 +1313,16 @@ impl ModerationService {
     }
 }
 
-/// [`ModerationService::allows`] without the service ([`ModerationService::text_check`]).
+/// The shared word filter without the service ([`ModerationService::text_check`]).
 #[derive(Clone)]
 pub struct TextCheck {
     filter: Arc<RwLock<Filter>>,
 }
 
 impl TextCheck {
-    /// The same answer as [`ModerationService::allows`].
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
     pub fn allows(&self, text: &str) -> bool {
         !matches!(
             self.filter

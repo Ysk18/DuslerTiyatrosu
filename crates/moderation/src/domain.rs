@@ -231,14 +231,19 @@ pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
 }
 
 /// W3: a blocked domain as staff type it: `example.com` or `*.example.com`, without scheme,
-/// path, port or user info. Lower-cased; punycode (`xn--…`) for other scripts.
+/// path, port or user info. Stored in the ASCII form browsers resolve (UTS-46, SR-49):
+/// lower case, `bücher.example` as `xn--bcher-kva.example`, fullwidth letters as ASCII.
 pub fn parse_domain(input: &str) -> Result<String, AppError> {
     let refused = || {
         AppError::Validation("Enter a domain like example.com, without https:// or a path.".into())
     };
-    let lowered = input.trim().to_lowercase();
-    let domain = lowered.strip_prefix("*.").unwrap_or(&lowered);
-    let domain = domain.strip_suffix('.').unwrap_or(domain);
+    let trimmed = input.trim();
+    let domain = trimmed.strip_prefix("*.").unwrap_or(trimmed);
+    if domain.contains(['/', ':', '@', '%']) || domain.contains(char::is_whitespace) {
+        return Err(refused());
+    }
+    let ascii = to_ascii_host(domain).ok_or_else(refused)?;
+    let domain = ascii.strip_suffix('.').unwrap_or(&ascii);
     if domain.is_empty() || domain.len() > 253 || !domain.contains('.') {
         return Err(refused());
     }
@@ -436,7 +441,13 @@ impl Filter {
             return Err(Reason::InsecureLink);
         }
         let rest = url.strip_prefix("https://").ok_or(Reason::InsecureLink)?;
-        self.check_host(&host(rest))
+        self.check_hosts(rest)?;
+        // A user part shows one name and opens another: `https://tickets.example@evil.example`.
+        let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+        if authority.contains('@') {
+            return Err(Reason::InsecureLink);
+        }
+        Ok(())
     }
 
     /// The link rule alone over a whole text, without the word lists. Used for report comments,
@@ -459,7 +470,7 @@ impl Filter {
             if &before[scheme_start..] != "https" {
                 return Err(Reason::InsecureLink);
             }
-            self.check_host(&host(&token[at + 3..]))?;
+            self.check_hosts(&token[at + 3..])?;
         }
         for scheme in UNSAFE_SCHEMES {
             if starts_at_word(&token, scheme).next().is_some() {
@@ -467,9 +478,18 @@ impl Filter {
             }
         }
         for at in starts_at_word(&token, "www.") {
-            self.check_host(&host(&token[at..]))?;
+            self.check_hosts(&token[at..])?;
         }
         Ok(())
+    }
+
+    /// Both readings of the host after `rest` (#417 review): blocked when either is.
+    fn check_hosts(&self, rest: &str) -> Result<(), Reason> {
+        self.check_host(&host(rest).ok_or(Reason::InsecureLink)?)?;
+        match wide_host(rest) {
+            Some(wide) => self.check_host(&wide),
+            None => Ok(()),
+        }
     }
 
     fn check_host(&self, host: &str) -> Result<(), Reason> {
@@ -502,10 +522,12 @@ pub fn link_hosts(text: &str) -> Vec<String> {
     for token in text.split_whitespace() {
         let token = token.to_lowercase();
         for (at, _) in token.match_indices("://") {
-            add(host(&token[at + 3..]));
+            add(host(&token[at + 3..]).unwrap_or_default());
+            add(wide_host(&token[at + 3..]).unwrap_or_default());
         }
         for at in starts_at_word(&token, "www.") {
-            add(host(&token[at..]));
+            add(host(&token[at..]).unwrap_or_default());
+            add(wide_host(&token[at..]).unwrap_or_default());
         }
     }
     hosts
@@ -536,23 +558,69 @@ fn starts_at_word<'a>(token: &'a str, needle: &'a str) -> impl Iterator<Item = u
     })
 }
 
+/// Characters UTS-46 removes from a host name (soft hyphen, zero-width space, word joiner,
+/// variation selectors, byte order mark, …): `bl\u{AD}ocked.example` opens `blocked.example`,
+/// so they do not end the host (SR-49). The zero-width joiners are kept for the conversion to
+/// judge.
+fn kept_in_host(c: char) -> bool {
+    matches!(c,
+        '\u{AD}' | '\u{34F}' | '\u{180B}'..='\u{180F}' | '\u{200B}'..='\u{200D}'
+        | '\u{2060}' | '\u{2064}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}'
+        | '\u{1BCA0}'..='\u{1BCA3}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 /// The host of a URL without its scheme, as a browser opens it: no path, query, user info or
-/// port. A backslash ends the host as `/` does, `%xx` is decoded, other dots become `.`, and
-/// characters that cannot be in a host (`)`, `,`, `"`) end it.
-fn host(rest: &str) -> String {
+/// port. A backslash ends the host as `/` does, `%xx` is decoded, and characters that cannot be
+/// in a host (`)`, `,`, `"`) end it. The result is the ASCII form browsers resolve (UTS-46,
+/// SR-49): fullwidth letters and other dots mapped, ignored characters dropped, other scripts
+/// as punycode. `None` when the host is not a valid name, which browsers refuse to open.
+fn host(rest: &str) -> Option<String> {
     let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
     let host_port = authority.rsplit('@').next().unwrap_or_default();
     let raw: &str = host_port
         .split(|c: char| {
-            !(c.is_alphanumeric() || matches!(c, '.' | '-' | '_' | '%') || OTHER_DOTS.contains(&c))
+            !(c.is_alphanumeric()
+                || matches!(c, '.' | '-' | '_' | '%')
+                || OTHER_DOTS.contains(&c)
+                || kept_in_host(c))
         })
         .next()
         .unwrap_or_default();
-    percent_decode(raw)
-        .replace(OTHER_DOTS, ".")
-        .to_lowercase()
-        .trim_end_matches('.')
-        .to_owned()
+    let decoded = percent_decode(raw).replace(OTHER_DOTS, ".");
+    if decoded.is_empty() {
+        return Some(String::new());
+    }
+    to_ascii_host(&decoded).map(|ascii| ascii.trim_end_matches('.').to_owned())
+}
+
+/// The host as [`host`] reads it, cut only at ASCII characters that cannot be in a host (a
+/// port's `:`, `)`, `,`, `"`, …), so every other character reaches the UTS-46 conversion: a
+/// list of characters browsers ignore or map always misses some (#417 review: U+2061, a
+/// fullwidth hyphen, a decomposed `ü`). `None` when that form is not a valid name; then only
+/// [`host`]'s form is checked, so text after a link in the same word is not refused for it.
+fn wide_host(rest: &str) -> Option<String> {
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let raw: &str = host_port
+        .split(|c: char| {
+            c.is_ascii() && !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '%'))
+        })
+        .next()
+        .unwrap_or_default();
+    let decoded = percent_decode(raw);
+    if decoded.is_empty() {
+        return None;
+    }
+    to_ascii_host(&decoded).map(|ascii| ascii.trim_end_matches('.').to_owned())
+}
+
+/// UTS-46 ToASCII as the URL standard runs it (forbidden code points refused); `None` when it
+/// fails or the name is empty.
+fn to_ascii_host(name: &str) -> Option<String> {
+    idna::domain_to_ascii_cow(name.as_bytes(), idna::AsciiDenyList::URL)
+        .ok()
+        .map(|ascii| ascii.into_owned())
+        .filter(|ascii| !ascii.is_empty())
 }
 
 /// Decodes `%xx` escapes; an invalid escape is kept as it is.
@@ -1249,6 +1317,15 @@ mod tests {
         );
         assert_eq!(parse_domain("example.com.").unwrap(), "example.com");
         assert_eq!(
+            parse_domain("b\u{FC}cher.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        assert_eq!(
+            parse_domain("*.B\u{DC}CHER.example").unwrap(),
+            "xn--bcher-kva.example"
+        );
+        assert_eq!(parse_domain("\u{FF45}xample.com").unwrap(), "example.com");
+        assert_eq!(
             parse_domain("xn--bcher-kva.example").unwrap(),
             "xn--bcher-kva.example"
         );
@@ -1463,6 +1540,125 @@ mod tests {
                 "{url}"
             );
         }
+    }
+
+    #[test]
+    fn a_unicode_spelling_of_a_blocked_host_is_compared_as_the_browser_opens_it() {
+        // SR-49: browsers map fullwidth letters to ASCII and drop the characters UTS-46
+        // ignores (soft hyphen, zero-width space) before they resolve a host.
+        for url in [
+            "https://\u{FF42}locked.example/",
+            "https://\u{FF22}LOCKED.EXAMPLE/",
+            "https://bl\u{AD}ocked.example/",
+            "https://blocked\u{200B}.example/",
+            "https://www.bl\u{AD}ocked.example/promo",
+        ] {
+            assert_eq!(
+                filter().check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+            assert_eq!(
+                filter().check_link(url),
+                Err(Reason::BlockedDomain),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_host_is_not_cut_at_a_character_the_browser_ignores_or_maps() {
+        // #417 review: Chrome opens each of these as the blocked host. A list of kept
+        // characters always misses some, so the whole authority is converted too.
+        let filter = Filter::new(
+            Vec::<(&str, WordAction)>::new(),
+            [
+                "blocked.example",
+                "bet-king.example",
+                "xn--bcher-kva.example",
+            ],
+        );
+        for url in [
+            "https://bl\u{2061}ocked.example/",
+            "https://bl\u{2062}ocked.example/",
+            "https://bl\u{2063}ocked.example/",
+            "https://bl\u{206A}ocked.example/",
+            "https://bl\u{206F}ocked.example/",
+            "https://bl\u{17B4}ocked.example/",
+            "https://bet\u{FF0D}king.example/",
+            "https://bet\u{FE63}king.example/",
+            "https://bu\u{308}cher.example/",
+        ] {
+            assert_eq!(filter.check_link(url), Err(Reason::BlockedDomain), "{url}");
+            assert_eq!(
+                filter.check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+            assert!(
+                link_hosts(&format!("see {url}"))
+                    .iter()
+                    .any(|host| filter.check_link(&format!("https://{host}/")).is_err()),
+                "{url}"
+            );
+        }
+        // A link followed by other text in the same word stays allowed when its host is fine.
+        assert_eq!(
+            filter.check("(https://good.example)\u{3001}ok"),
+            Verdict::Allow
+        );
+    }
+
+    #[test]
+    fn an_idn_blocked_as_punycode_is_blocked_in_its_unicode_spelling() {
+        let filter = Filter::new(Vec::<(&str, WordAction)>::new(), ["xn--bcher-kva.example"]);
+        for url in [
+            "https://b\u{FC}cher.example/",
+            "https://B\u{DC}CHER.example/",
+            "https://shop.b\u{FC}cher.example/",
+            "https://xn--bcher-kva.example/",
+        ] {
+            assert_eq!(filter.check_link(url), Err(Reason::BlockedDomain), "{url}");
+            assert_eq!(
+                filter.check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+        }
+        assert_eq!(filter.check_link("https://bucher.example/"), Ok(()));
+    }
+
+    #[test]
+    fn a_link_whose_host_is_not_a_valid_name_is_refused() {
+        for url in ["https://xn--a.example/", "https://xn--.example/"] {
+            assert_eq!(filter().check_link(url), Err(Reason::InsecureLink), "{url}");
+            assert_eq!(
+                filter().check(url),
+                Verdict::Block(Reason::InsecureLink),
+                "{url}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_link_field_refuses_a_user_part() {
+        // `https://biletix.example@evil.example/` opens evil.example (SEC-VER-02 does the same).
+        assert_eq!(
+            filter().check_link("https://biletix.example@evil.example/"),
+            Err(Reason::InsecureLink)
+        );
+        assert_eq!(
+            filter().check_link("https://tickets.example/e/1?by=@ada"),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn link_hosts_keeps_the_ascii_form_of_a_host() {
+        assert_eq!(
+            link_hosts("see https://\u{FF42}locked.example and https://b\u{FC}cher.example/x"),
+            ["blocked.example", "xn--bcher-kva.example"]
+        );
     }
 
     // Report comments (FR-02.8)
