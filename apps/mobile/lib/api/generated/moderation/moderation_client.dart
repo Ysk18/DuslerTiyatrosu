@@ -84,6 +84,46 @@ class ModerationClient {
         .toList();
   }
 
+  /// Undoes a removal: the content is shown again and the decision records who restored it
+  /// (SR-19). Admins only.
+  Future<models.Decision> restore({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Decision id
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/decisions/" + Uri.encodeComponent(id) + "/restore",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.Decision.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.
   Future<models.BlockedDomainList> blockedDomains({
     Map<String, Object?> extra = const {

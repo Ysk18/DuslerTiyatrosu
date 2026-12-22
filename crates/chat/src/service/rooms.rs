@@ -450,16 +450,30 @@ pub(super) async fn leave_locked(
             new_owner: None,
         });
     }
-    let remaining = members_with_roles(&mut *conn, room).await?;
-    let new_owner = domain::next_owner(&remaining);
-    match new_owner {
-        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
-        None => store::close_room(&mut *conn, room.0).await?,
-    };
+    let new_owner = pass_ownership_locked(&mut *conn, room).await?;
+    if new_owner.is_none() {
+        store::close_room(&mut *conn, room.0).await?;
+    }
     Ok(Left {
         closed: new_owner.is_none(),
-        new_owner: new_owner.map(UserId),
+        new_owner,
     })
+}
+
+/// Makes the next owner of `room` (locked by the caller) by FR-11.7's rule: the longest-standing
+/// room moderator, otherwise the longest-standing member. `None` when nobody is left. The one
+/// place of the succession rule: a leave and an Admin's restore of a removed room whose owner
+/// is gone both use it (#425 review).
+pub(super) async fn pass_ownership_locked(
+    conn: &mut PgConnection,
+    room: RoomId,
+) -> Result<Option<UserId>, AppError> {
+    let remaining = members_with_roles(&mut *conn, room).await?;
+    let new_owner = domain::next_owner(&remaining);
+    if let Some(next) = new_owner {
+        store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
+    }
+    Ok(new_owner.map(UserId))
 }
 
 /// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with
