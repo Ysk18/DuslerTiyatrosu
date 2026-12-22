@@ -21,6 +21,8 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   registerFontLicenses();
   final baseUrl = ApiConfig.baseUrl();
+  // Checked at start too, so a release build with a plain http web address never runs.
+  ApiConfig.webBaseUrl();
   // Log in, log out and refresh carry no session and never start a refresh.
   final sessionless = AuthClient(createBaseDio(baseUrl: baseUrl));
   final session = SessionController(SecureTokenStore(), auth: sessionless);

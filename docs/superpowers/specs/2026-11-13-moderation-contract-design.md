@@ -218,7 +218,10 @@ impl ModerationService {
     /// `reporter` reports `input.target`. The report joins the target's queue item (FR-15.5).
     ///
     /// - `NotFound`: the target does not exist or `reporter` cannot see it (asked through
-    ///   `ContentSource::snapshot`, so a blocked or private item cannot be probed).
+    ///   `ContentSource::snapshot`, so a blocked or private item cannot be probed). A user
+    ///   (`ContentKind::User`) the reporter has met (a private conversation, a shared room, a
+    ///   match or a match request: the `Encounters` port) is reported anyway, with the username
+    ///   as the copy, so a block or a private profile does not make them unreportable (SR-20).
     /// - `Validation`: reporting one's own content, a comment longer than 500 characters, or a
     ///   comment with a link that breaks the link rule.
     /// - Reporting the same target twice is `Ok` and counts once.

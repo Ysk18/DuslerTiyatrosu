@@ -1,5 +1,5 @@
 //! "Coming Soon" text from TMDB passes moderation's filter (SEC-CAT-06): catalog's port
-//! `FilmTextScreen`, implemented by `ModerationTextScreen`, wired in `state.rs`.
+//! `FilmTextScreen`, implemented by `ModerationFilmScreen`, wired in `state.rs`.
 
 use std::sync::Arc;
 
