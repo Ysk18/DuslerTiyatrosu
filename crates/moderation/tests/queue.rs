@@ -1161,36 +1161,36 @@ async fn a_private_authors_card_has_no_display_name(db: PgPool) {
     assert_eq!(shown.display_name.as_deref(), Some("Ada Lovelace"));
 }
 
-/// SR-24 (#277): a later signal does not change who an open item is about. A filter flag and
-/// a report on one target used to set the author each time, so the author could flip with the
-/// latest signal (and so could SEC-MOD-04's check).
+/// #423 review: an open item's copy and author change together, so a room whose owner changes
+/// while its item is open shows the new owner's text under the new owner's name (and SEC-MOD-04
+/// compares with them). Events cannot flip: only their creator changes their texts (SR-24).
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_later_signal_keeps_the_author_of_an_open_item(db: PgPool) {
+async fn a_later_signal_moves_the_text_and_its_author_together(db: PgPool) {
     let world = World::new(db);
     let ada = world.user("ada", Role::User).await;
     let bob = world.user("bob", Role::User).await;
     let cem = world.user("cem", Role::User).await;
     let deniz = world.user("deniz", Role::Moderator).await;
     flag_word(&world, "rubbish");
-    let target = world.content(ContentKind::Review, &ada, "rubbish film");
+    // Ada owns the room and Cem reports it.
+    let target = world.content(ContentKind::Room, &ada, "Film club");
     world
         .moderation
         .report(&cem, report(target, ReportReason::Spam))
         .await
         .unwrap();
 
+    // Ada leaves; Bob owns the room now and writes a flagged description.
+    world.source.put(target.id, bob.id, "rubbish club");
     world
         .moderation
-        .screen(bob.id, target, "rubbish film, rewritten")
+        .screen(bob.id, target, "rubbish club")
         .await
         .unwrap();
 
     let items = world.moderation.queue(&deniz, all()).await.unwrap().items;
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0].author_id, Some(ada.id.0));
-    assert_eq!(items[0].author_name, "ada");
-    assert_eq!(
-        items[0].text, "rubbish film, rewritten",
-        "the copy is refreshed"
-    );
+    assert_eq!(items[0].author_id, Some(bob.id.0));
+    assert_eq!(items[0].author_name, "bob");
+    assert_eq!(items[0].text, "rubbish club");
 }
