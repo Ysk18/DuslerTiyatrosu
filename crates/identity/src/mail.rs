@@ -273,7 +273,8 @@ pub fn already_registered_mail(to: &str, username: &str, login_url: &str, reset_
     )
 }
 
-/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account.
+/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account, and
+/// says a reset disconnects Google (SR-01, ADR 0038).
 pub fn reset_password_mail(to: &str, username: &str, link: &str) -> Mail {
     render(
         &RESET,
@@ -415,6 +416,15 @@ mod tests {
                 .contains("If you didn't create a Solaris account, you can ignore")
         );
         assert!(mail.html.as_deref().unwrap().contains(LINK));
+    }
+
+    #[test]
+    fn reset_mail_says_it_disconnects_google() {
+        // SR-01 (ADR 0038): a reset also removes the Google link; the mail says so first.
+        const SENTENCE: &str = "Resetting also disconnects Google from this account; you can connect it again in Account.";
+        let mail = reset_password_mail("ada@solaris.test", "ada", LINK);
+        assert!(mail.text.contains(SENTENCE), "{}", mail.text);
+        assert!(mail.html.as_deref().unwrap().contains(SENTENCE));
     }
 
     #[test]

@@ -384,7 +384,7 @@ Choose a new password
 
 Hi {{username}},
 
-We got a request to choose a new password for your Solaris account. If you sign in with Google only, this sets your first password.
+We got a request to choose a new password for your Solaris account. If you sign in with Google only, this sets your first password. Resetting also disconnects Google from this account; you can connect it again in Account.
 
 Choose a new password:
 {{action_url}}
