@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{CancelView, ScreeningsService, acts_as_creator, may_manage};
+use super::{CancelView, ScreeningsService, UPCOMING_EVENTS_PER_ROOM, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
@@ -153,6 +153,15 @@ impl ScreeningsService {
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
+        self.counting_create(actor, self.try_create_event(actor, input))
+            .await
+    }
+
+    async fn try_create_event(
+        &self,
+        actor: &Actor,
+        input: NewFilmEvent,
+    ) -> Result<FilmEvent, AppError> {
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -165,6 +174,14 @@ impl ScreeningsService {
         let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
+        // SR-25: one create at a time per room, so the count below holds until the commit.
+        store::lock_room_creates(&mut tx, input.room.0).await?;
+        let upcoming = store::events::upcoming_in_room(&mut tx, input.room.0, self.now()).await?;
+        if upcoming >= UPCOMING_EVENTS_PER_ROOM {
+            return Err(AppError::Conflict(format!(
+                "This room already has {UPCOMING_EVENTS_PER_ROOM} upcoming Film Events. Wait for one to take place, or cancel one."
+            )));
+        }
         let row = NewEventRow {
             id: id.0,
             room_id: input.room.0,

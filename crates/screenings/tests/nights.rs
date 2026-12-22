@@ -66,6 +66,19 @@ impl Room {
     }
 }
 
+/// Cancels every open night of `room` directly, so a test can create more than a room holds
+/// (SR-25).
+async fn close_open_nights(db: &PgPool, room: RoomId) {
+    sqlx::query(
+        "UPDATE screenings.movie_nights SET state = 'cancelled', cancel_reason = 'creator'
+          WHERE room_id = $1 AND state IN ('voting', 'awaiting_pick', 'scheduled', 'live')",
+    )
+    .bind(room.0)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
 // N1, N2: create (FR-13.1, FR-13.2)
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -417,11 +430,21 @@ async fn the_room_lists_its_nights_newest_first(db: PgPool) {
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_room_lists_its_nights_twenty_a_page(db: PgPool) {
-    let r = Room::new(db).await;
+    let r = Room::new(db.clone()).await;
     let screenings = &r.world.screenings;
     let mut newest_first = Vec::new();
-    for _ in 0..=ROOM_LIST_PAGE {
-        newest_first.insert(0, r.night().await.id);
+    let creators = [&r.ada, &r.bob, &r.cem];
+    for n in 0..=ROOM_LIST_PAGE {
+        // A room holds 5 open nights and a user creates 10 an hour (SR-25): the earlier ones are
+        // cancelled, and three members take turns.
+        if n % 5 == 0 {
+            close_open_nights(&db, r.room).await;
+        }
+        let night = screenings
+            .create_night(creators[n % 3], new_night(r.room))
+            .await
+            .unwrap();
+        newest_first.insert(0, night.id);
     }
 
     let first = screenings.room_nights(&r.cem, r.room, 1).await.unwrap();
