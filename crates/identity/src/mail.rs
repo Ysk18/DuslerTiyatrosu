@@ -273,7 +273,8 @@ pub fn already_registered_mail(to: &str, username: &str, login_url: &str, reset_
     )
 }
 
-/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account.
+/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account, and
+/// says a reset disconnects Google (SR-01, ADR 0038).
 pub fn reset_password_mail(to: &str, username: &str, link: &str) -> Mail {
     render(
         &RESET,
