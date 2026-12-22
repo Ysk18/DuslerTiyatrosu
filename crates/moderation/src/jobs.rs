@@ -5,6 +5,7 @@ use crate::ModerationService;
 /// Every hour: forget idle rate-limit keys (identity's `KeyedLimit` rule).
 pub fn hourly(service: &ModerationService) {
     service.report_limit.retain_recent();
+    service.decision_limit.retain_recent();
 }
 
 /// How often `services/api` runs [`every_five_minutes`].

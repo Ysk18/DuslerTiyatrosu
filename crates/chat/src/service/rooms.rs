@@ -499,23 +499,36 @@ pub(super) async fn leave_locked(
             new_owner: None,
         });
     }
-    let remaining = members_with_roles(&mut *conn, room).await?;
-    let heir = succession.heir(kind, &remaining).await?;
-    match heir {
-        Some(heir) => {
-            if heir.becomes_private {
-                store::make_private(&mut *conn, room.0).await?;
-            }
-            store::set_role(&mut *conn, room.0, heir.user, RoomRole::Owner.as_str()).await?;
-        }
-        None => {
-            store::close_room(&mut *conn, room.0).await?;
-        }
+    let new_owner = pass_ownership_locked(&mut *conn, room, kind, succession).await?;
+    if new_owner.is_none() {
+        store::close_room(&mut *conn, room.0).await?;
     }
     Ok(Left {
-        closed: heir.is_none(),
-        new_owner: heir.map(|heir| UserId(heir.user)),
+        closed: new_owner.is_none(),
+        new_owner,
     })
+}
+
+/// Makes the next owner of `room` (`kind`, locked by the caller) by the succession rule
+/// (`domain::next_owner`, design D18): the longest-standing room moderator, otherwise the
+/// longest-standing member; a public room only to a verified one, and with none it becomes
+/// private. `None` when nobody is left. The one place of the succession rule: a leave and an
+/// Admin's restore of a removed room whose owner is gone both use it (#425 review).
+pub(super) async fn pass_ownership_locked(
+    conn: &mut PgConnection,
+    room: RoomId,
+    kind: RoomKind,
+    succession: &Succession,
+) -> Result<Option<UserId>, AppError> {
+    let remaining = members_with_roles(&mut *conn, room).await?;
+    let Some(heir) = succession.heir(kind, &remaining).await? else {
+        return Ok(None);
+    };
+    if heir.becomes_private {
+        store::make_private(&mut *conn, room.0).await?;
+    }
+    store::set_role(&mut *conn, room.0, heir.user, RoomRole::Owner.as_str()).await?;
+    Ok(Some(UserId(heir.user)))
 }
 
 /// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with

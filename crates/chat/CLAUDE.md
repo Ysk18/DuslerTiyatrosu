@@ -72,7 +72,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. Their
   `context` (BG-CHAT-16) gives staff the room and up to 10 items before and after a message,
-  deleted and removed ones included; of a private conversation only the message itself. They
+  deleted and removed ones included; of a private conversation only the message itself.
+  `restore` (an Admin's undo, SR-19) clears a message's `removed_at`, and reopens a removed
+  room unless it was closed before the removal. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
 - `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then

@@ -1,6 +1,6 @@
 //! Rooms: creating, locking, listing and closing them.
 
-use sqlx::{PgExecutor, PgPool};
+use sqlx::{PgConnection, PgExecutor, PgPool};
 use uuid::Uuid;
 
 /// Locks the room row for a membership change (design D2). `(kind, open)`, or `None` if the
@@ -321,6 +321,34 @@ pub async fn remove_room(db: &PgPool, room: Uuid) -> sqlx::Result<bool> {
     .execute(db)
     .await?;
     Ok(done.rows_affected() == 1)
+}
+
+/// Opens a removed room again (SR-19, an Admin's restore), on the caller's connection with the
+/// room locked. It stays closed when it was closed before the removal (`remove_room` set
+/// `closed_at` with the same `now()` only when it was open) or when `reopen` is false (nobody is
+/// left to own it). `false` when the room was not removed.
+pub async fn restore_room(conn: &mut PgConnection, room: Uuid, reopen: bool) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE chat.rooms
+            SET closed_at = CASE WHEN $2 AND closed_at = removed_at THEN NULL ELSE closed_at END,
+                removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL",
+    )
+    .bind(room)
+    .bind(reopen)
+    .execute(conn)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+/// Whether `room` has an owner among its members.
+pub async fn has_owner(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM chat.members WHERE room_id = $1 AND role = 'owner')",
+    )
+    .bind(room)
+    .fetch_one(db)
+    .await
 }
 
 /// The admin statistics' rooms (FR-04.7, ADR 0026): open public and private rooms, not closed

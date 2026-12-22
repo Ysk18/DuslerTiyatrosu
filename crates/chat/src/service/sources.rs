@@ -141,6 +141,15 @@ impl ContentSource for MessageSource {
         }
         Ok(())
     }
+
+    /// SR-19: the message is shown again; open rooms see it when they reload.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        // A message deleted with its author's account cannot come back (#425 review).
+        store::restore_message(&self.0.db, id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -193,6 +202,39 @@ impl ContentSource for RoomSource {
                 &RoomClosedFrame { room },
             );
             self.0.events.publish(DomainEvent::RoomClosed { room });
+        }
+        Ok(())
+    }
+
+    /// SR-19: the room opens again for its members; what closing it ended (nights, notices)
+    /// stays ended.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        // The owner may have deleted their account meanwhile: account deletion passes on only
+        // open rooms. The leave rule picks the next owner; with nobody left the room stays
+        // closed (#425 review).
+        let room = RoomId(id);
+        let mut tx = self.0.db.begin().await?;
+        let Some((kind, _)) = store::lock_room(&mut *tx, id).await? else {
+            return Err(AppError::NotFound);
+        };
+        let mut new_owner = None;
+        let reopen = if store::has_owner(&mut *tx, id).await? {
+            true
+        } else {
+            // A pool-only VerificationService made here, never stored: this source must not
+            // hold identity's services (reference cycle, `tests/state_drop.rs`).
+            let succession = super::rooms::Succession::pool_only(self.0.db.clone());
+            new_owner =
+                super::rooms::pass_ownership_locked(&mut tx, room, parse_kind(&kind)?, &succession)
+                    .await?;
+            new_owner.is_some()
+        };
+        store::restore_room(&mut tx, id, reopen).await?;
+        tx.commit().await?;
+        if let Some(owner) = new_owner {
+            self.0
+                .events
+                .publish(DomainEvent::RoomOwnerChanged { room, owner });
         }
         Ok(())
     }

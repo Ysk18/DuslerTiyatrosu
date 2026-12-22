@@ -3,10 +3,10 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { useCurrentUser } from '../../../api/session.ts';
-import { Button, EmptyState, NotFound, SensitiveVeil } from '../../../design/index.ts';
+import { Button, EmptyState, NotFound, SensitiveVeil, useToast } from '../../../design/index.ts';
 import { formatDateTime, formatLongDay } from '../adminData.ts';
 import { useCrumbs } from '../crumbs.ts';
-import { useLoad } from '../load.ts';
+import { messageOf, useLoad } from '../load.ts';
 import {
   type ContentKind,
   counts,
@@ -49,6 +49,12 @@ function decisionEntry(
       ...(suspended ? [`Suspended until ${formatLongDay(suspended)}`] : []),
       ...(lines ?? []),
       `by ${decidedBy(decision)}`,
+      // SR-19: an Admin undid the removal.
+      ...(decision.restored_at
+        ? [
+            `Restored by @${decision.restored_by_name ?? ''} · ${formatDateTime(decision.restored_at)}`,
+          ]
+        : []),
     ],
     reason: decisionReason(decision) ?? decision.details ?? undefined,
     testId,
@@ -217,6 +223,9 @@ export function ContentHistoryPage() {
 
 function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: string }) {
   const [state, reload] = useLoad<ItemHistory[]>(paths.contentHistory(kind, contentId));
+  const me = useCurrentUser();
+  const toast = useToast();
+  const [restoring, setRestoring] = useState(false);
   const histories = state.kind === 'ready' ? state.data : [];
   // Oldest first from the API or not, the page shows the newest first.
   const ordered = [...histories].sort(
@@ -246,9 +255,33 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
     .sort((a, b) => b.raw - a.raw)
     .map(({ entry }) => entry);
 
-  const removed = ordered.some((h) => h.decision?.action === 'remove');
+  const removal = ordered.find((h) => h.decision?.action === 'remove')?.decision;
+  const removed = !!removal && !removal.restored_at;
   const open = ordered.some((h) => !h.decision);
   const veil = latest ? veilReason(latest) : null;
+  // SR-19: only an Admin undoes a removal; the server checks the role too.
+  const restorable = me?.role === 'admin' && removed ? removal : undefined;
+  const restore = async () => {
+    if (!restorable) return;
+    setRestoring(true);
+    try {
+      await api(paths.restore(restorable.id), { method: 'POST' });
+      toast.show({
+        message: 'The content was restored.',
+        tone: 'success',
+        testId: 'W-MOD-05.restored-toast',
+      });
+      reload();
+    } catch (error) {
+      toast.show({
+        message: `The content wasn't restored: ${messageOf(error)}`,
+        tone: 'error',
+        testId: 'W-MOD-05.restore-failed-toast',
+      });
+    } finally {
+      setRestoring(false);
+    }
+  };
 
   return (
     <StaffPage
@@ -277,8 +310,27 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
           <section className="flex flex-col gap-3 rounded-l border border-outline-subtle bg-surface-1 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <KindLabel kind={kind} />
-              <span className="type-mono-s text-text-tertiary">
-                {removed ? 'Removed · visible to staff' : open ? 'Open' : 'Closed'}
+              <span className="flex flex-wrap items-center gap-3">
+                <span className="type-mono-s text-text-tertiary">
+                  {removed
+                    ? 'Removed · visible to staff'
+                    : removal
+                      ? 'Restored · visible to everyone'
+                      : open
+                        ? 'Open'
+                        : 'Closed'}
+                </span>
+                {restorable && (
+                  <Button
+                    variant="secondary"
+                    size="s"
+                    testId="W-MOD-05.restore"
+                    loading={restoring}
+                    onClick={() => void restore()}
+                  >
+                    Restore content
+                  </Button>
+                )}
               </span>
             </div>
             <div className="type-body-l whitespace-pre-line [overflow-wrap:anywhere] text-text-primary">
