@@ -69,6 +69,14 @@ async fn context_room(db: &PgPool, id: Uuid) -> Result<Option<ContextRoom>, AppE
     Ok(Some(ContextRoom { id, kind, name }))
 }
 
+/// Whether `room` is a private conversation (SR-02).
+pub(super) async fn room_is_direct(db: &PgPool, room: Uuid) -> Result<bool, AppError> {
+    Ok(match store::room_kind_and_name(db, room).await? {
+        Some((kind, _)) => parse_kind(&kind)? == RoomKind::Direct,
+        None => false,
+    })
+}
+
 #[async_trait]
 impl ContentSource for MessageSource {
     /// Members of the room, and staff, see a message that is neither deleted nor removed.
@@ -83,6 +91,15 @@ impl ContentSource for MessageSource {
             author: UserId(author),
             text,
         })
+    }
+
+    /// SR-02: whether the message is in a private conversation, so moderation's domain scan
+    /// leaves it alone.
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        let Some(room) = store::room_of_message(&self.0.db, id).await? else {
+            return Ok(false);
+        };
+        Ok(room_is_direct(&self.0.db, room).await?)
     }
 
     /// The message's room, also when it is closed or removed, and the items around the message,

@@ -227,13 +227,33 @@ pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
             WordList::En => default_lower(word),
         })
         .collect();
-    if lowered.iter().all(|word| too_common(word)) {
-        return Err(AppError::Validation(
-            "This entry is too common: it would match almost every text. Use a longer word or a phrase with one."
-                .into(),
-        ));
+    if too_common_entry(list, entry) {
+        return Err(too_common_refusal());
     }
     Ok(lowered.join(" "))
+}
+
+/// Whether `entry` would match almost every text (SR-02): one of the forms the filter matches
+/// has only common or very short words. The filter tries the list's lower case and the default
+/// one (`phrase_forms`), so `BIR` on the Turkish list is `bır` and also `bir` (#422 review).
+pub fn too_common_entry(list: WordList, entry: &str) -> bool {
+    let words: Vec<&str> = words_of(entry.trim()).collect();
+    !words.is_empty()
+        && words.iter().all(|word| {
+            let own = match list {
+                WordList::Tr => turkish_lower(word),
+                WordList::En => default_lower(word),
+            };
+            too_common(&own) || lower_case_forms(word).iter().any(|form| too_common(form))
+        })
+}
+
+/// The refusal of an entry that is too common (SR-02).
+pub fn too_common_refusal() -> AppError {
+    AppError::Validation(
+        "This entry is too common: it would match almost every text. Use a longer word or a phrase with one."
+            .into(),
+    )
 }
 
 /// The fewest characters a word needs to stand alone as an entry (SR-02).

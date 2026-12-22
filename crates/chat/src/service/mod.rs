@@ -340,6 +340,12 @@ impl RoomAccess {
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         ensure_member(&self.db, user, room).await
     }
+
+    /// Whether `room` is a private conversation, in any state; `false` for an unknown room
+    /// (SR-02: moderation's scan leaves such content alone). Server-side only.
+    pub async fn is_private_conversation(&self, room: RoomId) -> Result<bool, AppError> {
+        sources::room_is_direct(&self.db, room.0).await
+    }
 }
 
 /// `ChatService::ensure_member` without its block check, shared with the moderation sources

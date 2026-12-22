@@ -719,6 +719,18 @@ pub(crate) async fn insert_word(
     .await
 }
 
+pub(crate) async fn word_by_id(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {WORD_COLUMNS} FROM moderation.word_entries WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
 pub(crate) async fn word_by_key(
     conn: &mut PgConnection,
     list: &str,

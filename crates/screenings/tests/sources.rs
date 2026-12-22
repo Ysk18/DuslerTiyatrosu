@@ -329,8 +329,15 @@ async fn a_private_conversations_night_is_never_copied_into_the_queue(db: PgPool
         0,
         "nothing of the conversation's night"
     );
+    // The same title in a room is queued.
+    screenings
+        .create_night(&r.bob, new_night(r.room))
+        .await
+        .unwrap();
+    assert_eq!(queued(&r.world.db).await, 1);
 
     // A link of the night indexed before this rule: the scan forgets it and queues nothing.
+    // (Blocking a domain reloads the stored lists, so the flag word above is gone from here on.)
     sqlx::query(
         "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
          VALUES ('movie_night', $1, $2, ARRAY['spam.example'])",
@@ -355,11 +362,5 @@ async fn a_private_conversations_night_is_never_copied_into_the_queue(db: PgPool
         .await
         .unwrap();
     assert_eq!(indexed, 0);
-
-    // The same title in a room is queued.
-    screenings
-        .create_night(&r.bob, new_night(r.room))
-        .await
-        .unwrap();
-    assert_eq!(queued(&r.world.db).await, 1);
+    assert_eq!(queued(&r.world.db).await, 1, "the room's night only");
 }

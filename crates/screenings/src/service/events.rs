@@ -298,7 +298,8 @@ impl ScreeningsService {
             EventCancelReason::RoomModerator
         };
         let note = self
-            .cancel_note(actor, by_creator, ContentKind::FilmEvent, id.0, note)
+            // A Film Event is never in a private conversation (E1).
+            .cancel_note(actor, by_creator, false, ContentKind::FilmEvent, id.0, note)
             .await?;
         let name = self.username(actor).await?;
 

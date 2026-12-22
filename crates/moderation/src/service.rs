@@ -14,7 +14,8 @@ use uuid::Uuid;
 use crate::{
     domain::{
         BlockedDomain, BlockedDomainList, LIST_MAX_ENTRIES, ModerationSettings, NewBlockedDomain,
-        NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain, word_key,
+        NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain,
+        too_common_entry, too_common_refusal, word_key,
     },
     domain::{
         ContentKind, ContentRef, ContextMessage, ContextRoomView, Decision, DecisionAction,
@@ -59,6 +60,14 @@ pub trait ContentSource: Send + Sync {
     async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
         let _ = (id, around);
         Ok(None)
+    }
+
+    /// Whether the item lives in a private conversation (SR-02): the blocked-domain scan then
+    /// leaves it alone, so staff get its text only from a member's report. The default is no
+    /// (rooms, reviews, lists, profiles, events have no private conversation).
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        let _ = id;
+        Ok(false)
     }
 }
 
@@ -340,15 +349,9 @@ impl ModerationService {
             return Ok(false);
         };
         let source = self.source(kind)?;
-        // SR-02: a private conversation's message is never copied into the queue by a scan (its
-        // link may be in the index from before `screen_private`).
-        if kind == ContentKind::Message
-            && source
-                .context(id, 0)
-                .await?
-                .and_then(|context| context.room)
-                .is_some_and(|room| room.kind == crate::domain::ContextRoomKind::Direct)
-        {
+        // SR-02: content of a private conversation (a message, a Movie Night) is never copied
+        // into the queue by a scan; its link may be in the index from before `screen_private`.
+        if source.in_private_conversation(id).await? {
             store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
             return Ok(false);
         }
@@ -1131,6 +1134,13 @@ impl ModerationService {
         let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
         let mut tx = self.db.begin().await?;
+        // An entry from before the common-word guard is not changed, only removed (#422 review).
+        if let Some(entry) = store::word_by_id(&mut tx, id).await?
+            && let Some(list) = WordList::parse(&entry.list)
+            && too_common_entry(list, &entry.word)
+        {
+            return Err(too_common_refusal());
+        }
         let (before, changed) = store::set_word_action(&mut tx, id, action.as_str())
             .await?
             .ok_or(AppError::NotFound)?;

@@ -90,7 +90,9 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `unblock_domain`, `settings`, `set_flag_only` (Admin); each change that took effect is appended
   to `list_changes` in its transaction (SR-50). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
-- `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content,
+- `ContentSource` (`snapshot`, `remove`, `context`, `in_private_conversation`: SR-02, the scan
+  leaves such content alone; chat's messages and screenings' nights answer it): implemented by
+  each area that owns content,
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
   only (chat's message and room sources, profile's review source through its adapter).
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one

@@ -7,8 +7,8 @@ mod common;
 use common::*;
 use kernel::{Actor, Role};
 use moderation::{
-    ContentContext, ContentKind, ContentRef, ContextRoom, ContextRoomKind, DecisionAction,
-    DecisionInput, ModerationService, NewBlockedDomain, Reason, ReportReason,
+    ContentKind, ContentRef, DecisionAction, DecisionInput, ModerationService, NewBlockedDomain,
+    Reason, ReportReason,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -305,18 +305,7 @@ async fn the_scan_leaves_a_private_conversation_alone(db: PgPool) {
     .execute(&w.db)
     .await
     .unwrap();
-    w.source.set_context(
-        private.id,
-        ContentContext {
-            room: Some(ContextRoom {
-                id: Uuid::now_v7(),
-                kind: ContextRoomKind::Direct,
-                name: None,
-            }),
-            around: Vec::new(),
-            review: None,
-        },
-    );
+    w.source.set_private(private.id);
     let public = stored(&w, ContentKind::Message, &ada, text).await;
 
     block(&w.moderation, &deniz, "maps.example").await;
