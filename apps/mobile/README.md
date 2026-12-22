@@ -29,4 +29,5 @@ the iOS simulator as `localhost:8080`. For a phone, or for staging, pass the add
 flutter run --dart-define=API_BASE_URL=https://<staging address>
 ```
 
-Release builds need `API_BASE_URL` and use HTTPS only.
+Release builds need an `https://` `API_BASE_URL` (and `WEB_BASE_URL`, when set): the app refuses to
+start with a plain `http://` address.

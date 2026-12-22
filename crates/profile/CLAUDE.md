@@ -42,7 +42,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   has the blue tick, shown as the lobby's `verified` (FR-03.4, public); catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
   port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
 - `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
-  entries only; the text is screened first; a review removed by a moderator is `Conflict`.
+  entries only; the text is screened first; a review removed by a moderator is `Conflict`, and
+  `delete_review` keeps it (answers as for no review, SR-37).
   Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
 - `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
   reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
