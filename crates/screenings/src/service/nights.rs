@@ -14,7 +14,9 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{CancelView, ScreeningsService, acts_as_creator, may_manage, may_pick};
+use super::{
+    CancelView, OPEN_NIGHTS_PER_ROOM, ScreeningsService, acts_as_creator, may_manage, may_pick,
+};
 use crate::domain::{self, CandidateState, NightState, ROOM_LIST_PAGE, Source};
 use crate::store::{self, nights::NewCandidate, nights::NewNightRow, nights::NightRow};
 
@@ -221,6 +223,15 @@ impl ScreeningsService {
         input: NewMovieNight,
     ) -> Result<MovieNight, AppError> {
         self.count_write(actor)?;
+        self.counting_create(actor, self.try_create_night(actor, input))
+            .await
+    }
+
+    async fn try_create_night(
+        &self,
+        actor: &Actor,
+        input: NewMovieNight,
+    ) -> Result<MovieNight, AppError> {
         let membership = self.member(actor, input.room).await?;
         let now = self.now();
         let title = domain::clean_title(input.title.as_deref())?;
@@ -253,6 +264,13 @@ impl ScreeningsService {
         }
 
         let mut tx = self.db.begin().await?;
+        // SR-25: one create at a time per room, so the count below holds until the commit.
+        store::lock_room_creates(&mut tx, input.room.0).await?;
+        if store::nights::open_in_room(&mut tx, input.room.0).await? >= OPEN_NIGHTS_PER_ROOM {
+            return Err(AppError::Conflict(format!(
+                "This room already has {OPEN_NIGHTS_PER_ROOM} open Movie Nights. Wait for one to end, or cancel one."
+            )));
+        }
         let row = NewNightRow {
             id: id.0,
             room_id: input.room.0,
