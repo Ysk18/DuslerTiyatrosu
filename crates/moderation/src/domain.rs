@@ -441,7 +441,7 @@ impl Filter {
             return Err(Reason::InsecureLink);
         }
         let rest = url.strip_prefix("https://").ok_or(Reason::InsecureLink)?;
-        self.check_host(&host(rest).ok_or(Reason::InsecureLink)?)?;
+        self.check_hosts(rest)?;
         // A user part shows one name and opens another: `https://tickets.example@evil.example`.
         let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
         if authority.contains('@') {
@@ -470,7 +470,7 @@ impl Filter {
             if &before[scheme_start..] != "https" {
                 return Err(Reason::InsecureLink);
             }
-            self.check_host(&host(&token[at + 3..]).ok_or(Reason::InsecureLink)?)?;
+            self.check_hosts(&token[at + 3..])?;
         }
         for scheme in UNSAFE_SCHEMES {
             if starts_at_word(&token, scheme).next().is_some() {
@@ -478,9 +478,18 @@ impl Filter {
             }
         }
         for at in starts_at_word(&token, "www.") {
-            self.check_host(&host(&token[at..]).ok_or(Reason::InsecureLink)?)?;
+            self.check_hosts(&token[at..])?;
         }
         Ok(())
+    }
+
+    /// Both readings of the host after `rest` (#417 review): blocked when either is.
+    fn check_hosts(&self, rest: &str) -> Result<(), Reason> {
+        self.check_host(&host(rest).ok_or(Reason::InsecureLink)?)?;
+        match wide_host(rest) {
+            Some(wide) => self.check_host(&wide),
+            None => Ok(()),
+        }
     }
 
     fn check_host(&self, host: &str) -> Result<(), Reason> {
@@ -514,9 +523,11 @@ pub fn link_hosts(text: &str) -> Vec<String> {
         let token = token.to_lowercase();
         for (at, _) in token.match_indices("://") {
             add(host(&token[at + 3..]).unwrap_or_default());
+            add(wide_host(&token[at + 3..]).unwrap_or_default());
         }
         for at in starts_at_word(&token, "www.") {
             add(host(&token[at..]).unwrap_or_default());
+            add(wide_host(&token[at..]).unwrap_or_default());
         }
     }
     hosts
@@ -578,6 +589,27 @@ fn host(rest: &str) -> Option<String> {
     let decoded = percent_decode(raw).replace(OTHER_DOTS, ".");
     if decoded.is_empty() {
         return Some(String::new());
+    }
+    to_ascii_host(&decoded).map(|ascii| ascii.trim_end_matches('.').to_owned())
+}
+
+/// The host as [`host`] reads it, cut only at ASCII characters that cannot be in a host (a
+/// port's `:`, `)`, `,`, `"`, …), so every other character reaches the UTS-46 conversion: a
+/// list of characters browsers ignore or map always misses some (#417 review: U+2061, a
+/// fullwidth hyphen, a decomposed `ü`). `None` when that form is not a valid name; then only
+/// [`host`]'s form is checked, so text after a link in the same word is not refused for it.
+fn wide_host(rest: &str) -> Option<String> {
+    let authority = rest.split(['/', '?', '#', '\\']).next().unwrap_or_default();
+    let host_port = authority.rsplit('@').next().unwrap_or_default();
+    let raw: &str = host_port
+        .split(|c: char| {
+            c.is_ascii() && !(c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '%'))
+        })
+        .next()
+        .unwrap_or_default();
+    let decoded = percent_decode(raw);
+    if decoded.is_empty() {
+        return None;
     }
     to_ascii_host(&decoded).map(|ascii| ascii.trim_end_matches('.').to_owned())
 }
