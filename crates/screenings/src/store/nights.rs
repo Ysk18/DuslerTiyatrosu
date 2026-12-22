@@ -72,6 +72,18 @@ pub async fn insert(conn: &mut PgConnection, row: &NewNightRow<'_>) -> sqlx::Res
 }
 
 /// A night that moderation has not removed.
+/// Open nights of a room (SR-25): voting, waiting for the pick, scheduled or live.
+pub async fn open_in_room(conn: &mut PgConnection, room: Uuid) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM screenings.movie_nights
+          WHERE room_id = $1 AND removed_at IS NULL
+            AND state IN ('voting', 'awaiting_pick', 'scheduled', 'live')",
+    )
+    .bind(room)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<NightRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.movie_nights WHERE id = $1 AND removed_at IS NULL"

@@ -27,7 +27,12 @@ jobs, routes).
   `/api/rooms/{room}/film-events`, `/api/movie-nights/mine`, `/api/film-events/mine` (all
   `?page=`, 20 a page: `MovieNightPage`, `FilmEventPage`). The cancel routes take a required
   body `CancelInput { note }` (BG-SCR-06).
-- Jobs (run by `services/api`): `jobs::hourly` (forget idle write-limit keys, SEC-SCR-01);
+- Limits (SEC-SCR-01): 60 writes a minute per user (`count_write`); creating also counts
+  against 10 nights and events an hour per user (`counting_create`, `CREATES_PER_HOUR`), and a
+  room holds 5 open nights and 10 upcoming events (`OPEN_NIGHTS_PER_ROOM`,
+  `UPCOMING_EVENTS_PER_ROOM`, `409`, under `store::lock_room_creates`; SR-25). A test that needs
+  more closes or moves the earlier ones with SQL (`tests/nights.rs::close_open_nights`).
+- Jobs (run by `services/api`): `jobs::hourly` (forget idle write- and create-limit keys);
   `jobs::every_minute` (`run_due(now)`: the voting reminder, closing the vote and the winner,
   cancelling an unpicked night, live, end, the Film Event reminder; design J1 steps 1–5).
 - Events: publishes `ScreeningNotice` with its recipients (spec J2, `service/notices.rs`);
