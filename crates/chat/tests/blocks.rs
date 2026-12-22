@@ -96,6 +96,35 @@ async fn a_blocked_conversation_is_not_found_when_read_directly(db: PgPool) {
     assert!(h.chat.room(&deniz, room).await.is_ok());
 }
 
+/// SR-45: every call on a hidden conversation answers like a conversation that does not exist,
+/// so neither user learns from another answer that a block hides it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_blocked_conversation_is_not_found_on_any_call(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    identity::testing::block(&db, deniz.id, ada.id).await;
+
+    for (me, other) in [(&ada, &deniz), (&deniz, &ada)] {
+        assert_not_found(h.chat.join_public_room(me, room).await);
+        assert_not_found(h.chat.leave_room(me, room).await);
+        assert_not_found(h.chat.remove_member(me, room, other.id).await);
+        assert_not_found(
+            h.chat
+                .set_room_role(me, room, other.id, chat::RoomRole::Moderator)
+                .await,
+        );
+    }
+
+    // After the unblock the answers are those of a conversation again.
+    h.identity.unblock(&deniz, ada.id).await.unwrap();
+    assert!(h.chat.join_public_room(&ada, room).await.is_ok());
+    assert_invalid(
+        h.chat.leave_room(&ada, room).await,
+        "A private conversation cannot be left",
+    );
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_conversation_cannot_be_opened_across_a_block(db: PgPool) {
     let h = harness(&db);

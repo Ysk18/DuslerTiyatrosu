@@ -107,6 +107,30 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     assert_not_found(h.moderation.report(&h.account("cem").await, report()).await);
 }
 
+/// SR-45 leaves reports out: a blocked conversation is hidden, but its messages stay reportable.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_message_of_a_blocked_conversation_can_still_be_reported(db: PgPool) {
+    // A harasser who blocks the victim does not take the evidence away with them (SEC-MOD-10).
+    let h = harness(&db);
+    let (ada, deniz) = (h.account("ada").await, h.account("deniz").await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
+    h.moderation
+        .set_source(ContentKind::Message, Arc::new(MessageSource::new(&h.chat)));
+    identity::testing::block(&db, ada.id, deniz.id).await;
+    assert_not_found(h.chat.history(&deniz, room, None).await);
+
+    let report = NewReport {
+        target: ContentRef {
+            kind: ContentKind::Message,
+            id: sent.id.0,
+        },
+        reason: ReportReason::Harassment,
+        comment: None,
+    };
+    h.moderation.report(&deniz, report).await.unwrap();
+}
+
 // Rooms
 
 #[sqlx::test(migrations = "../../db/migrations")]

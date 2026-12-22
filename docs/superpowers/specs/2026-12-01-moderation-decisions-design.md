@@ -82,11 +82,14 @@ Not in this part, each with its own PR:
   report was reviewed (section 5). Both are side effects, so they use the event bus.
 - **D9. Not about oneself.** A moderator does not decide an item about their own content or
   profile (the item's author is the caller): `Forbidden`, checked before anything else, and the
-  item stays open for the other staff (#124 review). An Admin is held to the same rule. The
-  reporter is not the judge either (SR-19): a staff member who reported the item gets
-  `Forbidden`, and a staff member's report takes the target as they would see it browsing
-  (privacy, blocks, room membership), not with the tools' view. Each staff member makes at
-  most 100 decisions an hour (`DECISIONS_PER_HOUR`, `429`; a refused one is not counted).
+  item stays open for the other staff (#124 review). An Admin is held to the same rule.
+  Since SR-18 (#271) the caller does not see such an item either: the queue and its count leave
+  it out, its detail (with the reporters) is `NotFound`, open or closed, and so are the history
+  of their own content and their own decisions history (W-MOD-04, W-MOD-05). The reporter is
+  not the judge either (SR-19): a staff member who reported the item gets `Forbidden`, and a
+  staff member's report takes the target as they would see it browsing (privacy, blocks, room
+  membership), not with the tools' view. Each staff member makes at most 100 decisions an hour
+  (`DECISIONS_PER_HOUR`, `429`; a refused one is not counted).
 
 ## 3. Table
 
