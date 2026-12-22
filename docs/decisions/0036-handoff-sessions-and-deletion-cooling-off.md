@@ -78,6 +78,9 @@ history are gone, and staff see a new account (SR-29).
   only client.
 - A deleted user cannot come back as the same address and name for 30 days. After that, or with
   another address and name, they still can; blocks and sanction history do not carry over.
+- Only the last username is held: a user who renames before deleting frees the old name at once.
+  Accepted, because a rename already frees the old name at once; holding every old name would
+  change renaming for everyone (review of #435).
 - A user who deletes by mistake cannot register again with that address for 30 days, and gets no
   mail saying why; the web's Google refusal reads as for an existing account (no new copy).
 - Rotating `JWT_SECRET` forgets every tombstone (it also ends every session). A copy of the table

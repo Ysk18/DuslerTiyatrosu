@@ -78,9 +78,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   owner, a block either way and the stricter of section and profile level hide (`NotFound`);
   **staff follow the same rules when browsing** and see everything only through
   `ensure_can_view_in_tools` (FR-02.4). Never call `ensure_can_view_in_tools` on a browsing
-  route. One deliberate exception: moderation's sources take their snapshot when a report is
-  filed, so staff may report content hidden from them while browsing (decision 6 counts these
-  snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+  route. Moderation's sources take their snapshot with it when a report is filed, but a staff
+  member's own report asks as a user (SR-19, #425): staff cannot report content hidden from
+  them while browsing. Unverified accounts are `NotFound` for the policy, as for blocking.
 - Privacy preview (BG-ID-06, W-PRIVACY-01): `GET /api/users/me/privacy/preview?viewer=visitor|logged_in|match`
   (`privacy_preview`) answers which parts of the caller's own cinema that kind of viewer would see,
   from `domain::preview`, which applies `domain::access` (no block, owner not suspended). It reads

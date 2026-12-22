@@ -112,7 +112,7 @@ pub(crate) struct VerifyEmailRequest {
         (status = 204, description = "Verified; the user can log in"),
         (status = 401, description = "`unauthorized`: wrong password; the link stays usable"),
         (status = 422, description = "`validation`: invalid, used or expired link, or no password"),
-        (status = 429, description = "`rate_limited`, with `Retry-After` (login's limits: 10 a minute per IP, 5 wrong passwords per address in 15 minutes)"),
+        (status = 429, description = "`rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail)"),
     )
 )]
 pub(crate) async fn verify_email(

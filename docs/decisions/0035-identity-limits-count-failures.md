@@ -62,6 +62,12 @@ Decided with the same review, for Google sign-up (identity auth spec, section 27
   addresses (each address gives 20 an hour), instead of 20 counted requests from one. That
   residual lockout is accepted (SEC-61); the owner still has existing sessions, Google sign-in
   and the password reset, and the ceiling clears an hour after the failures stop.
+- Login's per-IP rule is counted before the password hash, so 30 failed logins a minute from one
+  address make every login from that address wait up to a minute (accepted, SEC-61). Refresh
+  does not share this: a refresh token is one indexed lookup, so refresh and the suspension
+  notice try it first and count only a token that does not work (review of #435).
+- Successful logins have no limit of their own (accepted, SEC-61): at most 5 run at once per
+  e-mail and address, and the global per-IP budget (ADR 0028) caps the rest.
 - One more key per e-mail and address in memory; only well-formed e-mails become keys, and the
   hourly job forgets idle ones.
 - A classroom behind one address can log in, refresh, sign up and ask for mails during the demo.

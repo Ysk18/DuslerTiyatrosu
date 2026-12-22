@@ -1274,7 +1274,7 @@
             "description": "`validation`: invalid, used or expired link, or no password"
           },
           "429": {
-            "description": "`rate_limited`, with `Retry-After` (login's limits: 10 a minute per IP, 5 wrong passwords per address in 15 minutes)"
+            "description": "`rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail)"
           }
         }
       }

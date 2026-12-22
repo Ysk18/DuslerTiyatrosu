@@ -137,9 +137,9 @@ impl AccessPolicy {
     /// screens; FR-02.4): staff see the content of every verified user whatever the privacy
     /// level, block or suspension; anyone else gets exactly [`Self::ensure_can_view`]. `NotFound`
     /// for an unknown or unverified owner. Never call it where staff browse the site like other
-    /// users. Moderation's sources take their snapshot when a report is filed, so a staff
-    /// member may report content hidden from them while browsing (decision 6 names these
-    /// snapshots a tool).
+    /// users. Moderation's sources take their snapshot when a report is filed, but a staff
+    /// member's own report asks as a user (SR-19): staff cannot report content hidden from them
+    /// while browsing.
     pub async fn ensure_can_view_in_tools(
         &self,
         viewer: &Actor,

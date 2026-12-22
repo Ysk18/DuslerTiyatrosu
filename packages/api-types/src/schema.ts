@@ -6875,7 +6875,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After` (login's limits: 10 a minute per IP, 5 wrong passwords per address in 15 minutes) */
+      /** @description `rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail) */
       429: {
         headers: {
           [name: string]: unknown;

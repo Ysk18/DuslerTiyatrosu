@@ -99,7 +99,6 @@ pub(crate) fn google_token_response(
     with_cookie(Json(body).into_response(), cookie)
 }
 
-/// The JSON part and, for the web, the refresh cookie.
 /// A [`TokenResponse`] with a new access token for a session that keeps its refresh token (no
 /// cookie, no `refresh_token`): a hand-off code redeemed by its own user's browser (SR-09).
 pub(crate) fn access_only_response(access_token: String, expires_in: i64, user: Me) -> Response {
@@ -113,6 +112,7 @@ pub(crate) fn access_only_response(access_token: String, expires_in: i64, user: 
     .into_response()
 }
 
+/// The JSON part and, for the web, the refresh cookie.
 fn split(tokens: IssuedTokens, transport: Transport) -> (TokenResponse, Option<HeaderValue>) {
     let (refresh_token, cookie) = match transport {
         Transport::Mobile => (Some(tokens.refresh_token), None),
