@@ -1535,6 +1535,49 @@ mod tests {
     }
 
     #[test]
+    fn a_host_is_not_cut_at_a_character_the_browser_ignores_or_maps() {
+        // #417 review: Chrome opens each of these as the blocked host. A list of kept
+        // characters always misses some, so the whole authority is converted too.
+        let filter = Filter::new(
+            Vec::<(&str, WordAction)>::new(),
+            [
+                "blocked.example",
+                "bet-king.example",
+                "xn--bcher-kva.example",
+            ],
+        );
+        for url in [
+            "https://bl\u{2061}ocked.example/",
+            "https://bl\u{2062}ocked.example/",
+            "https://bl\u{2063}ocked.example/",
+            "https://bl\u{206A}ocked.example/",
+            "https://bl\u{206F}ocked.example/",
+            "https://bl\u{17B4}ocked.example/",
+            "https://bet\u{FF0D}king.example/",
+            "https://bet\u{FE63}king.example/",
+            "https://bu\u{308}cher.example/",
+        ] {
+            assert_eq!(filter.check_link(url), Err(Reason::BlockedDomain), "{url}");
+            assert_eq!(
+                filter.check(url),
+                Verdict::Block(Reason::BlockedDomain),
+                "{url}"
+            );
+            assert!(
+                link_hosts(&format!("see {url}"))
+                    .iter()
+                    .any(|host| filter.check_link(&format!("https://{host}/")).is_err()),
+                "{url}"
+            );
+        }
+        // A link followed by other text in the same word stays allowed when its host is fine.
+        assert_eq!(
+            filter.check("(https://good.example)\u{3001}ok"),
+            Verdict::Allow
+        );
+    }
+
+    #[test]
     fn an_idn_blocked_as_punycode_is_blocked_in_its_unicode_spelling() {
         let filter = Filter::new(Vec::<(&str, WordAction)>::new(), ["xn--bcher-kva.example"]);
         for url in [
