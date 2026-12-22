@@ -318,15 +318,29 @@ async fn the_room_lists_its_events_latest_date_first(db: PgPool) {
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn the_room_lists_its_events_twenty_a_page(db: PgPool) {
-    let r = Room::new(db).await;
+    let r = Room::new(db.clone()).await;
     let screenings = &r.world.screenings;
     let mut latest_first = Vec::new();
+    let creators = [&r.ada, &r.bob, &r.cem];
     for day in 0..=ROOM_LIST_PAGE as i64 {
+        // A room holds 10 upcoming events and a user creates 10 an hour (SR-25): the earlier
+        // ones move into the past, in order, and three members take turns.
+        if day % 10 == 0 {
+            sqlx::query(
+                "UPDATE screenings.film_events SET starts_at = starts_at - interval '100 days'
+                  WHERE room_id = $1",
+            )
+            .bind(r.room.0)
+            .execute(&db)
+            .await
+            .unwrap();
+        }
         let event = NewFilmEvent {
             starts_at: NOW + Duration::days(2 + day),
             ..new_event(r.room)
         };
-        latest_first.insert(0, screenings.create_event(&r.bob, event).await.unwrap().id);
+        let creator = creators[day as usize % 3];
+        latest_first.insert(0, screenings.create_event(creator, event).await.unwrap().id);
     }
 
     let first = screenings.room_events(&r.cem, r.room, 1).await.unwrap();
@@ -488,13 +502,24 @@ async fn ticket_cards_are_mine_ordered_by_date_and_gone_36_hours_after_the_start
 async fn ticket_cards_are_the_twenty_soonest(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
+    // A room holds 10 upcoming events and a user creates 10 an hour (SR-25): three rooms, one
+    // creator each, and Ada goes to every event.
+    let mut rooms = vec![r.room];
+    for _ in 0..2 {
+        rooms.push(r.world.room(&r.ada, &[&r.bob, &r.cem]).await);
+    }
+    let creators = [&r.ada, &r.bob, &r.cem];
     let mut soonest_first = Vec::new();
     for day in 0..21 {
         let event = NewFilmEvent {
             starts_at: NOW + Duration::days(2 + day),
-            ..new_event(r.room)
+            ..new_event(rooms[day as usize % 3])
         };
-        let event = screenings.create_event(&r.ada, event).await.unwrap();
+        let creator = creators[day as usize % 3];
+        let event = screenings.create_event(creator, event).await.unwrap();
+        if creator.id != r.ada.id {
+            screenings.join_event(&r.ada, event.id).await.unwrap();
+        }
         screenings.set_ticket(&r.ada, event.id, true).await.unwrap();
         soonest_first.push(event.id);
     }

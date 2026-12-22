@@ -212,17 +212,8 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     final twin = await load(() => matches.twinDetail(userId: userId));
     Relation? relation;
     try {
-      final matched = await matches.matchList();
-      if (matched.matches.any((m) => m.user.id == userId)) {
-        relation = Relation.matched;
-      } else {
-        final requests = await matches.matchRequests();
-        relation = requests.sent.any((r) => r.user.id == userId)
-            ? Relation.requestSent
-            : requests.received.any((r) => r.user.id == userId)
-            ? Relation.requestReceived
-            : Relation.none;
-      }
+      // Exact for any visible user; the match lists stop at 200 matches and 100 requests.
+      relation = (await matches.relation(userId: userId)).relation;
     } on DioException {
       relation = twin is Ready<TwinDetail> ? twin.data.relation : null;
     }

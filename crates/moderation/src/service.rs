@@ -442,6 +442,7 @@ impl ModerationService {
         actor.require(Role::Moderator)?;
         let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
         let filter = store::QueueFilter {
+            viewer: actor.id.0,
             kind: query.kind.map(ContentKind::as_str),
             source: query.source.map(|source| match source {
                 QueueSource::Reports => "reports",
@@ -480,6 +481,8 @@ impl ModerationService {
         let mut conn = self.db.acquire().await?;
         let item = store::find_item(&mut conn, id)
             .await?
+            // SR-18: an item about the caller's own content shows nobody's report to them.
+            .filter(|item| item.author_id != Some(actor.id.0))
             .ok_or(AppError::NotFound)?;
         let reports = store::reports_of(&mut conn, id)
             .await?
@@ -908,6 +911,10 @@ impl ModerationService {
         before: Option<Uuid>,
     ) -> Result<DecisionPage, AppError> {
         actor.require(Role::Moderator)?;
+        // SR-18: the decisions about one's own content are left to the other staff.
+        if user == actor.id {
+            return Err(AppError::NotFound);
+        }
         // BG-STAFF-07: the header's card; no verified account is `NotFound`, as before.
         let card = self
             .moderated_user(actor, user, None)
@@ -952,6 +959,13 @@ impl ModerationService {
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut conn = self.db.acquire().await?;
         let rows = store::items_of_target(&mut conn, target.kind.as_str(), target.id, page).await?;
+        // SR-18: the history of the caller's own content is left to the other staff.
+        if rows
+            .iter()
+            .any(|row| row.item.author_id == Some(actor.id.0))
+        {
+            return Err(AppError::NotFound);
+        }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.item.id).collect();
         let mut decisions: HashMap<Uuid, DecisionRow> = store::decisions_of(&mut conn, &ids)
             .await?
