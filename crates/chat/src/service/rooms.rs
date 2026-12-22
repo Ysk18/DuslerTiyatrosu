@@ -8,7 +8,9 @@ use realtime::{ConnectionId, Hub};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push, timeline_item};
+use super::{
+    ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push, timeline_item,
+};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -245,10 +247,11 @@ impl ChatService {
             ));
         }
         let left = leave_locked(&mut tx, room, actor.id, role).await?;
-        tx.commit().await?;
-
-        announce_left(&self.hub, &self.events, room, actor.id, left);
-        Ok(())
+        let (hub, events, user) = (self.hub.clone(), self.events.clone(), actor.id);
+        commit_leave(tx, self.hub.clone(), user, room, move || {
+            announce_left(&hub, &events, room, user, left);
+        })
+        .await
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,
