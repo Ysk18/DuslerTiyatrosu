@@ -192,9 +192,11 @@ async fn a_suspended_users_messages_are_hidden(db: PgPool) {
     assert_eq!(unread(&h, &moderator, room).await, 2);
 }
 
-// SR-16 (#269): a block never hides a room's messages from the people who run it. The owner and
-// the room moderators see a blocked member's messages collapsed (`from_blocked`), so they can
-// still delete, mark or remove; the member stays hidden from everyone else as before.
+// SR-16 (#269): a block never hides a room's messages from the people who run it, so they can
+// still delete, mark or remove. The owner and the room moderators see the messages of a member
+// *they* blocked collapsed (`from_blocked`); the messages of a member who blocked *them* come
+// unmarked, like anyone's, so nothing tells them they were blocked (SEC-WEB-05). The member stays
+// hidden from everyone else as before.
 
 /// `(author, from_blocked)` of `actor`'s text messages in `room`, oldest first.
 async fn seen(h: &Harness, actor: &Actor, room: RoomId) -> Vec<(UserId, bool)> {
@@ -229,7 +231,7 @@ async fn the_owner_sees_a_blocked_members_messages_collapsed(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn a_member_who_blocks_the_room_staff_still_reaches_them_collapsed(db: PgPool) {
+async fn a_member_who_blocks_the_room_staff_still_reaches_them_unmarked(db: PgPool) {
     let h = harness(&db);
     let (owner, moderator, troll, cem) = (
         user(&db).await,
@@ -244,8 +246,9 @@ async fn a_member_who_blocks_the_room_staff_still_reaches_them_collapsed(db: PgP
 
     let spam = h.chat.send(&troll, room, text("spam")).await.unwrap();
 
-    assert_eq!(seen(&h, &owner, room).await, [(troll.id, true)]);
-    assert_eq!(seen(&h, &moderator, room).await, [(troll.id, true)]);
+    // No flag: the owner and the moderator blocked nobody, and must not learn that troll did.
+    assert_eq!(seen(&h, &owner, room).await, [(troll.id, false)]);
+    assert_eq!(seen(&h, &moderator, room).await, [(troll.id, false)]);
     assert_eq!(seen(&h, &cem, room).await, [(troll.id, false)]);
     // So they can act on it.
     h.chat
@@ -256,23 +259,69 @@ async fn a_member_who_blocks_the_room_staff_still_reaches_them_collapsed(db: PgP
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn the_room_staff_get_a_blocked_members_message_live_collapsed(db: PgPool) {
+async fn the_room_staff_get_a_blocked_members_message_live(db: PgPool) {
     let h = harness(&db);
-    let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
-    let room = private_room(&h.chat, &ada, &[&bob, &cem]).await;
-    let (mut ada_phone, mut cem_phone) = (h.connect(&ada), h.connect(&cem));
-    h.chat.subscribe_rooms(&ada, ada_phone.id()).await.unwrap();
-    h.chat.subscribe_rooms(&cem, cem_phone.id()).await.unwrap();
-    identity::testing::block(&db, bob.id, ada.id).await;
+    let (ada, moderator, bob, cem) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
+    let room = private_room(&h.chat, &ada, &[&moderator, &bob, &cem]).await;
+    testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
+    let mut phones = [h.connect(&ada), h.connect(&moderator), h.connect(&cem)];
+    for (actor, phone) in [&ada, &moderator, &cem].into_iter().zip(&phones) {
+        h.chat.subscribe_rooms(actor, phone.id()).await.unwrap();
+    }
+    // The owner blocked bob; bob blocked the room moderator.
+    identity::testing::block(&db, ada.id, bob.id).await;
+    identity::testing::block(&db, bob.id, moderator.id).await;
 
     h.chat.send(&bob, room, text("from bob")).await.unwrap();
 
-    let owner_frames = frames(&mut ada_phone);
+    let [ada_phone, moderator_phone, cem_phone] = &mut phones;
+    let owner_frames = frames(ada_phone);
     assert_eq!(kinds(&owner_frames), ["chat.message"]);
     assert_eq!(owner_frames[0].data["from_blocked"], true);
-    let member_frames = frames(&mut cem_phone);
+    let moderator_frames = frames(moderator_phone);
+    assert_eq!(kinds(&moderator_frames), ["chat.message"]);
+    assert!(moderator_frames[0].data.get("from_blocked").is_none());
+    let member_frames = frames(cem_phone);
     assert_eq!(kinds(&member_frames), ["chat.message"]);
     assert!(member_frames[0].data.get("from_blocked").is_none());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_staff_can_reply_to_a_blocked_members_message(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, troll, cem) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
+    let room = private_room(&h.chat, &ada, &[&bob, &troll, &cem]).await;
+    identity::testing::block(&db, ada.id, bob.id).await;
+    identity::testing::block(&db, troll.id, ada.id).await;
+    let from_bob = h.chat.send(&bob, room, text("from bob")).await.unwrap();
+    let from_troll = h.chat.send(&troll, room, text("from troll")).await.unwrap();
+
+    h.chat
+        .send(&ada, room, reply("Please keep it on topic.", from_bob.id))
+        .await
+        .unwrap();
+    h.chat
+        .send(&ada, room, reply("Please keep it on topic.", from_troll.id))
+        .await
+        .unwrap();
+    // A plain member still cannot answer someone hidden from them.
+    identity::testing::block(&db, cem.id, bob.id).await;
+    assert!(
+        h.chat
+            .send(&cem, room, reply("hm", from_bob.id))
+            .await
+            .is_err()
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
