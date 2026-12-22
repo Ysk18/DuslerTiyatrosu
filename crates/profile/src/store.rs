@@ -1239,10 +1239,14 @@ type RemovedAboutRow = (
     Option<i32>,
 );
 
-/// Moves a removed profile back (SR-19): the display name, bio and photo return where `user`
-/// has not set new ones since. The key of a photo that did not return (a new one was set) is
-/// given back, since no row names it any more.
-pub async fn restore_profile(db: &PgPool, user: UserId) -> Result<Option<String>, sqlx::Error> {
+/// Moves a removed profile back (SR-19): the display name, the bio and the photo each return
+/// where `user` has not set a new one since (#425 review). `None` when no copy is kept (restored
+/// already, or replaced by a later removal); otherwise the key of a photo that did not return,
+/// since no row names it any more.
+pub async fn restore_profile(
+    db: &PgPool,
+    user: UserId,
+) -> Result<Option<Option<String>>, sqlx::Error> {
     let mut tx = db.begin().await?;
     let removed: Option<RemovedAboutRow> = sqlx::query_as(
         "DELETE FROM profile.removed_about WHERE user_id = $1
@@ -1258,7 +1262,9 @@ pub async fn restore_profile(db: &PgPool, user: UserId) -> Result<Option<String>
     if display_name.is_some() || bio.is_some() {
         sqlx::query(
             "INSERT INTO profile.about (user_id, display_name, bio) VALUES ($1, $2, $3)
-             ON CONFLICT (user_id) DO NOTHING",
+             ON CONFLICT (user_id) DO UPDATE
+             SET display_name = COALESCE(profile.about.display_name, EXCLUDED.display_name),
+                 bio = COALESCE(profile.about.bio, EXCLUDED.bio)",
         )
         .bind(user)
         .bind(display_name)
@@ -1284,7 +1290,7 @@ pub async fn restore_profile(db: &PgPool, user: UserId) -> Result<Option<String>
         }
     }
     tx.commit().await?;
-    Ok(orphan)
+    Ok(Some(orphan))
 }
 
 /// Shows a removed review again (SR-19), in the diary or in the trash.

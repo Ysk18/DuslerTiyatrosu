@@ -2253,12 +2253,19 @@ impl AboutSource {
         Ok(())
     }
 
-    /// Puts a removed display name, bio and photo back where the user has not set new ones
-    /// (SR-19); a profile not removed is fine.
+    /// Puts a removed display name, bio and photo back, each where the user has not set a new
+    /// one (SR-19). `Conflict` when no copy is kept: restored already, or replaced by a later
+    /// removal (#425 review), so the Admin is not told it worked.
     pub async fn restore(&self, id: Uuid) -> Result<(), AppError> {
         let orphan = store::restore_profile(&self.db, UserId(id))
             .await
-            .map_err(AppError::internal)?;
+            .map_err(AppError::internal)?
+            .ok_or_else(|| {
+                AppError::Conflict(
+                    "Nothing of this profile is kept to restore: it was restored already or removed again since."
+                        .into(),
+                )
+            })?;
         self.forget_photo(orphan).await;
         Ok(())
     }
