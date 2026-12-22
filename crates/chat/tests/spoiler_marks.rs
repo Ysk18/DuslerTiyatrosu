@@ -390,11 +390,13 @@ async fn the_third_counted_mark_puts_the_author_in_the_queue_with_the_marks(db: 
         .mark_spoiler(&room.owner, room.id, first)
         .await
         .unwrap();
+    age(&db, first, 2).await;
     h.chat
         .mark_spoiler(&room.moderator, room.id, second)
         .await
         .unwrap();
-    // Two moderators count twice: not yet.
+    age(&db, second, 1).await;
+    // Two days count twice: not yet.
     assert_eq!(user_items(&h, &db).await, vec![]);
     h.chat
         .mark_spoiler(&room.second_moderator, room.id, third)
@@ -430,6 +432,24 @@ async fn the_third_counted_mark_puts_the_author_in_the_queue_with_the_marks(db: 
             .iter()
             .all(|mark| mark.marked_by_name.starts_with("t_"))
     );
+}
+
+/// SR-43: the owner appoints room moderators freely, so the marks of one room count once a day,
+/// whoever made them.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn three_room_moderators_of_one_room_count_once_a_day(db: PgPool) {
+    let h = harness(&db);
+    let room = room(&h, &db).await;
+    for (body, by) in ["one", "two", "three"].into_iter().zip([
+        &room.owner,
+        &room.moderator,
+        &room.second_moderator,
+    ]) {
+        let message = say(&h, &room, body).await;
+        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
+    }
+
+    assert_eq!(user_items(&h, &db).await, vec![]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -496,16 +516,16 @@ async fn a_fourth_counted_mark_joins_the_open_item(db: PgPool) {
         say(&h, &room, "three").await,
         say(&h, &room, "four").await,
     ];
-    for (message, by) in
-        messages[..3]
-            .iter()
-            .zip([&room.owner, &room.moderator, &room.second_moderator])
+    for ((message, by), days) in messages[..3]
+        .iter()
+        .zip([&room.owner, &room.moderator, &room.second_moderator])
+        .zip([3, 2, 1])
     {
         h.chat.mark_spoiler(by, room.id, *message).await.unwrap();
+        age(&db, *message, days).await;
     }
     let opened = user_items(&h, &db).await[0].item.id;
-    // The owner's first mark was yesterday, so their next one counts.
-    age(&db, messages[0], 1).await;
+    // Today has no counted mark of this room yet, so the next one counts.
 
     h.chat
         .mark_spoiler(&room.owner, room.id, messages[3])

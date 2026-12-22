@@ -517,6 +517,7 @@ pub(crate) fn reaches_mark_threshold(counted: &[OffsetDateTime], now: OffsetDate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn only_the_owner_and_room_moderators_may_moderate() {
@@ -650,6 +651,17 @@ mod tests {
         assert_eq!(normalize_invite_code("ABÇD2345"), None);
     }
 
+    fn heir(user: Uuid, becomes_private: bool) -> Option<Heir> {
+        Some(Heir {
+            user,
+            becomes_private,
+        })
+    }
+
+    fn none() -> HashSet<Uuid> {
+        HashSet::new()
+    }
+
     #[test]
     fn the_longest_standing_room_moderator_becomes_the_owner() {
         let (first, moderator, later) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
@@ -658,17 +670,68 @@ mod tests {
             (moderator, RoomRole::Moderator),
             (later, RoomRole::Moderator),
         ];
-        assert_eq!(next_owner(&members), Some(moderator));
+        assert_eq!(
+            next_owner(&members, false, &none(), &none()),
+            heir(moderator, false)
+        );
     }
 
     #[test]
     fn without_room_moderators_the_longest_standing_member_becomes_the_owner() {
         let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
+        let members = [(first, RoomRole::Member), (second, RoomRole::Member)];
         assert_eq!(
-            next_owner(&[(first, RoomRole::Member), (second, RoomRole::Member)]),
-            Some(first)
+            next_owner(&members, false, &none(), &none()),
+            heir(first, false)
         );
-        assert_eq!(next_owner(&[]), None);
+        assert_eq!(next_owner(&[], false, &none(), &none()), None);
+    }
+
+    #[test]
+    fn a_public_room_passes_only_to_a_verified_member() {
+        // SR-41, SR-42: the blue tick is what lets a room be public (FR-03.6).
+        let (moderator, member, verified) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let members = [
+            (moderator, RoomRole::Moderator),
+            (member, RoomRole::Member),
+            (verified, RoomRole::Member),
+        ];
+        let ticks = HashSet::from([verified]);
+        assert_eq!(
+            next_owner(&members, true, &ticks, &none()),
+            heir(verified, false)
+        );
+    }
+
+    #[test]
+    fn a_public_room_without_a_verified_member_becomes_private() {
+        let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
+        let members = [(member, RoomRole::Member), (moderator, RoomRole::Moderator)];
+        assert_eq!(
+            next_owner(&members, true, &none(), &none()),
+            heir(moderator, true)
+        );
+    }
+
+    #[test]
+    fn a_suspended_member_inherits_only_when_nobody_else_can() {
+        let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
+        let members = [(moderator, RoomRole::Moderator), (member, RoomRole::Member)];
+        let suspended = HashSet::from([moderator]);
+        assert_eq!(
+            next_owner(&members, false, &none(), &suspended),
+            heir(member, false)
+        );
+        // A verified but suspended member is passed over too.
+        assert_eq!(
+            next_owner(&members, true, &HashSet::from([moderator]), &suspended),
+            heir(member, true)
+        );
+        let everyone = HashSet::from([moderator, member]);
+        assert_eq!(
+            next_owner(&members, false, &none(), &everyone),
+            heir(moderator, false)
+        );
     }
 
     #[test]
@@ -715,54 +778,43 @@ mod tests {
         OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
-    fn mark(marker: Option<UserId>, time: &str) -> MarkTime {
-        MarkTime {
-            marker,
-            at: at(time),
-        }
+    fn mark(room: Uuid, time: &str) -> MarkTime {
+        MarkTime { room, at: at(time) }
     }
 
     #[test]
-    fn one_room_moderator_counts_once_a_day() {
-        let deniz = Some(UserId(Uuid::now_v7()));
+    fn one_room_counts_once_a_day_whoever_marks() {
+        // SR-43: the owner can appoint any member as room moderator, so three markers of one
+        // room are not three independent opinions.
+        let film_club = Uuid::now_v7();
         let marks = [
-            mark(deniz, "2026-12-01T09:00:00Z"),
-            mark(deniz, "2026-12-01T12:00:00Z"),
-            mark(deniz, "2026-12-01T20:59:00Z"),
+            mark(film_club, "2026-12-01T09:00:00Z"),
+            mark(film_club, "2026-12-01T12:00:00Z"),
+            mark(film_club, "2026-12-01T20:59:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0]);
     }
 
     #[test]
     fn the_day_is_the_istanbul_day() {
-        let deniz = Some(UserId(Uuid::now_v7()));
+        let film_club = Uuid::now_v7();
         // 20:59 and 21:00 UTC are 23:59 and 00:00 in Istanbul: two days.
         let marks = [
-            mark(deniz, "2026-12-01T20:59:00Z"),
-            mark(deniz, "2026-12-01T21:00:00Z"),
+            mark(film_club, "2026-12-01T20:59:00Z"),
+            mark(film_club, "2026-12-01T21:00:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0, 1]);
     }
 
     #[test]
-    fn two_room_moderators_count_twice_on_one_day() {
-        let (deniz, ece) = (Some(UserId(Uuid::now_v7())), Some(UserId(Uuid::now_v7())));
+    fn two_rooms_count_twice_on_one_day() {
+        let (film_club, festival) = (Uuid::now_v7(), Uuid::now_v7());
         let marks = [
-            mark(deniz, "2026-12-01T09:00:00Z"),
-            mark(ece, "2026-12-01T09:05:00Z"),
-            mark(deniz, "2026-12-01T09:10:00Z"),
+            mark(film_club, "2026-12-01T09:00:00Z"),
+            mark(festival, "2026-12-01T09:05:00Z"),
+            mark(film_club, "2026-12-01T09:10:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0, 1]);
-    }
-
-    #[test]
-    fn marks_of_deleted_accounts_count_as_one_moderator() {
-        let marks = [
-            mark(None, "2026-12-01T09:00:00Z"),
-            mark(None, "2026-12-01T10:00:00Z"),
-            mark(None, "2026-12-02T10:00:00Z"),
-        ];
-        assert_eq!(counted_marks(&marks), vec![0, 2]);
     }
 
     #[test]

@@ -35,6 +35,26 @@ async fn a_user_is_in_at_most_100_rooms(db: PgPool) {
     h.chat.join_public_room(&ada, public).await.unwrap();
 }
 
+/// SR-44 (#297): a match can open a conversation without the other side's choice, so
+/// conversations never use up the 100 rooms.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn conversations_do_not_use_up_the_100_rooms(db: PgPool) {
+    let h = harness(&db);
+    let (owner, ada) = (user(&db).await, user(&db).await);
+    for other in users(&db, 3).await {
+        testing::conversation(&h.chat, ada.id, other.id).await;
+    }
+    for _ in 0..99 {
+        testing::room(&h.chat, RoomKind::Private, owner.id, &[ada.id]).await;
+    }
+
+    h.chat
+        .create_room(&ada, new_private_room("Room 100"))
+        .await
+        .unwrap();
+    assert_eq!(h.chat.my_rooms(&ada).await.unwrap().len(), 103);
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn rooms_that_closed_do_not_count(db: PgPool) {
     let h = harness(&db);
