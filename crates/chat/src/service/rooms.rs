@@ -8,7 +8,9 @@ use realtime::{ConnectionId, Hub};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push, timeline_item};
+use super::{
+    ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push, timeline_item,
+};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -194,6 +196,12 @@ impl ChatService {
         }
         let kind = parse_kind(&kind)?;
         if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            if kind == RoomKind::Direct {
+                // Hidden by a block like on every other call (SEC-CHAT-08); identity is asked
+                // after the room lock is let go.
+                drop(tx);
+                return self.ensure_member(actor.id, room).await;
+            }
             return Ok(Membership {
                 room,
                 kind,
@@ -230,15 +238,20 @@ impl ChatService {
             _ => return Err(AppError::NotFound),
         };
         if parse_kind(&kind)? == RoomKind::Direct {
+            // A conversation hidden by a block is `NotFound` like on every other call
+            // (SEC-CHAT-08); identity is asked after the room lock is let go.
+            drop(tx);
+            self.ensure_member(actor.id, room).await?;
             return Err(AppError::Validation(
                 "A private conversation cannot be left.".into(),
             ));
         }
         let left = leave_locked(&mut tx, room, actor.id, role).await?;
-        tx.commit().await?;
-
-        announce_left(&self.hub, &self.events, room, actor.id, left);
-        Ok(())
+        let (hub, events, user) = (self.hub.clone(), self.events.clone(), actor.id);
+        commit_leave(tx, self.hub.clone(), user, room, move || {
+            announce_left(&hub, &events, room, user, left);
+        })
+        .await
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,

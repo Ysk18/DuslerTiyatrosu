@@ -120,17 +120,20 @@ The routes part (`feat/chat-routes`) adds the HTTP routes and the rules they nee
 by user id and checked before any other work. A refusal is `429` with `Retry-After` and is not
 counted. The hourly job forgets idle keys (`ChatService::retain_recent_limits`).
 
-| Use case           | Limit                                               | Why                                                           |
-| ------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
-| `send`             | 30 messages a minute per user                       | enough for a fast Movie Night chat, stops a flood             |
-| `create_room`      | 10 rooms a day per user                             | nobody needs more                                             |
-| `create_invite`    | 20 codes a day per user                             | codes are valid for 7 days                                    |
-| `join_public_room` | 30 joins an hour per user                           | a join and leave loop would flood every member with frames    |
-| `join_with_code`   | 10 wrong codes an hour per user; 30 attempts per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+| Use case                         | Limit                                                  | Why                                                           |
+| -------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `send`                           | 30 messages a minute per user                          | enough for a fast Movie Night chat, stops a flood             |
+| `create_room`                    | 10 rooms a day per user                                | nobody needs more                                             |
+| `create_invite`                  | 20 codes a day per user                                | codes are valid for 7 days                                    |
+| `join_public_room`               | 30 joins an hour per user                              | a join and leave loop would flood every member with frames    |
+| `join_with_code`                 | 10 wrong codes an hour per user; 30 wrong codes per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+| `mark_spoiler`, `unmark_spoiler` | 30 an hour per user, both together                     | each brings the author a notice and the room a frame          |
 
-Only wrong codes count per user (`peek` first, `check` after a miss), so a user who mistypes
-or joins several rooms is never stopped by it; the per-IP rule counts every attempt, against
-one person with many accounts. `join_with_code` takes the caller's address
+Only wrong codes count, per user and per IP: each attempt is counted before the lookup and given
+back when the code was valid (`check` first, `refund` after), so attempts at the same time cannot
+overshoot the limit (SR-46). A user who mistypes or joins several rooms is never stopped by it,
+and the users behind one shared address all get in (SR-48); the per-IP rule stops one person
+with many accounts. `join_with_code` takes the caller's address
 (`identity::ClientIp`).
 
 **D13. Bounded lists.** Every list chat answers is bounded or paged (`CLAUDE.md`, "Abuse"):
