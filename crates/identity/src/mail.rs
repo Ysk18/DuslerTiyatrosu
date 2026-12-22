@@ -418,6 +418,15 @@ mod tests {
     }
 
     #[test]
+    fn reset_mail_says_it_disconnects_google() {
+        // SR-01 (ADR 0038): a reset also removes the Google link; the mail says so first.
+        const SENTENCE: &str = "Resetting also disconnects Google from this account; you can connect it again in Account.";
+        let mail = reset_password_mail("ada@solaris.test", "ada", LINK);
+        assert!(mail.text.contains(SENTENCE), "{}", mail.text);
+        assert!(mail.html.as_deref().unwrap().contains(SENTENCE));
+    }
+
+    #[test]
     fn attempt_mail_links_to_login_and_reset() {
         let mail = already_registered_mail(
             "ada@solaris.test",
