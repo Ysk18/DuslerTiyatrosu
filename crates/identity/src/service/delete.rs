@@ -94,12 +94,16 @@ impl IdentityService {
             }
         }
         // The e-mail address and username wait 30 days (SR-29, ADR 0036): only their hashes and
-        // the time are kept.
+        // the time are kept. Read again under the row lock: a rename or e-mail change that
+        // committed since the first read must not leave the old value held and the new one free.
+        let Some(locked) = users::find_by_id(&mut tx, user.id).await? else {
+            return Ok(());
+        };
         let hasher = self.tombstone_hasher();
         tombstones::insert(
             &mut tx,
-            &hasher.email(&user.email),
-            &hasher.username(&user.username),
+            &hasher.email(&locked.email),
+            &hasher.username(&locked.username),
             self.now(),
         )
         .await?;

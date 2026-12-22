@@ -86,9 +86,7 @@ impl IdentityService {
     /// route issues nothing, so there is no reuse to stop.
     /// Refresh's limit: only a failed proof counts (SR-07).
     async fn refresh_token_owner(&self, token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
-        let limits = &self.inner.limits;
-        let address = ip_limit_key(ip);
-        limits.check(Rule::RefreshPerIp, &address)?;
+        // Refresh's budget, charged only when the token does not work (SR-07).
         let owner = async {
             let mut conn = self.inner.db.acquire().await?;
             let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
@@ -97,8 +95,8 @@ impl IdentityService {
             Self::verified(&mut conn, user).await
         }
         .await;
-        if owner.is_ok() {
-            limits.refund(Rule::RefreshPerIp, &address);
+        if matches!(owner, Err(AppError::Unauthorized)) {
+            self.charge_failed_refresh(ip)?;
         }
         owner
     }

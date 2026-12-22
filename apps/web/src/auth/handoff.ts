@@ -17,8 +17,8 @@ export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
  *
  * Read the code with `useFragmentValue('code')`, which also removes it from the address. Results:
  * `expired` (unknown, used or expired, or another user's: ask to log in), `suspended` (the
- * suspended screen is already showing), `failed` (no connection: the same code may be tried
- * again).
+ * suspended screen is already showing), `failed` (no connection, or the browser's own session
+ * could not be checked yet: the same code may be tried again).
  *
  * A browser that is already logged in keeps its session (SR-09, ADR 0036): the redeem carries its
  * access token, and the server refuses a code of another user (`401`, `expired` here: a link
@@ -28,6 +28,9 @@ export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
 export async function redeemHandoffCode(code: string): Promise<HandoffResult> {
   // A startup refresh still in flight must not end after the redeem and replace its session.
   if (getSession().status === 'unknown') await refreshSession();
+  // Still unknown: the refresh failed only for now (429, 5xx, no connection), and this browser may
+  // hold a session. Sent without its bearer, the code would replace it (SR-09): try again later.
+  if (getSession().status === 'unknown') return 'failed';
   // The access token goes with the redeem, so it must still be valid: a stale one would be a
   // `401` and look like an expired code.
   if (getSession().status === 'authenticated' && accessTokenExpiresSoon()) await refreshSession();

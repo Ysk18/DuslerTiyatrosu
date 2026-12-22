@@ -333,20 +333,30 @@ impl IdentityService {
     /// Rotates the refresh token (spec §7.2). A token that was already used revokes its whole
     /// session (`refresh_reuse`) and answers `Unauthorized`; so does an expired token or session,
     /// a deleted user or an e-mail that is no longer verified. A suspended user gets
-    /// `AccountSuspended`. Only failed refreshes count against the IP's limit (SR-07): checked
-    /// before the lookup, given back after a rotation.
+    /// `AccountSuspended`. Only failed refreshes count against the IP's limit (SR-07), and only
+    /// after the lookup: a valid token rotates even when its address used up the budget, and a
+    /// failure past the budget answers `RateLimited`. The lookup is one indexed hash, no
+    /// password hash, so trying it first costs nothing an attacker could use.
     pub async fn refresh(&self, refresh_token: &str, ip: IpAddr) -> Result<IssuedTokens, AppError> {
-        let limits = &self.inner.limits;
-        let address = ip_limit_key(ip);
-        limits.check(Rule::RefreshPerIp, &address)?;
         let rotated = self.rotate_refresh(refresh_token).await;
-        if rotated.is_ok() {
-            limits.refund(Rule::RefreshPerIp, &address);
+        match rotated {
+            Err(AppError::Unauthorized) => {
+                self.charge_failed_refresh(ip)?;
+                Err(AppError::Unauthorized)
+            }
+            other => other,
         }
-        rotated
     }
 
-    /// [`Self::refresh`] after its limit.
+    /// Counts a refresh token that did not work (a refresh or a suspension notice) against its
+    /// address's `RefreshPerIp` budget; past the budget the caller answers `RateLimited`.
+    pub(super) fn charge_failed_refresh(&self, ip: IpAddr) -> Result<(), AppError> {
+        self.inner
+            .limits
+            .check(Rule::RefreshPerIp, &ip_limit_key(ip))
+    }
+
+    /// [`Self::refresh`] before its limit.
     async fn rotate_refresh(&self, refresh_token: &str) -> Result<IssuedTokens, AppError> {
         let now = self.now();
         let hash = hash_opaque(refresh_token);
