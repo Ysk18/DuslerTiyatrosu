@@ -475,6 +475,8 @@ const DECISION_COLUMNS: &str = "id, item_id, action, reason, details, suspended_
 pub(crate) struct RestoreRow {
     pub(crate) action: String,
     pub(crate) restored_at: Option<OffsetDateTime>,
+    /// A later removal of the same target is still in place (#425 review).
+    pub(crate) newer_removal: bool,
     pub(crate) kind: String,
     pub(crate) target_id: Uuid,
 }
@@ -484,7 +486,12 @@ pub(crate) async fn lock_decision(
     id: Uuid,
 ) -> Result<Option<RestoreRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT d.action, d.restored_at, i.kind, i.target_id
+        "SELECT d.action, d.restored_at, i.kind, i.target_id,
+                EXISTS (SELECT 1 FROM moderation.decisions n
+                          JOIN moderation.queue_items ni ON ni.id = n.item_id
+                         WHERE ni.kind = i.kind AND ni.target_id = i.target_id
+                           AND n.action = 'remove' AND n.restored_at IS NULL
+                           AND (n.decided_at, n.id) > (d.decided_at, d.id)) AS newer_removal
            FROM moderation.decisions d
            JOIN moderation.queue_items i ON i.id = d.item_id
           WHERE d.id = $1

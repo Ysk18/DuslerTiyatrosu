@@ -50,12 +50,13 @@ Not in this part, each with its own PR:
   idempotent: reviews, profiles, lists, messages, rooms, nights, events). It runs before the
   decision is stored. If storing then fails, the next attempt removes again (no effect) and
   stores. A removed live Movie Night is hidden and stays live (screenings D2). Since SR-19
-  (#272, 2026-12-21) a removal is reversible by an Admin: `POST
-/api/moderation/decisions/{id}/restore` calls `ContentSource::restore`, which clears the
-  owner's removed mark (a removed profile's display name, bio and photo are kept in
-  `profile.removed_about` instead of being erased; a cancelled night or event stays cancelled;
-  a room opens again unless it was closed before), and the decision records `restored_at` and
-  `restored_by_name`; a removal is restored once, a dismissal is `Conflict`. W-MOD-05 shows
+  (#272, 2026-12-21) a removal is reversible by an Admin: `POST /api/moderation/decisions/{id}/restore`
+  calls `ContentSource::restore`, which clears the owner's removed mark (a removed profile's
+  display name, bio and photo are kept in `profile.removed_about` instead of being erased; a
+  cancelled night or event stays cancelled; a room opens again unless it was closed before),
+  and the decision records `restored_at` and `restored_by_name`. A removal is restored once, a
+  dismissal is `Conflict`, and so is an older removal while a newer removal of the same
+  content is still in place (a profile removed, set again and removed again). W-MOD-05 shows
   Admins a Restore content button.
 - **D5. Suspend.**
   - Moderation asks identity (section 4) with the author, the reason and the end. A Moderator

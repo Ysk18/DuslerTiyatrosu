@@ -951,7 +951,8 @@ impl ModerationService {
     /// Undoes a removal (SR-19, FR-15.6): the owner area shows the content again
     /// ([`ContentSource::restore`]) and the decision records who restored it. Admins only.
     ///
-    /// - `NotFound`: no such decision. `Conflict`: a dismissal, or a removal restored already.
+    /// - `NotFound`: no such decision. `Conflict`: a dismissal, a removal restored already, or
+    ///   one with a newer removal of the same content still in place.
     pub async fn restore(&self, actor: &Actor, decision_id: Uuid) -> Result<Decision, AppError> {
         actor.require(Role::Admin)?;
         let name = self.name_of(actor.id).await?;
@@ -967,6 +968,13 @@ impl ModerationService {
         if row.restored_at.is_some() {
             return Err(AppError::Conflict(
                 "This content was restored already.".into(),
+            ));
+        }
+        // A profile can be removed, set again and removed again: restoring the older removal
+        // would bring back what the newer one took away (#425 review).
+        if row.newer_removal {
+            return Err(AppError::Conflict(
+                "A newer removal of this content is still in place. Restore that one first.".into(),
             ));
         }
         let kind = ContentKind::parse(&row.kind)
