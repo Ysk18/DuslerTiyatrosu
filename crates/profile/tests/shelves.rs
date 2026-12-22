@@ -238,3 +238,44 @@ async fn shelves_total_counts_a_rewatch_once(db: PgPool) {
         .unwrap();
     assert_eq!(year.total, 2);
 }
+
+/// SR-14, SEC-PROF-03: the release sort reads at most the 3000 most recently watched films
+/// (every film the 100 pages can show), so a huge diary cannot make one request read it whole.
+/// An older viewing past the bound is left out of this sort; the total still counts it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_release_sort_reads_at_most_3000_films(db: PgPool) {
+    let (service, owner, name) = setup(&db).await;
+    // Dune (2021) watched first, then 3000 films from 2000 watched later.
+    log(&service, owner, DUNE, "2025-01-01", None).await;
+    sqlx::query(
+        "INSERT INTO catalog.films (id, title, original_title, release_date)
+         SELECT id, 'F', 'F', DATE '2000-01-01' FROM generate_series(100000, 102999) AS id",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO profile.diary_entries (id, user_id, film_id, watched_on)
+         SELECT gen_random_uuid(), $1, id, DATE '2026-01-01'
+         FROM generate_series(100000, 102999) AS id",
+    )
+    .bind(owner)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let first = service
+        .visible_shelves(None, &name, ShelfSort::Release, None, 1)
+        .await
+        .unwrap();
+    assert!(first.items.iter().all(|item| item.film.id != DUNE));
+    assert_eq!(first.items[0].film.release_year, Some(2000));
+    assert_eq!(first.total, 3001);
+    let last = service
+        .visible_shelves(None, &name, ShelfSort::Release, None, 100)
+        .await
+        .unwrap();
+    assert_eq!(last.items.len(), 30);
+    assert!(!last.has_more);
+    assert!(last.items.iter().all(|item| item.film.id != DUNE));
+}

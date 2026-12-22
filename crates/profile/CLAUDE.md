@@ -42,7 +42,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   has the blue tick, shown as the lobby's `verified` (FR-03.4, public); catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
   port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
 - `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
-  entries only; the text is screened first; a review removed by a moderator is `Conflict`.
+  entries only; the text is screened first; a review removed by a moderator is `Conflict`, and
+  `delete_review` keeps it (answers as for no review, SR-37).
   Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
 - `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
   reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
@@ -62,8 +63,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   its owner, the diary page's checks (`Scope::Diary`, the review only with `Scope::Reviews`).
 - `ProfileService::visible_shelves(viewer, username, ShelfSort, year, page)` (FR-07.6): each
   logged film once with its latest watch date and current rating; `Diary` privacy. `Watched`
-  and `Rating` sort in SQL; `Release` sorts the owner's watched films in memory with catalog's
-  years.
+  and `Rating` sort in SQL; `Release` sorts the owner's `domain::MAX_SHELF_SCAN` (3000) most
+  recently watched films in memory by the year of catalog's release date (`release_dates` in
+  chunks of 1000, SR-14).
 - Film cards (`FilmCard`, BG-PROF-04) carry the release date (Turkish when catalog knows it,
   `turkish_date`), from one `CatalogService::release_dates` call per page, and the directors
   from `summaries`. The watchlist's `Release` sort and Unreleased filter (BG-PROF-05) read the
@@ -110,7 +112,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
   the year's date range, film data from `CatalogService::summaries`; the counting rules are
-  pure in `domain::stats` (design §10). `visible_top_rated(viewer, username, year)`
+  pure in `domain::stats` (design §10). At most `domain::MAX_STATS_FILMS` (3000) films of the
+  year are read, the most watched first; past it the film figures count those films, viewings
+  per month still count every viewing (SR-14). `visible_top_rated(viewer, username, year)`
   (BG-PROF-16): the year's six best current ratings (`domain::stats::top_rated`), `None` unless
   the viewer may also see the diary (single ratings are diary data).
 - `ProfileService::film_reviews(viewer, film, page)` → `FilmReviews` (FR-08.7, SEC-PROF-10,
@@ -119,9 +123,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   page of 30 reviews newest first with author username, spoiler mark, the log's watch date and
   rating and rewatch mark. These three are diary data: `None` unless `visible_owners(Scope::Diary)`
   (one call for the page's authors) allows the author or the viewer wrote the review
-  (`domain::shown_viewing`). Reads only the newest `domain::REVIEW_WINDOW` review ids, keeps the authors
-  `visible_owners(Scope::Reviews)` minus `blocked_with(viewer)` allows, and reads that page's
-  texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
+  (`domain::shown_viewing`). One review per author, their newest (SR-12; the diary still shows
+  all). Reads only the newest `domain::REVIEW_WINDOW` of those ids, suspended authors and those
+  `blocked_with(viewer)` left out in SQL, keeps the authors `visible_owners(Scope::Reviews)`
+  allows, and reads that page's texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
   answers the ten-bucket rating distribution of the average's raters (BG-PROF-17) and each
   author's display name (`display_names`, the lobby's rule) and tick (BG-PROF-18).
 - `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
@@ -137,7 +142,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `ProfileService::watched_films(&[user])`: every film those users rated or logged in the diary, once (recommender D10); users who watched nothing are left out
 - The recommender reads these three through `ProfileRatingsSource` (`services/api/src/adapters.rs`), its `RatingsSource`
 - `ProfileService::add_to_watchlist`, `remove_from_watchlist` (both harmless when repeated), `watchlist(user)` newest first (FR-07.5, FR-08.6), `is_on_watchlist`
-- `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
+- `ProfileService::log_film(user, LogFilm)` → entry id (FR-08.1): the rating becomes the current rating unless a newer viewing of the film has a rating (the same rule for `edit_entry`), the film leaves the watchlist, all or nothing; at most `domain::MAX_LOGS_PER_DAY` (200) entries
+  in 24 hours, Undo trash included, then `RateLimited` (SR-14); `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 - Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
   (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
