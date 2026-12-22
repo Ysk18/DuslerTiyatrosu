@@ -26,8 +26,8 @@ use crate::{
         removal_notice,
     },
     store::{
-        self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
-        WordRow,
+        self, DecisionRow, DomainRow, ItemRow, ListChange, NewDecision, NewReportRow,
+        NewSpoilerMark, Signal, WordRow,
     },
 };
 
@@ -60,6 +60,15 @@ pub trait ContentSource: Send + Sync {
         let _ = (id, around);
         Ok(None)
     }
+}
+
+/// Who has met whom, for reporting a user (SR-20): a private conversation or a shared room
+/// (chat), a match or a match request (recommender). `moderation` cannot ask those areas, so
+/// `services/api` adapts them and registers the result with
+/// [`ModerationService::set_encounters`].
+#[async_trait]
+pub trait Encounters: Send + Sync {
+    async fn have_met(&self, a: UserId, b: UserId) -> Result<bool, AppError>;
 }
 
 /// What surrounds a content item, as its owner area returns it (BG-STAFF-05). Not serialised:
@@ -128,6 +137,9 @@ pub struct ModerationService {
     filter: Arc<RwLock<Filter>>,
     /// Bound after the owner areas are built, in `services/api/src/state.rs`.
     sources: Arc<RwLock<Sources>>,
+    /// SR-20: who has met whom (chat and recommender, adapted in `services/api`); registered
+    /// after construction, like the sources.
+    encounters: Arc<RwLock<Option<Arc<dyn Encounters>>>>,
     /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
     pub(crate) report_limit: KeyedLimit,
     /// Notices after a decision (D8); `services/api` passes the shared bus.
@@ -157,6 +169,7 @@ impl ModerationService {
             identity,
             filter: Arc::default(),
             sources: Arc::default(),
+            encounters: Arc::default(),
             report_limit: KeyedLimit::new(
                 "moderation_report_per_user",
                 Quota::per_hour(REPORTS_PER_HOUR),
@@ -332,19 +345,9 @@ impl ModerationService {
         Ok(true)
     }
 
-    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
-    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
-    /// and no content to decide about.
-    pub fn allows(&self, text: &str) -> bool {
-        !matches!(
-            self.with_filter(|filter| filter.check(text)),
-            Verdict::Block(_)
-        )
-    }
-
-    /// The word filter alone, for a holder that must not keep the service: catalog's upcoming
-    /// films (SEC-CAT-06). It holds only the shared lists, so a source that holds that holder
-    /// makes no reference cycle; list changes reach it.
+    /// The word filter alone, for texts nobody here wrote: catalog's upcoming films from TMDB
+    /// (SEC-CAT-06). It holds only the shared lists, not the service, so a holder makes no
+    /// reference cycle, and list changes reach it.
     pub fn text_check(&self) -> TextCheck {
         TextCheck {
             filter: self.filter.clone(),
@@ -379,10 +382,19 @@ impl ModerationService {
                 .map_err(blocked)?;
         }
 
-        let snapshot = self
+        let snapshot = match self
             .source(input.target.kind)?
             .snapshot(reporter, input.target.id)
-            .await?;
+            .await
+        {
+            Ok(snapshot) => snapshot,
+            // SR-20: whether a user can be reported is not theirs to decide. Someone who met them
+            // reports them after a block or while their profile is private.
+            Err(AppError::NotFound) if input.target.kind == ContentKind::User => {
+                self.met_user(reporter, UserId(input.target.id)).await?
+            }
+            Err(error) => return Err(error),
+        };
         if snapshot.author == reporter.id {
             return Err(AppError::Validation(
                 "You cannot report your own content.".into(),
@@ -1081,7 +1093,13 @@ impl ModerationService {
                 .ok_or_else(|| AppError::internal("a word list conflict without an entry"))?;
             return Err(already_listed(input.list, &existing, typed));
         };
+        let mut change = ListChange::new(actor.id.0, &name, "word_added");
+        change.list = Some(list);
+        change.word = Some(&added.word);
+        change.action = Some(&added.action);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %added.id, "word list entry added");
         self.load_filter().await?;
         word_entry(added)
     }
@@ -1094,10 +1112,21 @@ impl ModerationService {
         action: WordAction,
     ) -> Result<WordEntry, AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let changed = store::set_word_action(&mut *self.db.acquire().await?, id, action.as_str())
+        let mut tx = self.db.begin().await?;
+        let (before, changed) = store::set_word_action(&mut tx, id, action.as_str())
             .await?
             .ok_or(AppError::NotFound)?;
+        let mut change = ListChange::new(actor.id.0, &name, "word_changed");
+        change.list = Some(&changed.list);
+        change.word = Some(&changed.word);
+        change.from_action = Some(&before);
+        change.action = Some(&changed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, %before, after = %changed.action,
+            "word list entry changed");
         self.load_filter().await?;
         word_entry(changed)
     }
@@ -1105,8 +1134,19 @@ impl ModerationService {
     /// Removes an entry; items already in the queue stay. Staff only; removing twice is `Ok`.
     pub async fn remove_word(&self, actor: &Actor, id: Uuid) -> Result<(), AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_word(&mut *self.db.acquire().await?, id).await?;
+        let mut tx = self.db.begin().await?;
+        let Some(removed) = store::delete_word(&mut tx, id).await? else {
+            return Ok(());
+        };
+        let mut change = ListChange::new(actor.id.0, &name, "word_removed");
+        change.list = Some(&removed.list);
+        change.word = Some(&removed.word);
+        change.from_action = Some(&removed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, "word list entry removed");
         self.load_filter().await
     }
 
@@ -1138,7 +1178,11 @@ impl ModerationService {
         let added = store::insert_domain(&mut tx, &domain, actor.id.0, &name)
             .await?
             .ok_or_else(|| AppError::Conflict(format!("{domain} is already blocked.")))?;
+        let mut change = ListChange::new(actor.id.0, &name, "domain_blocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain blocked");
         self.load_filter().await?;
         Ok(blocked_domain(added))
     }
@@ -1150,8 +1194,17 @@ impl ModerationService {
         let Ok(domain) = parse_domain(domain) else {
             return Ok(());
         };
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_domain(&mut *self.db.acquire().await?, &domain).await?;
+        let mut tx = self.db.begin().await?;
+        if !store::delete_domain(&mut tx, &domain).await? {
+            return Ok(());
+        }
+        let mut change = ListChange::new(actor.id.0, &name, "domain_unblocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain unblocked");
         self.load_filter().await
     }
 
@@ -1171,8 +1224,13 @@ impl ModerationService {
         actor.require(Role::Admin)?;
         let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let row =
-            store::set_flag_only(&mut *self.db.acquire().await?, on, actor.id.0, &name).await?;
+        let mut tx = self.db.begin().await?;
+        let row = store::set_flag_only(&mut tx, on, actor.id.0, &name).await?;
+        let mut change = ListChange::new(actor.id.0, &name, "flag_only_changed");
+        change.flag_only = Some(on);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, flag_only = on, "flag-only mode changed");
         self.load_filter().await?;
         Ok(moderation_settings(row))
     }
@@ -1183,6 +1241,47 @@ impl ModerationService {
     }
 
     /// Registers the area that owns `kind`. Called once per kind in `services/api`.
+    /// Registers who has met whom (SR-20). Called once in `services/api`; without it, a user
+    /// hidden from the reporter is `NotFound` as before.
+    pub fn set_encounters(&self, encounters: Arc<dyn Encounters>) {
+        *self
+            .encounters
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(encounters);
+    }
+
+    /// SR-20: the snapshot of a user the reporter cannot see now but has met. It holds the
+    /// username only, so neither the reporter (`my_reports`) nor staff read a hidden profile
+    /// through it. `NotFound` for a user the reporter never met or an unknown account, so ids
+    /// cannot be probed.
+    async fn met_user(
+        &self,
+        reporter: &Actor,
+        target: UserId,
+    ) -> Result<ContentSnapshot, AppError> {
+        let encounters = self
+            .encounters
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(encounters) = encounters else {
+            return Err(AppError::NotFound);
+        };
+        if target == reporter.id || !encounters.have_met(reporter.id, target).await? {
+            return Err(AppError::NotFound);
+        }
+        let name = self
+            .identity
+            .usernames(&[target])
+            .await?
+            .remove(&target)
+            .ok_or(AppError::NotFound)?;
+        Ok(ContentSnapshot {
+            author: target,
+            text: format!("@{name} (the profile is hidden from the reporter)"),
+        })
+    }
+
     pub fn set_source(&self, kind: ContentKind, source: Arc<dyn ContentSource>) {
         self.sources
             .write()
@@ -1214,14 +1313,16 @@ impl ModerationService {
     }
 }
 
-/// [`ModerationService::allows`] without the service ([`ModerationService::text_check`]).
+/// The shared word filter without the service ([`ModerationService::text_check`]).
 #[derive(Clone)]
 pub struct TextCheck {
     filter: Arc<RwLock<Filter>>,
 }
 
 impl TextCheck {
-    /// The same answer as [`ModerationService::allows`].
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
     pub fn allows(&self, text: &str) -> bool {
         !matches!(
             self.filter
