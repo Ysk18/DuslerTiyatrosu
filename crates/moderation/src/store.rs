@@ -733,26 +733,42 @@ pub(crate) async fn word_by_key(
     .await
 }
 
+/// Sets an entry's action; `(before, after)`, or `None` when it is gone. Locks the row, so the
+/// recorded "before" is the action this change replaced.
 pub(crate) async fn set_word_action(
     conn: &mut PgConnection,
     id: Uuid,
     action: &str,
-) -> Result<Option<WordRow>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+) -> Result<Option<(String, WordRow)>, sqlx::Error> {
+    let before: Option<(String,)> =
+        sqlx::query_as("SELECT action FROM moderation.word_entries WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    let Some((before,)) = before else {
+        return Ok(None);
+    };
+    let after: Option<WordRow> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "UPDATE moderation.word_entries SET action = $2 WHERE id = $1 RETURNING {WORD_COLUMNS}"
     )))
     .bind(id)
     .bind(action)
     .fetch_optional(conn)
-    .await
+    .await?;
+    Ok(after.map(|row| (before, row)))
 }
 
-pub(crate) async fn delete_word(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
-    sqlx::query("DELETE FROM moderation.word_entries WHERE id = $1")
-        .bind(id)
-        .execute(conn)
-        .await
-        .map(|_| ())
+/// Deletes an entry; the deleted row, or `None` when there was none.
+pub(crate) async fn delete_word(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "DELETE FROM moderation.word_entries WHERE id = $1 RETURNING {WORD_COLUMNS}"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
 }
 
 #[derive(sqlx::FromRow)]
@@ -804,15 +820,73 @@ pub(crate) async fn insert_domain(
     .await
 }
 
+/// Whether the domain was blocked and is not any more.
 pub(crate) async fn delete_domain(
     conn: &mut PgConnection,
     domain: &str,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     sqlx::query("DELETE FROM moderation.blocked_domains WHERE domain = $1")
         .bind(domain)
         .execute(conn)
         .await
-        .map(|_| ())
+        .map(|done| done.rows_affected() > 0)
+}
+
+/// One change to the lists or the mode, for `moderation.list_changes` (SR-50).
+pub(crate) struct ListChange<'a> {
+    pub(crate) actor_id: Uuid,
+    pub(crate) actor_name: &'a str,
+    /// `word_added`, `word_changed`, `word_removed`, `domain_blocked`, `domain_unblocked` or
+    /// `flag_only_changed`.
+    pub(crate) change: &'static str,
+    pub(crate) list: Option<&'a str>,
+    pub(crate) word: Option<&'a str>,
+    pub(crate) from_action: Option<&'a str>,
+    pub(crate) action: Option<&'a str>,
+    pub(crate) domain: Option<&'a str>,
+    pub(crate) flag_only: Option<bool>,
+}
+
+impl<'a> ListChange<'a> {
+    pub(crate) fn new(actor_id: Uuid, actor_name: &'a str, change: &'static str) -> Self {
+        Self {
+            actor_id,
+            actor_name,
+            change,
+            list: None,
+            word: None,
+            from_action: None,
+            action: None,
+            domain: None,
+            flag_only: None,
+        }
+    }
+}
+
+/// Appends a change; the table is never updated or deleted from.
+pub(crate) async fn record_list_change(
+    conn: &mut PgConnection,
+    change: &ListChange<'_>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO moderation.list_changes
+                (id, actor_id, actor_name, change, list, word, from_action, action, domain,
+                 flag_only)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(change.actor_id)
+    .bind(change.actor_name)
+    .bind(change.change)
+    .bind(change.list)
+    .bind(change.word)
+    .bind(change.from_action)
+    .bind(change.action)
+    .bind(change.domain)
+    .bind(change.flag_only)
+    .execute(conn)
+    .await
+    .map(|_| ())
 }
 
 #[derive(sqlx::FromRow)]

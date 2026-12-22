@@ -998,3 +998,80 @@ async fn a_film_that_is_not_released_yet_is_refused(db: PgPool) {
         .await
         .unwrap();
 }
+
+/// Inserts `count` diary entries of Dune for `user`, created `hours_ago` hours ago (SQL, for
+/// speed).
+async fn past_logs(db: &PgPool, user: kernel::UserId, count: i64, hours_ago: i32) {
+    sqlx::query(
+        "INSERT INTO profile.diary_entries (id, user_id, film_id, watched_on, created_at)
+         SELECT gen_random_uuid(), $1, $2, DATE '2026-11-01',
+                now() - make_interval(hours => $4)
+         FROM generate_series(1, $3)",
+    )
+    .bind(user)
+    .bind(DUNE)
+    .bind(count)
+    .bind(hours_ago)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+/// SR-14, SEC-PROF-03: a user logs at most 200 films in 24 hours, so a diary (and the reads
+/// over it) cannot grow without end. The 201st is `RateLimited` and stores nothing; logs older
+/// than 24 hours do not count, and other users are not affected.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_user_logs_at_most_200_films_a_day(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    let other = new_user(&db).await;
+    past_logs(&db, deniz, 500, 25).await;
+    past_logs(&db, deniz, 199, 1).await;
+
+    profile
+        .log_film(deniz, log(ARRIVAL, "2026-11-01"))
+        .await
+        .unwrap();
+    let refused = profile.log_film(deniz, log(STALKER, "2026-11-01")).await;
+    match refused {
+        Err(AppError::RateLimited { retry_after_secs }) => {
+            assert!(
+                (1..=24 * 60 * 60).contains(&retry_after_secs),
+                "{retry_after_secs}"
+            );
+        }
+        other => panic!("expected RateLimited, got {other:?}"),
+    }
+    let stalker: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM profile.diary_entries WHERE user_id = $1 AND film_id = $2",
+    )
+    .bind(deniz)
+    .bind(STALKER)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(stalker, 0);
+    profile
+        .log_film(other, log(STALKER, "2026-11-01"))
+        .await
+        .unwrap();
+}
+
+/// SR-14: an entry in the Undo trash still counts toward the day's 200 logs, so deleting
+/// entries and restoring them later cannot push the diary past the cap.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn deleted_entries_still_count_toward_the_daily_cap(db: PgPool) {
+    let (profile, _) = setup(&db).await;
+    let deniz = new_user(&db).await;
+    past_logs(&db, deniz, 199, 1).await;
+    let entry = profile
+        .log_film(deniz, log(ARRIVAL, "2026-11-01"))
+        .await
+        .unwrap();
+    profile.delete_entry(deniz, entry).await.unwrap();
+
+    assert!(matches!(
+        profile.log_film(deniz, log(STALKER, "2026-11-01")).await,
+        Err(AppError::RateLimited { .. })
+    ));
+}
