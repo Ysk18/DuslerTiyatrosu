@@ -12068,6 +12068,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`, with `Retry-After`: 30 marks set or removed an hour */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   unmark_spoiler: {
@@ -12107,6 +12114,13 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After`: 30 marks set or removed an hour */
+      429: {
         headers: {
           [name: string]: unknown;
         };

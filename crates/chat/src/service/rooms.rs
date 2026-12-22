@@ -194,6 +194,12 @@ impl ChatService {
         }
         let kind = parse_kind(&kind)?;
         if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            if kind == RoomKind::Direct {
+                // Hidden by a block like on every other call (SEC-CHAT-08); identity is asked
+                // after the room lock is let go.
+                drop(tx);
+                return self.ensure_member(actor.id, room).await;
+            }
             return Ok(Membership {
                 room,
                 kind,
@@ -230,6 +236,10 @@ impl ChatService {
             _ => return Err(AppError::NotFound),
         };
         if parse_kind(&kind)? == RoomKind::Direct {
+            // A conversation hidden by a block is `NotFound` like on every other call
+            // (SEC-CHAT-08); identity is asked after the room lock is let go.
+            drop(tx);
+            self.ensure_member(actor.id, room).await?;
             return Err(AppError::Validation(
                 "A private conversation cannot be left.".into(),
             ));
