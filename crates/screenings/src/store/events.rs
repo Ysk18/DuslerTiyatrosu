@@ -81,6 +81,22 @@ pub async fn insert(conn: &mut PgConnection, row: &NewEventRow<'_>) -> sqlx::Res
 }
 
 /// An event that moderation has not removed.
+/// Film Events of a room still to come and not cancelled (SR-25).
+pub async fn upcoming_in_room(
+    conn: &mut PgConnection,
+    room: Uuid,
+    now: OffsetDateTime,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM screenings.film_events
+          WHERE room_id = $1 AND removed_at IS NULL AND cancelled_at IS NULL AND starts_at > $2",
+    )
+    .bind(room)
+    .bind(now)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.film_events e WHERE e.id = $1 AND e.removed_at IS NULL"

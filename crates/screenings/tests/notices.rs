@@ -5,6 +5,7 @@
 
 mod common;
 
+use chat::testing as rooms;
 use common::*;
 use kernel::{Actor, FilmEventId, MovieNightId, RoomId};
 use screenings::{FilmEventChange, NewFilmEvent, NewMovieNight, NightTimeChange};
@@ -723,4 +724,50 @@ async fn a_failing_reminder_claim_does_not_stop_the_other_steps(db: PgPool) {
     assert_eq!((report.vote_reminders, report.event_reminders), (0, 0));
     let night = screenings.movie_night(&r.bob, decided).await.unwrap();
     assert_eq!(night.winner.map(|film| film.id), Some(MATRIX));
+}
+
+/// SR-23 (#276): in a private conversation both users take part in every night. Once a block
+/// exists between them (either way) the conversation is hidden from both, so the jobs' notices
+/// (the vote reminder, the decision, live, cancelled) reach neither: they have no actor to
+/// filter by, so screenings asks chat who still sees the room.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_job_notice_does_not_cross_a_block_in_a_private_conversation(db: PgPool) {
+    let world = World::new(db).await;
+    let ada = world.user("ada").await;
+    let bob = world.user("bob").await;
+    let cem = world.user("cem").await;
+    let conversation = rooms::conversation(&world.chat, ada.id, bob.id).await;
+    let other = rooms::conversation(&world.chat, ada.id, cem.id).await;
+    let screenings = &world.screenings;
+    let mut nights = Vec::new();
+    for room in [conversation, other] {
+        let night = screenings
+            .create_night(
+                &ada,
+                NewMovieNight {
+                    room,
+                    title: None,
+                    starts_at: STARTS_AT,
+                    voting_deadline: DEADLINE,
+                },
+            )
+            .await
+            .unwrap();
+        screenings
+            .add_candidate(&ada, night.id, MATRIX)
+            .await
+            .unwrap();
+        screenings.vote(&ada, night.id, MATRIX, true).await.unwrap();
+        nights.push(night.id);
+    }
+    identity::testing::block(&world.db, bob.id, ada.id).await;
+    let mut rx = world.listen();
+
+    screenings.run_due(DEADLINE).await.unwrap();
+
+    // Only the night of the conversation without a block tells its participants.
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_decided", nights[1].0, &[&ada, &cem])]
+    );
 }
