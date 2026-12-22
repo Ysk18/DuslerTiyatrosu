@@ -37,10 +37,6 @@ export function limitEnds(seconds: number | undefined): number {
   return Date.now() + (seconds ?? 60) * 1000;
 }
 
-/** A verified account keeps its username (SR-34; copy.md M-ACCOUNT-02, W-ACCOUNT-01). */
-export const verifiedKeepsUsername =
-  'A verified account keeps its username. Ask an admin if it needs to change.';
-
 /**
  * What to say when a username was not saved: `409` taken, `403` a verified account keeps its
  * name (its own code, #407), `422` the server's reason.
@@ -48,7 +44,7 @@ export const verifiedKeepsUsername =
 export function usernameFailure(failure: unknown): string {
   if (!(failure instanceof ApiError)) return copy.failed;
   if (failure.code === 'conflict') return copy.usernameTaken;
-  if (failure.code === 'forbidden') return verifiedKeepsUsername;
+  if (failure.code === 'forbidden') return copy.verifiedKeepsUsername;
   if (failure.code === 'validation') return sentence(failure.message);
   return failure.status === 0 ? copy.noConnection : copy.failed;
 }
