@@ -150,18 +150,20 @@ async fn successful_refreshes_from_one_address_are_not_limited(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn thirty_failed_refreshes_in_a_minute_limit_the_address(db: PgPool) {
+async fn thirty_failed_refreshes_in_a_minute_limit_only_failures_of_the_address(db: PgPool) {
+    // SR-07: junk from one address uses up its budget, but a valid token behind the same address
+    // still rotates; only the next failure is refused.
     let (svc, tokens, _) = logged_in(&db).await;
     for _ in 0..30 {
         let result = svc.refresh("not-a-token", ip(9)).await.map(|_| ());
         assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     }
-    let result = svc.refresh(&tokens.refresh_token, ip(9)).await.map(|_| ());
+    svc.refresh(&tokens.refresh_token, ip(9)).await.unwrap();
+    let result = svc.refresh("not-a-token", ip(9)).await.map(|_| ());
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
         "{result:?}"
     );
-    svc.refresh(&tokens.refresh_token, ip(10)).await.unwrap();
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

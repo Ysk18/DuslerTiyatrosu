@@ -389,3 +389,27 @@ async fn indefinite_suspension_has_null_end(db: PgPool) {
         .unwrap();
     assert_eq!(notice.ends_at, None);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_refresh_proofs_never_refuse_a_valid_one_from_the_same_address(db: PgPool) {
+    // SR-07: the notice shares the refresh budget, charged only when the token is not valid.
+    let (svc, _, clock, ada) = ada(&db).await;
+    let tokens = login(&svc).await;
+    suspension(&db, ada, "Spam.", clock.now() - Duration::minutes(1), None).await;
+    for _ in 0..30 {
+        let result = svc
+            .suspension_notice(SuspensionProof::RefreshToken("nope".to_owned()), ip(9))
+            .await;
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+    svc.suspension_notice(SuspensionProof::RefreshToken(tokens.refresh_token), ip(9))
+        .await
+        .unwrap();
+    let result = svc
+        .suspension_notice(SuspensionProof::RefreshToken("nope".to_owned()), ip(9))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+}

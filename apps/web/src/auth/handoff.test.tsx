@@ -75,6 +75,25 @@ describe('redeemHandoffCode', () => {
     expect(getAccessToken()).toBe('web-1');
   });
 
+  // SR-09 (#262): while the startup refresh failed only for now (a 429, a 5xx, no connection),
+  // this browser may still hold a session. Sent without its bearer, the code would replace it.
+  test.each([
+    ['rate-limited', failure(429, 'rate_limited')],
+    ['a server error', failure(503, 'internal')],
+  ])('a startup refresh that is %s sends no code and is "failed"', async (_, refresh) => {
+    const server = fakeApi({
+      'POST /api/auth/refresh': refresh,
+      'POST /api/auth/web-handoff/redeem': json(tokenResponse('web-1')),
+    });
+    await startSession();
+    expect(getSession().status).toBe('unknown');
+
+    await expect(redeemHandoffCode('code-1')).resolves.toBe('failed');
+
+    expect(server.count('POST /api/auth/web-handoff/redeem')).toBe(0);
+    expect(getAccessToken()).toBeNull();
+  });
+
   // SR-09 (#262): a link from someone else's app must not log this browser out or plant
   // their session in it.
   test('a logged-in browser sends its session with the code and never logs out first', async () => {
