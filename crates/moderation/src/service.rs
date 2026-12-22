@@ -345,19 +345,9 @@ impl ModerationService {
         Ok(true)
     }
 
-    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
-    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
-    /// and no content to decide about.
-    pub fn allows(&self, text: &str) -> bool {
-        !matches!(
-            self.with_filter(|filter| filter.check(text)),
-            Verdict::Block(_)
-        )
-    }
-
-    /// The word filter alone, for a holder that must not keep the service: catalog's upcoming
-    /// films (SEC-CAT-06). It holds only the shared lists, so a source that holds that holder
-    /// makes no reference cycle; list changes reach it.
+    /// The word filter alone, for texts nobody here wrote: catalog's upcoming films from TMDB
+    /// (SEC-CAT-06). It holds only the shared lists, not the service, so a holder makes no
+    /// reference cycle, and list changes reach it.
     pub fn text_check(&self) -> TextCheck {
         TextCheck {
             filter: self.filter.clone(),
@@ -1309,14 +1299,16 @@ impl ModerationService {
     }
 }
 
-/// [`ModerationService::allows`] without the service ([`ModerationService::text_check`]).
+/// The shared word filter without the service ([`ModerationService::text_check`]).
 #[derive(Clone)]
 pub struct TextCheck {
     filter: Arc<RwLock<Filter>>,
 }
 
 impl TextCheck {
-    /// The same answer as [`ModerationService::allows`].
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
     pub fn allows(&self, text: &str) -> bool {
         !matches!(
             self.filter
