@@ -210,6 +210,8 @@ export const paths = {
   },
   item: (id: string) => `/api/moderation/queue/${encodeURIComponent(id)}`,
   decision: (id: string) => `/api/moderation/queue/${encodeURIComponent(id)}/decision`,
+  restore: (decisionId: string) =>
+    `/api/moderation/decisions/${encodeURIComponent(decisionId)}/restore`,
   contentHistory: (kind: string, id: string) =>
     `/api/moderation/content/${encodeURIComponent(kind)}/${encodeURIComponent(id)}/history`,
   words: (list: WordList) => `/api/moderation/words?list=${list}`,

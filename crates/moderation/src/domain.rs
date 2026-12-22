@@ -729,6 +729,10 @@ pub const PANEL_AROUND: u8 = 3;
 /// Reports one user may send per hour (SEC-MOD-01).
 pub const REPORTS_PER_HOUR: u32 = 20;
 
+/// Decisions one staff member may make per hour (SR-19): enough for a long queue session, too
+/// few to clear or remove the whole queue in a burst.
+pub const DECISIONS_PER_HOUR: u32 = 100;
+
 /// Which open items to list. Without `kind`, every kind; `after` is the `next` of the page
 /// before.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, IntoParams)]
@@ -1071,6 +1075,11 @@ pub struct Decision {
     pub decided_by_name: String,
     #[serde(with = "time::serde::rfc3339")]
     pub decided_at: OffsetDateTime,
+    /// Set once an Admin restored the removed content (SR-19); `null` otherwise.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub restored_at: Option<OffsetDateTime>,
+    /// The Admin who restored it, kept after their account is deleted (ADR 0020).
+    pub restored_by_name: Option<String>,
 }
 
 /// Decisions, items and reports per history page (FR-15.8).

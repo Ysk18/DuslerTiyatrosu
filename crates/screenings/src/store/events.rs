@@ -351,6 +351,19 @@ pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapsho
     .await
 }
 
+/// Shows a removed event again (SR-19, an Admin's restore); it stays cancelled. Its room, or
+/// `None` when it was not removed.
+pub async fn restore(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE screenings.film_events SET removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL
+          RETURNING room_id",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// Hides the event from everyone but staff and cancels it (`moderation`) unless it already
 /// was. Removing twice changes nothing. The event's room, or `None` when nothing was removed.
 pub async fn remove(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {

@@ -33,6 +33,7 @@ use crate::{
         queue,
         queue_item,
         decide,
+        restore,
         user_history,
         content_history,
         word_list,
@@ -98,6 +99,7 @@ pub fn router(service: ModerationService) -> Router {
         .route("/moderation/queue", get(queue))
         .route("/moderation/queue/{id}", get(queue_item))
         .route("/moderation/queue/{id}/decision", post(decide))
+        .route("/moderation/decisions/{id}/restore", post(restore))
         .route("/moderation/users/{id}/decisions", get(user_history))
         .route(
             "/moderation/content/{kind}/{id}/history",
@@ -228,6 +230,32 @@ pub(crate) async fn decide(
     let Path(id) = id.map_err(|_| AppError::NotFound)?;
     let JsonBody(input) = body?;
     Ok(Json(service.decide(&actor, id, input).await?))
+}
+
+/// Undoes a removal: the content is shown again and the decision records who restored it
+/// (SR-19). Admins only.
+#[utoipa::path(
+    post,
+    path = "/api/moderation/decisions/{id}/restore",
+    tag = "moderation",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Decision id")),
+    responses(
+        (status = 200, description = "The decision, now with `restored_at`", body = Decision),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 404, description = "`not_found`"),
+        (status = 409, description = "`conflict`: a dismissal, or restored already"),
+    )
+)]
+pub(crate) async fn restore(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Decision>, AppError> {
+    actor.require(kernel::Role::Admin)?;
+    let Path(id) = id.map_err(|_| AppError::NotFound)?;
+    Ok(Json(service.restore(&actor, id).await?))
 }
 
 const BEFORE_HINT: &str = "Use the `next` id of the previous page for `before`.";

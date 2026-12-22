@@ -1226,6 +1226,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/moderation/decisions/{id}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Undoes a removal: the content is shown again and the decision records who restored it
+     *     (SR-19). Admins only.
+     */
+    post: operations['restore'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/moderation/domains': {
     parameters: {
       query?: never;
@@ -3062,6 +3082,13 @@ export interface components {
       /** Format: uuid */
       item_id: string;
       reason?: components['schemas']['ReportReason'] | null;
+      /**
+       * Format: date-time
+       * @description Set once an Admin restored the removed content (SR-19); `null` otherwise.
+       */
+      restored_at?: string | null;
+      /** @description The Admin who restored it, kept after their account is deleted (ADR 0020). */
+      restored_by_name?: string | null;
       /** Format: date-time */
       suspended_until?: string | null;
     };
@@ -8851,6 +8878,57 @@ export interface operations {
       };
       /** @description `validation`: unknown kind or an id that is not one */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  restore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Decision id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The decision, now with `restored_at` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Decision'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a dismissal, or restored already */
+      409: {
         headers: {
           [name: string]: unknown;
         };
