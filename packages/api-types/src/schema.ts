@@ -5223,6 +5223,11 @@ export interface components {
       display_name?: string | null;
       /** Format: uuid */
       id: string;
+      /**
+       * @description The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+       *     without a photo or when their profile is hidden from the caller.
+       */
+      photo_version?: string | null;
       username: string;
       /** @description The blue tick (FR-03.4). */
       verified: boolean;
