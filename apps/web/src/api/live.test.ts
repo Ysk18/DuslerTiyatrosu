@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSockets } from '../test/fakeSocket.ts';
-import { type LiveFrame, listen } from './live.ts';
+import { type LiveFrame, listen, liveStatus, onLiveStatus } from './live.ts';
 import { getAccessToken, getSession, signIn, signOutLocally } from './session.ts';
 
 type Handler = () => Response | Promise<Response>;
@@ -355,5 +355,34 @@ describe('listeners', () => {
     expect(other.frames).toEqual([{ type: 'chat.message', data: { id: 'm-1' } }]);
     expect(shown).toHaveBeenCalledTimes(2);
     shown.mockRestore();
+  });
+});
+
+describe('status', () => {
+  test('connecting, open, reconnecting after a drop, open again; idle when nobody listens', async () => {
+    ticketRoute(ticket('t-1'), ticket('t-2'));
+    const sockets = fakeSockets();
+    const seen: string[] = [];
+    const stopWatching = onLiveStatus(() => seen.push(liveStatus()));
+    expect(liveStatus()).toBe('idle');
+
+    const rooms = screen();
+    expect(liveStatus()).toBe('connecting');
+    await settle();
+    sockets.last().open();
+    expect(liveStatus()).toBe('open');
+
+    sockets.last().serverClose(1006);
+    expect(liveStatus()).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(liveStatus()).toBe('reconnecting');
+    sockets.last().open();
+    expect(liveStatus()).toBe('open');
+
+    rooms.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(liveStatus()).toBe('idle');
+    stopWatching();
+    expect(seen).toEqual(['connecting', 'open', 'reconnecting', 'open', 'idle']);
   });
 });

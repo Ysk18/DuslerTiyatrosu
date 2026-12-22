@@ -1,120 +1,130 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Outlet, useLocation, useParams } from 'react-router';
 import { useLive } from '../../api/live.ts';
-import { useSession } from '../../api/session.ts';
-import { blockedToast } from '../identity/safety.ts';
-import Toast from '../identity/Toast.tsx';
-import RoomList, { type Tab } from './RoomList.tsx';
-import RoomPane from './RoomPane.tsx';
-import type { Schemas } from '@solaris/api-types';
-import { chatFrame, type MyRoom, useApiData, useDebounced } from './data.ts';
-import { LoadFailed, Loading } from './parts.tsx';
-import { countUnread } from './unreadRooms.ts';
+import { useCurrentUser } from '../../api/session.ts';
+import { type ShellOptions, useShellOptions } from '../../app/shellOptions.ts';
+import { cx, EmptyState, useLayout, useToastLift } from '../../design/index.ts';
+import { chatFrame, type Me, type MyRoom, useApiData } from './data.ts';
+import { RoomList } from './RoomList.tsx';
+import { type RoomsContext, useRoomsContext } from './roomsContext.ts';
 
-const LIST_RELOAD_MS = 500;
+// Stable objects (useShellOptions needs them so): the rooms page has no top bar on a laptop
+// (the bell and the account sit at the sidebar's foot), the sidebar stays collapsed and the
+// panes run to the edges, past 1440 px too (W-CHAT-07.1600-all-three-panes); a room on a phone
+// is full screen.
+// The panes fill the window under the shell's banners and bars (RR-013, RR-057).
+const DESKTOP: ShellOptions = { topBar: false, sidebar: 'collapsed', bleed: 'full', fit: true };
+const PHONE_LIST: ShellOptions = { bleed: true };
+const FULL_SCREEN: ShellOptions = { bare: true, fit: true };
+
+/** The list reloads this long after the last frame, but never later than this after the first. */
+const RELOAD_AFTER_MS = 400;
+const RELOAD_AT_MOST_MS = 2000;
 
 /**
- * W-CHAT-07, the Rooms page: the list of rooms and conversations, the open room's timeline and
- * its info pane. On a phone the list and the room are separate screens.
+ * W-CHAT-07 (C-CHAT-LIST + the right pane): the rooms page. From 768 px the list (Rooms /
+ * Messages) stays on the left and the pane shows the room, Discover or "Pick a room"; under
+ * 768 px the list is the page and a room opens full screen with a way back.
  */
 export default function RoomsPage() {
-  const session = useSession();
-  if (session.status === 'anonymous') {
-    return <p className="p-4">Log in to use rooms.</p>;
-  }
-  if (session.status !== 'authenticated') return <Loading />;
-  return <SignedInRooms />;
-}
-
-function SignedInRooms() {
+  const me = useCurrentUser() as Me;
   const { roomId } = useParams();
-  const navigate = useNavigate();
-  const [rooms, reloadRooms] = useApiData<MyRoom[]>('/api/rooms/mine');
-  // Who "You" is in the timeline.
-  const [me, reloadMe] = useApiData<Schemas['Me']>('/api/auth/me');
-  // A chosen tab holds only for the room it was chosen in: opening another room from a link
-  // shows that room's tab again (#106).
-  const [chosen, setChosen] = useState<{ room: string | undefined; tab: Tab } | null>(null);
-  const meId = me.status === 'ready' ? me.data.id : undefined;
-  const [toast, setToast] = useState<string | null>(null);
-  const hideToast = useCallback(() => setToast(null), []);
+  const { pathname } = useLocation();
+  const layout = useLayout();
+  const phone = layout === 'phone';
+  const discover = pathname === '/rooms/discover';
+  const single = phone && (Boolean(roomId) || discover);
+  useShellOptions(phone ? (roomId ? FULL_SCREEN : PHONE_LIST) : DESKTOP);
+  // Toasts ("You joined the room") sit above the composer, not over it (RR-059).
+  useToastLift(Boolean(roomId));
 
-  // The list follows live frames: unread counters, rooms that are gone, member counts. Frames
-  // close together reload it once; the open room's own messages are read there (RoomPane).
-  const reloadSoon = useDebounced(reloadRooms, LIST_RELOAD_MS);
+  const [loaded, reload] = useApiData<MyRoom[]>('/api/rooms/mine');
+  const [read, setRead] = useState<Set<string>>(() => new Set());
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  /** When the first frame since the last reload came; `null` when none waits. */
+  const waiting = useRef<number | null>(null);
+  /** Other rooms with a message since the last reload: their unread counts show again. */
+  const arrived = useRef(new Set<string>());
+
+  const rooms = useMemo(() => {
+    if (loaded.status !== 'ready') return null;
+    return loaded.data.map((room) => (read.has(room.id) ? { ...room, unread: 0 } : room));
+  }, [loaded, read]);
+
+  const reloadRooms = useCallback(() => {
+    // The open room stays read.
+    setRead((current) => new Set(roomId && current.has(roomId) ? [roomId] : []));
+    reload();
+  }, [reload, roomId]);
+
+  const markListRead = useCallback((id: string) => {
+    arrived.current.delete(id);
+    setRead((current) => (current.has(id) ? current : new Set(current).add(id)));
+  }, []);
+
+  // A message (or a room that changed) reloads the list a moment later. The open room gets its
+  // new last message and place too, but no unread count (#404).
   useLive({
     frame: (raw) => {
       const frame = chatFrame(raw);
       if (!frame) return;
-      if (frame.type === 'chat.message') {
-        if (frame.data.room !== roomId && frame.data.author?.id !== meId) reloadSoon();
-      } else if (frame.type !== 'chat.message_deleted') {
-        reloadSoon();
-      }
+      if (frame.type === 'chat.message' && frame.data.room !== roomId)
+        arrived.current.add(frame.data.room);
+      clearTimeout(timer.current);
+      const now = Date.now();
+      waiting.current ??= now;
+      const left = Math.max(0, waiting.current + RELOAD_AT_MOST_MS - now);
+      timer.current = setTimeout(
+        () => {
+          waiting.current = null;
+          const unread = arrived.current;
+          arrived.current = new Set();
+          setRead((current) => new Set([...current].filter((id) => !unread.has(id))));
+          reload();
+        },
+        Math.min(RELOAD_AFTER_MS, left),
+      );
     },
-    resync: reloadSoon,
+    resync: reload,
   });
+  useEffect(() => () => clearTimeout(timer.current), []);
 
-  useEffect(() => {
-    if (rooms.status === 'ready') countUnread(rooms.data);
-  }, [rooms]);
-
-  const list = rooms.status === 'ready' ? rooms.data : [];
-  const open = list.find((room) => room.id === roomId);
-  const tab: Tab =
-    chosen && chosen.room === roomId ? chosen.tab : open?.kind === 'direct' ? 'messages' : 'rooms';
+  const context: RoomsContext = { me, rooms, reloadRooms, markListRead, phone };
 
   return (
-    <div className="grid flex-1 md:grid-cols-[18rem_1fr]" data-testid="W-CHAT-07">
-      <section
-        aria-label="Rooms and conversations"
-        className={`${roomId ? 'hidden md:flex' : 'flex'} flex-col border-neutral-800 md:border-r`}
-      >
-        {rooms.status === 'loading' && <Loading />}
-        {rooms.status === 'failed' && <LoadFailed retry={reloadRooms} />}
-        {rooms.status === 'ready' && (
-          <RoomList
-            rooms={list}
-            openId={roomId}
-            tab={tab}
-            onTab={(next) => setChosen({ room: roomId, tab: next })}
-          />
-        )}
-      </section>
-      {roomId ? (
-        <div className="flex min-w-0 flex-col">
-          <Link to="/rooms" className="p-2 text-sm text-neutral-300 md:hidden">
-            ← All rooms
-          </Link>
-          {me.status === 'ready' && (
-            <RoomPane
-              key={roomId}
-              roomId={roomId}
-              row={open}
-              meId={me.data.id}
-              onRead={reloadRooms}
-              onChanged={reloadRooms}
-              onLeft={() => {
-                reloadRooms();
-                navigate('/rooms');
-              }}
-              onBlocked={(username, direct) => {
-                setToast(blockedToast(username));
-                reloadRooms();
-                // A blocked user's conversation is hidden for both (FR-02.6).
-                if (direct) navigate('/rooms');
-              }}
-            />
-          )}
-          {me.status === 'loading' && <Loading />}
-          {me.status === 'failed' && <LoadFailed retry={reloadMe} />}
-        </div>
-      ) : (
-        <div className="hidden items-center justify-center text-neutral-400 md:flex">
-          Pick a room or a conversation.
-        </div>
+    <div
+      data-testid="W-CHAT-07"
+      className={cx('flex min-h-0 w-full flex-1', phone && !roomId && 'flex-col')}
+    >
+      {!single && (
+        <RoomList
+          me={me.id}
+          loaded={loaded}
+          rooms={rooms}
+          onRetry={reload}
+          current={roomId ?? null}
+          phone={phone}
+        />
       )}
-      {toast && <Toast testId="W-CHAT-07.toast" message={toast} onDone={hideToast} />}
+      {(!phone || single || pathname !== '/rooms') && (
+        <section
+          aria-label={roomId ? undefined : 'Rooms'}
+          className={cx('flex min-w-0 flex-1 flex-col', !phone && 'border-l border-surface-3')}
+        >
+          <Outlet context={context} />
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** The pane with no room chosen (W-CHAT-07.pick-a-room). */
+export function PickRoom() {
+  const { phone } = useRoomsContext();
+  if (phone) return null;
+  return (
+    <div className="flex flex-1 items-center justify-center p-6">
+      <EmptyState icon="forum" title="Pick a room" text="Your rooms will appear on the left." />
     </div>
   );
 }

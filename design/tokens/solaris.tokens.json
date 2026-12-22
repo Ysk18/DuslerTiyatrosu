@@ -47,8 +47,8 @@
       },
       "accent": {
         "fill": {
-          "$value": "#B3202B",
-          "$description": "Primary buttons, active nav marker, badges · contrast 2.97:1 on surface.0 as a fill. Never the only signal: buttons carry on-fill text, the active tab also gets a filled icon and primary text. Candidate fix: #C0242F (3.3:1), see open-questions.md"
+          "$value": "#C0242F",
+          "$description": "Primary buttons, active nav marker, badges · contrast 3.3:1 on surface.0 as a fill. Never the only signal: buttons carry on-fill text, the active tab also gets a filled icon and primary text. Decided in open-questions.md (11)."
         },
         "on-fill": {
           "$value": "#FFF4F0",
@@ -87,6 +87,14 @@
         "text": {
           "$value": "#FF8A5C",
           "$description": "Destructive actions, errors · contrast 8.5:1 on surface.0"
+        },
+        "fill": {
+          "$value": "#8E2A1E",
+          "$description": "The filled destructive verb in a confirmation (C-BUTTON destructive-confirm: Suspend user, Remove message)"
+        },
+        "on-fill": {
+          "$value": "#FFF4F0",
+          "$description": "Text on danger.fill · contrast 7.8:1 on danger.fill"
         },
         "container": {
           "$value": "#2E1810",
@@ -223,6 +231,14 @@
         "text": {
           "$value": "#B23A12",
           "$description": "Destructive actions, errors · contrast 5.6:1 on surface.0"
+        },
+        "fill": {
+          "$value": "#B23A12",
+          "$description": "The filled destructive verb in a confirmation (C-BUTTON destructive-confirm)"
+        },
+        "on-fill": {
+          "$value": "#FFF4F0",
+          "$description": "Text on danger.fill · contrast 5.5:1 on danger.fill"
         },
         "container": {
           "$value": "#F8DDD2",

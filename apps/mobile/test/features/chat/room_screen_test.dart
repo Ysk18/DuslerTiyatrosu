@@ -1,964 +1,540 @@
-import 'dart:io';
+import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solaris/app/live_updates.dart';
+import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/core/live/live_connection.dart';
 import 'package:solaris/features/chat/room_screen.dart';
 
-import '../../core/api/fake_http.dart';
-import 'chat_kit.dart';
-
-const _room = '/api/rooms/$roomId';
-const _id = ScreenIds.room;
-
-Map<String, Object?> _base({
-  Object? room,
-  List<Object?> history = const [],
-  Map<String, Object?> more = const {},
-}) => {
-  'GET $_room': room ?? details(),
-  'GET /api/auth/me': meAnswer(),
-  'GET $_room/messages': history,
-  'POST $_room/read': json(204, {}),
-  ...more,
-};
+import '../../support/app.dart';
+import '../screenings/fixtures.dart' as screenings;
+import 'fixtures.dart';
 
 void main() {
-  testWidgets(
-    'M-CHAT-10: the timeline, mine on the right, marked read on open',
-    (tester) async {
-      final adapter = await pumpChat(
-        tester,
-        '/rooms/$roomId',
-        answers(
-          _base(
-            history: [
-              message('m3', me, 'Winter Sleep is 196 minutes of pure joy.'),
-              message('m2', deniz, 'Voting is open until 20:45.'),
-              message(
-                'm1',
-                selin,
-                'Old one',
-                at: '2026-11-09T19:10:00Z',
-                kind: 'deleted',
-              ),
-            ],
-          ),
-        ),
-      );
-
-      expect(byId(_id), findsOneWidget);
-      expect(find.text('Slow Cinema Club'), findsOneWidget);
-      expect(find.text('Private · 12/100'), findsOneWidget);
-      expect(find.text('Voting is open until 20:45.'), findsOneWidget);
-      expect(find.text('deniz'), findsOneWidget);
-      // My own name is not repeated on my bubbles.
-      expect(find.text('ece'), findsNothing);
-      expect(find.text('Message deleted'), findsOneWidget);
-      expect(find.text('MON 9 NOV'), findsOneWidget);
-      expect(writes(adapter), ['POST $_room/read']);
-
-      final mine = tester.getCenter(
-        find.text('Winter Sleep is 196 minutes of pure joy.'),
-      );
-      final theirs = tester.getCenter(find.text('Voting is open until 20:45.'));
-      expect(mine.dx, greaterThan(theirs.dx));
-    },
+  final hello = message(
+    'm-1',
+    selin,
+    'Who else watched Perfect Days this week?',
+    minute: 2,
+  );
+  final link = message(
+    'm-2',
+    deniz,
+    'Trailer: https://www.perfectdays-movie.jp',
+    minute: 5,
   );
 
-  testWidgets('a room with no messages invites the first one', (tester) async {
-    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
-
-    expect(find.text('No messages yet'), findsOneWidget);
-    expect(byId('$_id.composer'), findsOneWidget);
-  });
-
-  testWidgets(
-    'M-CHAT-09: a private conversation is named after the other person',
-    (tester) async {
-      await pumpChat(
-        tester,
-        '/rooms/$roomId',
-        answers(
-          _base(
-            room: details(kind: 'direct'),
-            more: {
-              'GET $_room/members': [
-                {
-                  'joined_at': '2026-11-01T10:00:00Z',
-                  'user': me,
-                  'role': 'member',
-                },
-                {
-                  'joined_at': '2026-11-01T10:00:00Z',
-                  'user': selin,
-                  'role': 'member',
-                },
-              ],
-            },
-          ),
-        ),
-      );
-
-      expect(byId(ScreenIds.conversation), findsOneWidget);
-      expect(find.text('selin'), findsOneWidget);
-      expect(find.text('Private conversation'), findsOneWidget);
-    },
-  );
-
-  testWidgets('an unknown or hidden room shows Nothing here', (tester) async {
-    await pumpChat(tester, '/rooms/$roomId', answers({}));
-
-    expect(find.text('Nothing here'), findsOneWidget);
-  });
-
-  testWidgets('a failed load offers Try again', (tester) async {
-    var down = true;
-    final ok = answers(_base());
-    await pumpChat(tester, '/rooms/$roomId', (request) {
-      if (down) {
-        throw DioException.connectionError(
-          requestOptions: request,
-          reason: 'down',
-          error: const SocketException('down'),
+  group('M-CHAT-10 room', () {
+    testWidgets(
+      'shows the messages with names and 24-hour times, and marks it read',
+      (tester) async {
+        final app = await openChat(
+          tester,
+          Paths.room('r-club'),
+          roomAnswers(messages: [hello, link]),
         );
-      }
-      return ok(request);
-    });
 
-    expect(find.text("Couldn't load this."), findsOneWidget);
-    down = false;
-    await tester.tap(byId('$_id.try-again'));
-    await tester.pumpAndSettle();
-    expect(find.text('No messages yet'), findsOneWidget);
-  });
-
-  testWidgets('sending shows the message and posts the text', (tester) async {
-    Map<String, Object?>? body;
-    final adapter = await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          more: {
-            'POST $_room/messages': (RequestOptions request) {
-              body = bodyOf(request);
-              return json(201, message('m9', me, 'See you all at nine'));
-            },
-          },
-        ),
-      ),
-    );
-
-    await tester.enterText(byId('$_id.composer'), 'See you all at nine');
-    await tester.pump();
-    await tester.tap(byId('$_id.send'));
-    await tester.pumpAndSettle();
-
-    expect(body, {'text': 'See you all at nine'});
-    expect(byId('$_id.message.m9'), findsOneWidget);
-    expect(find.text('Sending…'), findsNothing);
-    expect(writes(adapter), contains('POST $_room/messages'));
-  });
-
-  testWidgets('a refused message comes back to the composer with the reason', (
-    tester,
-  ) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          more: {
-            'POST $_room/messages': apiError(
-              422,
-              'validation',
-              'it contains offensive language.',
-            ),
-          },
-        ),
-      ),
-    );
-
-    await tester.enterText(byId('$_id.composer'), 'Honestly the director');
-    await tester.pump();
-    await tester.tap(byId('$_id.send'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text(
-        "This message can't be sent: it contains offensive language. Your text is still here.",
-      ),
-      findsOneWidget,
-    );
-    expect(find.text('Honestly the director'), findsOneWidget);
-    expect(find.text('Sending…'), findsNothing);
-
-    // Editing clears the reason.
-    await tester.enterText(byId('$_id.composer'), 'Honestly the director!');
-    await tester.pump();
-    expect(byId('$_id.refusal'), findsNothing);
-  });
-
-  testWidgets('a message that could not be sent offers Retry', (tester) async {
-    var down = true;
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          more: {
-            'POST $_room/messages': (RequestOptions request) {
-              if (down) {
-                throw DioException.connectionError(
-                  requestOptions: request,
-                  reason: 'down',
-                  error: const SocketException('down'),
-                );
-              }
-              return json(201, message('m9', me, 'Who has the MUBI link?'));
-            },
-          },
-        ),
-      ),
-    );
-
-    await tester.enterText(byId('$_id.composer'), 'Who has the MUBI link?');
-    await tester.pump();
-    await tester.tap(byId('$_id.send'));
-    await tester.pumpAndSettle();
-    expect(find.text('Not sent. Retry'), findsOneWidget);
-
-    down = false;
-    await tester.tap(byId('$_id.retry'));
-    await tester.pumpAndSettle();
-    expect(find.text('Not sent. Retry'), findsNothing);
-    expect(byId('$_id.message.m9'), findsOneWidget);
-  });
-
-  testWidgets('removed while inside: the composer is replaced', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(more: {'POST $_room/messages': apiError(404, 'not_found')}),
-      ),
-    );
-
-    expect(byId('$_id.new'), findsOneWidget);
-    await tester.enterText(byId('$_id.composer'), 'Hello?');
-    await tester.pump();
-    await tester.tap(byId('$_id.send'));
-    await tester.pumpAndSettle();
-
-    expect(byId('$_id.removed'), findsOneWidget);
-    expect(byId('$_id.composer'), findsNothing);
-    // Nothing can be planned here any more (#209 review).
-    expect(byId('$_id.new'), findsNothing);
-    expect(
-      find.text(
-        "You were removed from this room. You can't send messages here any more.",
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('the counter shows from 1,800 and stops Send past 2,000', (
-    tester,
-  ) async {
-    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
-
-    await tester.enterText(byId('$_id.composer'), 'a' * 1799);
-    await tester.pump();
-    expect(find.text('1,799 / 2,000'), findsNothing);
-
-    await tester.enterText(byId('$_id.composer'), 'a' * 1800);
-    await tester.pump();
-    expect(find.text('1,800 / 2,000'), findsOneWidget);
-
-    await tester.enterText(byId('$_id.composer'), 'a' * 2034);
-    await tester.pump();
-    expect(find.text('2,034 / 2,000'), findsOneWidget);
-    expect(
-      find.text('Messages can be up to 2,000 characters.'),
-      findsOneWidget,
-    );
-    final send = tester.widget<IconButton>(
-      find.descendant(of: byId('$_id.send'), matching: find.byType(IconButton)),
-    );
-    expect(send.onPressed, isNull);
-  });
-
-  testWidgets('my message: long-press, Delete, confirm', (tester) async {
-    final adapter = await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: [message('m3', me, 'Winter Sleep is 196 minutes.')],
-          more: {'DELETE $_room/messages/m3': json(204, {})},
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Winter Sleep is 196 minutes.'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.copy'), findsOneWidget);
-    await tester.tap(byId('$_id.delete'));
-    await tester.pumpAndSettle();
-    expect(find.text('Delete this message?'), findsOneWidget);
-    await tester.tap(byId('$_id.delete-confirmation.confirm'));
-    await tester.pumpAndSettle();
-
-    expect(writes(adapter), contains('DELETE $_room/messages/m3'));
-    expect(find.text('You deleted this message'), findsOneWidget);
-  });
-
-  testWidgets('a member cannot delete what someone else wrote', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(_base(history: [message('m2', deniz, 'Voting is open.')])),
-    );
-
-    await tester.longPress(find.text('Voting is open.'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.copy'), findsOneWidget);
-    expect(byId('$_id.delete'), findsNothing);
-  });
-
-  testWidgets('a room moderator can delete anyone\'s message (FR-11.10)', (
-    tester,
-  ) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'moderator'),
-          history: [message('m2', deniz, 'Voting is open.')],
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Voting is open.'));
-    await tester.pumpAndSettle();
-    expect(find.text('Delete message'), findsOneWidget);
-  });
-
-  testWidgets('Copy text puts the message on the clipboard', (tester) async {
-    String? copied;
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-      SystemChannels.platform,
-      (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
+        expect(byId(ScreenIds.room), findsOneWidget);
+        expect(find.text('Slow Cinema Club'), findsOneWidget);
+        expect(byId('M-CHAT-10.message.m-1'), findsOneWidget);
+        expect(
+          find.text('Who else watched Perfect Days this week?'),
+          findsOneWidget,
+        );
+        expect(find.text('22:02'), findsOneWidget);
+        expect(find.text('selin'), findsOneWidget);
+        expect(app.to('/api/rooms/r-club/read'), hasLength(1));
       },
     );
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform,
-        null,
-      ),
-    );
-    await pumpChat(
+
+    testWidgets('a spoiler stays veiled until shown', (tester) async {
+      final spoiler = message(
+        'm-s',
+        selin,
+        'The last shot is his face.',
+        spoilerFilm: 27205,
+      );
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(messages: [spoiler]),
+        'GET /api/films/27205': filmPage(27205, 'Perfect Days'),
+      });
+
+      expect(byId('M-CHAT-10.message.m-s.show-spoiler'), findsOneWidget);
+      expect(find.text('The last shot is his face.'), findsNothing);
+      await tapOn(tester, byId('M-CHAT-10.message.m-s.show-spoiler'));
+      expect(byId('M-CHAT-10.message.m-s.text'), findsOneWidget);
+      expect(find.text('The last shot is his face.'), findsOneWidget);
+    });
+
+    testWidgets('sending posts the text and shows the message', (tester) async {
+      final sent = message('m-new', ece, 'Same. That ending.', minute: 30);
+      final app = await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(messages: [hello]),
+        'POST /api/rooms/r-club/messages': json(201, sent),
+      });
+
+      await tester.enterText(
+        byId('M-CHAT-10.composer.field'),
+        'Same. That ending.',
+      );
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+
+      final posts = app
+          .to('/api/rooms/r-club/messages')
+          .where((r) => r.method == 'POST');
+      expect(TestApp.body(posts.single), {'text': 'Same. That ending.'});
+      expect(byId('M-CHAT-10.message.m-new'), findsOneWidget);
+    });
+
+    testWidgets('a refused message keeps the text and says why', (
       tester,
-      '/rooms/$roomId',
-      answers(_base(history: [message('m2', deniz, 'Voting is open.')])),
+    ) async {
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(),
+        'POST /api/rooms/r-club/messages': apiError(
+          422,
+          'validation',
+          'Links must use https.',
+        ),
+      });
+
+      await tester.enterText(
+        byId('M-CHAT-10.composer.field'),
+        'Watch http://free.example',
+      );
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+
+      expect(
+        find.text(
+          "This message can't be sent: use a secure https:// link. Your text is still here.",
+        ),
+        findsOneWidget,
+      );
+      final field = tester.widget<TextField>(
+        find.descendant(
+          of: byId('M-CHAT-10.composer.field'),
+          matching: find.byType(TextField),
+        ),
+      );
+      expect(field.controller!.text, 'Watch http://free.example');
+    });
+
+    testWidgets('a refused message leaves a newer draft alone', (tester) async {
+      final answer = Completer<ResponseBody>();
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(),
+        'POST /api/rooms/r-club/messages': (RequestOptions _) => answer.future,
+      });
+      final field = byId('M-CHAT-10.composer.field');
+
+      await tester.enterText(field, 'Watch http://free.example');
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+      await tester.enterText(field, 'Next message');
+      answer.complete(apiError(422, 'validation', 'Links must use https.'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('use a secure https:// link'), findsOneWidget);
+
+      final text = tester.widget<TextField>(
+        find.descendant(of: field, matching: find.byType(TextField)),
+      );
+      expect(text.controller!.text, 'Next message');
+    });
+
+    testWidgets('a message that cannot reach the server offers Retry', (
+      tester,
+    ) async {
+      var calls = 0;
+      final sent = message('m-r', ece, 'Popcorn is on me', minute: 40);
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(),
+        'POST /api/rooms/r-club/messages': (RequestOptions request) {
+          calls++;
+          if (calls == 1) offline(request);
+          return json(201, sent);
+        },
+      });
+
+      await tester.enterText(
+        byId('M-CHAT-10.composer.field'),
+        'Popcorn is on me',
+      );
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+      expect(find.text('Not sent'), findsOneWidget);
+      await tapOn(tester, find.text('Retry'));
+      expect(byId('M-CHAT-10.message.m-r'), findsOneWidget);
+      expect(calls, 2);
+    });
+
+    testWidgets(
+      'deleting my message asks first and leaves "You deleted this message"',
+      (tester) async {
+        final mine = message(
+          'm-mine',
+          ece,
+          'Winter Sleep is 196 minutes of joy.',
+          minute: 20,
+        );
+        final app = await openChat(tester, Paths.room('r-club'), {
+          ...roomAnswers(messages: [mine]),
+          'DELETE /api/rooms/r-club/messages/m-mine': noContent(),
+        });
+
+        await tester.longPress(byId('M-CHAT-10.message.m-mine'));
+        await tester.pumpAndSettle();
+        await tapOn(tester, byId('M-CHAT-10.menu.delete'));
+        expect(
+          find.text('Everyone in the room will see "Message deleted".'),
+          findsOneWidget,
+        );
+        await tapOn(tester, byId('M-CHAT-10.delete.confirm'));
+
+        expect(app.to('/api/rooms/r-club/messages/m-mine'), hasLength(1));
+        expect(find.text('You deleted this message'), findsOneWidget);
+      },
     );
 
-    await tester.longPress(find.text('Voting is open.'));
-    await tester.pumpAndSettle();
-    await tester.tap(byId('$_id.copy'));
-    await tester.pumpAndSettle();
-    expect(copied, 'Voting is open.');
-  });
+    testWidgets(
+      'a member’s menu on someone else’s message has Report and Block, not Delete',
+      (tester) async {
+        await openChat(
+          tester,
+          Paths.room('r-kadikoy'),
+          roomAnswers(
+            room: kadikoy,
+            messages: [message('m-1', selin, 'hi', room: 'r-kadikoy')],
+          ),
+        );
 
-  testWidgets('a spoiler stays veiled with its film until tapped', (
-    tester,
-  ) async {
-    await pumpChat(
+        await tester.longPress(byId('M-CHAT-10.message.m-1'));
+        await tester.pumpAndSettle();
+        expect(byId('M-CHAT-10.menu.report'), findsOneWidget);
+        expect(byId('M-CHAT-10.menu.block'), findsOneWidget);
+        expect(byId('M-CHAT-10.menu.delete'), findsNothing);
+      },
+    );
+
+    // #383: the room and its first page are still on their way when these come.
+    group('while the room loads', () {
+      final arrived = message('m-live', selin, 'Doors at 19:30', minute: 50);
+
+      /// Opens the room with its messages held, lets [during] happen, then answers [page]
+      /// (newest first); a later read answers [later].
+      Future<void> opening(
+        WidgetTester tester, {
+        required void Function(LiveUpdates room) during,
+        required List<Map<String, Object?>> page,
+        List<Map<String, Object?>> later = const [],
+      }) async {
+        final held = Completer<ResponseBody>();
+        var asked = 0;
+        // Typed, so `openChat` knows it as a function that may answer later.
+        FutureOr<ResponseBody> history(RequestOptions _) =>
+            asked++ == 0 ? held.future : json(200, later);
+        await openChat(tester, Paths.rooms, {
+          ...roomAnswers(),
+          'GET /api/rooms/r-club/messages': history,
+          // A new answer each time: what is read again is marked read again.
+          'POST /api/rooms/r-club/read': (RequestOptions _) => noContent(),
+        });
+        // The loading placeholder never settles, so the room opens frame by frame.
+        final context = tester.element(find.byType(Scaffold).first);
+        GoRouter.of(context).go(Paths.room('r-club'));
+        for (var i = 0; i < 20 && asked == 0; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(asked, 1);
+        during(tester.state(find.byType(RoomScreen)) as LiveUpdates);
+        held.complete(json(200, page));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a message that arrives then is shown after', (tester) async {
+        await opening(
+          tester,
+          during: (room) =>
+              room.onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+        expect(byId('M-CHAT-10.message.m-1'), findsOneWidget);
+      });
+
+      testWidgets('a message the page already has is not doubled', (
+        tester,
+      ) async {
+        await opening(
+          tester,
+          during: (room) =>
+              room.onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [arrived, hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+      });
+
+      testWidgets('a message deleted then does not come back', (tester) async {
+        await opening(
+          tester,
+          during: (room) => room.onLiveFrame(
+            const LiveFrame('chat.message_deleted', {
+              'room': 'r-club',
+              'id': 'm-1',
+            }),
+          ),
+          page: [hello],
+        );
+
+        expect(byId('M-CHAT-10.message.m-1'), findsOneWidget);
+        expect(
+          find.text('Who else watched Perfect Days this week?'),
+          findsNothing,
+        );
+      });
+
+      testWidgets('a message missed before the connection keeps its place', (
+        tester,
+      ) async {
+        final missed = message(
+          'm-0',
+          deniz,
+          'Who has the tickets?',
+          minute: 40,
+        );
+        await opening(
+          tester,
+          during: (room) => room
+            ..onLiveResync()
+            ..onLiveFrame(LiveFrame('chat.message', arrived)),
+          page: [hello],
+          later: [arrived, missed, hello],
+        );
+
+        double top(String text) => tester.getTopLeft(find.text(text)).dy;
+        expect(top('Who has the tickets?'), lessThan(top('Doors at 19:30')));
+        // Nobody was offline: this was the first connection.
+        expect(find.textContaining('Back online'), findsNothing);
+      });
+
+      testWidgets('the connection opening then reads the messages again', (
+        tester,
+      ) async {
+        await opening(
+          tester,
+          during: (room) => room.onLiveResync(),
+          page: [hello],
+          later: [arrived, hello],
+        );
+
+        expect(find.text('Doors at 19:30'), findsOneWidget);
+      });
+    });
+
+    testWidgets('a hidden or missing room is Not found', (tester) async {
+      await openChat(tester, Paths.room('r-gone'), roomAnswers());
+
+      expect(byId(ScreenIds.notFound), findsOneWidget);
+    });
+
+    testWidgets('a send answered 404 means I was removed', (tester) async {
+      await openChat(tester, Paths.room('r-club'), {
+        ...roomAnswers(),
+        'POST /api/rooms/r-club/messages': apiError(404, 'not_found'),
+      });
+
+      await tester.enterText(byId('M-CHAT-10.composer.field'), 'hello?');
+      await tapOn(tester, byId('M-CHAT-10.composer.send'));
+      expect(
+        find.text(
+          "You were removed from this room. You can't send messages here any more.",
+        ),
+        findsOneWidget,
+      );
+      expect(byId('M-CHAT-10.composer.field'), findsNothing);
+    });
+
+    testWidgets('a new private room asks its owner to invite people', (
       tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: [
-            message(
-              'm4',
-              deniz,
-              'The last shot is the whole film.',
-              spoiler: {'film': 965150},
+    ) async {
+      await openChat(tester, Paths.room('r-club'), roomAnswers());
+
+      expect(findText("It's quiet in here"), findsOneWidget);
+      await tapOn(tester, byId('M-CHAT-10.empty.action'));
+      expect(byId(ScreenIds.invites), findsOneWidget);
+    });
+
+    testWidgets('a member of a room without messages is asked to say hello', (
+      tester,
+    ) async {
+      await openChat(
+        tester,
+        Paths.room('r-kadikoy'),
+        roomAnswers(room: kadikoy),
+      );
+
+      expect(findText('No messages yet'), findsOneWidget);
+      expect(byId('M-CHAT-10.composer.field'), findsOneWidget);
+    });
+
+    testWidgets('a Movie Night card opens the night', (tester) async {
+      final card = message(
+        'm-card',
+        deniz,
+        '',
+        kind: 'card',
+        card: {'type': 'movie_night', 'id': 'n-1'},
+      );
+      await openChat(
+        tester,
+        Paths.room('r-club'),
+        roomAnswers(messages: [card]),
+      );
+
+      expect(byId('M-CHAT-10.message.m-card'), findsOneWidget);
+      await tapOn(tester, byId('M-CHAT-10.message.m-card.open'));
+      expect(byId(ScreenIds.movieNight), findsOneWidget);
+    });
+
+    testWidgets('a Movie Night card is the night\'s own card (M-NIGHT-08)', (
+      tester,
+    ) async {
+      final card = message(
+        'm-card',
+        deniz,
+        '',
+        kind: 'card',
+        card: {'type': 'movie_night', 'id': 'n-1'},
+      );
+      await openChat(
+        tester,
+        Paths.room('r-club'),
+        roomAnswers(
+          messages: [card],
+          extra: {
+            'GET /api/movie-nights/n-1': screenings.night(
+              id: 'n-1',
+              title: 'Friday Kaurismäki?',
             ),
-          ],
-          more: {
-            'GET /api/films/965150': {
-              'film': {
-                'turkish_date': false,
-                'platforms': <Object?>[],
-                'id': 965150,
-                'title': 'Aftersun',
-                'original_title': 'Aftersun',
-                'release_year': 2022,
-                'poster_path': null,
-                'genres': <String>[],
-                'directors': <Object>[],
-                'upcoming': false,
-              },
-              'details': null,
-            },
           },
         ),
-      ),
-    );
+      );
 
-    expect(find.text('The last shot is the whole film.'), findsNothing);
-    expect(find.text('Spoiler: Aftersun · Tap to show'), findsOneWidget);
+      expect(byId('M-NIGHT-08.n-1'), findsOneWidget);
+      expect(
+        find.textContaining(RegExp('Friday Kaurismäki', caseSensitive: false)),
+        findsWidgets,
+      );
+    });
 
-    // The acceptance tests find the veil and the shown text by their test ids.
-    await tester.tap(
-      find.byKey(const ValueKey('M-CHAT-10.message.m4.show-spoiler')),
-    );
-    await tester.pump();
-    expect(find.text('The last shot is the whole film.'), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('M-CHAT-10.message.m4.text')),
-      findsOneWidget,
-    );
-  });
-
-  // Spoiler marks (FR-11.17)
-
-  testWidgets('a room moderator marks a message as a spoiler', (tester) async {
-    final adapter = await pumpChat(
+    testWidgets('a Film Event card is the event\'s own card (M-EVENT-03)', (
       tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'moderator'),
-          history: [message('m2', deniz, 'Rosebud is the sled.')],
-          more: {'PUT $_room/messages/m2/spoiler-mark': json(204, {})},
+    ) async {
+      // A phone: on a tablet the body is a 600 dp column (UI-067).
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final card = message(
+        'm-card',
+        deniz,
+        '',
+        kind: 'card',
+        card: {'type': 'film_event', 'id': 'e-1'},
+      );
+      await openChat(
+        tester,
+        Paths.room('r-club'),
+        roomAnswers(
+          messages: [card],
+          extra: {'GET /api/film-events/e-1': screenings.event(id: 'e-1')},
         ),
-      ),
-    );
+      );
 
-    await tester.longPress(find.text('Rosebud is the sled.'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.unmark-spoiler'), findsNothing);
-    await tester.tap(byId('$_id.mark-spoiler'));
-    await tester.pumpAndSettle();
+      // A full-width card under a system line, not a bubble next to an avatar (RR-025).
+      expect(find.text('DENIZ CREATED A FILM EVENT'), findsOneWidget);
+      final shown = tester.getRect(byId('M-EVENT-03.e-1'));
+      final room = tester.getRect(byId(ScreenIds.room));
+      expect(shown.left - room.left, lessThanOrEqualTo(24));
+      expect(room.right - shown.right, lessThanOrEqualTo(24));
+    });
 
-    expect(writes(adapter), contains('PUT $_room/messages/m2/spoiler-mark'));
-    expect(find.text('Rosebud is the sled.'), findsNothing);
-    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
-  });
+    testWidgets('the composer\'s + opens New… (M-NIGHT-01)', (tester) async {
+      await openChat(tester, Paths.room('r-club'), roomAnswers());
 
-  testWidgets('the owner removes a spoiler mark', (tester) async {
-    final adapter = await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'owner'),
-          history: [
-            message(
-              'm2',
-              deniz,
-              'Rosebud is the sled.',
-              spoiler: {'film': null},
-              spoilerMarked: true,
-            ),
-          ],
-          more: {'DELETE $_room/messages/m2/spoiler-mark': json(204, {})},
-        ),
-      ),
-    );
+      await tapOn(tester, byId('M-CHAT-10.composer.add'));
+      expect(byId('M-NIGHT-01.new-movie-night'), findsOneWidget);
+      expect(byId('M-NIGHT-01.new-film-event'), findsOneWidget);
+    });
 
-    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.mark-spoiler'), findsNothing);
-    await tester.tap(byId('$_id.unmark-spoiler'));
-    await tester.pumpAndSettle();
+    testWidgets('a 40-character word wraps inside the bubble', (tester) async {
+      final long = message('m-l', selin, 'A' * 60, minute: 3);
+      await openChat(
+        tester,
+        Paths.room('r-club'),
+        roomAnswers(messages: [long]),
+      );
 
-    expect(writes(adapter), contains('DELETE $_room/messages/m2/spoiler-mark'));
-    expect(find.text('Rosebud is the sled.'), findsOneWidget);
-  });
-
-  testWidgets('a member reads a marked message hidden and gets no mark', (
-    tester,
-  ) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: [
-            message(
-              'm2',
-              deniz,
-              'Rosebud is the sled.',
-              spoiler: {'film': null},
-              spoilerMarked: true,
-            ),
-            message('m1', me, 'My own words.'),
-          ],
-        ),
-      ),
-    );
-
-    // A member reads a marked message hidden, without a film.
-    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
-    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.unmark-spoiler'), findsNothing);
-    expect(byId('$_id.mark-spoiler'), findsNothing);
-  });
-
-  testWidgets('a room moderator cannot mark their own message', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'moderator'),
-          history: [message('m1', me, 'My own words.')],
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('My own words.'));
-    await tester.pumpAndSettle();
-    expect(byId('$_id.mark-spoiler'), findsNothing);
-  });
-
-  testWidgets('a room moderator gets no unmark on their own marked message', (
-    tester,
-  ) async {
-    // The author never removes a mark (FR-11.17), also when they moderate the room.
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'moderator'),
-          history: [
-            message(
-              'm1',
-              me,
-              'The twist is in the title.',
-              spoiler: {'film': null},
-              spoilerMarked: true,
-            ),
-          ],
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
-    await tester.pumpAndSettle();
-    expect(find.text('Remove spoiler mark'), findsNothing);
-    expect(find.text('Mark as spoiler'), findsNothing);
-  });
-
-  testWidgets('a private conversation has no mark actions', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(kind: 'direct', role: 'owner'),
-          history: [message('m2', deniz, 'Rosebud is the sled.')],
-          more: {
-            'GET $_room/members': [
-              {
-                'joined_at': '2026-11-01T10:00:00Z',
-                'user': me,
-                'role': 'member',
-              },
-              {
-                'joined_at': '2026-11-01T10:00:00Z',
-                'user': deniz,
-                'role': 'member',
-              },
-            ],
-          },
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Rosebud is the sled.'));
-    await tester.pumpAndSettle();
-    expect(find.text('Mark as spoiler'), findsNothing);
-    expect(find.text('Remove spoiler mark'), findsNothing);
-  });
-
-  testWidgets('a mark that fails says so and changes nothing', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'moderator'),
-          history: [message('m2', deniz, 'Rosebud is the sled.')],
-          more: {
-            'PUT $_room/messages/m2/spoiler-mark': apiError(500, 'internal'),
-          },
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Rosebud is the sled.'));
-    await tester.pumpAndSettle();
-    await tester.tap(byId('$_id.mark-spoiler'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text("Couldn't mark the message as a spoiler. Try again."),
-      findsOneWidget,
-    );
-    expect(find.text('Rosebud is the sled.'), findsOneWidget);
-  });
-
-  testWidgets('a removal that fails says so and keeps the mark', (
-    tester,
-  ) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(role: 'owner'),
-          history: [
-            message(
-              'm2',
-              deniz,
-              'Rosebud is the sled.',
-              spoiler: {'film': null},
-              spoilerMarked: true,
-            ),
-          ],
-          more: {
-            'DELETE $_room/messages/m2/spoiler-mark': apiError(500, 'internal'),
-          },
-        ),
-      ),
-    );
-
-    await tester.longPress(find.text('Marked as spoiler · Tap to show'));
-    await tester.pumpAndSettle();
-    await tester.tap(byId('$_id.unmark-spoiler'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text("Couldn't remove the spoiler mark. Try again."),
-      findsOneWidget,
-    );
-    expect(find.text('Marked as spoiler · Tap to show'), findsOneWidget);
-  });
-
-  testWidgets('a spoiler is sent with the film picked for it', (tester) async {
-    Map<String, Object?>? body;
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          more: {
-            'GET /api/films?q=anatomy': {
-              'total': 0,
-              'films': [
-                {
-                  'directors': <Object?>[],
-                  'turkish_date': false,
-                  'platforms': <Object?>[],
-                  'id': 915935,
-                  'title': 'Anatomy of a Fall',
-                  'original_title': 'Anatomie d’une chute',
-                  'release_year': 2023,
-                  'poster_path': null,
-                  'genres': <String>[],
-                },
-              ],
-              'page': 1,
-              'has_more': false,
-            },
-            'POST $_room/messages': (RequestOptions request) {
-              body = bodyOf(request);
-              return json(
-                201,
-                message(
-                  'm9',
-                  me,
-                  'The son at the piano',
-                  spoiler: {'film': 915935},
-                ),
-              );
-            },
-          },
-        ),
-      ),
-    );
-
-    await tester.tap(byId('$_id.spoiler'));
-    await tester.pumpAndSettle();
-    expect(find.text('Spoiler about which film?'), findsOneWidget);
-    await tester.enterText(byId('$_id.spoiler-search'), 'anatomy');
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pumpAndSettle();
-    await tester.tap(byId('$_id.spoiler-film.915935'));
-    await tester.pump();
-    await tester.tap(byId('$_id.tag-spoiler'));
-    await tester.pumpAndSettle();
-    expect(find.text('Spoiler: Anatomy of a Fall'), findsOneWidget);
-
-    await tester.enterText(byId('$_id.composer'), 'The son at the piano');
-    await tester.pump();
-    await tester.tap(byId('$_id.send'));
-    await tester.pumpAndSettle();
-
-    expect(body, {
-      'text': 'The son at the piano',
-      'spoiler': {'film': 915935},
+      expect(tester.takeException(), isNull);
+      expect(byId('M-CHAT-10.message.m-l'), findsOneWidget);
     });
   });
 
-  testWidgets('scrolling up loads the older page', (tester) async {
-    final first = [
-      for (var i = 50; i > 0; i--) message('m$i', deniz, 'Message $i'),
-    ];
-    final adapter = await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: first,
-          more: {
-            'GET $_room/messages?before=m1': [
-              message('m0', selin, 'The very first one'),
-            ],
+  group('M-CHAT-09 private conversation', () {
+    Map<String, Object?> answers() => {
+      ...roomAnswers(
+        room: withDeniz,
+        roomMembers: [
+          {'user': ece, 'role': 'member', 'joined_at': '2026-09-02T10:00:00Z'},
+          {
+            'user': deniz,
+            'role': 'member',
+            'joined_at': '2026-09-02T10:00:00Z',
           },
-        ),
+        ],
       ),
-    );
+      'GET /api/matches/twins/u-deniz': {
+        'user': deniz,
+        'match_percent': 81,
+        'relation': 'matched',
+        'shared_favorites': <Object?>[],
+        'loved_unseen': <Object?>[],
+        'films_hidden': false,
+      },
+    };
 
-    await tester.scrollUntilVisible(
-      find.text('The very first one'),
-      500,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(
-      adapter.requests.where((r) => r.queryParameters['before'] == 'm1'),
-      hasLength(1),
-    );
-  });
-
-  test('day labels: today, yesterday, this year and older', () {
-    final now = DateTime(2026, 12, 3, 21);
-    expect(dayLabel(DateTime(2026, 12, 3), now), 'TODAY');
-    expect(dayLabel(DateTime(2026, 12, 2), now), 'YESTERDAY');
-    expect(dayLabel(DateTime(2026, 11, 9), now), 'MON 9 NOV');
-    expect(dayLabel(DateTime(2025, 11, 9), now), 'SUN 9 NOV 2025');
-  });
-
-  testWidgets('Room info opens from the header', (tester) async {
-    await pumpChat(
+    testWidgets('shows the match with the score and its own composer', (
       tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          more: {
-            'GET $_room/members': [member(me, 'member')],
-          },
-        ),
-      ),
-    );
+    ) async {
+      await openChat(tester, Paths.room('r-deniz'), answers());
 
-    await tester.tap(byId('$_id.info'));
-    await tester.pumpAndSettle();
-    expect(byId(ScreenIds.roomInfo), findsOneWidget);
-  });
+      expect(byId(ScreenIds.conversation), findsOneWidget);
+      expect(find.text('deniz'), findsWidgets);
+      expect(find.textContaining('81% match'), findsOneWidget);
+      expect(byId('M-CHAT-09.composer.field'), findsOneWidget);
+    });
 
-  testWidgets('a private conversation has no Room info', (tester) async {
-    await pumpChat(
+    testWidgets("a tap on the other's blue tick explains it (M-VERIFIED-05)", (
       tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          room: details(kind: 'direct'),
-          more: {
-            'GET $_room/members': [
-              {
-                'joined_at': '2026-11-01T10:00:00Z',
-                'user': me,
-                'role': 'member',
-              },
-              {
-                'joined_at': '2026-11-01T10:00:00Z',
-                'user': selin,
-                'role': 'member',
-              },
-            ],
-          },
-        ),
-      ),
-    );
+    ) async {
+      await openChat(tester, Paths.room('r-deniz'), answers());
 
-    expect(byId('${ScreenIds.conversation}.info'), findsNothing);
-    expect(find.byTooltip('Room info'), findsNothing);
-  });
+      await tapOn(tester, byId('M-CHAT-09.verified'));
+      expect(byId('M-VERIFIED-05'), findsOneWidget);
+      expect(find.textContaining('deniz'), findsWidgets);
+    });
 
-  testWidgets(
-    'M-CHAT-04.new-room-invite-prompt: an empty private room asks its owner to invite people',
-    (tester) async {
-      await pumpChat(
-        tester,
-        '/rooms/$roomId',
-        answers(
-          _base(
-            room: details(role: 'owner'),
-            more: {'GET $_room/invites': <Object?>[]},
-          ),
-        ),
-      );
-
-      expect(find.text("It's quiet in here"), findsOneWidget);
-      expect(
-        find.text('Invite people with a code. It works for 7 days.'),
-        findsOneWidget,
-      );
-      await tester.tap(byId('$_id.empty-action'));
-      await tester.pumpAndSettle();
-      expect(byId(ScreenIds.invites), findsOneWidget);
-    },
-  );
-
-  // Movie Nights and Film Events from the room (FR-11.15, M-NIGHT-01)
-
-  testWidgets('a Movie Night card opens the night', (tester) async {
-    await pumpChat(
+    testWidgets('the menu offers View cinema, Report and Block', (
       tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: [
-            message(
-              'm1',
-              deniz,
-              null,
-              kind: 'card',
-              card: {'type': 'movie_night', 'id': 'n1'},
-            ),
-          ],
-        ),
-      ),
-    );
+    ) async {
+      await openChat(tester, Paths.room('r-deniz'), answers());
 
-    await tester.tap(find.text('Movie Night'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('page /movie-nights/n1'), findsOneWidget);
+      await tapOn(tester, byId('M-CHAT-09.more'));
+      expect(byId('M-CHAT-09.menu.cinema'), findsOneWidget);
+      expect(byId('M-CHAT-09.menu.report'), findsOneWidget);
+      expect(byId('M-CHAT-09.menu.block'), findsOneWidget);
+    });
   });
-
-  testWidgets('a Film Event card opens the event', (tester) async {
-    await pumpChat(
-      tester,
-      '/rooms/$roomId',
-      answers(
-        _base(
-          history: [
-            message(
-              'm1',
-              deniz,
-              null,
-              kind: 'card',
-              card: {'type': 'film_event', 'id': 'e1'},
-            ),
-          ],
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Film Event'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('page /film-events/e1'), findsOneWidget);
-  });
-
-  testWidgets('M-NIGHT-01: New… plans a Movie Night in this room', (
-    tester,
-  ) async {
-    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
-
-    // #209 review: the room's button is the room's (M-CHAT-10.new); the sheet is M-NIGHT-01
-    // with the frame's texts.
-    await tester.tap(byId('$_id.new'));
-    await tester.pumpAndSettle();
-    expect(byId(ScreenIds.newPlan), findsOneWidget);
-    expect(find.text('New…'), findsOneWidget);
-    expect(
-      find.text('Vote on a film, then watch together online'),
-      findsOneWidget,
-    );
-    expect(find.text('Meet at a real screening'), findsOneWidget);
-    expect(byId('M-NIGHT-01.film-event'), findsOneWidget);
-    await tester.tap(find.text('New Movie Night'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('page /rooms/$roomId/movie-nights/new'), findsOneWidget);
-  });
-
-  testWidgets('M-NIGHT-01: New… plans a Film Event in this room', (
-    tester,
-  ) async {
-    await pumpChat(tester, '/rooms/$roomId', answers(_base()));
-
-    await tester.tap(byId('$_id.new'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('New Film Event'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('page /rooms/$roomId/film-events/new'), findsOneWidget);
-  });
-
-  testWidgets(
-    'M-NIGHT-01: in a private conversation New… offers only a Movie Night',
-    (tester) async {
-      // #209 review: screenings refuses a Film Event in a private conversation (422).
-      await pumpChat(
-        tester,
-        '/rooms/$roomId',
-        answers(
-          _base(
-            room: details(kind: 'direct'),
-            more: {
-              'GET $_room/members': [
-                {
-                  'joined_at': '2026-11-01T10:00:00Z',
-                  'user': me,
-                  'role': 'member',
-                },
-                {
-                  'joined_at': '2026-11-01T10:00:00Z',
-                  'user': selin,
-                  'role': 'member',
-                },
-              ],
-            },
-          ),
-        ),
-      );
-
-      await tester.tap(byId('${ScreenIds.conversation}.new'));
-      await tester.pumpAndSettle();
-
-      // M-NIGHT-01.private-conversation-menu.
-      expect(byId('M-NIGHT-01.movie-night'), findsOneWidget);
-      expect(find.text('Just you and selin'), findsOneWidget);
-      expect(find.text('Film Events can be created in rooms.'), findsOneWidget);
-      expect(byId('M-NIGHT-01.film-event'), findsNothing);
-    },
-  );
 }

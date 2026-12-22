@@ -272,7 +272,9 @@ pub(crate) async fn received_requests(
 /// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined, unless
 /// the sender withdrew it (SEC-REC-03). A request also leaves once the pair is matched or the
 /// target has a pending request back (BG-SOC-10): the sender then sees the match or that request,
-/// and neither tells whether their own was declined.
+/// and neither tells whether their own was declined. Since #341 a request back always matches the
+/// pair (after a decline, and while the request is pending), so the request-back clause is only a
+/// guard (choice 82).
 pub(crate) async fn sent_requests(
     db: &PgPool,
     requester: UserId,
@@ -422,6 +424,23 @@ async fn insert_match(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Re
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Matched, or a match request either way, declined ones too (SR-20).
+pub(crate) async fn have_met(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {
+    let (low, high) = if x.0 < y.0 { (x.0, y.0) } else { (y.0, x.0) };
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM recommender.matches WHERE user_a = $1 AND user_b = $2)
+             OR EXISTS (SELECT 1 FROM recommender.match_requests
+                         WHERE (requester_id = $3 AND target_id = $4)
+                            OR (requester_id = $4 AND target_id = $3))",
+    )
+    .bind(low)
+    .bind(high)
+    .bind(x.0)
+    .bind(y.0)
+    .fetch_one(db)
+    .await
 }
 
 pub(crate) async fn are_matched(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {

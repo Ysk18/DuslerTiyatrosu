@@ -1,0 +1,410 @@
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { signOutLocally } from '../../api/session.ts';
+import { failure, fakeApi, type Handler, json, user } from '../../test/api.ts';
+import { renderApp } from '../../test/render.tsx';
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'] });
+  // Evening on Saturday 14 November in UTC and in Istanbul alike.
+  vi.setSystemTime(new Date('2026-11-14T20:00:00Z'));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  signOutLocally();
+  vi.unstubAllGlobals();
+});
+
+const ROOM = {
+  id: 'r-1',
+  kind: 'public',
+  name: 'Slow Cinema Club',
+  role: 'member',
+  members: 7,
+  unread: 0,
+  other: null,
+};
+const night = (overrides: Record<string, unknown> = {}) => ({
+  id: 'n-1',
+  room: 'r-1',
+  title: 'Sunday double feature?',
+  created_by_name: 'deniz',
+  starts_at: '2026-11-22T21:00:00Z',
+  voting_deadline: '2026-11-19T20:00:00Z',
+  state: 'voting',
+  time_changed: false,
+  participant_count: 7,
+  participants: [],
+  finished_voters: 6,
+  candidates: [],
+  winner: null,
+  ends_at: null,
+  cancelled: null,
+  created_by: null,
+  me: { participant: true, can_manage: false, can_pick: false, can_report: true },
+  ...overrides,
+});
+const ticket = (overrides: Record<string, unknown> = {}) => ({
+  id: 'e-1',
+  room: 'r-1',
+  film: {
+    id: 1,
+    title: 'Kairo',
+    original_title: 'Kairo',
+    poster_path: null,
+    release_year: 2001,
+    runtime_minutes: 118,
+  },
+  created_by_name: 'deniz',
+  starts_at: '2026-11-15T18:00:00Z',
+  venue_name: 'Kadıköy Sineması',
+  venue_address: 'Kadıköy',
+  changed: false,
+  cancelled: null,
+  going_count: 3,
+  going: [],
+  ticket_url: null,
+  festival_url: null,
+  note: null,
+  created_by: null,
+  me: { going: true, has_ticket: true, can_manage: false, can_report: true },
+  ...overrides,
+});
+const twins = json({
+  status: 'ready',
+  ratings_needed: 0,
+  twins: [
+    {
+      user: { id: 'u-d', username: 'deniz', verified: true },
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [],
+      shared_favorites_count: 0,
+    },
+  ],
+});
+const forYou = json({
+  source: 'personal',
+  reason: null,
+  ratings: 40,
+  ratings_needed: 0,
+  films: [
+    { id: 27205, title: 'Inception', poster_path: null, predicted_rating: 4.6, release_year: 2010 },
+  ],
+});
+const upcoming = json({
+  films: [
+    {
+      id: 9100001,
+      title: 'The Lantern Keeper',
+      original_title: 'The Lantern Keeper',
+      genres: ['Horror'],
+      poster_path: null,
+      release_date: '2026-11-20',
+      turkish_date: true,
+    },
+  ],
+  page: 1,
+  has_more: false,
+});
+
+function home(routes: Record<string, Handler | Handler[]> = {}) {
+  return fakeApi({
+    'GET /api/notifications/unread': json({ unread: 0 }),
+    'GET /api/rooms/mine': json([ROOM]),
+    'GET /api/rooms/r-1/movie-nights': json({ items: [night()], page: 1, has_more: false }),
+    'GET /api/film-events/tickets': json([ticket()]),
+    'GET /api/matches/requests': json({
+      received: [
+        { user: { id: 'u-m', username: 'mert', verified: false }, sent_at: '2026-11-13T10:00:00Z' },
+      ],
+      sent: [],
+    }),
+    'GET /api/matches/twins': twins,
+    'GET /api/recommendations/for-you': forYou,
+    'GET /api/releases/upcoming': upcoming,
+    ...routes,
+  });
+}
+
+describe('W-HOME-01 Home', () => {
+  test('greets the member with the date and shows every section', async () => {
+    home();
+    renderApp('/', { as: user() });
+
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Good evening, ada');
+    expect(screen.getByText('Sat 14 Nov · Turkey')).toBeInTheDocument();
+
+    const tickets = await screen.findByTestId('W-HOME-01.tickets');
+    expect(within(tickets).getByRole('link', { name: /Kairo/ })).toHaveAttribute(
+      'href',
+      '/film-events/e-1',
+    );
+
+    const nights = await screen.findByTestId('W-HOME-01.nights');
+    expect(within(nights).getByText('Sunday double feature?')).toBeInTheDocument();
+    expect(within(nights).getByText('Slow Cinema Club · 6 of 7 voted')).toBeInTheDocument();
+    expect(within(nights).getByRole('link', { name: 'Vote' })).toHaveAttribute(
+      'href',
+      '/movie-nights/n-1',
+    );
+
+    const requests = await screen.findByTestId('W-HOME-01.match-requests');
+    expect(requests).toHaveTextContent('1 match request');
+    expect(within(requests).getByRole('link', { name: 'Review' })).toHaveAttribute(
+      'href',
+      '/twins',
+    );
+
+    const twinsSection = await screen.findByTestId('W-HOME-01.twins');
+    expect(within(twinsSection).getByRole('link', { name: /deniz/ })).toHaveAttribute(
+      'href',
+      '/u/deniz',
+    );
+    expect(within(twinsSection).getByRole('img', { name: '87 percent match' })).toBeInTheDocument();
+
+    const shelf = await screen.findByTestId('W-HOME-01.for-you');
+    expect(within(shelf).getByRole('heading', { name: 'For you' })).toBeInTheDocument();
+    expect(within(shelf).getByTestId('W-HOME-01.for-you.27205')).toHaveAttribute(
+      'href',
+      '/film/27205',
+    );
+    expect(screen.queryByTestId('W-HOME-01.for-you.hint')).not.toBeInTheDocument();
+
+    const soon = await screen.findByTestId('W-HOME-01.coming-soon');
+    expect(within(soon).getByTestId('W-HOME-01.coming-soon.9100001')).toHaveAttribute(
+      'href',
+      '/film/9100001',
+    );
+    expect(within(soon).getByRole('link', { name: /See all/ })).toHaveAttribute(
+      'href',
+      '/coming-soon',
+    );
+  });
+
+  // RR-031: the personal tiles carry the predicted rating, and both shelves their subtitles.
+  test('For you tiles show the predicted rating; the shelves say what they hold', async () => {
+    home();
+    renderApp('/', { as: user() });
+
+    const tile = await screen.findByTestId('W-HOME-01.for-you.27205');
+    expect(tile).toHaveTextContent('For you 4.6');
+    expect(tile).toHaveAccessibleName(/predicted 4\.6 stars/);
+    expect(screen.getByTestId('W-HOME-01.for-you')).toHaveTextContent(
+      'Films you haven’t watched, ranked for you',
+    );
+    expect(await screen.findByTestId('W-HOME-01.coming-soon')).toHaveTextContent(
+      'Turkish release dates',
+    );
+  });
+
+  test('popular films carry no predicted rating', async () => {
+    home({
+      'GET /api/recommendations/for-you': json({
+        source: 'popular',
+        reason: 'too_few_ratings',
+        ratings: 2,
+        ratings_needed: 3,
+        films: [
+          {
+            id: 27205,
+            title: 'Inception',
+            poster_path: null,
+            predicted_rating: null,
+            release_year: 2010,
+          },
+        ],
+      }),
+    });
+    renderApp('/', { as: user() });
+
+    const tile = await screen.findByTestId('W-HOME-01.for-you.27205');
+    expect(tile).not.toHaveTextContent('For you');
+  });
+
+  test('with too few ratings: popular films with the hint and the twins progress', async () => {
+    home({
+      'GET /api/recommendations/for-you': json({
+        source: 'popular',
+        reason: 'too_few_ratings',
+        ratings: 3,
+        ratings_needed: 7,
+        films: [
+          {
+            id: 27205,
+            title: 'Inception',
+            poster_path: null,
+            predicted_rating: null,
+            release_year: 2010,
+          },
+        ],
+      }),
+      'GET /api/matches/twins': json({ status: 'too_few_ratings', ratings_needed: 7, twins: [] }),
+    });
+    renderApp('/', { as: user() });
+
+    const shelf = await screen.findByTestId('W-HOME-01.for-you');
+    expect(within(shelf).getByRole('heading', { name: 'Popular on Solaris' })).toBeInTheDocument();
+    expect(screen.getByTestId('W-HOME-01.for-you.hint')).toHaveTextContent(
+      'Rate 7 more films and this becomes For you.',
+    );
+    expect(
+      await screen.findByText('Rate 7 more films to find your film twins'),
+    ).toBeInTheDocument();
+  });
+
+  test('a new account gets the welcome steps', async () => {
+    home({
+      'GET /api/rooms/mine': json([]),
+      'GET /api/film-events/tickets': json([]),
+      'GET /api/matches/requests': json({ received: [], sent: [] }),
+      'GET /api/matches/twins': json({ status: 'too_few_ratings', ratings_needed: 10, twins: [] }),
+      'GET /api/recommendations/for-you': json({
+        source: 'popular',
+        reason: 'too_few_ratings',
+        ratings: 0,
+        ratings_needed: 10,
+        films: [
+          {
+            id: 27205,
+            title: 'Inception',
+            poster_path: null,
+            predicted_rating: null,
+            release_year: 2010,
+          },
+        ],
+      }),
+    });
+    renderApp('/', { as: user() });
+
+    const welcome = await screen.findByTestId('W-HOME-01.welcome');
+    expect(within(welcome).getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Welcome to Solaris, ada',
+    );
+    expect(within(welcome).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/u/ada');
+    expect(within(welcome).getByRole('link', { name: 'Find rooms' })).toHaveAttribute(
+      'href',
+      '/rooms/discover',
+    );
+    expect(screen.queryByTestId('W-HOME-01.nights')).not.toBeInTheDocument();
+  });
+
+  test('on the day of the event the ticket says today', async () => {
+    home({ 'GET /api/film-events/tickets': json([ticket({ starts_at: '2026-11-14T20:30:00Z' })]) });
+    renderApp('/', { as: user() });
+
+    const tickets = await screen.findByTestId('W-HOME-01.tickets');
+    expect(within(tickets).getByRole('link', { name: /today/ })).toBeInTheDocument();
+  });
+
+  test('a live night offers Join chat in its room', async () => {
+    home({
+      'GET /api/rooms/r-1/movie-nights': json({
+        items: [
+          night({
+            state: 'live',
+            winner: {
+              id: 1,
+              title: 'Cure',
+              original_title: 'Cure',
+              poster_path: null,
+              release_year: 1997,
+              runtime_minutes: 111,
+            },
+          }),
+        ],
+        page: 1,
+        has_more: false,
+      }),
+    });
+    renderApp('/', { as: user() });
+
+    const nights = await screen.findByTestId('W-HOME-01.nights');
+    expect(within(nights).getByText('Now playing')).toBeInTheDocument();
+    expect(within(nights).getByRole('link', { name: 'Join chat' })).toHaveAttribute(
+      'href',
+      '/rooms/r-1',
+    );
+  });
+
+  test('my nights come from one read across my rooms, named by their room (BG-SCR-01)', async () => {
+    const other = { ...ROOM, id: 'r-2', name: null, kind: 'direct', other: { username: 'selin' } };
+    const calls = home({
+      'GET /api/rooms/mine': json([ROOM, other]),
+      'GET /api/movie-nights/mine': json({
+        items: [
+          night({
+            id: 'n-live',
+            room: 'r-2',
+            title: null,
+            state: 'live',
+            starts_at: '2026-11-14T19:00:00Z',
+            ends_at: '2026-11-14T21:12:00Z',
+            winner: {
+              id: 1,
+              title: 'Cure',
+              original_title: 'Cure',
+              poster_path: null,
+              release_year: 1997,
+              runtime_minutes: 111,
+              directors: [],
+              platforms: [],
+            },
+          }),
+          night({ id: 'n-2' }),
+        ],
+        page: 1,
+        has_more: false,
+      }),
+    });
+    renderApp('/', { as: user() });
+
+    const nights = await screen.findByTestId('W-HOME-01.nights');
+    const rows = within(nights).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    // The server's order: live first. The live night's end is always known (BG-CAT-11).
+    expect(rows[0]).toHaveTextContent('Now playing');
+    expect(rows[0]).toHaveTextContent('@selin · 1 h 12 min left');
+    expect(rows[1]).toHaveTextContent('Slow Cinema Club · 6 of 7 voted');
+    expect(calls.keys().filter((key) => key.includes('/api/rooms/r-'))).toEqual([]);
+  });
+
+  test('an empty "my nights" answer still looks in my rooms (placeholder, BG-SCR-01)', async () => {
+    const calls = home({
+      'GET /api/movie-nights/mine': json({ items: [], page: 1, has_more: false }),
+    });
+    renderApp('/', { as: user() });
+
+    const nights = await screen.findByTestId('W-HOME-01.nights');
+    expect(within(nights).getByText('Sunday double feature?')).toBeInTheDocument();
+    expect(calls.keys()).toContain('GET /api/rooms/r-1/movie-nights');
+  });
+
+  test('without "my nights", nights are read from at most ten rooms', async () => {
+    const rooms = Array.from({ length: 12 }, (_, n) => ({ ...ROOM, id: `r-${n + 1}` }));
+    const calls = home({ 'GET /api/rooms/mine': json(rooms) });
+    renderApp('/', { as: user() });
+
+    await screen.findByTestId('W-HOME-01.nights');
+    const nightCalls = calls.keys().filter((key) => /\/api\/rooms\/.+\/movie-nights/.test(key));
+    expect(new Set(nightCalls).size).toBeLessThanOrEqual(10);
+  });
+
+  test('a failed For you offers Try again', async () => {
+    home({ 'GET /api/recommendations/for-you': [failure(500, 'internal'), forYou] });
+    renderApp('/', { as: user() });
+
+    const error = await screen.findByTestId('W-HOME-01.for-you.error');
+    fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('W-HOME-01.for-you.27205')).toBeInTheDocument();
+  });
+
+  test('a long name without spaces fits the greeting', async () => {
+    const long = 'averyveryverylongusernamewithoutanyspaces';
+    home();
+    renderApp('/', { as: user({ username: long }), width: 360, touch: true });
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(long));
+    expect(screen.getByRole('heading', { level: 1 }).className).toMatch(/overflow-wrap:anywhere/);
+  });
+});

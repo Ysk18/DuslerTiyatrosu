@@ -2,7 +2,7 @@
 //! the server. There is no HTTP route for this; afterwards Admins appoint each other (FR-04.3).
 //!
 //! `yarn admin:grant <email>` (or `cargo run -p api --bin grant_admin -- <email>`). Needs only
-//! `DATABASE_URL`; the API must have run its migrations once. Safe to run again.
+//! `DATABASE_URL`; the database must be migrated. Safe to run again.
 //! Exit code 0: granted, or already an Admin. Exit code 1: unknown or unverified e-mail.
 
 use anyhow::{Context, bail};
@@ -16,10 +16,10 @@ async fn main() -> anyhow::Result<()> {
     let (Some(email), None) = (args.next(), args.next()) else {
         bail!("usage: grant_admin <email>");
     };
-    let database_url = std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?;
+    let database = api::config::database_from_env()?;
     let db = PgPoolOptions::new()
         .max_connections(1)
-        .connect(&database_url)
+        .connect_with(database)
         .await
         .context("failed to connect to the database")?;
 

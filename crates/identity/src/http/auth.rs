@@ -13,7 +13,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use super::transport::{
-    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, clear_refresh_cookie, cookie,
+    REFRESH_COOKIE, RefreshRequest, TokenResponse, Transport, clear_refresh_cookies, cookie,
     refresh_token_from, require_site_origin, token_response,
 };
 use crate::{
@@ -49,9 +49,7 @@ fn user_agent(headers: &HeaderMap) -> Option<String> {
 
 fn no_content_clearing_cookie() -> Response {
     let mut response = StatusCode::NO_CONTENT.into_response();
-    response
-        .headers_mut()
-        .append(header::SET_COOKIE, clear_refresh_cookie());
+    clear_refresh_cookies(&mut response);
     response
 }
 

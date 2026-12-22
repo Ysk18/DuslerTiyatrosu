@@ -241,3 +241,32 @@ async fn a_weak_password_or_a_non_admin_is_refused(db: PgPool) {
         Err(AppError::NotFound)
     ));
 }
+
+/// The image is the same in production, which must never get the demo accounts.
+#[test]
+fn only_the_staging_server_is_a_target() {
+    assert!(staging_demo::check_target(Some(staging_demo::STAGING_HOST)).is_ok());
+    for site in [
+        None,
+        Some(""),
+        Some("solaris.example.org"),
+        // Naming staging is not enough.
+        Some("not-staging.example.org"),
+        Some("solaris-staging.swedencentral.cloudapp.azure.com.example.org"),
+    ] {
+        let error = staging_demo::check_target(site).unwrap_err().to_string();
+        assert!(error.contains("SITE_ADDRESS"), "{site:?}: {error}");
+    }
+}
+
+#[test]
+fn the_public_seed_password_is_refused() {
+    let error = staging_demo::check_password(PUBLIC)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("public") && !error.contains(PUBLIC),
+        "{error}"
+    );
+    assert!(staging_demo::check_password(FIRST).is_ok());
+}

@@ -38,8 +38,6 @@ Feature: Apply for the blue tick
     Then I should be on "MyCinemaPage" page
     When I tap on "SETTINGS"
     Then I should be on "SettingsPage" page
-    When I tap on "ACCOUNT"
-    Then I should be on "AccountPage" page
     When I tap on "VERIFIED_ACCOUNT"
     Then I should be on "VerifiedIntroPage" page
     When I tap on "APPLY"

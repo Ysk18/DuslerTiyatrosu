@@ -4,7 +4,6 @@ use axum::{
     Json, Router,
     extract::{Query, State, rejection::QueryRejection},
     http::StatusCode,
-    http::header,
     response::{IntoResponse, Response},
     routing::{delete, get, patch, post},
 };
@@ -12,7 +11,7 @@ use kernel::{Actor, AppError, JsonBody};
 use serde::Deserialize;
 use utoipa::{IntoParams, ToSchema};
 
-use super::transport::clear_refresh_cookie;
+use super::transport::clear_refresh_cookies;
 use crate::{ClientIp, Country, DeleteAccountInput, IdentityService, Me, UsernameAvailability};
 
 pub(crate) fn router() -> Router<IdentityService> {
@@ -230,8 +229,6 @@ pub(crate) async fn delete_account(
         )
         .await?;
     let mut response = StatusCode::NO_CONTENT.into_response();
-    response
-        .headers_mut()
-        .append(header::SET_COOKIE, clear_refresh_cookie());
+    clear_refresh_cookies(&mut response);
     Ok(response)
 }

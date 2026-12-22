@@ -1,104 +1,145 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../core/test_id.dart';
-import '../theme/solaris_theme.dart';
+import '../api/generated/solaris_api.dart';
+import '../core/live/live_connection.dart';
+import '../core/session/session_controller.dart';
+import '../design/bottom_nav.dart';
 import 'app_scope.dart';
-import 'routes.dart';
 
-/// The signed-in frame: the four tabs of C-BOTTOM-NAV (Home, Search, Rooms, Profile). Each tab
-/// keeps its own navigation stack.
+/// The unread messages of [rooms] that count in a total: muted rooms stay out (BG-CHAT-12).
+int countedUnread(Iterable<MyRoomView> rooms) =>
+    rooms.fold(0, (sum, room) => sum + (room.muted ? 0 : room.unread));
+
+/// The unread counts the shell shows outside the bell: the Rooms tab's badge, the sum of
+/// `unread` over `GET /api/rooms/mine`, muted rooms left out.
+///
+/// Given the [session] and the [chat] client it reads the count itself: when the user signs in
+/// (so the badge is right at app start, before the Rooms tab is opened), a moment after a chat
+/// frame arrives and every time the live connection catches up. The Rooms tab also sets
+/// [rooms] from the list it loaded. Tests that do not need it leave it out.
+class ShellBadges extends ChangeNotifier {
+  ShellBadges({this.session, this.chat, LiveConnection? live}) {
+    _stopListening = live?.listen(
+      LiveListener(
+        frame: (frame) {
+          if (frame.type.startsWith('chat.')) _soon();
+        },
+        resync: _soon,
+      ),
+    );
+    session?.addListener(_sessionChanged);
+    _sessionChanged();
+  }
+
+  /// Whose rooms; the badge reads nothing while signed out.
+  final SessionController? session;
+
+  /// Where the count comes from (`GET /api/rooms/mine`).
+  final ChatClient? chat;
+  VoidCallback? _stopListening;
+  Timer? _timer;
+  bool _disposed = false;
+  bool _counted = false;
+  int _rooms = 0;
+
+  /// Unread rooms and conversations, for the Rooms tab.
+  int get rooms => _rooms;
+  set rooms(int value) {
+    final next = value < 0 ? 0 : value;
+    if (next == _rooms || _disposed) return;
+    _rooms = next;
+    notifyListeners();
+  }
+
+  bool get _signedIn => session?.status == SessionStatus.signedIn;
+
+  /// Reads the count again now.
+  Future<void> refresh() async {
+    final chat = this.chat;
+    if (chat == null || !_signedIn) return;
+    try {
+      final mine = await chat.myRooms();
+      if (_signedIn) rooms = countedUnread(mine);
+    } on Object {
+      // Offline or the server is down: the badge keeps what it showed; the next resync retries.
+    }
+  }
+
+  void _soon() {
+    _timer?.cancel();
+    _timer = Timer(
+      const Duration(milliseconds: 600),
+      () => unawaited(refresh()),
+    );
+  }
+
+  void _sessionChanged() {
+    if (_signedIn) {
+      // Once per sign-in; the session also notifies for other changes (its user's details).
+      if (_counted) return;
+      _counted = true;
+      unawaited(refresh());
+    } else {
+      _counted = false;
+      // Another user signing in on this phone starts from nothing.
+      rooms = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _timer?.cancel();
+    _stopListening?.call();
+    session?.removeListener(_sessionChanged);
+    super.dispose();
+  }
+}
+
+/// The four tabs around the tab roots (C-BOTTOM-NAV): Home, Search, Rooms, Profile. Each tab
+/// keeps its own place; tapping the current tab goes back to its root.
+///
+/// System back (UI-179): on a tab other than Home it goes to Home first; on Home it leaves the
+/// app. Screens pushed over the tabs are popped by back as usual (they are on the root
+/// navigator). The nav hides while the keyboard is open, so forms in a tab keep their button
+/// above the keyboard (UI-180).
 class AppShell extends StatelessWidget {
   const AppShell({super.key, required this.shell});
 
   final StatefulNavigationShell shell;
 
-  static const _tabs = [
-    ('home', 'Home', Icons.home_outlined, Icons.home),
-    ('search', 'Search', Icons.search, Icons.search),
-    ('rooms', 'Rooms', Icons.forum_outlined, Icons.forum),
-    ('profile', 'Profile', Icons.person_outline, Icons.person),
-  ];
-
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    body: shell,
-    bottomNavigationBar: TestId(
-      'C-BOTTOM-NAV',
-      child: NavigationBar(
-        selectedIndex: shell.currentIndex,
-        // Tapping the open tab again goes back to its first screen.
-        onDestinationSelected: (index) =>
-            shell.goBranch(index, initialLocation: index == shell.currentIndex),
-        destinations: [
-          for (final (id, label, icon, selected) in _tabs)
-            TestId(
-              'C-BOTTOM-NAV.$id',
-              child: NavigationDestination(
-                icon: Icon(icon),
-                selectedIcon: Icon(selected),
-                label: label,
-              ),
-            ),
-        ],
-      ),
-    ),
-  );
-}
-
-/// The app bar action of the top-level screens: the notification center (C-BELL, FR-12.9),
-/// with the unread counter (M-HOME-01.bell-in-the-app-bar: "Notifications, 4 unread").
-class BellButton extends StatelessWidget {
-  const BellButton({super.key, required this.screenId});
-
-  /// The design ID of the screen that shows the bell.
-  final String screenId;
+  void _select(int index) =>
+      shell.goBranch(index, initialLocation: index == shell.currentIndex);
 
   @override
   Widget build(BuildContext context) {
-    final center = AppScope.maybeOf(context)?.notifications;
-    if (center == null) return _bell(context, 0);
-    return ListenableBuilder(
-      listenable: center,
-      builder: (context, _) => _bell(context, center.unread ?? 0),
+    final keyboard = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final badges = AppScope.maybeOf(context)?.badges;
+    Widget nav(int rooms) => BottomNav(
+      currentIndex: shell.currentIndex,
+      onSelect: _select,
+      roomsUnread: rooms,
     );
-  }
-
-  Widget _bell(BuildContext context, int unread) {
-    final palette = context.palette;
-    return TestId(
-      '$screenId.bell',
-      child: IconButton(
-        icon: Badge(
-          isLabelVisible: unread > 0,
-          label: Text(unread > 99 ? '99+' : '$unread'),
-          backgroundColor: palette.accentFill,
-          textColor: palette.accentOnFill,
-          child: Icon(
-            unread > 0 ? Icons.notifications : Icons.notifications_none,
-          ),
-        ),
-        tooltip: unread > 0 ? 'Notifications, $unread unread' : 'Notifications',
-        onPressed: () => context.push(Routes.notifications),
+    return PopScope(
+      canPop: shell.currentIndex == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) shell.goBranch(0);
+      },
+      child: Scaffold(
+        resizeToAvoidBottomInset: false,
+        body: shell,
+        bottomNavigationBar: keyboard
+            ? null
+            : badges == null
+            ? nav(0)
+            : ListenableBuilder(
+                listenable: badges,
+                builder: (context, _) => nav(badges.rooms),
+              ),
       ),
     );
   }
-}
-
-/// The settings icon next to the bell on the Profile tab (M-SETTINGS-01.profile-app-bar).
-class SettingsButton extends StatelessWidget {
-  const SettingsButton({super.key, required this.screenId});
-
-  /// The design ID of the screen that shows it.
-  final String screenId;
-
-  @override
-  Widget build(BuildContext context) => TestId(
-    '$screenId.settings',
-    child: IconButton(
-      icon: const Icon(Icons.settings_outlined),
-      tooltip: 'Settings',
-      onPressed: () => context.push(Routes.settings),
-    ),
-  );
 }

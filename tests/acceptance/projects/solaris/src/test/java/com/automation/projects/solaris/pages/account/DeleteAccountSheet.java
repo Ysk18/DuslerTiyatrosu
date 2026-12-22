@@ -18,7 +18,7 @@ public class DeleteAccountSheet {
             .web(Locator.testId("W-ACCOUNT-01.delete-confirmation"));
 
     /** "Your password is incorrect. Nothing was deleted." */
-    public static final Locator CONFIRMATION_ERROR = Locator.testId("M-ACCOUNT-01.delete-confirmation-error")
+    public static final Locator CONFIRMATION_ERROR = Locator.testId("M-ACCOUNT-01.delete-confirmation.error")
             .web(Locator.testId("W-ACCOUNT-01.delete-confirmation-error"));
 
     public static final Locator DELETE =

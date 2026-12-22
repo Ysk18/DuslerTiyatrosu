@@ -24,7 +24,8 @@ Feature: Yearly statistics
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | FOUR_STARS |
-    When I tap on "YearStatsPage.STATS_TAB"
+    # The diary has no statistics link (W-DIARY-03): open the statistics by their address.
+    When I open "/u/${diary.username}?tab=stats"
     Then I should be on "YearStatsPage" page
     And I verify page for following items
       | YEAR          |
@@ -37,7 +38,8 @@ Feature: Yearly statistics
     Then I verify page for following items
       | YEAR      |
       | NEXT_YEAR |
-    When I tap on "DiaryPage.DIARY_TAB"
+    # The statistics page has no diary link (W-STATS-01): open the diary by its address.
+    When I open "/u/${diary.username}?tab=diary"
     Then I should be on "DiaryPage" page
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"

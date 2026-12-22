@@ -45,7 +45,7 @@ public class ComingSoonPage {
     public static final Locator SHOW_ALL = Locator.testId("M-SOON-01.show-all").web(Locator.testId("W-SOON-01.show-all"));
 
     /** Web only: the List option of the Wall / List switch. In the list view the bookmarks always show. */
-    public static final Locator VIEW_LIST = Locator.testId("W-SOON-01.view-list");
+    public static final Locator VIEW_LIST = Locator.testId("W-SOON-01.view.list");
 
     /** The watchlist bookmark of Harbour of Echoes (FR-06.6). */
     public static final Locator HARBOUR_BOOKMARK = Locator.testId("M-SOON-01.film-9100003.watchlist")

@@ -4,6 +4,7 @@ pub mod jobs;
 pub mod limits;
 pub mod openapi;
 pub mod routes;
+pub mod schema;
 pub mod staging_demo;
 mod state;
 mod ws;

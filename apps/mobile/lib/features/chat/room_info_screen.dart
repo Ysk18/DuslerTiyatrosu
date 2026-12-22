@@ -1,396 +1,365 @@
 import 'dart:async';
 
-import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 
-import '../../api/generated/solaris_api.dart';
+import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
-import '../../app/routes.dart';
+import '../../app/live_updates.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
-import '../../core/api/api_error.dart';
-import '../../core/test_id.dart';
+import '../../core/live/live_connection.dart';
+import '../../design/design.dart';
+import '../../safety/safety.dart';
 import '../../theme/solaris_theme.dart';
-import '../../theme/tokens.g.dart';
-import '../safety/report_sheet.dart';
-import 'chat_data.dart';
-import 'parts.dart';
+import 'data.dart';
+import 'widgets.dart';
 
-/// M-CHAT-07: a room's details, the way to its members, removed users and invite codes, and
-/// leaving it (FR-11.6, FR-11.7). The owner edits the name and the description here.
+/// M-CHAT-07 · Room info (FR-11.5–FR-11.7, FR-02.8): the room's tile, name, kind, size and
+/// description; Members; Invite codes and Removed users for the owner and room moderators;
+/// Edit (name and description) for the owner; Leave room (naming the next owner, or saying the
+/// room closes) and Report room.
 class RoomInfoScreen extends StatefulWidget {
-  const RoomInfoScreen({super.key, required this.id});
+  const RoomInfoScreen({super.key, required this.roomId});
 
-  final String id;
+  final String roomId;
 
   @override
   State<RoomInfoScreen> createState() => _RoomInfoScreenState();
 }
 
-class _RoomInfoScreenState extends State<RoomInfoScreen> {
-  static const _id = ScreenIds.roomInfo;
+class _RoomInfoScreenState extends State<RoomInfoScreen> with LiveUpdates {
+  static const id = ScreenIds.roomInfo;
 
-  LoadStatus _status = LoadStatus.loading;
-  RoomDetails? _room;
-  String _me = '';
-  List<MemberView> _members = const [];
-
-  /// Shown only to the owner and room moderators; `null` while unknown.
+  api.RoomDetails? _room;
+  List<api.MemberView>? _members;
   int? _invites;
   int? _removed;
-  bool _leaving = false;
+  String? _me;
+  Object? _error;
+  var _missing = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_status == LoadStatus.loading && _room == null) _load();
+    if (_room == null && _error == null && !_missing) unawaited(_load());
+  }
+
+  /// Someone left: when the owner left, `owner` names the new one (BG-CHAT-13, UI-163), so
+  /// the roles and my tools are read again without a reload.
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    final data = frame.object;
+    if (frame.type == 'chat.member_left' &&
+        data != null &&
+        data['room'] == widget.roomId &&
+        data['user'] != _me &&
+        _room != null) {
+      unawaited(_load());
+    }
   }
 
   Future<void> _load() async {
-    final api = AppScope.of(context).api;
-    setState(() => _status = LoadStatus.loading);
+    final scope = AppScope.of(context);
+    final chat = scope.api.chat;
+    setState(() => _error = null);
     try {
-      final [
-        room as RoomDetails,
-        me as Me,
-        members as List<MemberView>,
-      ] = await Future.wait<Object>([
-        api.chat.room(room: widget.id),
-        api.auth.me(),
-        api.chat.members(room: widget.id),
-      ]);
+      final me = scope.session.me ?? await scope.api.auth.me();
+      final room = await chat.room(room: widget.roomId);
+      final members = await chat
+          .members(room: widget.roomId)
+          .catchError((Object _) => <api.MemberView>[]);
       if (!mounted) return;
       setState(() {
-        _room = room;
         _me = me.id;
+        _room = room;
         _members = members;
-        _status = LoadStatus.ready;
       });
-      unawaited(_loadCounts(room));
-    } catch (error) {
+      if (canModerate(room.role)) {
+        unawaited(
+          chat
+              .invites(room: widget.roomId)
+              .then((list) {
+                if (mounted) setState(() => _invites = list.length);
+              })
+              .catchError((Object _) {}),
+        );
+        unawaited(
+          chat
+              .removals(room: widget.roomId)
+              .then((list) {
+                if (mounted) setState(() => _removed = list.length);
+              })
+              .catchError((Object _) {}),
+        );
+      }
+    } on Object catch (error) {
       if (!mounted) return;
-      setState(
-        () => _status = statusOf(error) == 404
-            ? LoadStatus.notFound
-            : LoadStatus.failed,
-      );
+      setState(() {
+        if (isNotFound(error)) {
+          _missing = true;
+        } else {
+          _error = error;
+        }
+      });
     }
   }
 
-  /// The numbers on the Invite codes and Removed users rows. A failure leaves the row without a
-  /// number: the screen behind it says what went wrong.
-  Future<void> _loadCounts(RoomDetails room) async {
-    if (!_moderates(room)) return;
-    final api = AppScope.of(context).api;
-    try {
-      final removed = await api.chat.removals(room: room.id);
-      if (mounted) setState(() => _removed = removed.length);
-    } on DioException {
-      // No number.
+  /// Who owns the room after me, with their role here: the server says (`successor`,
+  /// BG-CHAT-05; its role comes from the member list); without it the list is read the way the
+  /// server does (the longest-standing room moderator, else the longest-standing member).
+  ({api.ChatUser user, api.RoomRole role})? get _successor {
+    final others = (_members ?? const <api.MemberView>[])
+        .where((member) => member.user.id != _me)
+        .toList();
+    final named = _room?.successor;
+    if (named != null) {
+      final role = others
+          .where((member) => member.user.id == named.id)
+          .firstOrNull
+          ?.role;
+      return (user: named, role: role ?? api.RoomRole.member);
     }
-    if (room.kind != RoomKind.private || !mounted) return;
-    try {
-      final invites = await api.chat.invites(room: room.id);
-      if (mounted) setState(() => _invites = invites.length);
-    } on DioException {
-      // No number.
-    }
+    final next =
+        others
+            .where((member) => member.role == api.RoomRole.moderator)
+            .firstOrNull ??
+        others.firstOrNull;
+    return next == null ? null : (user: next.user, role: next.role);
   }
 
-  static bool _moderates(RoomDetails room) =>
-      room.role == RoomRole.owner || room.role == RoomRole.moderator;
-
-  /// Opens [location] and reads the room again when the user comes back: they may have removed
-  /// people, made codes or changed roles there.
-  Future<void> _open(String location) async {
-    await context.push(location);
-    if (mounted) await _load();
-  }
-
-  Future<void> _leave(RoomDetails room) async {
+  Future<void> _leave(api.RoomDetails room) async {
     final name = roomName(name: room.name);
-    final last = _members.every((m) => m.user.id == _me);
-    final confirmed = await confirmSheet(
+    final successor = _successor;
+    final last =
+        (_members?.length ?? room.members) <= 1 && room.successor == null;
+    final String text;
+    if (last) {
+      text = 'The room will be closed.';
+    } else if (room.role == api.RoomRole.owner && successor != null) {
+      text = successor.role == api.RoomRole.moderator
+          ? '${successor.user.username} becomes the owner: the room moderator who has been '
+                'here longest.'
+          : '${successor.user.username} becomes the owner.';
+    } else if (room.kind == api.RoomKind.public) {
+      text = 'You can join again from Discover.';
+    } else {
+      text = 'You need a new invite code to come back.';
+    }
+    final sure = await showConfirmation(
       context,
-      screenId: '$_id.leave-confirmation',
+      id: '$id.leave',
       title: 'Leave $name?',
-      text: leaveText(room.role, _members, _me),
-      confirm: last ? 'Leave and close' : 'Leave room',
+      text: text,
+      confirmLabel: last ? 'Leave and close' : 'Leave room',
+      confirmIcon: Symbols.logout_rounded,
     );
-    if (!confirmed || !mounted) return;
-    final api = AppScope.of(context).api;
-    setState(() => _leaving = true);
+    if (!sure || !mounted) return;
     try {
-      await api.chat.leaveRoom(room: room.id);
-      if (mounted) context.go(Routes.rooms);
-    } on DioException catch (error) {
+      await AppScope.of(context).api.chat.leaveRoom(room: widget.roomId);
+      if (mounted) context.go(Paths.rooms);
+    } on Object catch (raw) {
       if (!mounted) return;
-      setState(() => _leaving = false);
-      showToast(context, errorText(error));
+      final error = apiErrorOf(raw);
+      if (error.status == 404) {
+        context.go(Paths.rooms);
+      } else {
+        showToast(context, errorText(error), kind: ToastKind.error);
+      }
     }
   }
 
-  Future<void> _edit(RoomDetails room) async {
-    final saved = await showModalBottomSheet<RoomDetails>(
+  var _muting = false;
+
+  /// "Mute counters" (BG-CHAT-12, M-CHAT-07.owner): my unread count of this room stays out of
+  /// every total (the Rooms badge, the tabs); live messages still arrive.
+  Future<void> _mute(api.RoomDetails room) async {
+    final scope = AppScope.of(context);
+    final next = !room.muted;
+    setState(() => _muting = true);
+    try {
+      await setRoomMuted(scope.api, room.id, next);
+      if (!mounted) return;
+      setState(() => _room = withMuted(_room ?? room, next));
+      unawaited(scope.badges?.refresh());
+    } on Object catch (raw) {
+      if (mounted) {
+        showToast(context, errorText(apiErrorOf(raw)), kind: ToastKind.error);
+      }
+    } finally {
+      if (mounted) setState(() => _muting = false);
+    }
+  }
+
+  Future<void> _edit(api.RoomDetails room) async {
+    final edited = await showSolarisSheet<api.RoomDetails>(
       context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (_) => _EditRoomSheet(room: room),
+      builder: (sheet) => _EditRoom(room: room),
     );
-    if (saved != null && mounted) setState(() => _room = saved);
+    if (edited != null && mounted) {
+      setState(() => _room = edited);
+      showToast(context, 'Room updated');
+    }
   }
 
-  @override
-  Widget build(BuildContext context) => LoadStates(
-    screenId: _id,
-    title: 'Room info',
-    status: _status,
-    retry: _load,
-    ready: (context) => _screen(_room!),
+  Future<void> _report(api.RoomDetails room) => showReportSheet(
+    context,
+    ReportTarget.room(
+      id: room.id,
+      subtitle: roomName(name: room.name),
+    ),
   );
-
-  Widget _screen(RoomDetails room) {
-    final direct = room.kind == RoomKind.direct;
-    final owner = room.role == RoomRole.owner && !direct;
-    final moderates = _moderates(room) && !direct;
-    final removed = _removed;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Room info'),
-        actions: [
-          if (owner)
-            TestId(
-              '$_id.edit',
-              child: TextButton(
-                onPressed: () => _edit(room),
-                child: const Text('Edit'),
-              ),
-            ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(SolarisSpacing.s4),
-        children: [
-          _Header(room: room, members: _members.length),
-          const SizedBox(height: SolarisSpacing.s6),
-          if (!direct)
-            _Group(
-              children: [
-                _Row(
-                  id: '$_id.members',
-                  icon: Icons.group_outlined,
-                  label: 'Members',
-                  value: '${_members.length}',
-                  onTap: () => _open(Routes.roomMembersOf(room.id)),
-                ),
-                if (moderates && room.kind == RoomKind.private)
-                  _Row(
-                    id: '$_id.invites',
-                    icon: Icons.vpn_key_outlined,
-                    label: 'Invite codes',
-                    value: _invites == null ? null : '$_invites active',
-                    onTap: () => _open(Routes.roomInvitesOf(room.id)),
-                  ),
-                if (moderates)
-                  _Row(
-                    id: '$_id.removed',
-                    icon: Icons.person_off_outlined,
-                    label: 'Removed users',
-                    // One page is read; a full page means there may be more.
-                    value: removed == null
-                        ? null
-                        : removed >= ChatLimits.removalsPage
-                        ? '$removed+'
-                        : '$removed',
-                    onTap: () => _open(Routes.removedUsersOf(room.id)),
-                  ),
-              ],
-            ),
-          if (!direct) ...[
-            const SizedBox(height: SolarisSpacing.s4),
-            _Group(
-              children: [
-                _Row(
-                  id: '$_id.leave',
-                  icon: Icons.logout,
-                  label: _leaving ? 'Leaving…' : 'Leave room',
-                  danger: true,
-                  onTap: _leaving ? null : () => _leave(room),
-                ),
-                // Rooms are reported, never blocked; not by their owner (design E3, E7).
-                if (!owner)
-                  _Row(
-                    id: '$_id.report',
-                    icon: Icons.flag_outlined,
-                    label: 'Report room',
-                    chevron: false,
-                    onTap: () => showReportSheet(
-                      context,
-                      ReportTarget.room(
-                        id: room.id,
-                        subtitle: roomName(name: room.name),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _Header extends StatelessWidget {
-  const _Header({required this.room, required this.members});
-
-  final RoomDetails room;
-  final int members;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final theme = Theme.of(context).textTheme;
-    final name = roomName(name: room.name);
-    final meta = switch (room.kind) {
-      RoomKind.public =>
-        'Public · $members / ${ChatLimits.roomMembers} members',
-      RoomKind.private =>
-        'Private · $members / ${ChatLimits.roomMembers} members',
-      RoomKind.direct => 'Private conversation',
-    };
-    final role = switch (room.role) {
-      RoomRole.owner when room.kind != RoomKind.direct => 'You own this room',
-      RoomRole.moderator => "You're a room moderator",
-      _ => null,
-    };
-    final description = room.description;
-    return Column(
-      children: [
-        ChatAvatar(name: name, size: SolarisSize.avatarL),
-        const SizedBox(height: SolarisSpacing.s3),
-        Text(name, style: theme.headlineSmall, textAlign: TextAlign.center),
-        const SizedBox(height: SolarisSpacing.s1),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              room.kind == RoomKind.public ? Icons.public : Icons.lock_outline,
-              size: SolarisSpacing.s4,
-              color: palette.textSecondary,
-            ),
-            const SizedBox(width: SolarisSpacing.s1),
-            Text(
-              meta,
-              style: theme.bodyMedium?.copyWith(color: palette.textSecondary),
-            ),
-          ],
-        ),
-        if (description != null && description.isNotEmpty) ...[
-          const SizedBox(height: SolarisSpacing.s3),
-          Text(
-            description,
-            style: theme.bodyMedium,
-            textAlign: TextAlign.center,
-          ),
-        ],
-        if (role != null) ...[
-          const SizedBox(height: SolarisSpacing.s3),
-          Text(
-            role,
-            style: theme.labelLarge?.copyWith(color: palette.textSecondary),
-          ),
-        ],
-      ],
-    );
-  }
-}
-
-/// Rows on one rounded surface, as the design groups them.
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
-
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Material(
-    color: context.palette.surface1,
-    borderRadius: BorderRadius.circular(SolarisRadius.l),
-    clipBehavior: Clip.antiAlias,
-    child: Column(children: children),
-  );
-}
-
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.id,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-    this.value,
-    this.danger = false,
-    this.chevron = true,
-  });
-
-  final String id;
-  final IconData icon;
-  final String label;
-  final String? value;
-  final bool danger;
-
-  /// A row that opens a sheet rather than a screen has no chevron.
-  final bool chevron;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final color = danger ? palette.dangerText : null;
-    return TestId(
-      id,
-      child: ListTile(
-        leading: Icon(icon, color: color),
-        title: Text(label, style: TextStyle(color: color)),
-        trailing: danger || !chevron
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (value != null)
+    if (_missing) return const RoomNotFound(screenId: id);
+    final room = _room;
+    final error = _error;
+    final colors = context.colors;
+    final type = context.type;
+    return SolarisScaffold(
+      id: id,
+      appBar: SolarisAppBar(
+        id: id,
+        title: 'Room info',
+        trailing: room != null && room.role == api.RoomRole.owner
+            ? Button(
+                id: '$id.edit',
+                label: 'Edit',
+                onPressed: () => unawaited(_edit(room)),
+              )
+            : null,
+      ),
+      onRefresh: _load,
+      body: room == null
+          ? error != null
+                ? ErrorState(id: '$id.error', onRetry: () => unawaited(_load()))
+                : const RowsLoading()
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: RoomTile(name: roomName(name: room.name), size: 72),
+                ),
+                const SizedBox(height: SolarisSpacing.s3),
+                Semantics(
+                  header: true,
+                  child: DisplayText(
+                    roomName(name: room.name),
+                    style: type.displayM,
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+                const SizedBox(height: SolarisSpacing.s1),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    KindIcon(kind: room.kind, size: 14),
+                    const SizedBox(width: SolarisSpacing.s1),
                     Text(
-                      value!,
-                      style: TextStyle(color: palette.textSecondary),
+                      '${roomMeta(room.kind, room.members)} members',
+                      style: type.bodyM.copyWith(color: colors.textSecondary),
                     ),
-                  Icon(Icons.chevron_right, color: palette.textTertiary),
+                  ],
+                ),
+                if (room.description case final description?
+                    when description.trim().isNotEmpty) ...[
+                  const SizedBox(height: SolarisSpacing.s1),
+                  Text(
+                    description,
+                    textAlign: TextAlign.center,
+                    style: type.bodyM.copyWith(color: colors.textSecondary),
+                  ),
                 ],
-              ),
-        onTap: onTap,
-      ),
+                const SizedBox(height: SolarisSpacing.s6),
+                RowGroup(
+                  children: [
+                    InfoRow(
+                      id: '$id.members',
+                      icon: Symbols.group_rounded,
+                      label: 'Members',
+                      value: '${_members?.length ?? room.members}',
+                      onTap: () =>
+                          unawaited(context.push(Paths.roomMembers(room.id))),
+                    ),
+                    if (canModerate(room.role)) ...[
+                      InfoRow(
+                        id: '$id.invites',
+                        icon: Symbols.key_rounded,
+                        label: 'Invite codes',
+                        value: _invites == null ? null : '$_invites active',
+                        onTap: () async {
+                          await context.push(Paths.roomInvites(room.id));
+                          if (mounted) unawaited(_load());
+                        },
+                      ),
+                      InfoRow(
+                        id: '$id.removed',
+                        icon: Symbols.person_off_rounded,
+                        label: 'Removed users',
+                        value: _removed == null ? null : '$_removed',
+                        onTap: () async {
+                          await context.push(Paths.removedUsers(room.id));
+                          if (mounted) unawaited(_load());
+                        },
+                      ),
+                    ],
+                    InfoRow(
+                      id: '$id.mute',
+                      icon: Symbols.notifications_off_rounded,
+                      label: 'Mute counters',
+                      value: room.muted ? 'On' : 'Off',
+                      chevron: false,
+                      onTap: _muting ? null : () => unawaited(_mute(room)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: SolarisSpacing.s4),
+                RowGroup(
+                  children: [
+                    InfoRow(
+                      id: '$id.leave',
+                      icon: Symbols.logout_rounded,
+                      label: 'Leave room',
+                      danger: true,
+                      onTap: () => unawaited(_leave(room)),
+                    ),
+                    InfoRow(
+                      id: '$id.report',
+                      icon: Symbols.flag_rounded,
+                      label: 'Report room',
+                      chevron: false,
+                      onTap: () => unawaited(_report(room)),
+                    ),
+                  ],
+                ),
+              ],
+            ),
     );
   }
 }
 
-/// The owner's form for the name and the description (FR-11.6), with the same rules as
-/// "New room" (M-CHAT-04).
-class _EditRoomSheet extends StatefulWidget {
-  const _EditRoomSheet({required this.room});
+/// Edit room: name and description (owner only).
+class _EditRoom extends StatefulWidget {
+  const _EditRoom({required this.room});
 
-  final RoomDetails room;
+  final api.RoomDetails room;
 
   @override
-  State<_EditRoomSheet> createState() => _EditRoomSheetState();
+  State<_EditRoom> createState() => _EditRoomState();
 }
 
-class _EditRoomSheetState extends State<_EditRoomSheet> {
-  static const _id = ScreenIds.roomInfo;
+class _EditRoomState extends State<_EditRoom> {
+  static const id = '${ScreenIds.roomInfo}.edit-room';
 
   late final _name = TextEditingController(text: widget.room.name ?? '');
   late final _description = TextEditingController(
     text: widget.room.description ?? '',
   );
+  var _saving = false;
   String? _nameError;
   String? _error;
-  bool _saving = false;
 
   @override
   void dispose() {
@@ -401,110 +370,83 @@ class _EditRoomSheetState extends State<_EditRoomSheet> {
 
   Future<void> _save() async {
     final name = _name.text.trim();
-    final length = name.characters.length;
-    if (length < ChatLimits.roomNameMin || length > ChatLimits.roomNameMax) {
-      setState(
-        () => _nameError =
-            'A room name has ${ChatLimits.roomNameMin} to ${ChatLimits.roomNameMax} characters.',
-      );
+    if (name.isEmpty) {
+      setState(() => _nameError = 'Give the room a name.');
       return;
     }
-    final description = _description.text.trim();
-    final api = AppScope.of(context).api;
     setState(() {
       _saving = true;
       _nameError = null;
       _error = null;
     });
+    final description = _description.text.trim();
     try {
-      final saved = await api.chat.editRoom(
+      final room = await AppScope.of(context).api.chat.editRoom(
         room: widget.room.id,
-        body: EditRoomRequest(
+        body: api.EditRoomRequest(
           name: name,
           description: description.isEmpty ? null : description,
         ),
       );
-      if (mounted) Navigator.of(context).pop(saved);
-    } on DioException catch (error) {
+      if (mounted) Navigator.of(context).pop(room);
+    } on Object catch (raw) {
       if (!mounted) return;
-      final failure = ApiError.from(error);
+      final error = apiErrorOf(raw);
       setState(() {
-        _saving = false;
-        if (failure.status == 422) {
-          final reason = failure.message.endsWith('.')
-              ? failure.message.substring(0, failure.message.length - 1)
-              : failure.message;
-          _nameError = "This name can't be used: $reason.";
+        if (error.status == 422) {
+          _nameError =
+              "This name can't be used: ${refusalReason(error.message)}.";
         } else {
           _error = errorText(error);
         }
       });
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final theme = Theme.of(context).textTheme;
-    return SafeArea(
-      child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          SolarisSpacing.s4,
-          0,
-          SolarisSpacing.s4,
-          SolarisSpacing.s4 + MediaQuery.viewInsetsOf(context).bottom,
+  Widget build(BuildContext context) => SolarisBottomSheet(
+    id: id,
+    title: 'Edit room',
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SolarisTextField(
+          id: '$id.name',
+          label: 'Room name',
+          controller: _name,
+          maxLength: 60,
+          errorText: _nameError,
         ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text('Edit room', style: theme.titleLarge),
-            const SizedBox(height: SolarisSpacing.s4),
-            TestId(
-              '$_id.edit-name',
-              child: TextField(
-                controller: _name,
-                maxLength: ChatLimits.roomNameMax,
-                textInputAction: TextInputAction.next,
-                onChanged: (_) => setState(() => _nameError = null),
-                decoration: InputDecoration(
-                  labelText: 'Name',
-                  errorText: _nameError,
-                  errorMaxLines: 3,
-                ),
-              ),
-            ),
-            const SizedBox(height: SolarisSpacing.s2),
-            TestId(
-              '$_id.edit-description',
-              child: TextField(
-                controller: _description,
-                maxLength: ChatLimits.roomDescriptionMax,
-                minLines: 2,
-                maxLines: 4,
-                decoration: const InputDecoration(
-                  labelText: 'Description (optional)',
-                ),
-              ),
-            ),
-            if (_error != null) ...[
-              const SizedBox(height: SolarisSpacing.s2),
-              Text(
-                _error!,
-                style: theme.bodyMedium?.copyWith(color: palette.dangerText),
-              ),
-            ],
-            const SizedBox(height: SolarisSpacing.s4),
-            TestId(
-              '$_id.save',
-              child: FilledButton(
-                onPressed: _saving ? null : _save,
-                child: Text(_saving ? 'Saving…' : 'Save'),
-              ),
-            ),
-          ],
+        const SizedBox(height: SolarisSpacing.s3),
+        SolarisTextField(
+          id: '$id.description',
+          label: 'Description (optional)',
+          controller: _description,
+          kind: TextFieldKind.multiline,
+          maxLength: 300,
+          minLines: 2,
+          maxLines: 4,
+          errorText: _error,
         ),
+      ],
+    ),
+    actions: [
+      Button(
+        id: '$id.save',
+        label: 'Save',
+        loading: _saving,
+        onPressed: _saving ? null : () => unawaited(_save()),
+        expand: true,
       ),
-    );
-  }
+      Button.secondary(
+        id: '$id.cancel',
+        label: 'Cancel',
+        onPressed: () => Navigator.of(context).pop(),
+        expand: true,
+      ),
+    ],
+  );
 }

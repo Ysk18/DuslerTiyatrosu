@@ -1,0 +1,126 @@
+import type { Schemas } from '@solaris/api-types';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { api } from '../../api/client.ts';
+import { ApiError } from '../../api/errors.ts';
+import { setUser, useCurrentUser } from '../../api/session.ts';
+import { safeNext } from '../../auth/next.ts';
+import { usernameError } from '../../auth/rules.ts';
+import { Button, Icon, TextField, useSecondsUntil } from '../../design/index.ts';
+import { isFirstGoogleSignIn, limitEnds, usernameFailure, usernameFrom } from './authState.ts';
+import { AuthLayout } from './ui.tsx';
+
+/**
+ * W-AUTH-06 · Choose your username, only right after a first Google sign-up (UI-125): the server
+ * generated a name from the Google e-mail; the user keeps it or picks another, then goes on to
+ * `next`. Anyone else who opens the address goes on to `next` at once.
+ */
+export default function ChooseUsernameScreen() {
+  const me = useCurrentUser();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  const [username, setUsername] = useState(me?.username ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
+  const limited = useSecondsUntil(limitedUntil) > 0;
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+
+  if (!isFirstGoogleSignIn(location.state)) return <Navigate to={next} replace />;
+
+  const name = usernameFrom(username);
+  const suggested = me !== null && name === me.username;
+
+  async function save(event: FormEvent) {
+    event.preventDefault();
+    if (busy || limited || !me) return;
+    if (name === me.username) {
+      await navigate(next, { replace: true });
+      return;
+    }
+    const invalid = usernameError(name);
+    setError(invalid);
+    if (invalid) {
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      setUser(
+        await api<Schemas['Me']>('/api/users/me/username', {
+          method: 'PATCH',
+          body: { username: name },
+        }),
+      );
+      await navigate(next, { replace: true });
+    } catch (failure) {
+      if (failure instanceof ApiError && failure.code === 'rate_limited') {
+        setLimitedUntil(limitEnds(failure.retryAfterSeconds));
+      } else {
+        setError(usernameFailure(failure));
+        input.current?.focus();
+      }
+      setBusy(false);
+    }
+  }
+
+  return (
+    <AuthLayout
+      testId="W-AUTH-06"
+      eyebrow="One last thing"
+      title="Pick your username"
+      intro="It's how people find your cinema. Keep our suggestion or make it yours. You can change it later."
+    >
+      <form noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
+        <TextField
+          testId="W-AUTH-06.username"
+          label="Username"
+          name="username"
+          autoComplete="username"
+          inputRef={input}
+          value={username}
+          onChange={(value) => {
+            setUsername(value);
+            setError(null);
+          }}
+          error={error}
+          hint="3–30 characters: a–z, 0–9 and _"
+        />
+        {suggested && (
+          <p className="-mt-2 flex items-center gap-1.5 type-body-m text-success-text">
+            <Icon name="check_circle" size={16} />
+            Suggested for you
+          </p>
+        )}
+        {name && !usernameError(name) && (
+          <div
+            aria-hidden="true"
+            className="mx-auto flex max-w-full flex-col items-center rounded-s border-2 border-dotted border-text-primary px-5 py-2"
+          >
+            <span className="type-mono-s text-accent-text uppercase">Now open</span>
+            <span className="type-display-m text-text-primary uppercase [overflow-wrap:anywhere]">
+              @{name}
+            </span>
+          </div>
+        )}
+        <Button
+          type="submit"
+          variant="primary"
+          fullWidth
+          testId="W-AUTH-06.continue"
+          loading={busy}
+          loadingLabel="Saving"
+          rateLimitedUntil={limitedUntil}
+        >
+          Continue to Solaris
+        </Button>
+      </form>
+    </AuthLayout>
+  );
+}

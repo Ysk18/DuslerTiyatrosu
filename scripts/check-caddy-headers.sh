@@ -9,7 +9,8 @@
 #   scripts/check-caddy-headers.sh apps/web/dist   # serves the built web app and also checks
 #                                                  # that its HTML has no inline script or style
 #
-# CADDY_IMAGE (default caddy:2-alpine, as infra/docker/web.Dockerfile) can be overridden.
+# CADDY_IMAGE (default caddy:2-alpine, the released image; infra/docker/web.Dockerfile rebuilds
+# its binary) can be overridden, e.g. with a locally built web image.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"

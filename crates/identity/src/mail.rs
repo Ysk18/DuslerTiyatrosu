@@ -375,6 +375,30 @@ mod tests {
     }
 
     #[test]
+    fn headings_keep_e_mail_together() {
+        // UI-176: a plain hyphen in a 24 px heading breaks as "e-" / "mail"; the headings use a
+        // non-breaking hyphen (U+2011). Subjects and plain text keep the plain hyphen.
+        let attempt = already_registered_mail(
+            "ada@solaris.test",
+            "ada",
+            "http://localhost:8080/login",
+            "http://localhost:8080/forgot-password",
+        );
+        let verify = verify_email_mail("ada@solaris.test", "ada", LINK);
+        for (mail, heading) in [
+            (
+                &attempt,
+                "Someone tried to sign up with your e&#8209;mail</td>",
+            ),
+            (&verify, "Verify your e&#8209;mail</td>"),
+        ] {
+            let html = mail.html.as_deref().unwrap();
+            assert!(html.contains(heading), "{heading}");
+        }
+        assert_eq!(attempt.subject, "Someone tried to sign up with your e-mail");
+    }
+
+    #[test]
     fn changed_mail_shows_istanbul_time() {
         let mail = password_changed_mail(
             "ada@solaris.test",

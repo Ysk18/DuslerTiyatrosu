@@ -1,0 +1,857 @@
+import {
+  type MouseEvent,
+  type RefObject,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { api } from '../../api/client.ts';
+import { ApiError } from '../../api/errors.ts';
+import { useLiveStatus } from '../../api/live.ts';
+import { paths } from '../../app/paths.ts';
+import {
+  Avatar,
+  Banner,
+  BlueTick,
+  Button,
+  ButtonLink,
+  Confirmation,
+  ContextMenu,
+  cx,
+  EmptyState,
+  ErrorState,
+  Icon,
+  Menu,
+  type MenuEntry,
+  Spinner,
+  useMediaQuery,
+  useToast,
+} from '../../design/index.ts';
+import BlockDialog from '../../safety/BlockDialog.tsx';
+import ReportDialog from '../../safety/ReportDialog.tsx';
+import { blockedToast } from '../../safety/safety.ts';
+import { ConversationPane } from './Conversation.tsx';
+import { RoomPreview } from './Discover.tsx';
+import { useConversation } from './useConversation.ts';
+import {
+  canModerate,
+  dayKey,
+  dayLabel,
+  type Message,
+  photoOf,
+  type PublicRoom,
+  quoteText,
+  refusalText,
+  roomMeta,
+  roomName,
+  roomPath,
+  useApiData,
+} from './data.ts';
+import { InfoPane, type InfoView } from './InfoPane.tsx';
+import { type MessageActions, menuEntries, type Pending } from './actions.ts';
+import { MessageItem, PendingItem } from './Message.tsx';
+import { MessageComposer, type SpoilerTag } from './MessageComposer.tsx';
+import { RoomGone, RoomTile } from './parts.tsx';
+import { useRoomsContext } from './roomsContext.ts';
+import { type RoomEnd, useRoom } from './useRoom.ts';
+
+/** `/rooms/:roomId`: a room or a private conversation in the rooms page. */
+export default function RoomRoute() {
+  const { roomId = '' } = useParams();
+  return <RoomView key={roomId} roomId={roomId} />;
+}
+
+const END_TEXT: Record<RoomEnd, string> = {
+  removed:
+    'You were removed from this room. It will disappear from your list when you leave this page.',
+  left: "You're no longer a member of this room.",
+  closed: 'This room was closed.',
+};
+
+type Dialog =
+  | { kind: 'delete'; message: Message }
+  | { kind: 'report'; message: Message }
+  | { kind: 'reportUser'; user: { id: string; username: string } }
+  | { kind: 'block'; user: { id: string; username: string } };
+
+/**
+ * W-CHAT-07 / W-CHAT-06: the header, the timeline (day separators, the New messages rule,
+ * older pages on scroll), the composer and, on the right, Room info or the other person's
+ * cinema. A room that is hidden or gone is Not found here, never why (W-SYSTEM-01).
+ */
+function RoomView({ roomId }: { roomId: string }) {
+  const { me, rooms, markListRead, phone, reloadRooms } = useRoomsContext();
+  const room = useRoom(roomId, me.id);
+  const listed = rooms?.find((item) => item.id === roomId) ?? null;
+  const details = room.details;
+  const direct = (details?.kind ?? listed?.kind) === 'direct';
+  const role = details?.role ?? listed?.role ?? 'member';
+  const moderator = canModerate(role);
+  const wide = useMediaQuery('(min-width: 1600px)');
+  const { show } = useToast();
+
+  // The other person of a conversation: the room names them (BG-CHAT-06); the list and the
+  // members are the fallback while the server leaves `other` out.
+  const other =
+    details?.other ??
+    listed?.other ??
+    room.members?.find((member) => member.user.id !== me.id)?.user ??
+    null;
+  const conversation = useConversation(direct ? other : null);
+  const name = details ? roomName({ name: details.name, other }) : listed ? roomName(listed) : '';
+
+  // The New messages rule: fixed once, when both the room and the list's counter are known.
+  const [firstUnread, setFirstUnread] = useState<string | null | undefined>(undefined);
+  const ready = room.state.status === 'ready';
+  useEffect(() => {
+    if (firstUnread !== undefined || !ready || rooms === null) return;
+    const count = listed?.unread ?? 0;
+    const theirs = room.messages.filter((message) => message.author?.id !== me.id);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- fixed once from two loads
+    setFirstUnread(count > 0 && theirs.length >= count ? theirs[theirs.length - count].id : null);
+    markListRead(roomId);
+  }, [firstUnread, ready, rooms, listed, room.messages, me.id, markListRead, roomId]);
+
+  // The right pane: Room info (and its pages) or the cinema; inline from 1600 px.
+  const [pane, setPane] = useState<InfoView | null>(null);
+  const [paneClosed, setPaneClosed] = useState(false);
+  const showPane = direct ? (wide ? !paneClosed : pane !== null) : pane !== null;
+
+  // Composer
+  const [draft, setDraft] = useState('');
+  const [spoiler, setSpoiler] = useState<SpoilerTag | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [replying, setReplying] = useState<Message | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  // Reply moves the focus to the composer, after the menu has given it back to the message.
+  useEffect(() => {
+    if (!replying) return;
+    const timer = setTimeout(() => input.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [replying]);
+  const infoToggle = useRef<HTMLButtonElement>(null);
+  const counter = useRef(0);
+
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [menuAt, setMenuAt] = useState<{
+    x: number;
+    y: number;
+    from: HTMLElement | null;
+    entries: MenuEntry[];
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const ended = room.ended;
+  const base = roomPath(roomId);
+
+  const post = useCallback(
+    async (item: Pending) => {
+      try {
+        const sent = await api<Message>(`${base}/messages`, {
+          method: 'POST',
+          body: { text: item.text, spoiler: item.spoiler, reply_to: item.replyTo?.id },
+        });
+        room.add(sent);
+        setPending((current) => current.filter((entry) => entry.key !== item.key));
+      } catch (error) {
+        const failure = error instanceof ApiError ? error : null;
+        if (failure && failure.status !== 0 && failure.status < 500) {
+          // Refused, too many or gone: the text goes back into the composer.
+          setPending((current) => current.filter((entry) => entry.key !== item.key));
+          setDraft((current) => (current === '' ? item.text : current));
+          if (item.spoiler)
+            setSpoiler({ film: item.spoiler.film ?? null, title: item.spoilerTitle });
+          // A refused reply ("You can't reply to this message.") goes back without its quote.
+          const replyRefused =
+            item.replyTo !== null && failure.status === 422 && /reply/i.test(failure.message);
+          if (item.replyTo && !replyRefused) setReplying((current) => current ?? item.replyTo);
+          if (replyRefused) setRefusal(failure.message);
+          else if (failure.status === 422) setRefusal(refusalText(failure));
+          else if (failure.status === 429)
+            setLimitedUntil(Date.now() + (failure.retryAfterSeconds ?? 60) * 1000);
+          else if (failure.status === 404) room.setEnded('removed');
+          else setRefusal(failure.message);
+        } else {
+          setPending((current) =>
+            current.map((entry) =>
+              entry.key === item.key ? { ...entry, state: 'failed' } : entry,
+            ),
+          );
+        }
+      }
+    },
+    [base, room],
+  );
+
+  function send() {
+    const text = draft.trimEnd();
+    if (text.trim() === '' || (limitedUntil !== null && limitedUntil > Date.now())) return;
+    counter.current += 1;
+    const item: Pending = {
+      key: String(counter.current),
+      text,
+      spoiler: spoiler ? { film: spoiler.film } : null,
+      spoilerTitle: spoiler?.title ?? null,
+      replyTo: replying,
+      state: 'sending',
+    };
+    setPending((current) => [...current, item]);
+    setDraft('');
+    setSpoiler(null);
+    setReplying(null);
+    setRefusal(null);
+    void post(item);
+  }
+
+  function retry(item: Pending) {
+    const again = { ...item, state: 'sending' as const };
+    setPending((current) => current.map((entry) => (entry.key === item.key ? again : entry)));
+    void post(again);
+  }
+
+  async function act(
+    run: () => Promise<unknown>,
+    after: () => void,
+    failed = "Couldn't do that. Try again.",
+  ) {
+    setBusy(true);
+    try {
+      await run();
+      after();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) after();
+      else show({ message: failed, tone: 'error' });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function actionsFor(message: Message): MessageActions {
+    if (message.kind !== 'text' || ended) return {};
+    const mine = message.author?.id === me.id;
+    const author = message.author;
+    const marked = Boolean(message.spoiler_marked);
+    return {
+      copy: message.body
+        ? () => {
+            navigator.clipboard
+              ?.writeText(message.body ?? '')
+              .then(() => show({ message: 'Text copied' }))
+              .catch(() => show({ message: "Couldn't copy the text.", tone: 'error' }));
+          }
+        : undefined,
+      reply: () => setReplying(message),
+      remove: mine || moderator ? () => setDialog({ kind: 'delete', message }) : undefined,
+      mark:
+        moderator && !mine && !marked && !message.spoiler
+          ? () =>
+              void act(
+                () =>
+                  api(`${base}/messages/${encodeURIComponent(message.id)}/spoiler-mark`, {
+                    method: 'PUT',
+                  }),
+                () => room.change(message.id, (current) => ({ ...current, spoiler_marked: true })),
+              )
+          : undefined,
+      unmark:
+        moderator && marked
+          ? () =>
+              void act(
+                () =>
+                  api(`${base}/messages/${encodeURIComponent(message.id)}/spoiler-mark`, {
+                    method: 'DELETE',
+                  }),
+                () => room.change(message.id, (current) => ({ ...current, spoiler_marked: false })),
+              )
+          : undefined,
+      report: !mine ? () => setDialog({ kind: 'report', message }) : undefined,
+      // In a private conversation Block is in the conversation pane, not on every line (UI-098).
+      block:
+        !mine && author && !direct ? () => setDialog({ kind: 'block', user: author }) : undefined,
+      blockName: author?.username,
+    };
+  }
+
+  function openMenu(message: Message, event: MouseEvent<HTMLElement>) {
+    const entries = menuEntries(actionsFor(message));
+    if (entries.length === 0) return;
+    event.preventDefault();
+    const target = event.currentTarget;
+    const box = target.getBoundingClientRect();
+    const x = event.clientX || box.left + 24;
+    const y = event.clientY || box.bottom;
+    setMenuAt({ x, y, from: target, entries });
+  }
+
+  // Timeline scrolling: stay at the bottom while new messages come, keep the place when older
+  // pages are added on top.
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const lastHeight = useRef(0);
+  // Where the page itself last scrolled to the bottom: its scroll event comes later, when the
+  // content may have grown already, and must not read as the reader leaving the bottom.
+  const pinnedAt = useRef<number | null>(null);
+  const stick = useCallback((box: HTMLDivElement) => {
+    box.scrollTop = box.scrollHeight;
+    pinnedAt.current = box.scrollTop;
+  }, []);
+  const firstId = room.messages[0]?.id;
+  useLayoutEffect(() => {
+    const box = scroller.current;
+    if (!box) return;
+    if (atBottom.current) stick(box);
+    else if (lastHeight.current && box.scrollHeight > lastHeight.current && box.scrollTop < 40)
+      box.scrollTop += box.scrollHeight - lastHeight.current;
+    lastHeight.current = box.scrollHeight;
+  }, [room.messages.length, pending.length, firstId, ready, stick]);
+
+  // Plan cards load after the room opens and grow from their skeletons; a reader at the bottom
+  // stays at the newest item while the content grows (RR-014).
+  const timelineReady = ready && room.messages.length > 0;
+  useEffect(() => {
+    const box = scroller.current;
+    if (!box || !timelineReady || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (atBottom.current) stick(box);
+      lastHeight.current = box.scrollHeight;
+    });
+    observer.observe(box);
+    if (box.firstElementChild) observer.observe(box.firstElementChild);
+    return () => observer.disconnect();
+  }, [timelineReady, stick]);
+
+  function onScroll() {
+    const box = scroller.current;
+    if (!box) return;
+    const own = pinnedAt.current !== null && Math.abs(box.scrollTop - pinnedAt.current) < 2;
+    if (!own) {
+      pinnedAt.current = null;
+      atBottom.current = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    }
+    if (box.scrollTop < 120) void room.loadOlder();
+  }
+
+  function focusLast() {
+    const items = scroller.current?.querySelectorAll<HTMLElement>('[data-message] [tabindex="0"]');
+    items?.[items.length - 1]?.focus();
+  }
+
+  function jumpTo(id: string) {
+    scroller.current
+      ?.querySelector<HTMLElement>(`[data-message="${CSS.escape(id)}"]`)
+      ?.scrollIntoView({ block: 'center' });
+    room.clearCaughtUp();
+  }
+
+  // The live connection dropped: "Reconnecting…" over the timeline until it is back (the
+  // composer stays usable).
+  const reconnecting = useLiveStatus() === 'reconnecting';
+  const closeMenu = useCallback(() => setMenuAt(null), []);
+
+  // The back-online banner goes after a while.
+  const caught = room.caughtUp;
+  const clearCaught = room.clearCaughtUp;
+  useEffect(() => {
+    if (!caught) return;
+    const timer = setTimeout(clearCaught, 10_000);
+    return () => clearTimeout(timer);
+  }, [caught, clearCaught]);
+
+  if (room.state.status === 'gone') {
+    return (
+      <div className="flex flex-1 flex-col">
+        {phone && <PhoneBack />}
+        <GoneOrPreview roomId={roomId} onJoined={room.reload} />
+      </div>
+    );
+  }
+  if (room.state.status === 'failed') {
+    const retryLoad = room.state.retry;
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center p-6">
+        <ErrorState title="Couldn't load this room." onRetry={retryLoad} />
+      </div>
+    );
+  }
+
+  const header = (
+    <header className="flex h-16 shrink-0 items-center gap-3 border-b border-surface-3 px-3 tablet:px-5">
+      {phone && <PhoneBack />}
+      {direct ? (
+        <Avatar name={name || ' '} src={photoOf(other)} size="m" />
+      ) : (
+        <RoomTile id={roomId} name={name || ' '} size="s" />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <h2 data-testid="W-CHAT-07.room-name" className="min-w-0 truncate type-title-m">
+            {name}
+          </h2>
+          {direct && other?.verified && <BlueTick size={16} />}
+        </div>
+        <p
+          data-testid="W-CHAT-07.room-meta"
+          className="flex min-w-0 items-center gap-1 truncate type-body-m text-text-secondary"
+        >
+          {direct ? (
+            <span className="truncate">{conversation.subtitle}</span>
+          ) : details ? (
+            <>
+              <Icon name={details.kind === 'public' ? 'public' : 'lock'} size={14} />
+              <span className="truncate">
+                {roomMeta(details)}
+                <span className="max-tablet:hidden"> members</span>
+              </span>
+            </>
+          ) : null}
+        </p>
+      </div>
+      {!ended && details && (
+        <div className="flex shrink-0 items-center gap-1">
+          {!direct && !phone && (
+            <ButtonLink
+              to={paths.roomPlans(roomId)}
+              variant="ghost"
+              size="s"
+              icon="event"
+              testId="W-CHAT-07.plans"
+              aria-label="Nights and events"
+              className="max-wide:w-11 max-wide:px-0"
+            >
+              <span className="max-wide:sr-only">Nights and events</span>
+            </ButtonLink>
+          )}
+          <Menu
+            label="New…"
+            button={
+              <>
+                <Icon name="add_circle" size={20} />
+                <span className="max-wide:sr-only">New…</span>
+              </>
+            }
+            buttonClassName="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2.5 type-label-l text-text-primary hover:bg-surface-2 wide:rounded-m wide:px-3"
+            testId="W-CHAT-07.new"
+            align="end"
+            entries={[
+              { kind: 'link', to: paths.newNight(roomId), label: 'Movie Night', icon: 'movie' },
+              ...(direct
+                ? []
+                : [
+                    {
+                      kind: 'link' as const,
+                      to: paths.newEvent(roomId),
+                      label: 'Film Event',
+                      icon: 'local_activity',
+                    },
+                  ]),
+            ]}
+          />
+          <Button
+            variant="ghost"
+            size="s"
+            icon={direct ? 'account_circle' : 'info'}
+            label={direct ? `About ${name}` : 'Room info'}
+            testId="W-CHAT-07.info"
+            ref={infoToggle}
+            aria-expanded={showPane}
+            onClick={() => {
+              if (direct && wide) setPaneClosed((current) => !current);
+              else setPane((current) => (current ? null : 'info'));
+            }}
+          />
+        </div>
+      )}
+    </header>
+  );
+
+  const days = new Set<string>();
+  const items: ReactNode[] = [];
+  let previous: Message | null = null;
+  for (const message of room.messages) {
+    const day = dayKey(message.created_at);
+    const newDay = !days.has(day);
+    days.add(day);
+    const rule = message.id === firstUnread;
+    const before =
+      newDay || rule ? (
+        <>
+          {newDay && (
+            <div className="my-3 flex items-center gap-3" role="presentation">
+              <span aria-hidden="true" className="h-px flex-1 bg-surface-3" />
+              <span className="type-mono-s text-text-tertiary uppercase">
+                {dayLabel(message.created_at)}
+              </span>
+              <span aria-hidden="true" className="h-px flex-1 bg-surface-3" />
+            </div>
+          )}
+          {rule && (
+            <div data-testid="W-CHAT-07.new-messages" className="my-2 flex items-center gap-3">
+              <span aria-hidden="true" className="h-px flex-1 bg-danger-text" />
+              <span className="type-mono-s text-danger-text uppercase">New messages</span>
+              <span aria-hidden="true" className="h-px flex-1 bg-danger-text" />
+            </div>
+          )}
+        </>
+      ) : undefined;
+    const sameRun =
+      previous !== null &&
+      !newDay &&
+      !rule &&
+      previous.kind !== 'card' &&
+      previous.author?.id === message.author?.id &&
+      new Date(message.created_at).getTime() - new Date(previous.created_at).getTime() < 5 * 60_000;
+    const mine = message.author?.id === me.id;
+    items.push(
+      <MessageItem
+        key={message.id}
+        message={message}
+        mine={mine}
+        role={direct ? null : (room.roles.get(message.author?.id ?? '') ?? null)}
+        showHeader={!sameRun}
+        actions={actionsFor(message)}
+        onContextMenu={(event) => openMenu(message, event)}
+        testId={`W-CHAT-07.message-${message.id}`}
+        before={before}
+      />,
+    );
+    previous = message;
+  }
+
+  const empty = ready && room.messages.length === 0 && pending.length === 0;
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        {header}
+        {reconnecting && (
+          <Banner kind="reconnecting" testId="W-CHAT-07.reconnecting">
+            Reconnecting…
+          </Banner>
+        )}
+        {caught && (
+          <Banner
+            kind="online"
+            testId="W-CHAT-07.back-online"
+            action={
+              <Button variant="ghost" size="s" onClick={() => jumpTo(caught.first)}>
+                Show
+              </Button>
+            }
+          >
+            Back online, {caught.count} new {caught.count === 1 ? 'message' : 'messages'}
+          </Banner>
+        )}
+        <div
+          ref={scroller}
+          onScroll={onScroll}
+          className="relative min-h-0 flex-1 overflow-y-auto px-2 py-3 tablet:px-4"
+        >
+          {!ready ? (
+            <div className="flex h-full items-center justify-center" aria-busy="true">
+              <Spinner />
+            </div>
+          ) : empty ? (
+            <div className="flex h-full items-center justify-center p-6">
+              <EmptyState
+                icon={direct ? 'waving_hand' : 'forum'}
+                title={direct ? `Say hello to ${name}` : 'Say hello'}
+                text={
+                  direct
+                    ? 'Start with a film you both love.'
+                    : 'Nobody has written yet. Start with the film everyone should see.'
+                }
+                action={
+                  !direct && moderator && !ended ? (
+                    <Button
+                      variant="secondary"
+                      size="s"
+                      icon="person_add"
+                      onClick={() => setPane('invites')}
+                    >
+                      Invite people
+                    </Button>
+                  ) : undefined
+                }
+              />
+            </div>
+          ) : (
+            <div className="flex min-h-full flex-col justify-end">
+              {room.loadingOlder && (
+                <p className="flex items-center justify-center gap-2 py-2 type-body-m text-text-tertiary">
+                  <Spinner /> Loading older messages…
+                </p>
+              )}
+              <ol data-testid="W-CHAT-07.messages" aria-label="Messages" className="flex flex-col">
+                {items}
+                {pending.map((item) => (
+                  <PendingItem
+                    key={`pending-${item.key}`}
+                    pending={item}
+                    onRetry={() => retry(item)}
+                    onDiscard={() =>
+                      setPending((current) => current.filter((entry) => entry.key !== item.key))
+                    }
+                  />
+                ))}
+              </ol>
+            </div>
+          )}
+        </div>
+        {ended ? (
+          <div className="flex flex-col items-center gap-3 border-t border-surface-3 px-4 py-4 text-center">
+            <p className="flex items-center gap-2 type-body-l text-text-secondary">
+              <Icon name={ended === 'closed' ? 'door_front' : 'block'} size={20} />
+              {END_TEXT[ended]}
+            </p>
+            <ButtonLink to={paths.chat()} size="s" onClick={reloadRooms}>
+              Back to Rooms
+            </ButtonLink>
+          </div>
+        ) : (
+          ready && (
+            <MessageComposer
+              value={draft}
+              onChange={(value) => {
+                setDraft(value);
+                if (refusal) setRefusal(null);
+              }}
+              onSend={send}
+              placeholder={`Message ${name}`}
+              spoiler={spoiler}
+              onSpoiler={setSpoiler}
+              refusal={refusal}
+              rateLimitedUntil={limitedUntil}
+              inputRef={input}
+              onArrowUp={focusLast}
+              reply={
+                replying && {
+                  author: replying.author?.username ?? 'someone',
+                  text: quoteText(replying),
+                }
+              }
+              onCancelReply={() => {
+                setReplying(null);
+                input.current?.focus();
+              }}
+            />
+          )
+        )}
+      </div>
+      {showPane && details && (
+        <SidePane
+          wide={wide}
+          toggle={infoToggle}
+          onClose={() => (direct && wide ? setPaneClosed(true) : setPane(null))}
+        >
+          {direct ? (
+            <ConversationPane
+              roomId={roomId}
+              muted={details.muted}
+              onMuted={(muted) => {
+                room.setDetails({ ...details, muted });
+                reloadRooms();
+              }}
+              conversation={conversation}
+              user={other}
+              onReport={() => other && setDialog({ kind: 'reportUser', user: other })}
+              onBlock={() => other && setDialog({ kind: 'block', user: other })}
+              onClose={() => (wide ? setPaneClosed(true) : setPane(null))}
+            />
+          ) : (
+            <InfoPane
+              view={pane ?? 'info'}
+              onView={setPane}
+              room={details}
+              me={me}
+              members={room.members}
+              setMembers={room.setMembers}
+              reloadMembers={room.reloadMembers}
+              onRoomChange={(next) => {
+                room.setDetails(next);
+                reloadRooms();
+              }}
+              onEnded={(why) => {
+                room.setEnded(why);
+                reloadRooms();
+              }}
+            />
+          )}
+        </SidePane>
+      )}
+      {dialog?.kind === 'delete' && (
+        <Confirmation
+          title="Delete this message?"
+          text='Everyone in the room will see "Message deleted".'
+          confirmLabel="Delete"
+          destructive
+          busy={busy}
+          onCancel={() => setDialog(null)}
+          onConfirm={() => {
+            const message = dialog.message;
+            void act(
+              () => api(`${base}/messages/${encodeURIComponent(message.id)}`, { method: 'DELETE' }),
+              () => {
+                room.change(message.id, (current) => ({
+                  ...current,
+                  kind: 'deleted',
+                  body: null,
+                  spoiler: null,
+                }));
+                setDialog(null);
+              },
+              "Couldn't delete. Try again.",
+            );
+          }}
+        />
+      )}
+      {dialog?.kind === 'report' && (
+        <ReportDialog
+          target={{ kind: 'message', id: dialog.message.id }}
+          context={direct ? undefined : `In ${name}`}
+          quote={{ text: dialog.message.body ?? '', author: dialog.message.author?.username ?? '' }}
+          blockable={dialog.message.author ?? undefined}
+          onClose={() => setDialog(null)}
+          onBlocked={(username) => show({ message: blockedToast(username) })}
+        />
+      )}
+      {dialog?.kind === 'reportUser' && (
+        <ReportDialog
+          target={{ kind: 'user', id: dialog.user.id }}
+          username={dialog.user.username}
+          blockable={dialog.user}
+          onClose={() => setDialog(null)}
+          onBlocked={(username) => {
+            show({ message: blockedToast(username) });
+            room.setEnded('left');
+          }}
+        />
+      )}
+      {dialog?.kind === 'block' && (
+        <BlockDialog
+          user={dialog.user}
+          onClose={() => setDialog(null)}
+          onBlocked={(username) => {
+            setDialog(null);
+            show({ message: blockedToast(username) });
+            if (direct) room.setEnded('left');
+          }}
+        />
+      )}
+      {menuAt && (
+        <ContextMenu
+          label="Message actions"
+          at={menuAt}
+          from={menuAt.from}
+          entries={menuAt.entries}
+          onClose={closeMenu}
+        />
+      )}
+    </div>
+  );
+}
+
+/**
+ * A room this user cannot open: an open public room's link shows its preview to join it
+ * (W-CHAT-08, BG-CHAT-09, UI-032); anything else is Not found, never why.
+ */
+function GoneOrPreview({ roomId, onJoined }: { roomId: string; onJoined: () => void }) {
+  const navigate = useNavigate();
+  const [preview] = useApiData<PublicRoom>(roomPath(roomId, '/preview'));
+  if (preview.status === 'loading') return null;
+  if (preview.status === 'failed') return <RoomGone />;
+  return (
+    <RoomPreview room={preview.data} onClose={() => navigate(paths.chat())} onJoined={onJoined} />
+  );
+}
+
+function PhoneBack() {
+  return (
+    <ButtonLink
+      to={paths.chat()}
+      variant="ghost"
+      size="s"
+      icon="arrow_back"
+      aria-label="All rooms"
+      className="w-11 px-0"
+    >
+      {null}
+    </ButtonLink>
+  );
+}
+
+/** The right pane: beside the timeline from 1600 px, over it (with a scrim) below. */
+const INTERACTIVE = 'a[href], button, input, textarea, select, [tabindex]:not([tabindex="-1"])';
+
+function SidePane({
+  wide,
+  toggle,
+  onClose,
+  children,
+}: {
+  wide: boolean;
+  /** The Room info / About button: the focus goes back to it when the pane closes. */
+  toggle: RefObject<HTMLButtonElement | null>;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const pane = useRef<HTMLElement>(null);
+  // Over the timeline (below 1600 px) the pane acts as a non-modal dialog (RR-058): the focus
+  // moves in when it opens, Esc or a click outside closes it, and the focus goes back to the
+  // toggle when it closes (also after ×).
+  useEffect(() => {
+    if (wide) return;
+    const element = pane.current;
+    if (element && !element.contains(document.activeElement)) element.focus();
+  }, [wide]);
+  useEffect(() => {
+    const element = pane.current;
+    const button = toggle.current;
+    return () => {
+      const active = document.activeElement;
+      if (!active || active === document.body || element?.contains(active)) button?.focus();
+    };
+  }, [toggle]);
+  useEffect(() => {
+    if (wide) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const onPointer = (event: globalThis.MouseEvent) => {
+      const target = event.target as Element | null;
+      if (!target || pane.current?.contains(target) || toggle.current?.contains(target)) return;
+      // Dialogs, menus and toasts opened from the pane live outside it in the page.
+      if (target.closest('[role="dialog"], [role="alertdialog"], [role="menu"], [role="status"]'))
+        return;
+      // A click on plain timeline keeps the focus off the page, so it goes back to the toggle;
+      // a click on a control (a link, the composer) gives that control the focus.
+      if (!target.closest(INTERACTIVE)) event.preventDefault();
+      onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onPointer);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onPointer);
+    };
+  }, [wide, onClose, toggle]);
+  return (
+    <aside
+      ref={pane}
+      aria-label="Details"
+      tabIndex={-1}
+      className={cx(
+        'outline-none',
+        'flex w-80 shrink-0 flex-col overflow-y-auto border-l border-surface-3 bg-surface-1',
+        !wide && 'absolute inset-y-0 right-0 z-30 max-w-full shadow-4 max-tablet:w-full',
+      )}
+    >
+      {children}
+    </aside>
+  );
+}

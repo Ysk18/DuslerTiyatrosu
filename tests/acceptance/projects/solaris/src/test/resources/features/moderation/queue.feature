@@ -19,7 +19,9 @@ Feature: Moderation queue
     Then I should be on "MyCinemaPage" page
     When I tap on "EDIT_ABOUT"
     Then I should be on "AboutEditorPage" page
-    When I send "${moderation.flaggedBio}" to "BIO"
+    # demo03 has no display name yet, and the lobby texts are saved only with one (UI-173).
+    When I send "${moderation.authorName}" to "NAME"
+    And I send "${moderation.flaggedBio}" to "BIO"
     And I tap on "SAVE"
     Then I should be on "MyCinemaPage" page
     When I open "/settings/account"

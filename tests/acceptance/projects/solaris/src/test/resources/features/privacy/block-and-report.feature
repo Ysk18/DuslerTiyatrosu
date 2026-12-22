@@ -66,9 +66,10 @@ Feature: Block and report
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    When I open "/u/demo12?tab=lists"
+    When I open "/u/demo12"
     Then I should be on "MyCinemaPage" page
-    When I tap on "NEW_LIST"
+    When I tap on "LISTS_TAB"
+    And I tap on "NEW_LIST"
     Then I should be on "ListEditorPage" page
     When I send "Acceptance check: a list to report" to "TITLE"
     And I tap on "SAVE"
@@ -82,11 +83,12 @@ Feature: Block and report
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    When I open "/u/demo12?tab=lists"
+    When I open "/u/demo12"
     Then I should be on "VisitedCinemaPage" page
     When I tap on "FIRST_LIST"
     Then I should be on "ListPage" page
-    When I tap on "REPORT"
+    When I tap on "MORE"
+    And I tap on "REPORT"
     Then I should be on "ReportSheet" page
     When I tap on "REASON_OTHER"
     And I send "Acceptance check: please ignore this report." to "COMMENT"
@@ -103,10 +105,12 @@ Feature: Block and report
     And I send "${login.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    When I open "/u/demo12?tab=lists"
+    When I open "/u/demo12"
     Then I should be on "MyCinemaPage" page
     When I tap on "FIRST_LIST"
     Then I should be on "ListPage" page
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page

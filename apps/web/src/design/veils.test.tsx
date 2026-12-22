@@ -1,0 +1,26 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, test } from 'vitest';
+import { SensitiveVeil, SpoilerVeil } from './index.ts';
+
+describe('C-SPOILER-VEIL', () => {
+  test('the text is not in the page until the reader shows it', async () => {
+    render(<SpoilerVeil film="Aftersun">The father never comes back.</SpoilerVeil>);
+
+    expect(screen.queryByText('The father never comes back.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Spoiler: Aftersun. Show' }));
+    expect(screen.getByText('The father never comes back.')).toBeInTheDocument();
+  });
+});
+
+describe('C-SENSITIVE-VEIL', () => {
+  test('staff text is absent until revealed; X reveals it too', async () => {
+    render(<SensitiveVeil reason="Blocked word">offensive words</SensitiveVeil>);
+
+    expect(screen.queryByText('offensive words')).not.toBeInTheDocument();
+    const reveal = screen.getByRole('button', { name: 'Blocked word. Reveal' });
+    reveal.focus();
+    await userEvent.keyboard('x');
+    expect(screen.getByText('offensive words')).toBeInTheDocument();
+  });
+});

@@ -25,7 +25,8 @@ Feature: Watchlist and rating on the film page
     And I verify page for following items
       | RATING    |
       | NOT_RATED |
-    When I tap on "RATING_3_5"
+    When I tap on "RATING_4"
+    And I tap on "RATING_3_5"
     Then I verify page for following items
       | YOUR_RATING_3_5 |
       | CLEAR_RATING    |
