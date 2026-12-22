@@ -70,6 +70,37 @@ void main() {
       expect(find.text('The last shot is his face.'), findsOneWidget);
     });
 
+    testWidgets(
+      'the owner sees a blocked member\'s message collapsed, with its actions (SR-16)',
+      (tester) async {
+        final spam = message(
+          'm-b',
+          deniz,
+          'Buy followers here',
+          minute: 3,
+          fromBlocked: true,
+        );
+        await openChat(
+          tester,
+          Paths.room('r-club'),
+          roomAnswers(messages: [spam]),
+        );
+
+        expect(byId('M-CHAT-10.message.m-b.blocked'), findsOneWidget);
+        expect(find.text('Message from a blocked user'), findsOneWidget);
+        expect(find.text('Buy followers here'), findsNothing);
+
+        await tester.longPress(byId('M-CHAT-10.message.m-b'));
+        await tester.pumpAndSettle();
+        expect(byId('M-CHAT-10.menu.delete'), findsOneWidget);
+        await tester.tapAt(const Offset(5, 5));
+        await tester.pumpAndSettle();
+
+        await tapOn(tester, byId('M-CHAT-10.message.m-b.show-blocked'));
+        expect(find.text('Buy followers here'), findsOneWidget);
+      },
+    );
+
     testWidgets('sending posts the text and shows the message', (tester) async {
       final sent = message('m-new', ece, 'Same. That ending.', minute: 30);
       final app = await openChat(tester, Paths.room('r-club'), {
