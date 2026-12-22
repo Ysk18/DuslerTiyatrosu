@@ -4,7 +4,7 @@ use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
+use super::{ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push};
 use crate::domain::{
     self, ACTIVE_INVITES_PER_ROOM, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX, EarlierInvite,
     INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, InviteEnd, Member, Membership, REMOVALS_PAGE,
@@ -66,22 +66,23 @@ impl ChatService {
         store::delete_member(&mut *tx, room.0, target.0).await?;
         let name = names.get(&actor.id).map(String::as_str);
         store::insert_removal(&mut *tx, room.0, target.0, actor.id.0, name).await?;
-        tx.commit().await?;
-
-        // Told first, so the removed user's own sockets hear it too (design D17).
-        self.push(
-            room,
-            "chat.member_left",
-            &MemberLeftFrame {
+        let (hub, events) = (self.hub.clone(), self.events.clone());
+        commit_leave(tx, self.hub.clone(), target, room, move || {
+            // Told first, so the removed user's own sockets hear it too (design D17).
+            push(
+                &hub,
                 room,
-                user: target,
-                owner: None,
-            },
-        );
-        self.hub.leave_room(target, room);
-        self.events
-            .publish(DomainEvent::RoomMemberRemoved { room, user: target });
-        Ok(())
+                "chat.member_left",
+                &MemberLeftFrame {
+                    room,
+                    user: target,
+                    owner: None,
+                },
+            );
+            hub.leave_room(target, room);
+            events.publish(DomainEvent::RoomMemberRemoved { room, user: target });
+        })
+        .await
     }
 
     /// The users removed from `room`, for the owner and the room moderators, newest first in
