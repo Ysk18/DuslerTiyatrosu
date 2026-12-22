@@ -30,7 +30,8 @@ fail() {
   failures=$((failures + 1))
 }
 
-# --- The built app: the policy allows no inline script and no inline style. -----------------
+# --- The built app: no inline script or style in our own HTML (the policy allows inline styles
+# --- only for Google's button, #432). ---------------------------------------------------------
 if [ -n "$dist" ]; then
   dist="$(cd "$dist" && pwd)"
   [ -f "$dist/index.html" ] || {
