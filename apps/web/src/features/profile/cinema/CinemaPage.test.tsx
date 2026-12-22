@@ -134,6 +134,18 @@ describe('W-PROFILE-01 visited cinema', () => {
     expect(await screen.findByTestId('C-RELATION-BUTTON.accept')).toBeInTheDocument();
   });
 
+  test('a sent request shows Request sent and Withdraw from the relation route', async () => {
+    fakeApi(
+      cinemaRoutes('deniz', {
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'request_sent' }),
+      }),
+    );
+    renderApp('/u/deniz', { as: ada() });
+    expect(await screen.findByTestId('C-RELATION-BUTTON.withdraw')).toBeInTheDocument();
+    expect(screen.getByText('Request sent')).toBeInTheDocument();
+    expect(screen.queryByTestId('C-RELATION-BUTTON.send')).not.toBeInTheDocument();
+  });
+
   test('without a match Message waits with its reason, and Send request sends one', async () => {
     const api = fakeApi(
       cinemaRoutes('deniz', {
@@ -143,6 +155,8 @@ describe('W-PROFILE-01 visited cinema', () => {
     renderApp('/u/deniz', { as: ada() });
     const message = await screen.findByTestId('W-PROFILE-01.message');
     expect(message).toHaveAttribute('aria-disabled', 'true');
+    // The route answered none: the button does not come from the error fallback.
+    await waitFor(() => expect(api.count(`GET /api/matches/relation/${DENIZ_ID}`)).toBe(1));
     expect(screen.getByText('Available after you both approve the match')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('C-RELATION-BUTTON.send'));
     await waitFor(() =>
