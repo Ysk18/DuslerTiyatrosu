@@ -2,7 +2,6 @@
 //! `services/api` registers them with `ModerationService::set_source`.
 
 use async_trait::async_trait;
-use identity::IdentityService;
 use kernel::{Actor, AppError, DomainEvent, EventBus, MessageId, Role, RoomId, UserId};
 use moderation::{
     ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextRoom, ContextRoomKind,
@@ -11,10 +10,7 @@ use realtime::Hub;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{
-    ChatService, MessageGoneFrame, RoomClosedFrame, ensure_member, ensure_visible_member,
-    parse_kind, push,
-};
+use super::{ChatService, MessageGoneFrame, RoomClosedFrame, ensure_member, parse_kind, push};
 use crate::domain::RoomKind;
 use crate::store;
 
@@ -26,8 +22,6 @@ struct Parts {
     db: PgPool,
     events: EventBus,
     hub: Hub,
-    /// For the block check of a private conversation (SR-45).
-    identity: IdentityService,
 }
 
 impl Parts {
@@ -36,7 +30,6 @@ impl Parts {
             db: chat.db.clone(),
             events: chat.events.clone(),
             hub: chat.hub.clone(),
-            identity: chat.identity.clone(),
         }
     }
 }
@@ -78,14 +71,13 @@ async fn context_room(db: &PgPool, id: Uuid) -> Result<Option<ContextRoom>, AppE
 
 #[async_trait]
 impl ContentSource for MessageSource {
-    /// Members of the room, and staff, see a message that is neither deleted nor removed. A
-    /// private conversation hidden by a block is hidden here too (SEC-CHAT-08).
+    /// Members of the room, and staff, see a message that is neither deleted nor removed.
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
         let (room, author, text) = store::message_snapshot(&self.0.db, id)
             .await?
             .ok_or(AppError::NotFound)?;
         if viewer.role < Role::Moderator {
-            ensure_visible_member(&self.0.db, &self.0.identity, viewer.id, RoomId(room)).await?;
+            ensure_member(&self.0.db, viewer.id, RoomId(room)).await?;
         }
         Ok(ContentSnapshot {
             author: UserId(author),

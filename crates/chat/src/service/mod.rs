@@ -127,7 +127,11 @@ impl ChatService {
     /// two members, in either direction (FR-11.12): it is hidden from both and comes back after
     /// the unblock. Checked against the database on every call, never cached (FR-11.5).
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
-        ensure_visible_member(&self.db, &self.identity, user, room).await
+        let membership = ensure_member(&self.db, user, room).await?;
+        if membership.kind == RoomKind::Direct {
+            self.other_in_conversation(user, room).await?;
+        }
+        Ok(membership)
     }
 
     /// The other member of the private conversation `room`; `None` once their account is being
@@ -137,7 +141,14 @@ impl ChatService {
         user: UserId,
         room: RoomId,
     ) -> Result<Option<UserId>, AppError> {
-        other_in_conversation(&self.db, &self.identity, user, room).await
+        let members = store::members(&self.db, room.0).await?;
+        let Some(other) = members.into_iter().map(UserId).find(|m| *m != user) else {
+            return Ok(None);
+        };
+        if self.identity.policy().is_blocked(user, other).await? {
+            return Err(AppError::NotFound);
+        }
+        Ok(Some(other))
     }
 
     /// The users whose messages `actor` does not see: blocked with them in either direction
@@ -331,40 +342,8 @@ impl RoomAccess {
     }
 }
 
-/// [`ChatService::ensure_member`], shared with the moderation sources, which hold no
-/// `ChatService` (see `sources.rs`).
-pub(crate) async fn ensure_visible_member(
-    db: &PgPool,
-    identity: &IdentityService,
-    user: UserId,
-    room: RoomId,
-) -> Result<Membership, AppError> {
-    let membership = ensure_member(db, user, room).await?;
-    if membership.kind == RoomKind::Direct {
-        other_in_conversation(db, identity, user, room).await?;
-    }
-    Ok(membership)
-}
-
-/// [`ChatService::other_in_conversation`].
-async fn other_in_conversation(
-    db: &PgPool,
-    identity: &IdentityService,
-    user: UserId,
-    room: RoomId,
-) -> Result<Option<UserId>, AppError> {
-    let members = store::members(db, room.0).await?;
-    let Some(other) = members.into_iter().map(UserId).find(|m| *m != user) else {
-        return Ok(None);
-    };
-    if identity.policy().is_blocked(user, other).await? {
-        return Err(AppError::NotFound);
-    }
-    Ok(Some(other))
-}
-
-/// `ChatService::ensure_member` without its block check, shared with the room source (a
-/// conversation is never a reportable room) and [`RoomAccess`].
+/// `ChatService::ensure_member` without its block check, shared with the moderation sources
+/// (which hold no `ChatService`, see `sources.rs`) and [`RoomAccess`].
 async fn ensure_member(db: &PgPool, user: UserId, room: RoomId) -> Result<Membership, AppError> {
     let (kind, role) = store::membership(db, user.0, room.0)
         .await?
