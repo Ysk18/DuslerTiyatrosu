@@ -110,6 +110,7 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   index, a removal decision drops it, and `linked_scans` handles each content once per domain.
   `BlockedDomain` carries `scanning` and `scan_queued` (`tests/linked_content.rs`,
   `services/api/tests/moderation_linked_content.rs`).
+- `AccountDeletion::new()`: identity's deletion step (ADR 0023), registered in `services/api/src/state.rs`: deletes the deleting account's `linked_content` rows except those of nights and events, which keep a `NULL` author (SR-22, #424 review).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Web screens

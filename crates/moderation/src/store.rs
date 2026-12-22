@@ -950,6 +950,22 @@ pub(crate) async fn record_links(
     .map(|_| ())
 }
 
+/// A deleting account's index rows, except those of nights and events, which outlive the
+/// account (#424 review): run inside the deletion's transaction.
+pub(crate) async fn forget_links_of(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.linked_content
+          WHERE author_id = $1 AND target_kind NOT IN ('movie_night', 'film_event')",
+    )
+    .bind(user)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
 /// Content that is gone or removed leaves the index.
 pub(crate) async fn forget_links(
     conn: &mut PgConnection,
