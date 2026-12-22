@@ -311,7 +311,8 @@ async fn a_moderators_removal_clears_name_bio_and_photo_and_an_admin_restores_th
     );
 
     source.restore(ada.0).await.unwrap();
-    source.restore(ada.0).await.unwrap();
+    // Nothing is kept any more, and the second restore says so (#425 review).
+    assert!(source.restore(ada.0).await.is_err());
 
     assert_eq!(
         service.about(ada).await.unwrap(),
@@ -354,7 +355,11 @@ async fn a_restore_keeps_what_the_user_set_since(db: PgPool) {
 
     source.restore(ada.0).await.unwrap();
 
-    assert_eq!(service.about(ada).await.unwrap(), Some(about("New", None)));
+    // The new name stays; the bio the user left empty comes back (#425 review).
+    assert_eq!(
+        service.about(ada).await.unwrap(),
+        Some(about("New", Some("Old bio.")))
+    );
     assert_eq!(
         photos.keys().len(),
         1,
@@ -447,5 +452,32 @@ async fn the_filter_screens_only_the_bio_when_no_name(db: PgPool) {
     assert_eq!(
         *screen.calls.lock().unwrap(),
         vec![(ada, ProfileText::Profile(ada), "Night films.".to_owned())]
+    );
+}
+
+/// #425 review: a restore puts back each field the user has not set since (a new display name
+/// keeps the old bio coming back), and a restore with no copy left says so.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restore_fills_each_empty_field_and_refuses_when_nothing_is_kept(db: PgPool) {
+    let service = common::profile_service(&db, EventBus::default());
+    let source = service.about_source();
+    let ada = new_user(&db).await;
+    service
+        .set_about(ada, Some("Old"), Some("Old bio."))
+        .await
+        .unwrap();
+    source.remove(ada.0).await.unwrap();
+    service.set_about(ada, Some("New"), None).await.unwrap();
+
+    source.restore(ada.0).await.unwrap();
+
+    assert_eq!(
+        service.about(ada).await.unwrap(),
+        Some(about("New", Some("Old bio.")))
+    );
+    let again = source.restore(ada.0).await;
+    assert!(
+        matches!(again, Err(kernel::AppError::Conflict(_))),
+        "{again:?}"
     );
 }

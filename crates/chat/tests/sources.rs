@@ -387,3 +387,62 @@ async fn a_restored_room_opens_again_unless_it_was_closed_before(db: PgPool) {
     h.chat.room(&member, open).await.unwrap();
     assert_not_found(h.chat.room(&member, closed).await);
 }
+
+/// #425 review: a removed room whose owner deleted their account meanwhile (account deletion
+/// passes on only open rooms) gets its next owner by the leave rule when it is restored, and
+/// stays closed when nobody is left; it never opens without an owner.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_room_gets_an_owner_or_stays_closed(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, alone) = (user(&db).await, user(&db).await, user(&db).await);
+    let shared = public_room(&h.chat, &owner, &[&member]).await;
+    let lonely = public_room(&h.chat, &alone, &[]).await;
+    let source = RoomSource::new(&h.chat);
+    for room in [shared, lonely] {
+        source.remove(room.0).await.unwrap();
+    }
+    for gone in [&owner, &alone] {
+        sqlx::query("DELETE FROM identity.users WHERE id = $1")
+            .bind(gone.id.0)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    for room in [shared, lonely] {
+        source.restore(room.0).await.unwrap();
+    }
+
+    let membership = h.chat.ensure_member(member.id, shared).await.unwrap();
+    assert_eq!(
+        membership.role,
+        chat::RoomRole::Owner,
+        "the next owner by the leave rule"
+    );
+    let closed: bool =
+        sqlx::query_scalar("SELECT closed_at IS NOT NULL FROM chat.rooms WHERE id = $1")
+            .bind(lonely.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(closed, "nobody is left, so the room stays closed");
+}
+
+/// #425 review: a message deleted with its author's account cannot come back, and the restore
+/// says so instead of pretending it worked.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn restoring_a_message_that_is_gone_is_not_found(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let sent = h.chat.send(&ada, room, text("spam")).await.unwrap();
+    let source = MessageSource::new(&h.chat);
+    source.remove(sent.id.0).await.unwrap();
+    sqlx::query("DELETE FROM chat.messages WHERE id = $1")
+        .bind(sent.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert_not_found(source.restore(sent.id.0).await);
+}
