@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { myPhotoChanged } from '../../../app/myPhoto.ts';
 import { paths } from '../../../app/paths.ts';
 import { useShellOptions } from '../../../app/shellOptions.ts';
 import {
@@ -283,7 +284,10 @@ function LobbyView({
               username={shown.username}
               version={shown.photo_version}
               editing={editing}
-              onChanged={(version) => setShown({ ...shown, photo_version: version })}
+              onChanged={(version) => {
+                setShown({ ...shown, photo_version: version });
+                myPhotoChanged(version);
+              }}
             />
           ) : (
             <ProfilePhoto username={shown.username} version={shown.photo_version} />
