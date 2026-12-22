@@ -1605,6 +1605,9 @@ pub struct FilmReviewDto {
     username: String,
     /// The author's display name; `null` when unset or their profile is hidden from the caller.
     display_name: Option<String>,
+    /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    photo_version: Option<String>,
     /// The author is verified (blue tick).
     verified: bool,
     text: String,
@@ -1665,6 +1668,7 @@ impl From<FilmReviews> for FilmReviewsDto {
                     author_id: review.author.0,
                     username: review.username,
                     display_name: review.display_name,
+                    photo_version: review.photo_version,
                     verified: review.verified,
                     text: review.text,
                     spoiler: review.spoiler,

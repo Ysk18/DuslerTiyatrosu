@@ -8904,6 +8904,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`\nwithout a photo or when their profile is hidden from the caller."
+          },
           "rating": {
             "type": ["number", "null"],
             "format": "float",

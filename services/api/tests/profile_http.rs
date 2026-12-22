@@ -712,6 +712,59 @@ async fn a_film_page_shows_the_average_and_the_reviews(db: PgPool) {
     );
 }
 
+/// #431, SEC-PROF-13: a review's `photo_version` is the lobby's, `null` without a photo; once the
+/// profile is private, a guest gets neither the review nor the photo.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_review_shows_the_authors_photo_version_only_with_a_visible_profile(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, ada) = app.user("ada").await;
+    let token = Some(ada.as_str());
+    let (status, entry) = app
+        .call(
+            Method::POST,
+            "/api/diary",
+            token,
+            Some(json!({"film_id": DUNE, "watched_on": "2026-11-01"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let review = format!("/api/diary/{}/review", entry["id"].as_str().unwrap());
+    let body = json!({"text": "Loved it.", "spoiler": false});
+    let (status, _) = app.call(Method::PUT, &review, token, Some(body)).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let uri = format!("/api/films/{DUNE}/reviews");
+    let (_, page) = app.get(&uri, None).await;
+    let first = page["reviews"][0].as_object().unwrap();
+    assert_eq!(first.get("photo_version"), Some(&Value::Null), "{page}");
+
+    let upload = profile::photo_samples::png(300, 300, "x");
+    let saved = raw(&app, Method::PUT, "/api/profiles/me/photo", token, upload).await;
+    let saved: Value = serde_json::from_slice(&saved.2).unwrap();
+    let (_, page) = app.get(&uri, None).await;
+    assert_eq!(
+        page["reviews"][0]["photo_version"], saved["photo_version"],
+        "{page}"
+    );
+
+    let (status, _) = app
+        .call(
+            Method::PATCH,
+            "/api/users/me/privacy",
+            token,
+            Some(json!({"profile": "private"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = app.get(&uri, None).await;
+    assert_eq!(page["reviews"], json!([]), "{page}");
+    // The author still sees their own.
+    let (_, page) = app.get(&uri, token).await;
+    assert_eq!(
+        page["reviews"][0]["photo_version"], saved["photo_version"],
+        "{page}"
+    );
+}
+
 /// FR-08.7: a suspended author's review is missing from the film page, and their rating from
 /// the average.
 #[sqlx::test(migrator = "api::MIGRATOR")]

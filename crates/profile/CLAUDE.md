@@ -128,7 +128,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `blocked_with(viewer)` left out in SQL, keeps the authors `visible_owners(Scope::Reviews)`
   allows, and reads that page's texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
   answers the ten-bucket rating distribution of the average's raters (BG-PROF-17) and each
-  author's display name (`display_names`, the lobby's rule) and tick (BG-PROF-18).
+  author's display name and photo version (`display_names`, `photo_versions`: the lobby's rule)
+  and tick (BG-PROF-18, #431).
 - `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
   watch date and entry, and the lists that hold the film (BG-PROF-08). `film_states(user,
 &[film])` (BG-PROF-09): the same short state for up to 100 films, three bounded queries.
