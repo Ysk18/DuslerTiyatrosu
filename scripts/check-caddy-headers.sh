@@ -30,7 +30,8 @@ fail() {
   failures=$((failures + 1))
 }
 
-# --- The built app: the policy allows no inline script and no inline style. -----------------
+# --- The built app: no inline script or style in our own HTML (the policy allows inline styles
+# --- only for Google's button, #432). ---------------------------------------------------------
 if [ -n "$dist" ]; then
   dist="$(cd "$dist" && pwd)"
   [ -f "$dist/index.html" ] || {
@@ -120,17 +121,20 @@ if [ -z "$csp" ]; then
 else
   expect_sources "$csp" "web app" default-src "'self'"
   expect_sources "$csp" "web app" script-src "'self'" "https://accounts.google.com/gsi/client"
-  expect_sources "$csp" "web app" style-src "'self'" "https://accounts.google.com/gsi/style"
-  expect_sources "$csp" "web app" img-src "'self'" "blob:" "https://image.tmdb.org"
+  # Google's button sets inline styles and a data: logo (#432); scripts stay without them.
+  expect_sources "$csp" "web app" style-src "'self'" "'unsafe-inline'" "https://accounts.google.com/gsi/style"
+  expect_sources "$csp" "web app" img-src "'self'" "blob:" "data:" "https://image.tmdb.org"
   expect_sources "$csp" "web app" connect-src "'self'" "wss://$host" "https://accounts.google.com/gsi/"
   expect_sources "$csp" "web app" frame-src "https://accounts.google.com/gsi/"
   expect_sources "$csp" "web app" object-src "'none'"
   expect_sources "$csp" "web app" base-uri "'none'"
   expect_sources "$csp" "web app" frame-ancestors "'none'"
   expect_sources "$csp" "web app" form-action "'self'"
-  for kind in default-src script-src style-src; do
+  for kind in default-src script-src; do
     refuse_sources "$csp" "web app" "$kind" "'unsafe-inline'" "'unsafe-eval'" "*" "data:" "http:" "https:"
   done
+  refuse_sources "$csp" "web app" style-src "'unsafe-eval'" "*" "data:" "http:" "https:"
+  refuse_sources "$csp" "web app" img-src "*" "http:" "https:"
 fi
 [ "$(header "$app" Cross-Origin-Opener-Policy)" = "same-origin-allow-popups" ] ||
   fail "web app: Cross-Origin-Opener-Policy is not same-origin-allow-popups"
