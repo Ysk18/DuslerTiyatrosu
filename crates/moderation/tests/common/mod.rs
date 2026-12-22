@@ -27,6 +27,7 @@ pub const PASSWORD: &str = "correct horse battery staple";
 pub struct FakeSource {
     items: Mutex<HashMap<Uuid, ContentSnapshot>>,
     removed: Mutex<Vec<Uuid>>,
+    restored: Mutex<Vec<Uuid>>,
     contexts: Mutex<HashMap<Uuid, ContentContext>>,
     context_calls: Mutex<Vec<(Uuid, u8)>>,
 }
@@ -35,6 +36,11 @@ impl FakeSource {
     /// The ids `remove` was called with, in order.
     pub fn removed(&self) -> Vec<Uuid> {
         self.removed.lock().unwrap().clone()
+    }
+
+    /// The ids `restore` was called with, in order (SR-19).
+    pub fn restored(&self) -> Vec<Uuid> {
+        self.restored.lock().unwrap().clone()
     }
 
     /// What `context` answers for `id` (BG-STAFF-05); without it, `Ok(None)`.
@@ -72,6 +78,11 @@ impl ContentSource for FakeSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.removed.lock().unwrap().push(id);
+        Ok(())
+    }
+
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        self.restored.lock().unwrap().push(id);
         Ok(())
     }
 

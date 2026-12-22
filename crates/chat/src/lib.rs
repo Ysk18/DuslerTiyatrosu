@@ -4,6 +4,7 @@
 
 mod counts;
 mod domain;
+mod encounters;
 mod http;
 mod photos;
 mod room_names;
@@ -20,6 +21,7 @@ pub use domain::{
     ROOMS_PER_USER, Removal, Reply, RoomCard, RoomDetails, RoomKind, RoomRole,
     SPOILER_MARK_THRESHOLD, SPOILER_MARK_WINDOW_DAYS, Spoiler, TimelineItem,
 };
+pub use encounters::SharedRooms;
 pub use http::{ApiDoc, router};
 pub use photos::ChatPhotos;
 pub use room_names::RoomNames;

@@ -72,7 +72,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. Their
   `context` (BG-CHAT-16) gives staff the room and up to 10 items before and after a message,
-  deleted and removed ones included; of a private conversation only the message itself. They
+  deleted and removed ones included; of a private conversation only the message itself.
+  `restore` (an Admin's undo, SR-19) clears a message's `removed_at`, and reopens a removed
+  room unless it was closed before the removal. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
 - `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then
@@ -80,6 +82,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
 - `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
   a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+- `SharedRooms::new(db)` (SR-20): `have_shared(a, b)`, whether two users have a private
+  conversation (in any state) or share a room now; pool-only, for moderation's reporting rule
+  through `services/api` (`MetInChatOrMatches`). Never behind an HTTP answer about a room.
 - `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
   for a private conversation or an unknown room), for notification's subjects. It checks no
   membership, block or suspension and must **never back an HTTP answer**: the publishing area

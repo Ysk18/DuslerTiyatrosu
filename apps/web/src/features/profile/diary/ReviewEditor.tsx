@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { getSession, onSessionChange, useCurrentUser } from '../../../api/session.ts';
 import {
   Button,
   Confirmation,
@@ -26,11 +27,47 @@ export interface ReviewTarget {
   review: { text: string; spoiler: boolean } | null;
 }
 
-const draftKey = (entry: string) => `solaris.review-draft.${entry}`;
+const DRAFT_PREFIX = 'solaris.review-draft.';
+/** `solaris.review-draft.<owner's user id>.<entry>`: a draft belongs to the account that wrote it. */
+const draftKey = (owner: string, entry: string) => `${DRAFT_PREFIX}${owner}.${entry}`;
+const currentOwner = () => {
+  const session = getSession();
+  return session.status === 'authenticated' ? (session.user?.id ?? null) : null;
+};
+
+// Drafts belong to the account that wrote them, so their text does not stay on a shared computer
+// for the next user (#405, SEC-WEB-11). Leaving the account (logout here or in another tab,
+// suspension) forgets every draft; signing in as an account (also a hand-off over another
+// session, or after a guest page load) forgets the drafts of every other account and drafts
+// without an owner. A refreshed session of the same account and a guest page load keep them.
+let signedIn = getSession().status === 'authenticated';
+onSessionChange(() => {
+  const now = getSession().status === 'authenticated';
+  const owner = currentOwner();
+  if (signedIn && !now) forgetDrafts(() => true);
+  else if (owner) forgetDrafts((draftOwner) => draftOwner !== owner);
+  signedIn = now;
+});
+
+function forgetDrafts(forget: (owner: string | null) => boolean) {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+    for (const key of keys) {
+      if (!key?.startsWith(DRAFT_PREFIX)) continue;
+      const rest = key.slice(DRAFT_PREFIX.length);
+      const dot = rest.indexOf('.');
+      if (forget(dot > 0 ? rest.slice(0, dot) : null)) localStorage.removeItem(key);
+    }
+  } catch {
+    // Storage blocked: there is nothing stored to forget.
+  }
+}
 
 function readDraft(entry: string): { text: string; spoiler: boolean; at: string } | null {
+  const owner = currentOwner();
+  if (!owner) return null;
   try {
-    const raw = window.localStorage.getItem(draftKey(entry));
+    const raw = window.localStorage.getItem(draftKey(owner, entry));
     return raw ? (JSON.parse(raw) as { text: string; spoiler: boolean; at: string }) : null;
   } catch {
     return null;
@@ -53,6 +90,11 @@ export default function ReviewEditor({
   onSaved: (review: { text: string; spoiler: boolean } | null) => void;
 }) {
   const toast = useToast();
+  const owner = useCurrentUser()?.id ?? null;
+  const key = owner ? draftKey(owner, target.entryId) : null;
+  const forgetDraft = () => {
+    if (key) window.localStorage.removeItem(key);
+  };
   const [draft] = useState(() => readDraft(target.entryId));
   const [text, setText] = useState(draft?.text ?? target.review?.text ?? '');
   const [spoiler, setSpoiler] = useState(draft?.spoiler ?? target.review?.spoiler ?? false);
@@ -65,24 +107,22 @@ export default function ReviewEditor({
     text !== (target.review?.text ?? '') || spoiler !== (target.review?.spoiler ?? false);
 
   useEffect(() => {
+    if (!key) return;
     if (!dirty) {
-      window.localStorage.removeItem(draftKey(target.entryId));
+      window.localStorage.removeItem(key);
       return;
     }
     const timer = setTimeout(() => {
       const at = new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
       try {
-        window.localStorage.setItem(
-          draftKey(target.entryId),
-          JSON.stringify({ text, spoiler, at }),
-        );
+        window.localStorage.setItem(key, JSON.stringify({ text, spoiler, at }));
         setSavedAt(at);
       } catch {
         // No storage: the draft only lives in this dialog.
       }
     }, 400);
     return () => clearTimeout(timer);
-  }, [dirty, text, spoiler, target.entryId]);
+  }, [dirty, text, spoiler, key]);
 
   async function save() {
     const trimmed = text.trim();
@@ -94,7 +134,7 @@ export default function ReviewEditor({
     setError(null);
     try {
       await api(endpoints.review(target.entryId), { method: 'PUT', body: { text, spoiler } });
-      window.localStorage.removeItem(draftKey(target.entryId));
+      forgetDraft();
       onSaved({ text, spoiler });
       toast.show({ message: 'Review saved', tone: 'success' });
     } catch (failure) {
@@ -116,7 +156,7 @@ export default function ReviewEditor({
     setSaving(true);
     try {
       await api(endpoints.review(target.entryId), { method: 'DELETE' });
-      window.localStorage.removeItem(draftKey(target.entryId));
+      forgetDraft();
       onSaved(null);
       toast.show({ message: 'Review deleted. Your rating stays.', tone: 'success' });
     } catch {
@@ -240,7 +280,7 @@ export default function ReviewEditor({
           destructive
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
-            window.localStorage.removeItem(draftKey(target.entryId));
+            forgetDraft();
             onClose();
           }}
         />

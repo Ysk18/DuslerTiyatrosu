@@ -308,7 +308,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
-  #57). One new kernel variant (free under ADR 0016) carries all screening notices:
+  #57). A recipient who no longer sees the room is left out, a job's notice included: a block
+  hides a private conversation from both users (SR-23, added 2026-12-21). One new kernel variant (free under ADR 0016) carries all screening notices:
 
   ```rust
   /// A Movie Night or Film Event notice for `recipients` (FR-13.9, FR-13.10, FR-13.12,
@@ -380,7 +381,7 @@ a `ScreeningUser`: id, current username and `verified`, the blue tick shown wher
 `added_by_name` stay as the snapshot for a deleted account (ADR 0020).
 
 `403` is used only where the caller can already see the night or event (a member who is not
-the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
+the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys. Creating a night or an event also counts against 10 an hour per user (nights and events together; a failed create is given back), and a room holds at most 5 open nights and 10 upcoming events (`409`), counted under a per-room advisory lock in the create's transaction (SR-25, added 2026-12-21).
 
 ## 13. Tests
 

@@ -27,6 +27,16 @@ use films::GroupFilms;
 /// for swiping through ten candidates, too few to flood a room.
 pub const WRITES_PER_MINUTE: u32 = 60;
 
+/// Movie Nights and Film Events one user creates per hour, together (SR-25, SEC-SCR-01): each
+/// one posts a card in the room and a notice to every member. A refused or failed create is
+/// not counted.
+pub const CREATES_PER_HOUR: u32 = 10;
+
+/// Open Movie Nights a room holds at once (voting, waiting for the pick, scheduled or live), and
+/// upcoming Film Events (SR-25). A night that ends or is cancelled makes room for a new one.
+pub const OPEN_NIGHTS_PER_ROOM: i64 = 5;
+pub const UPCOMING_EVENTS_PER_ROOM: i64 = 10;
+
 /// Use cases of the screenings area. Other crates reach screenings data only through this type.
 #[derive(Clone)]
 pub struct ScreeningsService {
@@ -41,6 +51,8 @@ pub struct ScreeningsService {
     pub(crate) films: Arc<dyn GroupFilms>,
     /// SEC-SCR-01: writes per user; idle keys are forgotten by `jobs::hourly`.
     pub(crate) write_limit: KeyedLimit,
+    /// SR-25: new nights and events per user; idle keys are forgotten by `jobs::hourly`.
+    pub(crate) create_limit: KeyedLimit,
     clock: Arc<dyn Clock>,
     /// Where the notices go (design J2); `None` publishes nothing (tests that do not read them).
     pub(crate) events: Option<EventBus>,
@@ -68,6 +80,10 @@ impl ScreeningsService {
                 "screenings_write_per_user",
                 Quota::per_minute(WRITES_PER_MINUTE),
             ),
+            create_limit: KeyedLimit::new(
+                "screenings_create_per_user",
+                Quota::per_hour(CREATES_PER_HOUR),
+            ),
             clock: Arc::new(SystemClock),
             events: None,
         }
@@ -88,6 +104,22 @@ impl ScreeningsService {
     /// Counts one write of `actor` (SEC-SCR-01); over the limit is `RateLimited` (`429`).
     pub(crate) fn count_write(&self, actor: &Actor) -> Result<(), AppError> {
         self.write_limit.check(&actor.id.to_string())
+    }
+
+    /// Runs `create` under the create limit (SR-25): over it is `RateLimited` (`429`); a create
+    /// that fails gives its attempt back.
+    pub(crate) async fn counting_create<T>(
+        &self,
+        actor: &Actor,
+        create: impl Future<Output = Result<T, AppError>>,
+    ) -> Result<T, AppError> {
+        let key = actor.id.to_string();
+        self.create_limit.check(&key)?;
+        let created = create.await;
+        if created.is_err() {
+            self.create_limit.refund(&key);
+        }
+        created
     }
 
     pub(crate) fn now(&self) -> OffsetDateTime {

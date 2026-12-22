@@ -16,7 +16,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 ## Owns
 
-- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`; `updated_at` also moves when its films change, BG-PROF-10) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters or none, bio up to 300 or none, at least one of them (`about_not_empty`); no row until the user sets them, and clearing both deletes it), `deleted_diary_entries` (the Undo trash, BG-PROF-14: a deleted entry and its review with their ids and times, kept 10 minutes; nothing else reads it). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
+- Schema `profile`. Tables: `ratings` (one current rating per user and film, in half stars 1–10), `watchlist` (films a user wants to watch, with the time they were added), `diary_entries` (one row per viewing: date, optional rating, rewatch mark), `favorites` (films per user by position from 1; the limit of four is `domain::MAX_FAVORITES`, not a table check), `reviews` (one per diary entry: 1–5000 characters, spoiler mark, `removed_at` set by moderation; author and film come from the entry), `lists` (title 1–100, description up to 1000, `removed_at`; `updated_at` also moves when its films change, BG-PROF-10) and `list_films` (one row per film, ordered by `position`), `photos` (one per user: the stored object's key, type and size; the file itself is in the `PhotoStore`), `about` (one per user: display name 1–50 characters or none, bio up to 300 or none, at least one of them (`about_not_empty`); no row until the user sets them, and clearing both deletes it), `removed_about` (a moderated profile's display name, bio and photo, kept for an Admin's restore, SR-19), `deleted_diary_entries` (the Undo trash, BG-PROF-14: a deleted entry and its review with their ids and times, kept 10 minutes; nothing else reads it). Every `user_id` references `identity.users` with `ON DELETE CASCADE` (ADR 0020), so deleting an account removes the profile. Migrations: `db/migrations/*_profile_*.sql`.
 - Routes (design `docs/superpowers/specs/2026-11-26-profile-api-design.md`): own data with a
   login: `PUT|DELETE /api/ratings/{film_id}`, `PUT|DELETE /api/watchlist/{film_id}`,
   `POST /api/diary`, `PUT|DELETE /api/diary/{entry_id}`, `POST /api/diary/{entry_id}/restore`,
@@ -42,7 +42,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   has the blue tick, shown as the lobby's `verified` (FR-03.4, public); catalog gives the film cards (`summaries`); `screen` is the `TextScreen`
   port. Tests: `tests/common::profile_service` (with `FakeScreen`, which blocks `BLOCKED_WORD`).
 - `ProfileService::write_review(user, entry, text, spoiler)`, `delete_review` (FR-08.3): own
-  entries only; the text is screened first; a review removed by a moderator is `Conflict`.
+  entries only; the text is screened first; a review removed by a moderator is `Conflict`, and
+  `delete_review` keeps it (answers as for no review, SR-37).
   Diary entries carry `review`; visitors get it only with `Scope::Reviews`.
 - `ProfileService::review_source()` → `ReviewSource` (`snapshot`, `remove`): moderation's K5 for
   reviews, adapted in `services/api` (`ProfileReviewSource`). It holds no `ProfileService`, so
@@ -102,11 +103,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   deletes the row), `about(user)` (own data, `None` until set). The lobby carries
   `display_name` (`None` until set: the apps show the username) and `bio`. Identity owns the
   username only; never copy it here.
-- `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, SEC-PROF-08):
+- `ProfileService::about_source()` → `AboutSource` (`snapshot`, `remove`, `restore`, SEC-PROF-08):
   moderation's K5 for `ContentKind::User`, keyed by the `UserId`, adapted in `services/api`
   (`ProfileAboutSource`). The snapshot is `domain::about_snapshot` (name, bio, whether a photo
-  is set) behind `Scope::Profile`; `remove` clears name, bio, photo row and file together and
-  leaves the account. It copies the photo store, so take it after `with_photo_store`.
+  is set) behind `Scope::Profile`; `remove` clears name, bio and photo together and leaves the
+  account; it moves them into `removed_about` and keeps the photo file (the clean-up treats its
+  key as in use), so an Admin's `restore` puts them back where the user has not set new ones
+  (SR-19). `ReviewSource::restore` and `ListSource::restore` clear `removed_at`. It copies the
+  photo store, so take it after `with_photo_store`.
 - `ProfileService::visible_stats(viewer, username, year)` → `YearStats` (FR-08.8, SEC-PROF-09):
   `Scope::Stats`; films (distinct) and viewings, minutes (runtime × viewings), viewings per
   month, films per current rating, top 10 genres and directors by films. Grouped in SQL over
