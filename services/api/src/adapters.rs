@@ -346,3 +346,26 @@ impl NoticeSubjects for NoticeSubjectsAdapter {
         })
     }
 }
+
+/// Moderation's `Encounters` (SR-20) over chat's `SharedRooms` and recommender's `MatchLookup`:
+/// two users met when they share a private conversation or a room, are matched, or one asked
+/// the other for a match. Both lookups hold only the pool, so moderation holding this makes no
+/// reference cycle.
+#[derive(Clone)]
+pub struct MetInChatOrMatches {
+    rooms: chat::SharedRooms,
+    matches: recommender::MatchLookup,
+}
+
+impl MetInChatOrMatches {
+    pub fn new(rooms: chat::SharedRooms, matches: recommender::MatchLookup) -> Self {
+        Self { rooms, matches }
+    }
+}
+
+#[async_trait]
+impl moderation::Encounters for MetInChatOrMatches {
+    async fn have_met(&self, a: kernel::UserId, b: kernel::UserId) -> Result<bool, AppError> {
+        Ok(self.rooms.have_shared(a, b).await? || self.matches.have_met(a, b).await?)
+    }
+}

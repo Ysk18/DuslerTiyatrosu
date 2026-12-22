@@ -82,6 +82,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
 - `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
   a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+- `SharedRooms::new(db)` (SR-20): `have_shared(a, b)`, whether two users have a private
+  conversation (in any state) or share a room now; pool-only, for moderation's reporting rule
+  through `services/api` (`MetInChatOrMatches`). Never behind an HTTP answer about a room.
 - `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
   for a private conversation or an unknown room), for notification's subjects. It checks no
   membership, block or suspension and must **never back an HTTP answer**: the publishing area
