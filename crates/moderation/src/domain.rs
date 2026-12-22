@@ -1350,6 +1350,9 @@ mod tests {
             (WordList::Tr, "Ve"),
             (WordList::Tr, "ve bu"),
             (WordList::Tr, "film"),
+            // #422 review: the filter also tries the default lower case, so `BIR` matches `bir`.
+            (WordList::Tr, "BIR"),
+            (WordList::Tr, "FILM"),
             (WordList::Tr, "am"),
             (WordList::En, "the"),
             (WordList::En, "You"),

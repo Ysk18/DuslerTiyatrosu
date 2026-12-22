@@ -492,3 +492,27 @@ async fn a_list_change_keeps_the_name_after_the_account_is_deleted(db: PgPool) {
             .unwrap();
     assert_eq!((actor, name.as_str()), (None, "deniz"));
 }
+
+/// #422 review: an entry added before the common-word guard cannot be changed either; it can
+/// only be removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_common_entry_from_before_the_guard_is_not_changed(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO moderation.word_entries (id, list, word, word_key, action, added_by_name)
+         VALUES ($1, 'tr', 'bir', 'bir', 'flag', 'seed')",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let refused = w
+        .moderation
+        .change_word(&deniz, id, WordAction::Block)
+        .await;
+    assert!(validation(refused).contains("too common"));
+    w.moderation.remove_word(&deniz, id).await.unwrap();
+}

@@ -281,3 +281,85 @@ async fn the_snapshot_holds_the_creators_cancel_note(db: PgPool) {
     assert_eq!(snapshot.author, r.bob.id);
     assert!(snapshot.text.ends_with("\nNo print"), "{}", snapshot.text);
 }
+
+/// SR-02 (#422 review): a Movie Night of a private conversation copies nothing into the staff
+/// queue: neither a flagged title nor a flagged cancel note, and the blocked-domain scan leaves
+/// such a night alone (its link may be indexed from before). In a room both are queued.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_conversations_night_is_never_copied_into_the_queue(db: PgPool) {
+    let r = Room::new(db).await;
+    let moderation = &r.world.moderation;
+    moderation.set_filter(moderation::Filter::new(
+        [("rubbish", moderation::WordAction::Flag)],
+        ["spam.example"],
+    ));
+    moderation.set_source(ContentKind::MovieNight, Arc::new(r.nights()));
+    let conversation = chat::testing::conversation(&r.world.chat, r.ada.id, r.eve.id).await;
+    let screenings = &r.world.screenings;
+    let new_night = |room| NewMovieNight {
+        room,
+        title: Some("rubbish night".into()),
+        starts_at: NOW + Duration::days(2),
+        voting_deadline: NOW + Duration::days(1),
+    };
+    let private = screenings
+        .create_night(&r.ada, new_night(conversation))
+        .await
+        .unwrap();
+    screenings
+        .cancel_night(
+            &r.ada,
+            private.id,
+            Some("rubbish, see https://maps.example"),
+        )
+        .await
+        .unwrap();
+    let queued = |db: &sqlx::PgPool| {
+        let db = db.clone();
+        async move {
+            let n: i64 = sqlx::query_scalar("SELECT count(*) FROM moderation.queue_items")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            n
+        }
+    };
+    assert_eq!(
+        queued(&r.world.db).await,
+        0,
+        "nothing of the conversation's night"
+    );
+
+    // A link of the night indexed before this rule: the scan forgets it and queues nothing.
+    sqlx::query(
+        "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+         VALUES ('movie_night', $1, $2, ARRAY['spam.example'])",
+    )
+    .bind(private.id.0)
+    .bind(r.ada.id.0)
+    .execute(&r.world.db)
+    .await
+    .unwrap();
+    moderation
+        .block_domain(
+            &r.staff,
+            moderation::NewBlockedDomain {
+                domain: "spam.example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moderation.scan_linked_content().await.unwrap(), 0);
+    let indexed: i64 = sqlx::query_scalar("SELECT count(*) FROM moderation.linked_content")
+        .fetch_one(&r.world.db)
+        .await
+        .unwrap();
+    assert_eq!(indexed, 0);
+
+    // The same title in a room is queued.
+    screenings
+        .create_night(&r.bob, new_night(r.room))
+        .await
+        .unwrap();
+    assert_eq!(queued(&r.world.db).await, 1);
+}
