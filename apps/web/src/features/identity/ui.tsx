@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { cx, Icon, Logo, useLayout } from '../../design/index.ts';
 import { useDocumentTitle } from './authState.ts';
 
@@ -58,17 +58,18 @@ export function ProjectorLight({ className }: { className: string }) {
 
 /**
  * Back on a phone: the page before (WID-006), or the start page when the visit began here. A link,
- * so it still says where it leads without a history.
+ * so it still says where it leads without a history. The router numbers the entries of this tab from
+ * 0; `location.key` cannot tell, because a redirect (a guest sent to Log in) gives a new key.
  */
 function BackArrow() {
-  const location = useLocation();
   const navigate = useNavigate();
   return (
     <Link
       to="/"
       aria-label="Back"
       onClick={(event) => {
-        if (location.key === 'default') return;
+        const entry = window.history.state as { idx?: number | null } | null;
+        if (!((entry?.idx ?? 0) > 0)) return;
         event.preventDefault();
         void navigate(-1);
       }}

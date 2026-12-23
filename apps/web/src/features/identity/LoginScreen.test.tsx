@@ -1,10 +1,14 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getAccessToken, getSession, signOutLocally } from '../../api/session.ts';
+import { appRoutes } from '../../app/router.tsx';
 import { failure, fakeApi, json, tokenResponse, user } from '../../test/api.ts';
 import { fakeGoogle } from '../../test/google.ts';
 import { renderApp } from '../../test/render.tsx';
+import { screenIs } from '../../test/screen.ts';
 
 async function fillIn(email: string, password: string) {
   await userEvent.type(await screen.findByTestId('W-AUTH-02.email'), email);
@@ -274,13 +278,40 @@ describe('W-AUTH-02 · Log in', () => {
     );
   });
 
-  test('the Back arrow goes to the page before (WID-006)', async () => {
-    const router = renderApp('/coming-soon', { width: 390 });
-    await router.navigate('/login?next=%2Fcoming-soon');
+  // Back reads the browser's own history, so these run on it and not on the memory router.
+  describe('the Back arrow on a phone (WID-006)', () => {
+    let router: ReturnType<typeof createBrowserRouter> | undefined;
+    function openInNewTab(path: string) {
+      signOutLocally();
+      screenIs({ width: 390 });
+      window.history.replaceState(null, '', path);
+      router = createBrowserRouter(appRoutes);
+      render(<RouterProvider router={router} />);
+      return router;
+    }
+    afterEach(() => {
+      router?.dispose();
+      window.history.replaceState(null, '', '/');
+    });
 
-    await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+    test('goes to the page before', async () => {
+      const router = openInNewTab('/coming-soon');
+      await router.navigate('/login?next=%2Fcoming-soon');
 
-    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/coming-soon'));
+      await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/coming-soon'));
+    });
+
+    test('goes to the start page when a guest was sent here from the first page of the tab', async () => {
+      fakeApi({ 'POST /api/auth/refresh': failure(401, 'unauthorized') });
+      const router = openInNewTab('/settings/region');
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+
+      await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    });
   });
 
   test('no connection says so', async () => {
