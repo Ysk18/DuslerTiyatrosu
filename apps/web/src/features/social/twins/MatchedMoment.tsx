@@ -1,6 +1,6 @@
 import { useCurrentUser } from '../../../api/session.ts';
 import { paths } from '../../../app/paths.ts';
-import { Avatar, ButtonLink, Dialog } from '../../../design/index.ts';
+import { Avatar, ButtonLink, Dialog, UserAvatar } from '../../../design/index.ts';
 import type { UserCard } from '../data.ts';
 
 /**
@@ -49,7 +49,7 @@ export function MatchedMoment({
       <div className="-order-1 flex flex-col items-center gap-3 pt-2">
         <span className="relative flex items-center" aria-hidden="true">
           <Avatar name={me?.username ?? '?'} size="l" className="ring-4 ring-surface-3" />
-          <Avatar name={user.username} size="l" className="-ml-6 ring-4 ring-surface-3" />
+          <UserAvatar user={user} size="l" className="-ml-6 ring-4 ring-surface-3" />
           {percent !== null && (
             <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-warning-text bg-surface-0 px-2 py-0.5 type-mono-s text-text-primary">
               {percent}%
