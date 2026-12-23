@@ -208,6 +208,26 @@ describe('a block', () => {
       expect(screen.queryByText(/no longer a member/)).not.toBeInTheDocument();
     });
 
+    test('hides the conversation before it says so', async () => {
+      conversation({ 'PUT /api/users/me/blocks/u-deniz': empty(204) });
+      await openRoom('/rooms/r-deniz');
+      await screen.findByText('Hello there');
+      const together: boolean[] = [];
+      const watch = new MutationObserver(() => {
+        if (screen.queryByText('@deniz is blocked.'))
+          together.push(screen.queryByText('Hello there') !== null);
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Block @deniz' }));
+      await userEvent.click(await screen.findByTestId('W-SAFETY-02.block'));
+      await screen.findByText('@deniz is blocked.');
+      await waitFor(() => expect(together.length).toBeGreaterThan(0));
+      watch.disconnect();
+
+      expect(together).not.toContain(true);
+    });
+
     test('is Not found for the other side when they write, never why', async () => {
       conversation({ [`POST ${DM}/messages`]: failure(404, 'not_found') });
       await openRoom('/rooms/r-deniz');

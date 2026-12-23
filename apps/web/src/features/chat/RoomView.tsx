@@ -264,11 +264,12 @@ export function RoomView({ roomId }: { roomId: string }) {
   /** I blocked somebody from here: what they wrote is hidden from me at once (FR-02.6). */
   function onBlocked(user: { id: string; username: string }) {
     setDialog(null);
+    // The conversation is hidden from both of us now, so its page is no longer here. At once: a
+    // navigation may wait for a slow browser, with the messages still beside "is blocked".
+    if (direct) navigate(paths.chat(), { replace: true, flushSync: true });
+    else room.blocked(user.id);
     show({ message: blockedToast(user.username), tone: 'success' });
     reloadRooms();
-    // The conversation is hidden from both of us now, so its page is no longer here.
-    if (direct) navigate(paths.chat(), { replace: true });
-    else room.blocked(user.id);
   }
 
   function actionsFor(message: Message): MessageActions {
