@@ -67,7 +67,23 @@ export default function EventPage() {
   return <EventLoader key={eventId} eventId={eventId} />;
 }
 
-type Change = { kind: 'time'; to: string } | { kind: 'venue'; to: string };
+/** What changed while the page was open; the venue with the one it replaced. */
+interface Change {
+  time: string | null;
+  venue: { to: string; was: string } | null;
+}
+
+/** The changes from `before` to `event`, added to what the page already told (`told`). */
+function changesOf(told: Change | null, before: FilmEvent, event: FilmEvent): Change | null {
+  const time = before.starts_at !== event.starts_at ? event.starts_at : (told?.time ?? null);
+  // The same hall name at another address is a new venue too.
+  const key = before.venue_name !== event.venue_name ? 'venue_name' : 'venue_address';
+  const venue =
+    before[key] !== event[key]
+      ? { to: event[key], was: told?.venue?.was ?? before[key] }
+      : (told?.venue ?? null);
+  return time || venue ? { time, venue } : null;
+}
 
 function EventLoader({ eventId }: { eventId: string }) {
   const [load, reload, set] = useLoad<FilmEvent>(eventPath(eventId));
@@ -93,10 +109,7 @@ function EventLoader({ eventId }: { eventId: string }) {
     if (event.me.has_ticket || before.me.has_ticket) {
       setHadTicket(before.me.has_ticket || event.me.has_ticket);
     }
-    if (before.starts_at !== event.starts_at) setChange({ kind: 'time', to: event.starts_at });
-    else if (before.venue_name !== event.venue_name) {
-      setChange({ kind: 'venue', to: event.venue_name });
-    }
+    setChange((told) => changesOf(told, before, event));
   }, [event]);
 
   if (load.kind === 'missing') return <NotFound />;
@@ -142,7 +155,8 @@ function EventDetail({
   const [note, setNote] = useState('');
   const creator = useIsCreator(event);
   const cancelled = Boolean(event.cancelled);
-  const manageable = event.me.can_manage && !cancelled && !isPast(event, now);
+  const past = isPast(event, now);
+  const manageable = event.me.can_manage && !cancelled && !past;
   const reportable = event.me.can_report && !event.me.can_manage;
 
   async function cancel() {
@@ -169,7 +183,7 @@ function EventDetail({
     >
       <header className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col">
-          <span className="hidden tablet:block">
+          <span className="hidden laptop-compact:block">
             <BackToRoom roomId={event.room} testId="W-EVENT-02.back" />
           </span>
           {label && (
@@ -217,13 +231,16 @@ function EventDetail({
           tone="warning"
           icon="update"
           title={
-            change.kind === 'time'
-              ? `Time changed to ${clock(change.to)}.`
-              : 'Venue changed just now.'
+            [
+              change.time && `Time changed to ${clock(change.time)}`,
+              change.venue && 'Venue changed just now',
+            ]
+              .filter(Boolean)
+              .join(' · ') + '.'
           }
           testId="W-EVENT-02.changed"
         >
-          {change.kind === 'venue' ? `Now at ${change.to}.` : null}
+          {change.venue ? `Now at ${change.venue.to} (was ${change.venue.was}).` : null}
           {event.me.has_ticket ? ' Your ticket card is updated.' : null}
         </Banner>
       )}
@@ -266,13 +283,15 @@ function EventDetail({
 
       {!cancelled && event.going.length > 0 && (
         <section aria-labelledby="event-people" className="flex flex-col gap-3">
-          <SectionLabel id="event-people">{`${event.going_count} GOING`}</SectionLabel>
+          <SectionLabel id="event-people">
+            {`${event.going_count} ${past ? 'WENT' : 'GOING'}`}
+          </SectionLabel>
           <PeopleChips
             users={event.going}
             me={me}
             creatorId={event.created_by?.id}
             testId="W-EVENT-02.people"
-            label="Who is going"
+            label={past ? 'Who went' : 'Who is going'}
           />
         </section>
       )}

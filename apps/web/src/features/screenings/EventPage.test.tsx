@@ -234,6 +234,58 @@ describe('W-EVENT-02 · Film Event detail', () => {
     );
   });
 
+  test('time and venue changed together: both are named, with the old venue (WSO-034)', async () => {
+    const sockets = fakeSockets();
+    const moved = inDays(6);
+    screeningsApi({
+      'POST /api/auth/ws-ticket': json({ ticket: 't', expires_in: 30 }),
+      [EVENT_GET]: [
+        json(event({ me: ticket, venue_name: 'Hall 1' })),
+        json(event({ me: ticket, venue_name: 'Rexx Hall', starts_at: moved, changed: true })),
+      ],
+    });
+    renderApp(PAGE, { as: user() });
+
+    await screen.findByTestId('W-EVENT-02');
+    await vi.waitFor(() => expect(sockets.all().length).toBeGreaterThan(0));
+    act(() => sockets.last().open());
+    act(() => sockets.last().receive({ type: 'screenings.event_updated', data: { id: EVENT } }));
+    const banner = await screen.findByTestId('W-EVENT-02.changed');
+    expect(banner).toHaveTextContent(`Time changed to ${clock(moved)} · Venue changed just now.`);
+    expect(banner).toHaveTextContent('Now at Rexx Hall (was Hall 1).');
+    expect(banner).toHaveTextContent('Your ticket card is updated.');
+  });
+
+  test('a past event counts who went, not who is going (WSO-037)', async () => {
+    screeningsApi({ [EVENT_GET]: json(event({ starts_at: inDays(-4) })) });
+    renderApp(PAGE, { as: user() });
+
+    await screen.findByTestId('W-EVENT-02.people');
+    expect(screen.getByRole('heading', { name: '2 WENT' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Who went' })).toBeInTheDocument();
+    expect(screen.queryByText(/GOING/)).toBeNull();
+  });
+
+  test('who cancelled it and the note are said once (WSO-038)', async () => {
+    const cancelled = event({ cancelled: 'creator', cancel_note: 'Hall flooded' });
+    screeningsApi({ [EVENT_GET]: json(cancelled) });
+    renderApp(PAGE, { as: user() });
+
+    const root = await screen.findByTestId('W-EVENT-02');
+    expect(within(root).getAllByText(/Hall flooded/)).toHaveLength(1);
+    expect(within(root).getAllByText(/deniz cancelled it|Cancelled by deniz/)).toHaveLength(1);
+  });
+
+  test('a marked ticket is green with a filled check (WSO-035)', async () => {
+    screeningsApi({ [EVENT_GET]: json(event({ me: ticket })) });
+    renderApp(PAGE, { as: user() });
+
+    const mark = await screen.findByTestId('W-EVENT-02.ticket');
+    expect(mark).toHaveClass('bg-success-container', 'text-success-text');
+    expect(mark).not.toHaveClass('bg-surface-2');
+    expect(mark).not.toHaveClass('text-text-primary');
+  });
+
   test('cancelled while open: the banner says who cancelled it and that the ticket card went', async () => {
     const sockets = fakeSockets();
     screeningsApi({
