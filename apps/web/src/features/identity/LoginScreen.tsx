@@ -41,6 +41,8 @@ export default function LoginScreen() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [limits, setLimits] = useState<Record<string, Limit>>({});
   const [googleLimitedUntil, setGoogleLimitedUntil] = useState<number | null>(null);
+  // One wait for every e-mail: the server refuses a resend only for this client's address
+  // (`Rule::ResendPerIp`); over an e-mail's own limit it answers as always and sends nothing.
   const [resendAt, setResendAt] = useState<number | null>(null);
   // Checked here before sending: an empty form would spend a limited login attempt (RR-007).
   const [missing, setMissing] = useState<{ email: string | null; password: string | null }>({
