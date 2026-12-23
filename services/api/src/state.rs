@@ -15,9 +15,9 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource,
-    ProfileChatPhotos, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
-    WatchlistReleaseWatchers,
+    MetInChatOrMatches, ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter,
+    ProfileAboutSource, ProfileChatPhotos, ProfileListSource, ProfileRatingsSource,
+    ProfileReviewSource, WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -151,6 +151,11 @@ impl AppState {
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Who has met whom, so a user is reported after a block or with a private profile (SR-20).
+        moderation.set_encounters(Arc::new(MetInChatOrMatches::new(
+            chat::SharedRooms::new(db.clone()),
+            recommender.match_lookup(),
+        )));
         // And screenings' nights and events (screenings design M2).
         moderation.set_source(
             ContentKind::MovieNight,
@@ -169,6 +174,8 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // The link index keeps only a deleted account's nights and events (SR-22, #424 review).
+        let identity = identity.with_deletion_step(Arc::new(moderation::AccountDeletion::new()));
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
         // cycle.
         moderation.set_source(

@@ -5,8 +5,8 @@ use std::sync::Arc;
 use api::{
     AppState,
     adapters::{
-        ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource, ProfileChatPhotos,
-        ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
+        MetInChatOrMatches, ModerationTextScreen, NoticeSubjectsAdapter, ProfileAboutSource,
+        ProfileChatPhotos, ProfileListSource, ProfileRatingsSource, ProfileReviewSource,
     },
 };
 use chat::{NewRoom, RoomKind, RoomNames};
@@ -100,10 +100,7 @@ async fn moderation_reads_and_removes_reviews_through_profile(db: PgPool) {
 
     assert_eq!(
         source.snapshot(&moderator, id).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Reported.".to_owned()
-        }
+        ContentSnapshot::by(user, "Reported.".to_owned())
     );
     source.remove(id).await.unwrap();
     assert!(matches!(
@@ -186,10 +183,7 @@ async fn moderation_reads_and_removes_lists_through_profile(db: PgPool) {
 
     assert_eq!(
         source.snapshot(&moderator, list).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Reported".to_owned()
-        }
+        ContentSnapshot::by(user, "Reported".to_owned())
     );
     source.remove(list).await.unwrap();
     assert!(matches!(
@@ -223,10 +217,10 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         role: Role::User,
         session: SessionId(Uuid::now_v7()),
     };
-    let empty = ContentSnapshot {
-        author: user,
-        text: "Display name: (none)\nBio: (none)\nPhoto: (none)".to_owned(),
-    };
+    let empty = ContentSnapshot::by(
+        user,
+        "Display name: (none)\nBio: (none)\nPhoto: (none)".to_owned(),
+    );
 
     // Nothing set yet: the account can still be reported as a whole.
     assert_eq!(source.snapshot(&visitor, user.0).await.unwrap(), empty);
@@ -243,10 +237,10 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         .unwrap();
     assert_eq!(
         source.snapshot(&moderator, user.0).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Display name: Ada\nBio: Night films.\nPhoto: set".to_owned()
-        }
+        ContentSnapshot::by(
+            user,
+            "Display name: Ada\nBio: Night films.\nPhoto: set".to_owned()
+        )
     );
 
     source.remove(user.0).await.unwrap();
@@ -524,4 +518,51 @@ async fn profile_chat_photos_forwards_photo_versions(db: PgPool) {
             .unwrap()
             .is_empty()
     );
+}
+
+/// SR-20: `MetInChatOrMatches` answers moderation's `Encounters` from chat (a private
+/// conversation, a shared room) and recommender (a match, a match request either way).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn encounters_come_from_chat_and_matches(db: PgPool) {
+    use moderation::Encounters;
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), identity::testing::test_config(), mailer.clone());
+    let mut users = Vec::new();
+    for name in ["ada", "bob", "cem", "dan", "eve"] {
+        users.push(
+            identity::testing::register_and_verify(
+                &state.identity,
+                &mailer,
+                &format!("{name}@solaris.test"),
+                name,
+                "correct horse battery staple",
+            )
+            .await,
+        );
+    }
+    let [ada, bob, cem, dan, eve] = users[..] else {
+        unreachable!()
+    };
+    chat::testing::conversation(&state.chat, ada, bob).await;
+    chat::testing::room(&state.chat, RoomKind::Public, ada, &[cem]).await;
+    sqlx::query(
+        "INSERT INTO recommender.match_requests (requester_id, target_id, declined_at)
+         VALUES ($1, $2, now())",
+    )
+    .bind(dan.0)
+    .bind(ada.0)
+    .execute(&db)
+    .await
+    .unwrap();
+    let met = MetInChatOrMatches::new(
+        chat::SharedRooms::new(db.clone()),
+        state.recommender.match_lookup(),
+    );
+
+    for other in [bob, cem, dan] {
+        assert!(met.have_met(ada, other).await.unwrap(), "{other:?}");
+        assert!(met.have_met(other, ada).await.unwrap(), "both ways");
+    }
+    assert!(!met.have_met(ada, eve).await.unwrap());
+    assert!(!met.have_met(bob, cem).await.unwrap());
 }

@@ -99,19 +99,33 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
 
   /// Sends the queued changes one after another. It keeps going after the user leaves the
   /// screen, so every change made here is saved (SEC-MOB-08); a failure then shows as a toast.
+  /// The changes belong to the session they were made in: when it ends or another account signs
+  /// in, the changes not sent yet are dropped, never sent for the next one (SR-64).
   Future<void> _send() async {
     if (_sending) return;
     _sending = true;
-    final users = AppScope.of(context).api.users;
+    final scope = AppScope.of(context);
+    final users = scope.api.users;
+    final session = scope.session;
+    final epoch = session.epoch;
     // The root navigator's context outlives this screen, for the toasts after it closed.
     final toastContext = Navigator.of(context, rootNavigator: true).context;
-    void toast(String text, ToastKind kind) => showToast(
-      mounted ? context : toastContext,
-      text,
-      kind: kind,
-      id: kind == ToastKind.success ? '$_id.saved' : null,
-    );
+    void toast(String text, ToastKind kind) {
+      // Nothing about the last account's changes is shown to the next one.
+      if (session.epoch != epoch) return;
+      showToast(
+        mounted ? context : toastContext,
+        text,
+        kind: kind,
+        id: kind == ToastKind.success ? '$_id.saved' : null,
+      );
+    }
+
     while (_pending.isNotEmpty) {
+      if (session.epoch != epoch) {
+        _update(_pending.clear);
+        break;
+      }
       final change = _pending.first;
       try {
         final settings = await users.changePrivacy(body: change);

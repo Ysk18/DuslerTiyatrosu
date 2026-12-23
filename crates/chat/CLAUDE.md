@@ -72,14 +72,20 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. Their
   `context` (BG-CHAT-16) gives staff the room and up to 10 items before and after a message,
-  deleted and removed ones included; of a private conversation only the message itself. They
+  deleted and removed ones included; of a private conversation only the message itself.
+  `restore` (an Admin's undo, SR-19) clears a message's `removed_at`, and reopens a removed
+  room unless it was closed before the removal. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
 - `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then
   `with_photos(ChatPhotos)` (profile photos on `ChatUser`, BG-CHAT-01; `ProfileChatPhotos` in
   `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
 - `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
-  a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+  a blocked conversation left out, at most `ROOMS_PER_USER` rooms and `CONVERSATIONS_PER_USER`
+  conversations; screenings' "mine" lists.
+- `SharedRooms::new(db)` (SR-20): `have_shared(a, b)`, whether two users have a private
+  conversation (in any state) or share a room now; pool-only, for moderation's reporting rule
+  through `services/api` (`MetInChatOrMatches`). Never behind an HTTP answer about a room.
 - `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
   for a private conversation or an unknown room), for notification's subjects. It checks no
   membership, block or suspension and must **never back an HTTP answer**: the publishing area
@@ -99,7 +105,7 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   someone else's text message that is not deleted or tagged by its author; never in a private
   conversation. The author never removes a mark, also as a room moderator (`Forbidden`). The view shows a marked message with `spoiler: {film: null}` and
   `spoiler_marked: true`. After each change chat counts the author's marks (`domain.rs`: one per
-  room moderator and Istanbul day, 3 within 30 days, after the last closed spoiler item) and
+  room and Istanbul day, whoever marked (SR-43), 3 within 30 days, after the last closed spoiler item) and
   hands the whole set to `ModerationService::spoiler_marks`; a failure is logged and the next
   change repairs it.
 
@@ -124,13 +130,15 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
 
 ## Rules for this area
 
-- On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
+- On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract; `screen_private` in a private conversation, so a flag copies nothing into the staff queue, SR-02), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
 - A private conversation is a room of kind `Direct` (two `Member`s, no owner, never listed), one
   per pair, opened only between users with an approved match (`recommender::are_matched`).
 - Public rooms can be created only by verified users (`VerificationService::is_verified`,
-  FR-03.6). Rooms have at most 100 members.
+  FR-03.6), and pass only to a verified member when the owner leaves; with none, the room
+  becomes private (`domain::next_owner`, design D18). Rooms have at most 100 members.
 - Everything a user creates again and again has a rate limit (`service/limits.rs`, D12), and
-  every list is bounded or paged (D13): at most 100 open rooms per user, 10 active invite codes
+  every list is bounded or paged (D13): at most 100 open rooms and 200 private conversations per
+  user (a conversation hidden by a block does not count), 10 active invite codes
   per room, removals in pages of 50. A new list or a new thing users create gets one too.
 - Answers that show a user name them with `ChatUser { id, username, verified, photo_version }`
   (FR-03.4, D15, BG-CHAT-01), read once per answer with `service.people(viewer, ids)`: the photo
@@ -143,7 +151,14 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
   unread counter leaves out `hidden_authors(actor)`; `ensure_member` answers `NotFound` for a
   private conversation while its two members are blocked with each other; a new message is
   pushed with `push_except`, skipping the members blocked with its author or with the author it
-  quotes. Tests: `tests/blocks.rs`, `tests/replies.rs`.
+  quotes. In a group room the owner and the room moderators are the exception (SR-16,
+  `ChatService::visibility`): they get every member's messages (history, unread counter, and
+  live on `Topic::User` through `push_to_room_staff`) and can reply to them. Only the authors
+  _they_ blocked (`AccessPolicy::blocks_of`, one direction) carry `from_blocked`, which both apps
+  show collapsed ("Message from a blocked user · Show") with the message's actions; a member who
+  blocked them comes unmarked, so nothing tells them they were blocked (SEC-WEB-05). The block
+  confirmation says so (`copy.md`). Suspended users stay hidden. Tests: `tests/blocks.rs`,
+  `tests/replies.rs`.
 - Replies (BG-CHAT-11): `TimelineItem.reply` is the quoted row as stored; only `ReplyView::new`
   decides what a reader sees of it, so every answer with a quote passes the reader's
   `hidden_authors`. A refused reply has one text for every reason: it must not tell that a message
@@ -192,5 +207,5 @@ list reloads at most every 0.5 s. Report and Block (FR-02.11) use the safety are
 "Report room" in Room info for anyone but the owner, and the conversation header's ⋯
 (`SafetyMenuButton`, "Report @name", "Block @name"). A block drops the author's messages at
 once; in a conversation it goes back to the Rooms tab. Limits in
-`chat_data.dart` mirror `domain.rs`, and `leaveText` mirrors `next_owner`; the tests share the
+`chat_data.dart` mirror `domain.rs`, and `leaveText` names the server's `successor` (`next_owner`, design D18); the tests share the
 fake API in `test/features/chat/chat_kit.dart`.

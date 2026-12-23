@@ -7,8 +7,13 @@ import { paths } from '../../../app/paths.ts';
 import { Button, MatchBadge, type Relation, RelationButton } from '../../../design/index.ts';
 import { endpoints, rateLimitUntil } from '../data.ts';
 
-type MatchesDto = { matches: { user: { id: string } }[] };
-type RequestsDto = { received: { user: { id: string } }[]; sent: { user: { id: string } }[] };
+/** The API's relation (`GET /api/matches/relation/{id}`) as the relation button names it. */
+const relationOfApi: Record<Schemas['Relation'], Relation> = {
+  none: 'none',
+  request_sent: 'sent',
+  request_received: 'received',
+  matched: 'matched',
+};
 
 /** What the match routes say went wrong (`copy.md`, the twins area's words). */
 function relationError(error: unknown, username: string): string {
@@ -25,7 +30,8 @@ function relationError(error: unknown, username: string): string {
 /**
  * The visitor's actions on a cinema (W-PROFILE-01): the taste match when the visited user is
  * one of their twins, Message (only once both approved the match; its reason shows before) and
- * the relation button. The relation comes from the matches and requests lists; the percent from
+ * the relation button. The relation comes from `GET /api/matches/relation/{id}`, exact for any
+ * visible user (the match lists stop at 200 matches and 100 requests); the percent from
  * `GET /api/matches/twins/{id}`, which answers only for the caller's twins (no badge otherwise).
  */
 export function VisitorActions({
@@ -47,22 +53,8 @@ export function VisitorActions({
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    Promise.all([
-      api<MatchesDto>(endpoints.matches, { signal }),
-      api<RequestsDto>(endpoints.requests, { signal }),
-    ])
-      .then(([matches, requests]) => {
-        const has = (list: { user: { id: string } }[]) => list.some((m) => m.user.id === user.id);
-        setRelation(
-          has(matches.matches)
-            ? 'matched'
-            : has(requests.sent)
-              ? 'sent'
-              : has(requests.received)
-                ? 'received'
-                : 'none',
-        );
-      })
+    api<Schemas['RelationView']>(endpoints.relation(user.id), { signal })
+      .then((answer) => setRelation(relationOfApi[answer.relation]))
       .catch(() => {
         if (!signal.aborted) setRelation('none');
       });

@@ -22,7 +22,7 @@ pub(super) fn router() -> Router<ChatService> {
         (status = 200, description = "The conversation; `created` says whether this call made it", body = OpenedConversationView),
         (status = 401, description = "`unauthorized`"),
         (status = 404, description = "`not_found`: no match with this user, or the user is hidden"),
-        (status = 409, description = "`conflict`: either user is in 100 rooms"),
+        (status = 409, description = "`conflict`: either user already has 200 private conversations"),
         (status = 422, description = "`validation`: the caller's own id, or a malformed body"),
     )
 )]

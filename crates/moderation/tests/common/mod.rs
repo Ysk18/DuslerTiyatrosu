@@ -27,7 +27,9 @@ pub const PASSWORD: &str = "correct horse battery staple";
 pub struct FakeSource {
     items: Mutex<HashMap<Uuid, ContentSnapshot>>,
     removed: Mutex<Vec<Uuid>>,
+    restored: Mutex<Vec<Uuid>>,
     contexts: Mutex<HashMap<Uuid, ContentContext>>,
+    private: Mutex<HashSet<Uuid>>,
     context_calls: Mutex<Vec<(Uuid, u8)>>,
 }
 
@@ -35,6 +37,16 @@ impl FakeSource {
     /// The ids `remove` was called with, in order.
     pub fn removed(&self) -> Vec<Uuid> {
         self.removed.lock().unwrap().clone()
+    }
+
+    /// `id` lives in a private conversation (SR-02: the scan leaves it alone).
+    pub fn set_private(&self, id: Uuid) {
+        self.private.lock().unwrap().insert(id);
+    }
+
+    /// The ids `restore` was called with, in order (SR-19).
+    pub fn restored(&self) -> Vec<Uuid> {
+        self.restored.lock().unwrap().clone()
     }
 
     /// What `context` answers for `id` (BG-STAFF-05); without it, `Ok(None)`.
@@ -49,13 +61,10 @@ impl FakeSource {
 
     /// Adds or edits an item.
     pub fn put(&self, id: Uuid, author: UserId, text: &str) {
-        self.items.lock().unwrap().insert(
-            id,
-            ContentSnapshot {
-                author,
-                text: text.to_owned(),
-            },
-        );
+        self.items
+            .lock()
+            .unwrap()
+            .insert(id, ContentSnapshot::by(author, text.to_owned()));
     }
 }
 
@@ -75,9 +84,18 @@ impl ContentSource for FakeSource {
         Ok(())
     }
 
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        self.restored.lock().unwrap().push(id);
+        Ok(())
+    }
+
     async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
         self.context_calls.lock().unwrap().push((id, around));
         Ok(self.contexts.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        Ok(self.private.lock().unwrap().contains(&id))
     }
 }
 

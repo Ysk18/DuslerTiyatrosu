@@ -30,7 +30,7 @@ types and forward the call, with no rules of their own.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
   (matches, for private conversations) with `chat`, and
   registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
-  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
+  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's and moderation's `AccountDeletion`
   with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as
   moderation's, runs it). It binds `recommender.match_lookup()` into identity
   (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks
@@ -41,9 +41,11 @@ types and forward the call, with no rules of their own.
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
+  `ModerationService`), `ModerationFilmScreen` (`catalog::FilmTextScreen` over
+  `moderation::TextCheck`, not the service: a reference cycle, `tests/state_drop.rs`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
   `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
-  `ListSource`). Each adapter has a test in `tests/adapters.rs`.
+  `ListSource`, `restore` included, SR-19), and `MetInChatOrMatches` (moderation's `Encounters` over chat's `SharedRooms` and
+  recommender's `MatchLookup`, pool-only, SR-20). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`, plus `/ws` outside it; an unknown `/api` path answers
   `404 not_found` in the error contract. `limits::apply` wraps `/api` and `/ws` together, and the
@@ -58,7 +60,7 @@ types and forward the call, with no rules of their own.
   API's environment) and gives the API's role its rights. Tests: `tests/database_roles.rs`, which
   runs the SQL of `infra/deploy/database/`.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), a
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp::limit_key`, the key of identity's per-IP rules too; `429`), a
   smaller one for `limits::SEARCH_ROUTES` (600 a minute),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,

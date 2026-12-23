@@ -1160,3 +1160,119 @@ async fn a_private_authors_card_has_no_display_name(db: PgPool) {
     let shown = shown.expect("positive control");
     assert_eq!(shown.display_name.as_deref(), Some("Ada Lovelace"));
 }
+
+/// #423 review: an open item's copy and author change together, so a room whose owner changes
+/// while its item is open shows the new owner's text under the new owner's name (and SEC-MOD-04
+/// compares with them). Events cannot flip: only their creator changes their texts (SR-24).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_later_signal_moves_the_text_and_its_author_together(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let bob = world.user("bob", Role::User).await;
+    let cem = world.user("cem", Role::User).await;
+    let deniz = world.user("deniz", Role::Moderator).await;
+    flag_word(&world, "rubbish");
+    // Ada owns the room and Cem reports it.
+    let target = world.content(ContentKind::Room, &ada, "Film club");
+    world
+        .moderation
+        .report(&cem, report(target, ReportReason::Spam))
+        .await
+        .unwrap();
+
+    // Ada leaves; Bob owns the room now and writes a flagged description.
+    world.source.put(target.id, bob.id, "rubbish club");
+    world
+        .moderation
+        .screen(bob.id, target, "rubbish club")
+        .await
+        .unwrap();
+
+    let items = world.moderation.queue(&deniz, all()).await.unwrap().items;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].author_id, Some(bob.id.0));
+    assert_eq!(items[0].author_name, "bob");
+    assert_eq!(items[0].text, "rubbish club");
+}
+
+/// SR-18 (#271): a staff member never sees an item about their own content (D9 extended from
+/// "does not decide" to "does not see"): not in the queue or its count, not the detail with its
+/// reporters, open or closed, and not in the histories. The other staff see all of it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn staff_never_see_items_about_their_own_content(db: PgPool) {
+    let world = World::new(db);
+    let deniz = world.user("deniz", Role::Moderator).await;
+    let mia = world.user("mia", Role::Moderator).await;
+    let bob = world.user("bob", Role::User).await;
+    let target = world.message(&deniz, "my own words");
+    world
+        .moderation
+        .report(&bob, report(target, ReportReason::Harassment))
+        .await
+        .unwrap();
+
+    let own = world.moderation.queue(&deniz, all()).await.unwrap();
+    assert!(own.items.is_empty(), "{:?}", own.items);
+    assert_eq!(own.total, 0);
+    let others = world.moderation.queue(&mia, all()).await.unwrap();
+    assert_eq!(others.total, 1);
+    let item = others.items[0].id;
+
+    let hidden = |deniz_sees: &'static str| {
+        move |result: Result<(), AppError>| {
+            assert!(
+                matches!(result, Err(AppError::NotFound)),
+                "{deniz_sees}: {result:?}"
+            );
+        }
+    };
+    for closed in [false, true] {
+        if closed {
+            world
+                .moderation
+                .decide(
+                    &mia,
+                    item,
+                    DecisionInput {
+                        action: DecisionAction::Dismiss,
+                        reason: None,
+                        details: None,
+                        suspend_days: None,
+                    },
+                )
+                .await
+                .unwrap();
+        }
+        hidden("the item")(world.moderation.queue_item(&deniz, item).await.map(|_| ()));
+        hidden("the content's history")(
+            world
+                .moderation
+                .content_history(&deniz, target)
+                .await
+                .map(|_| ()),
+        );
+        hidden("their own history")(
+            world
+                .moderation
+                .user_history(&deniz, deniz.id, None)
+                .await
+                .map(|_| ()),
+        );
+        let detail = world.moderation.queue_item(&mia, item).await.unwrap();
+        assert_eq!(detail.reports.len(), 1, "closed: {closed}");
+        assert_eq!(
+            world
+                .moderation
+                .content_history(&mia, target)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+        world
+            .moderation
+            .user_history(&mia, deniz.id, None)
+            .await
+            .unwrap();
+    }
+}

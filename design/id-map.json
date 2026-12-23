@@ -4394,6 +4394,32 @@
   "title": "/verify-email · link used or expired"
  },
  {
+  "id": "W-AUTH-07",
+  "full": "W-AUTH-07.verify-email-confirm-password",
+  "screen": "Verify e-mail page",
+  "state": "verify-email-confirm-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "AUTH",
+  "device": "",
+  "path": "web/shell.dc.html",
+  "frame": "E8",
+  "title": "/verify-email · confirm with the password"
+ },
+ {
+  "id": "W-AUTH-07",
+  "full": "W-AUTH-07.verify-email-wrong-password",
+  "screen": "Verify e-mail page",
+  "state": "verify-email-wrong-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "AUTH",
+  "device": "",
+  "path": "web/shell.dc.html",
+  "frame": "E9",
+  "title": "/verify-email · wrong password"
+ },
+ {
   "id": "W-AUTH-08",
   "full": "W-AUTH-08.reset-password-new-password",
   "screen": "Reset password page",
@@ -7514,6 +7540,32 @@
   "title": "Change role"
  },
  {
+  "id": "W-ADMIN-04",
+  "full": "W-ADMIN-04.wrong-password",
+  "screen": "Change role dialog",
+  "state": "wrong-password",
+  "flowStep": false,
+  "platform": "web",
+  "area": "ADMIN",
+  "device": "",
+  "path": "web/admin.dc.html",
+  "frame": "D7",
+  "title": "Change role · wrong password"
+ },
+ {
+  "id": "W-ADMIN-04",
+  "full": "W-ADMIN-04.confirm-with-google",
+  "screen": "Change role dialog",
+  "state": "confirm-with-google",
+  "flowStep": false,
+  "platform": "web",
+  "area": "ADMIN",
+  "device": "",
+  "path": "web/admin.dc.html",
+  "frame": "D8",
+  "title": "Change role · Admin without a password"
+ },
+ {
   "id": "W-ADMIN-05",
   "full": "W-ADMIN-05.suspend-7-days",
   "screen": "Suspend dialog",
@@ -8097,6 +8149,19 @@
   "path": "email/google-linked.html",
   "frame": "",
   "title": "Google was connected to your Solaris account"
+ },
+ {
+  "id": "E-06",
+  "full": "E-06",
+  "screen": "A staff role changed on Solaris",
+  "state": null,
+  "flowStep": false,
+  "platform": "email",
+  "area": "EMAIL",
+  "device": "",
+  "path": "email/role-changed.html",
+  "frame": "",
+  "title": "A staff role changed on Solaris"
  },
  {
   "id": "W-VERIFIED-02",

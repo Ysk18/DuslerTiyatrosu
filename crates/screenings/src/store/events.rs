@@ -81,6 +81,22 @@ pub async fn insert(conn: &mut PgConnection, row: &NewEventRow<'_>) -> sqlx::Res
 }
 
 /// An event that moderation has not removed.
+/// Film Events of a room still to come and not cancelled (SR-25).
+pub async fn upcoming_in_room(
+    conn: &mut PgConnection,
+    room: Uuid,
+    now: OffsetDateTime,
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM screenings.film_events
+          WHERE room_id = $1 AND removed_at IS NULL AND cancelled_at IS NULL AND starts_at > $2",
+    )
+    .bind(room)
+    .bind(now)
+    .fetch_one(conn)
+    .await
+}
+
 pub async fn find(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventRow>> {
     sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "SELECT {COLUMNS} FROM screenings.film_events e WHERE e.id = $1 AND e.removed_at IS NULL"
@@ -310,11 +326,12 @@ pub async fn upcoming_of_room(
 // Moderation (design M2, FR-15.6)
 // ---------------------------------------------------------------------------------------------
 
-/// `(room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
-/// cancel_note)` of an event that is not removed.
+/// `(room_id, created_by, created_by_name, venue_name, venue_address, note, festival_url,
+/// ticket_url, cancel_note)` of an event that is not removed.
 pub type EventSnapshotRow = (
     Uuid,
     Option<Uuid>,
+    String,
     String,
     String,
     Option<String>,
@@ -325,10 +342,23 @@ pub type EventSnapshotRow = (
 
 pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapshotRow>> {
     sqlx::query_as(
-        "SELECT room_id, created_by, venue_name, venue_address, note, festival_url, ticket_url,
-                cancel_note
+        "SELECT room_id, created_by, created_by_name, venue_name, venue_address, note,
+                festival_url, ticket_url, cancel_note
            FROM screenings.film_events
           WHERE id = $1 AND removed_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
+/// Shows a removed event again (SR-19, an Admin's restore); it stays cancelled. Its room, or
+/// `None` when it was not removed.
+pub async fn restore(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE screenings.film_events SET removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL
+          RETURNING room_id",
     )
     .bind(id)
     .fetch_optional(db)

@@ -283,8 +283,8 @@ All added tests, and `integration_admin.rs` of #148, are in `services/api/tests/
 - **Trigger:** an Admin changes a role over `PUT /api/admin/users/{id}/role` (#148).
 - **Areas:** identity → moderation (queue, reports of hidden content), profile (browsing).
 - **Expected:**
-  - from the next request, with the same token, a new Moderator reaches the queue and may
-    report content hidden from users, whose text reaches the queue;
+  - from the next request, with the same token, a new Moderator reaches the queue; a report
+    stays a user's act, so content hidden from them while browsing is still `404` (SR-19);
   - browsing follows the same rules as before (FR-02.4); demoting takes the tools away;
   - a suspended user cannot be given a staff role; a Moderator cannot be suspended.
 - **Tests:**

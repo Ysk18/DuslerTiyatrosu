@@ -110,8 +110,11 @@ export interface paths {
     };
     get?: never;
     /**
-     * Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
-     *     already have changes nothing and is also `204`.
+     * Gives another user a role (FR-04.3). It applies from their next request. Every change is
+     *     confirmed in the same request with the acting Admin's password (or, without one, a fresh
+     *     Google ID token), and afterwards every Admin and the user get the e-mail "A staff role
+     *     changed on Solaris" (ADR 0037). Giving the role they already have changes nothing, sends
+     *     nothing and is also `204`.
      */
     put: operations['change_role'];
     post?: never;
@@ -269,7 +272,10 @@ export interface paths {
      *     one again changes nothing and sends nothing.
      */
     post: operations['link_google'];
-    /** Removes the caller's Google account. Needs a password, so the user can still log in. */
+    /**
+     * Removes the caller's Google account and ends every other session of the account (this one
+     *     stays). Needs a password, so the user can still log in.
+     */
     delete: operations['unlink_google'];
     options?: never;
     head?: never;
@@ -395,7 +401,8 @@ export interface paths {
     put?: never;
     /**
      * E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set
-     *     its first password). Always `202`, also over the limit (nothing is sent then).
+     *     its first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over
+     *     the address's limit.
      */
     post: operations['forgot_password'];
     delete?: never;
@@ -515,8 +522,33 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Verifies the e-mail address with the token from the link. */
+    /**
+     * Verifies the e-mail address with the token from the link and the account's password, so
+     *     whoever verifies holds both the mailbox and the credential (ADR 0037). Opening the link does
+     *     nothing by itself: the page asks for the password first.
+     */
     post: operations['verify_email'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/auth/verify-email/check': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Whose account a verification link verifies: the username and when it was created, nothing
+     *     else. The token travels in the body, never in the URL; the link is not used up and nothing is
+     *     verified (ADR 0037).
+     */
+    post: operations['check_verify_link'];
     delete?: never;
     options?: never;
     head?: never;
@@ -532,7 +564,10 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Sends a new verification link if the account exists and is not verified. Always `202`. */
+    /**
+     * Sends a new verification link if the account exists and is not verified. `202`, also over
+     *     the e-mail's limit (nothing is sent then); `429` over the address's limit.
+     */
     post: operations['resend_verification'];
     delete?: never;
     options?: never;
@@ -571,7 +606,9 @@ export interface paths {
     put?: never;
     /**
      * The web page exchanges a hand-off code for its own session (refresh cookie). Requires
-     *     `Origin` to be this site.
+     *     `Origin` to be this site. A browser that is logged in sends its bearer: a code of another user
+     *     is then `401` and the browser keeps its session; a code of the same user starts no second
+     *     session and answers a new access token for the bearer's own session, without a cookie (SR-09).
      */
     post: operations['redeem_web_handoff'];
     delete?: never;
@@ -1220,6 +1257,26 @@ export interface paths {
     get: operations['content_history'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/moderation/decisions/{id}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Undoes a removal: the content is shown again and the decision records who restored it
+     *     (SR-19). Admins only.
+     */
+    post: operations['restore'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2265,7 +2322,8 @@ export interface paths {
     put?: never;
     /**
      * Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or
-     *     member; the last member's leaving closes it. A private conversation cannot be left.
+     *     member; a public room only to a verified one, and with none it becomes private (design D18).
+     *     The last member's leaving closes it. A private conversation cannot be left.
      */
     post: operations['leave_room'];
     delete?: never;
@@ -2946,8 +3004,15 @@ export interface components {
       current_password: string;
       new_password: string;
     };
-    /** @description The role to give. */
+    /** @description The role to give, confirmed like account deletion (ADR 0037). */
     ChangeRoleRequest: {
+      /**
+       * @description A Google ID token of the acting Admin's own Google account, issued within the last 10
+       *     minutes, for an Admin without a password: sign in with Google again to confirm.
+       */
+      google_id_token?: string | null;
+      /** @description The acting Admin's current password (Admins with a password). */
+      password?: string | null;
       role: components['schemas']['UserRole'];
     };
     ChangeUsernameRequest: {
@@ -3062,6 +3127,13 @@ export interface components {
       /** Format: uuid */
       item_id: string;
       reason?: components['schemas']['ReportReason'] | null;
+      /**
+       * Format: date-time
+       * @description Set once an Admin restored the removed content (SR-19); `null` otherwise.
+       */
+      restored_at?: string | null;
+      /** @description The Admin who restored it, kept after their account is deleted (ADR 0020). */
+      restored_by_name?: string | null;
       /** Format: date-time */
       suspended_until?: string | null;
     };
@@ -3807,7 +3879,7 @@ export interface components {
       id: string;
       /**
        * Format: int64
-       * @description Always `0` until auth-passkey.
+       * @description Always `0`: passkeys are not built (ADR 0032).
        */
       passkey_count: number;
       /**
@@ -3870,6 +3942,12 @@ export interface components {
       card?: components['schemas']['RoomCard'] | null;
       /** @description RFC 3339 UTC. */
       created_at: string;
+      /**
+       * @description The reader blocked the author and sees it only because they own or moderate the room
+       *     (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+       *     the author blocked the reader.
+       */
+      from_blocked?: boolean;
       /** Format: uuid */
       id: string;
       kind: components['schemas']['ItemKind'];
@@ -5270,7 +5348,22 @@ export interface components {
      * @enum {string}
      */
     VerificationStatus: 'pending' | 'approved' | 'rejected' | 'revoked';
+    VerifyCheckRequest: {
+      /** @description The token from the link's fragment (`#token=…`). */
+      token: string;
+    };
+    /** @description The account a verification link is for (W-AUTH-07 shows it before asking for the password). */
+    VerifyCheckResponse: {
+      /**
+       * Format: date-time
+       * @description When the account was created (RFC 3339).
+       */
+      created_at: string;
+      username: string;
+    };
     VerifyEmailRequest: {
+      /** @description The account's password, as set at registration (ADR 0037). */
+      password: string;
       /** @description The token from the link's fragment (`#token=…`). */
       token: string;
     };
@@ -5700,14 +5793,14 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: unknown role or malformed body */
+      /** @description `validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body */
       422: {
         headers: {
           [name: string]: unknown;
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After` */
+      /** @description `rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes */
       429: {
         headers: {
           [name: string]: unknown;
@@ -6147,7 +6240,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail */
+      /** @description `conflict`: Google does not vouch for the address (a Google account may sign in with it only through a link made in Account), or the account with this e-mail has another Google account; log in or sign up with the e-mail */
       409: {
         headers: {
           [name: string]: unknown;
@@ -6243,7 +6336,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Unlinked (also when nothing was linked) */
+      /** @description Unlinked and every other session ended (also when nothing was linked; then no session ends) */
       204: {
         headers: {
           [name: string]: unknown;
@@ -6532,6 +6625,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   reset_password: {
@@ -6768,8 +6868,60 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `unauthorized`: wrong password; the link stays usable */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `validation`: invalid, used or expired link, or no password */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail) */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  check_verify_link: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VerifyCheckRequest'];
+      };
+    };
+    responses: {
+      /** @description The link is valid now */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VerifyCheckResponse'];
+        };
+      };
       /** @description `validation`: invalid, used or expired link */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -6799,6 +6951,13 @@ export interface operations {
       };
       /** @description `validation`: malformed e-mail */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`) */
+      429: {
         headers: {
           [name: string]: unknown;
         };
@@ -6867,7 +7026,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Logged in on the web */
+      /** @description Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie) */
       200: {
         headers: {
           [name: string]: unknown;
@@ -6876,7 +7035,7 @@ export interface operations {
           'application/json': components['schemas']['TokenResponse'];
         };
       };
-      /** @description `unauthorized`: unknown, used or expired code, or foreign `Origin` */
+      /** @description `unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin` */
       401: {
         headers: {
           [name: string]: unknown;
@@ -6976,7 +7135,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: either user is in 100 rooms */
+      /** @description `conflict`: either user already has 200 private conversations */
       409: {
         headers: {
           [name: string]: unknown;
@@ -8851,6 +9010,57 @@ export interface operations {
       };
       /** @description `validation`: unknown kind or an id that is not one */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+    };
+  };
+  restore: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        /** @description Decision id */
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The decision, now with `restored_at` */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Decision'];
+        };
+      };
+      /** @description `unauthorized` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: not an Admin */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `conflict`: a dismissal, or restored already */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -12068,6 +12278,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `rate_limited`, with `Retry-After`: 30 marks set or removed an hour */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   unmark_spoiler: {
@@ -12107,6 +12324,13 @@ export interface operations {
       };
       /** @description `not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `rate_limited`, with `Retry-After`: 30 marks set or removed an hour */
+      429: {
         headers: {
           [name: string]: unknown;
         };

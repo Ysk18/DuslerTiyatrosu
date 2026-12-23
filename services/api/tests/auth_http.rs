@@ -387,7 +387,8 @@ async fn errors_have_the_contract_codes(db: PgPool) {
 async fn rate_limits_answer_429_with_retry_after_and_ignore_spoofed_ips(db: PgPool) {
     // No trusted proxy in the test config: X-Real-IP and X-Forwarded-For cannot pick the key.
     let app = TestApp::new(db);
-    for n in 0..5 {
+    // 30 registrations an hour per IP (SR-07, ADR 0035).
+    for n in 0..30 {
         let spoof = format!("203.0.113.{n}");
         let (status, _, body) = app
             .post(
@@ -402,7 +403,7 @@ async fn rate_limits_answer_429_with_retry_after_and_ignore_spoofed_ips(db: PgPo
         .post(
             "/api/auth/register",
             &[("x-real-ip", "203.0.113.99")],
-            Some(json!({"email": "u5@solaris.test", "username": "user_5", "password": PASSWORD})),
+            Some(json!({"email": "u30@solaris.test", "username": "user_30", "password": PASSWORD})),
         )
         .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
@@ -423,13 +424,12 @@ async fn register_and_verify_over_http(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
     let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+    let verify = json!({"token": token, "password": PASSWORD});
     let (status, _, _) = app
-        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .post("/api/auth/verify-email", &[], Some(verify.clone()))
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
-    let (status, _, _) = app
-        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
-        .await;
+    let (status, _, _) = app.post("/api/auth/verify-email", &[], Some(verify)).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     let (status, _, _) = app
         .post(
@@ -439,6 +439,88 @@ async fn register_and_verify_over_http(db: PgPool) {
         )
         .await;
     assert_eq!(status, StatusCode::ACCEPTED);
+}
+
+/// SR-04 (ADR 0037): verifying needs the link and the account's password. Without the password
+/// the body is `422`, a wrong one `401`; both leave the account unverified and the link usable.
+/// Opening the link (a scanner's `GET`) does nothing. The check answers the username and the
+/// creation time without verifying.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn verify_needs_the_password_over_http(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    let (status, _, _) = app
+        .post(
+            "/api/auth/register",
+            &[],
+            Some(json!({"email": "ada@solaris.test", "username": "ada", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let token = testing::link_token(&app.mailer.last_to("ada@solaris.test").unwrap());
+    let verified = || async {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT email_verified_at IS NOT NULL FROM identity.users WHERE email = 'ada@solaris.test'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
+
+    // A mail scanner opening the link, or a GET of the route, changes nothing.
+    for uri in [
+        format!("/api/auth/verify-email?token={token}"),
+        "/api/auth/verify-email".to_owned(),
+    ] {
+        let (status, _, _) = app
+            .send(Request::get(uri).body(Body::empty()).unwrap())
+            .await;
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let (status, _, body) = app
+        .post(
+            "/api/auth/verify-email/check",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["username"], "ada");
+    assert!(body["created_at"].is_string(), "{body}");
+    assert_eq!(body.as_object().unwrap().len(), 2, "nothing else: {body}");
+    assert!(!verified().await);
+
+    let (status, _, body) = app
+        .post("/api/auth/verify-email", &[], Some(json!({"token": token})))
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    let (status, _, body) = app
+        .post(
+            "/api/auth/verify-email",
+            &[],
+            Some(json!({"token": token, "password": "not the password at all"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(!verified().await);
+
+    let (status, _, _) = app
+        .post(
+            "/api/auth/verify-email",
+            &[],
+            Some(json!({"token": token, "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(verified().await);
+    let (status, _, _) = app
+        .post(
+            "/api/auth/verify-email/check",
+            &[],
+            Some(json!({"token": token})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
@@ -574,6 +656,123 @@ async fn redeem_from_a_foreign_origin_is_unauthorized(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// SR-09 (#262): a hand-off link cannot plant another account's session in a browser that is
+/// logged in. The web sends its bearer with the redeem; a code of another user is refused and
+/// the caller's session stays as it was.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_refuses_another_users_code_and_keeps_the_callers_session(db: PgPool) {
+    let app = TestApp::new(db);
+    app.user().await;
+    testing::register_and_verify(
+        &app.state.identity,
+        &app.mailer,
+        "grace@solaris.test",
+        "grace",
+        PASSWORD,
+    )
+    .await;
+    let (status, headers, grace) = app
+        .post(
+            "/api/auth/login",
+            &[],
+            Some(json!({"email": "grace@solaris.test", "password": PASSWORD})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{grace}");
+    let grace_bearer = format!("Bearer {}", grace["access_token"].as_str().unwrap());
+    let grace_cookie = cookie_value(&refresh_cookie(&headers).unwrap());
+    // Ada's code, as an attacker's page would hand it to Grace's browser.
+    let code = handoff_code(&app).await;
+
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN), ("authorization", &grace_bearer)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["error"]["code"], "unauthorized");
+    assert!(
+        headers.get(header::SET_COOKIE).is_none(),
+        "the browser's cookie is neither replaced nor cleared"
+    );
+
+    // Grace is still logged in, as herself.
+    let (status, _, body) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &grace_cookie), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["user"]["username"], "grace");
+    // The refused code is used up: nobody can plant it afterwards.
+    let (status, _, _) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+/// SR-09 (#262): the browser is already logged in as the code's user: the redeem succeeds
+/// without a second session, and the browser keeps the one it has (a new access token for it,
+/// no cookie: one success status per operation, `openapi.rs`).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn redeem_by_the_same_user_keeps_the_browsers_session(db: PgPool) {
+    let app = TestApp::new(db.clone());
+    app.user().await;
+    let (tokens, cookie) = app.web_login().await;
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let code = handoff_code(&app).await;
+    let sessions = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM identity.sessions")
+            .fetch_one(&db)
+            .await
+            .unwrap()
+    };
+    let before = sessions().await;
+
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/web-handoff/redeem",
+            &[("origin", ORIGIN), ("authorization", &bearer)],
+            Some(json!({"code": code})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(headers.get(header::SET_COOKIE).is_none());
+    assert!(body.get("refresh_token").is_none());
+    assert_eq!(body["user"]["username"], "ada");
+    assert_eq!(sessions().await, before, "no second session");
+    let me = Request::get("/api/auth/me")
+        .header(
+            "authorization",
+            format!("Bearer {}", body["access_token"].as_str().unwrap()),
+        )
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = app.send(me).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the new access token is for the same session"
+    );
+
+    let (status, _, _) = app
+        .post(
+            "/api/auth/refresh",
+            &[("cookie", &cookie_value(&cookie)), ("origin", ORIGIN)],
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn malformed_bodies_answer_with_the_error_contract(db: PgPool) {
     let app = TestApp::new(db);
@@ -684,6 +883,32 @@ async fn forgot_over_the_limit_still_answers_202(db: PgPool) {
         assert_eq!(status, StatusCode::ACCEPTED);
         assert!(headers.get("retry-after").is_none());
     }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn forgot_over_the_ip_limit_answers_429_with_retry_after(db: PgPool) {
+    // SR-07 (#260): the per-IP budget (30 an hour) is not silent; the per-e-mail one is.
+    let app = TestApp::new(db);
+    for n in 0..30 {
+        let (status, _, body) = app
+            .post(
+                "/api/auth/password/forgot",
+                &[],
+                Some(json!({"email": format!("nobody{n}@solaris.test")})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::ACCEPTED, "{body}");
+    }
+    let (status, headers, body) = app
+        .post(
+            "/api/auth/password/forgot",
+            &[],
+            Some(json!({"email": "someone@solaris.test"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
+    assert_eq!(body["error"]["code"], "rate_limited");
+    assert!(headers.get("retry-after").is_some());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

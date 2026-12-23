@@ -49,7 +49,15 @@ Not in this part, each with its own PR:
 - **D4. Remove.** `ContentSource::remove(target)` for the item's kind (already built and
   idempotent: reviews, profiles, lists, messages, rooms, nights, events). It runs before the
   decision is stored. If storing then fails, the next attempt removes again (no effect) and
-  stores. A removed live Movie Night is hidden and stays live (screenings D2).
+  stores. A removed live Movie Night is hidden and stays live (screenings D2). Since SR-19
+  (#272, 2026-12-21) a removal is reversible by an Admin: `POST /api/moderation/decisions/{id}/restore`
+  calls `ContentSource::restore`, which clears the owner's removed mark (a removed profile's
+  display name, bio and photo are kept in `profile.removed_about` instead of being erased; a
+  cancelled night or event stays cancelled; a room opens again unless it was closed before),
+  and the decision records `restored_at` and `restored_by_name`. A removal is restored once, a
+  dismissal is `Conflict`, and so is an older removal while a newer removal of the same
+  content is still in place (a profile removed, set again and removed again). W-MOD-05 shows
+  Admins a Restore content button.
 - **D5. Suspend.**
   - Moderation asks identity (section 4) with the author, the reason and the end. A Moderator
     gives 1 to 30 days.
@@ -75,6 +83,13 @@ Not in this part, each with its own PR:
 - **D9. Not about oneself.** A moderator does not decide an item about their own content or
   profile (the item's author is the caller): `Forbidden`, checked before anything else, and the
   item stays open for the other staff (#124 review). An Admin is held to the same rule.
+  Since SR-18 (#271) the caller does not see such an item either: the queue and its count leave
+  it out, its detail (with the reporters) is `NotFound`, open or closed, and so are the history
+  of their own content and their own decisions history (W-MOD-04, W-MOD-05). The reporter is
+  not the judge either (SR-19): a staff member who reported the item gets `Forbidden`, and a
+  staff member's report takes the target as they would see it browsing (privacy, blocks, room
+  membership), not with the tools' view. Each staff member makes at most 100 decisions an hour
+  (`DECISIONS_PER_HOUR`, `429`; a refused one is not counted).
 
 ## 3. Table
 

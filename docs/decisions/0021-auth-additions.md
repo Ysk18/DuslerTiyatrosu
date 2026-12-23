@@ -1,6 +1,7 @@
 # 0021. First Admin, web hand-off code, privacy additions and a shared rate limiter
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by [0036](0036-handoff-sessions-and-deletion-cooling-off.md)
+  (a hand-off code's web session ends with the app session that issued it)
 - **Date:** 2026-11-19
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (privacy contract, sign-in paths),

@@ -1,7 +1,12 @@
 import type { Schemas } from '@solaris/api-types';
 import { api } from '../api/client.ts';
 import { ApiError } from '../api/errors.ts';
-import { getSession, refreshSession, startSessionWith } from '../api/session.ts';
+import {
+  accessTokenExpiresSoon,
+  getSession,
+  refreshSession,
+  startSessionWith,
+} from '../api/session.ts';
 
 export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
 
@@ -11,25 +16,26 @@ export type HandoffResult = 'signed-in' | 'expired' | 'suspended' | 'failed';
  * the refresh cookie). The code is single use and valid for 60 seconds; never log it.
  *
  * Read the code with `useFragmentValue('code')`, which also removes it from the address. Results:
- * `expired` (unknown, used or expired: ask to log in), `suspended` (the suspended screen is
- * already showing), `failed` (no connection: the same code may be tried again). A browser that is
- * already logged in ends that session on the server first (`POST /api/auth/logout`).
+ * `expired` (unknown, used or expired, or another user's: ask to log in), `suspended` (the
+ * suspended screen is already showing), `failed` (no connection, or the browser's own session
+ * could not be checked yet: the same code may be tried again).
+ *
+ * A browser that is already logged in keeps its session (SR-09, ADR 0036): the redeem carries its
+ * access token, and the server refuses a code of another user (`401`, `expired` here: a link
+ * from someone else's app can neither log this browser out nor plant that account in it); for
+ * the same user's code it starts no second session and answers a new access token for this one.
  */
 export async function redeemHandoffCode(code: string): Promise<HandoffResult> {
   // A startup refresh still in flight must not end after the redeem and replace its session.
   if (getSession().status === 'unknown') await refreshSession();
-  // The redeem replaces the refresh cookie, which would leave this browser's old session alive
-  // on the server until it expires: end it first. The other tabs are not told; they move to the
-  // new session at their next refresh. A code that turns out expired then asks to log in, as
-  // it already did.
-  if (getSession().status === 'authenticated') {
-    try {
-      await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-    } catch {
-      // Offline: the redeem fails too and the same code may be tried again.
-    }
-  }
+  // Still unknown: the refresh failed only for now (429, 5xx, no connection), and this browser may
+  // hold a session. Sent without its bearer, the code would replace it (SR-09): try again later.
+  if (getSession().status === 'unknown') return 'failed';
+  // The access token goes with the redeem, so it must still be valid: a stale one would be a
+  // `401` and look like an expired code.
+  if (getSession().status === 'authenticated' && accessTokenExpiresSoon()) await refreshSession();
   try {
+    // Already logged in as the code's user: a new access token for the same session (no cookie).
     const answer = await api<Schemas['TokenResponse']>('/api/auth/web-handoff/redeem', {
       method: 'POST',
       body: { code },

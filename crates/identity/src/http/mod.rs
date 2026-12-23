@@ -23,6 +23,7 @@ pub(crate) mod verification;
     paths(
         auth::register,
         auth::verify_email,
+        auth::check_verify_link,
         auth::resend_verification,
         auth::login,
         auth::refresh,
@@ -70,6 +71,8 @@ pub(crate) mod verification;
     components(schemas(
         auth::RegisterRequest,
         auth::VerifyEmailRequest,
+        auth::VerifyCheckRequest,
+        auth::VerifyCheckResponse,
         auth::ResendRequest,
         auth::LoginRequest,
         auth::RedeemHandoffRequest,

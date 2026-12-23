@@ -217,6 +217,23 @@ describe('W-ACCOUNT-01 · Account', () => {
     );
   });
 
+  test('disconnecting Google says other devices were logged out', async () => {
+    const linked = user({ google_linked: true, google_email: 'ada@gmail.com' });
+    const { server } = openAccount(linked, {
+      'GET /api/auth/me': [json(linked), json(user())],
+      'DELETE /api/auth/google/link': empty(204),
+    });
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.disconnect-google'));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01.toast')).toHaveTextContent(
+      'Google disconnected. Other devices were logged out.',
+    );
+    expect(server.count('DELETE /api/auth/google/link')).toBe(1);
+    // The account is read again (the toast comes after it): the connected row is gone.
+    expect(screen.queryByText('Connected · ada@gmail.com')).not.toBeInTheDocument();
+  });
+
   test('connecting Google sends the ID token and says so', async () => {
     fakeGoogle('google-token');
     const linked = user({ google_linked: true, google_email: 'ada@gmail.com' });

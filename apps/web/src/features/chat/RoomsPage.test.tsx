@@ -433,6 +433,28 @@ describe('W-CHAT-07 room', () => {
     expect(api.count(`PUT ${CLUB}/messages/m-1/spoiler-mark`)).toBe(1);
   });
 
+  test('the owner sees a blocked member’s message collapsed, with its actions (SR-16)', async () => {
+    const api = chatApi({
+      messages: [text('m-b', deniz, 'Buy followers here', 1, { from_blocked: true })],
+      extra: { [`DELETE ${CLUB}/messages/m-b`]: empty(204) },
+    });
+    renderApp('/rooms/r-club', { as: me });
+
+    const message = await screen.findByTestId('W-CHAT-07.message-m-b');
+    expect(within(message).getByTestId('W-CHAT-07.message-m-b.blocked')).toHaveTextContent(
+      'Message from a blocked user',
+    );
+    expect(message).not.toHaveTextContent('Buy followers here');
+
+    await userEvent.click(within(message).getByRole('button', { name: 'Show' }));
+    expect(message).toHaveTextContent('Buy followers here');
+
+    await userEvent.click(within(message).getByTestId('W-CHAT-07.message-m-b.more'));
+    const menu = screen.getByRole('menu', { name: 'Message actions' });
+    expect(within(menu).getByTestId('W-CHAT-07.menu.delete')).toBeInTheDocument();
+    expect(api.count(`DELETE ${CLUB}/messages/m-b`)).toBe(0);
+  });
+
   test('a member sees no Mark as spoiler and no Delete on others’ messages', async () => {
     chatApi({ room: kadikoy, messages: [{ ...hello, room: 'r-kadikoy' }] });
     renderApp('/rooms/r-kadikoy', { as: me });

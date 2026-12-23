@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{CancelView, ScreeningsService, acts_as_creator, may_manage};
+use super::{CancelView, ScreeningsService, UPCOMING_EVENTS_PER_ROOM, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
@@ -153,6 +153,15 @@ impl ScreeningsService {
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
+        self.counting_create(actor, self.try_create_event(actor, input))
+            .await
+    }
+
+    async fn try_create_event(
+        &self,
+        actor: &Actor,
+        input: NewFilmEvent,
+    ) -> Result<FilmEvent, AppError> {
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -165,6 +174,14 @@ impl ScreeningsService {
         let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
+        // SR-25: one create at a time per room, so the count below holds until the commit.
+        store::lock_room_creates(&mut tx, input.room.0).await?;
+        let upcoming = store::events::upcoming_in_room(&mut tx, input.room.0, self.now()).await?;
+        if upcoming >= UPCOMING_EVENTS_PER_ROOM {
+            return Err(AppError::Conflict(format!(
+                "This room already has {UPCOMING_EVENTS_PER_ROOM} upcoming Film Events. Wait for one to take place, or cancel one."
+            )));
+        }
         let row = NewEventRow {
             id: id.0,
             room_id: input.room.0,
@@ -266,7 +283,18 @@ impl ScreeningsService {
         // A started or cancelled event says so before its fields are checked.
         self.ensure_open(&row)?;
         let fields = self.checked_fields(&change)?;
-        let fields = fields.screen(self, actor, id).await?;
+        // SR-24: the texts and links are moderated as the creator's (reports, removal, a
+        // suspension), so only the creator changes them; a room moderator moves the event.
+        let fields = if acts_as_creator(actor, row.created_by) {
+            fields.screen(self, actor, id).await?
+        } else if fields.same_texts_as(&row) {
+            fields
+        } else {
+            return Err(AppError::Validation(
+                "Only the creator can change the venue, the links and the note. You can change the time or cancel the event."
+                    .into(),
+            ));
+        };
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -298,7 +326,8 @@ impl ScreeningsService {
             EventCancelReason::RoomModerator
         };
         let note = self
-            .cancel_note(actor, by_creator, ContentKind::FilmEvent, id.0, note)
+            // A Film Event is never in a private conversation (E1).
+            .cancel_note(actor, by_creator, false, ContentKind::FilmEvent, id.0, note)
             .await?;
         let name = self.username(actor).await?;
 
@@ -501,7 +530,8 @@ impl ScreeningsService {
                         .get(&RoomId(row.room_id))
                         .and_then(Option::as_ref)
                         .is_some_and(|m| may_manage(actor, row.created_by, m)),
-                can_report: row.created_by.is_some_and(|creator| creator != actor.id.0),
+                // A deleted creator's event stays reportable (SR-22).
+                can_report: row.created_by != Some(actor.id.0),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries
@@ -598,6 +628,16 @@ impl CheckedFields {
         };
         service.moderation.screen(actor.id, target, &text).await?;
         Ok(self)
+    }
+
+    /// Whether the venue, the address, the note and the links are the stored ones (SR-24).
+    fn same_texts_as(&self, row: &EventRow) -> bool {
+        let wanted = self.as_fields();
+        wanted.venue_name == row.venue_name
+            && wanted.venue_address == row.venue_address
+            && wanted.note == row.note.as_deref()
+            && wanted.festival_url == row.festival_url.as_deref()
+            && wanted.ticket_url == row.ticket_url.as_deref()
     }
 
     fn as_fields(&self) -> EventFields<'_> {

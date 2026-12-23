@@ -31,7 +31,7 @@ async fn members_and_staff_see_a_message_and_strangers_do_not(db: PgPool) {
 
     for viewer in [&deniz, &staff(&db).await] {
         let snapshot = source.snapshot(viewer, sent.id.0).await.unwrap();
-        assert_eq!(snapshot.author, ada.id);
+        assert_eq!(snapshot.author, Some(ada.id));
         assert_eq!(snapshot.text, "see you Friday");
     }
     assert_not_found(source.snapshot(&user(&db).await, sent.id.0).await);
@@ -107,6 +107,30 @@ async fn a_report_reads_the_message_as_the_reporter(db: PgPool) {
     assert_not_found(h.moderation.report(&h.account("cem").await, report()).await);
 }
 
+/// SR-45 leaves reports out: a blocked conversation is hidden, but its messages stay reportable.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_message_of_a_blocked_conversation_can_still_be_reported(db: PgPool) {
+    // A harasser who blocks the victim does not take the evidence away with them (SEC-MOD-10).
+    let h = harness(&db);
+    let (ada, deniz) = (h.account("ada").await, h.account("deniz").await);
+    let room = testing::conversation(&h.chat, ada.id, deniz.id).await;
+    let sent = h.chat.send(&ada, room, text("rude words")).await.unwrap();
+    h.moderation
+        .set_source(ContentKind::Message, Arc::new(MessageSource::new(&h.chat)));
+    identity::testing::block(&db, ada.id, deniz.id).await;
+    assert_not_found(h.chat.history(&deniz, room, None).await);
+
+    let report = NewReport {
+        target: ContentRef {
+            kind: ContentKind::Message,
+            id: sent.id.0,
+        },
+        reason: ReportReason::Harassment,
+        comment: None,
+    };
+    h.moderation.report(&deniz, report).await.unwrap();
+}
+
 // Rooms
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -122,7 +146,7 @@ async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
     let source = RoomSource::new(&h.chat);
 
     let seen = source.snapshot(&user(&db).await, public.0).await.unwrap();
-    assert_eq!(seen.author, owner.id);
+    assert_eq!(seen.author, Some(owner.id));
     assert_eq!(seen.text, "Test room");
 
     let seen = source.snapshot(&member, private.0).await.unwrap();
@@ -341,4 +365,111 @@ async fn a_room_context_is_the_room(db: PgPool) {
     assert_eq!(context.room, Some(expected), "also after its removal");
     assert_eq!((context.around, context.review), (vec![], None));
     assert_eq!(source.context(Uuid::now_v7(), 3).await.unwrap(), None);
+}
+
+// SR-19 (#272): an Admin's restore shows removed content again.
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_message_is_back_in_the_history(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let sent = h
+        .chat
+        .send(&ada, room, text("fine after all"))
+        .await
+        .unwrap();
+    let source = MessageSource::new(&h.chat);
+    source.remove(sent.id.0).await.unwrap();
+
+    source.restore(sent.id.0).await.unwrap();
+    // A message that is not removed has nothing to restore (#425 review).
+    assert_not_found(source.restore(sent.id.0).await);
+
+    let history = h.chat.history(&deniz, room, None).await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].id, sent.id);
+}
+
+/// A removed room opens again, unless it had been closed before the removal (by its last
+/// member): `remove_room` closes it only when it was open.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_room_opens_again_unless_it_was_closed_before(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member) = (user(&db).await, user(&db).await);
+    let open = public_room(&h.chat, &owner, &[&member]).await;
+    let closed = public_room(&h.chat, &owner, &[&member]).await;
+    testing::close(&h.chat, closed).await;
+    let source = RoomSource::new(&h.chat);
+    for room in [open, closed] {
+        source.remove(room.0).await.unwrap();
+    }
+
+    for room in [open, closed] {
+        source.restore(room.0).await.unwrap();
+    }
+
+    h.chat.room(&member, open).await.unwrap();
+    assert_not_found(h.chat.room(&member, closed).await);
+}
+
+/// #425 review: a removed room whose owner deleted their account meanwhile (account deletion
+/// passes on only open rooms) gets its next owner by the leave rule when it is restored, and
+/// stays closed when nobody is left; it never opens without an owner.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_room_gets_an_owner_or_stays_closed(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, alone) = (user(&db).await, user(&db).await, user(&db).await);
+    let shared = public_room(&h.chat, &owner, &[&member]).await;
+    let lonely = public_room(&h.chat, &alone, &[]).await;
+    let source = RoomSource::new(&h.chat);
+    for room in [shared, lonely] {
+        source.remove(room.0).await.unwrap();
+    }
+    for gone in [&owner, &alone] {
+        sqlx::query("DELETE FROM identity.users WHERE id = $1")
+            .bind(gone.id.0)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+
+    for room in [shared, lonely] {
+        source.restore(room.0).await.unwrap();
+    }
+
+    let membership = h.chat.ensure_member(member.id, shared).await.unwrap();
+    assert_eq!(
+        membership.role,
+        chat::RoomRole::Owner,
+        "the next owner by the leave rule"
+    );
+    // The leave rule includes D18: no verified member was left, so the public room is private.
+    assert_eq!(membership.kind, chat::RoomKind::Private);
+    let closed: bool =
+        sqlx::query_scalar("SELECT closed_at IS NOT NULL FROM chat.rooms WHERE id = $1")
+            .bind(lonely.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert!(closed, "nobody is left, so the room stays closed");
+}
+
+/// #425 review: a message deleted with its author's account cannot come back, and the restore
+/// says so instead of pretending it worked.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn restoring_a_message_that_is_gone_is_not_found(db: PgPool) {
+    let h = harness(&db);
+    let (ada, deniz) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&deniz]).await;
+    let sent = h.chat.send(&ada, room, text("spam")).await.unwrap();
+    let source = MessageSource::new(&h.chat);
+    source.remove(sent.id.0).await.unwrap();
+    sqlx::query("DELETE FROM chat.messages WHERE id = $1")
+        .bind(sent.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert_not_found(source.restore(sent.id.0).await);
 }

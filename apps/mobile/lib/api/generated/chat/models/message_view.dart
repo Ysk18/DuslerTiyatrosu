@@ -18,6 +18,11 @@ class MessageView {
 
     /// RFC 3339 UTC.
     required this.createdAt,
+
+    /// The reader blocked the author and sees it only because they own or moderate the room
+    /// (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+    /// the author blocked the reader.
+    this.fromBlocked,
     required this.id,
 
     /// What a timeline item is.
@@ -48,6 +53,7 @@ class MessageView {
               : RoomCard.fromJson(json["card"] as Map<String, Object?>)
         : null,
     createdAt: json["created_at"] as String,
+    fromBlocked: json.containsKey("from_blocked") ? json["from_blocked"] as bool : null,
     id: json["id"] as String,
     kind: ItemKind.fromJson(json["kind"]),
     removed: json.containsKey("removed") ? json["removed"] as bool : null,
@@ -78,6 +84,11 @@ class MessageView {
   /// RFC 3339 UTC.
   final String createdAt;
 
+  /// The reader blocked the author and sees it only because they own or moderate the room
+  /// (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+  /// the author blocked the reader.
+  final bool? fromBlocked;
+
   final String id;
 
   /// What a timeline item is.
@@ -101,6 +112,7 @@ class MessageView {
     "body",
     "card",
     "created_at",
+    "from_blocked",
     "id",
     "kind",
     "removed",
@@ -119,6 +131,7 @@ class MessageView {
     if (this.body != null) "body": this.body,
     if (this.card != null) "card": this.card?.toJson(),
     "created_at": this.createdAt,
+    if (this.fromBlocked != null) "from_blocked": this.fromBlocked,
     "id": this.id,
     "kind": this.kind.toJson(),
     if (this.removed != null) "removed": this.removed,

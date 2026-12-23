@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { type MouseEvent, type ReactNode, useState } from 'react';
 import { Button, ChatBubble, cx, Icon, LinkedText } from '../../design/index.ts';
 import { useFilmTitle } from './films.ts';
 import { clockTime, type Message, photoOf, type Reply, type RoomRole } from './data.ts';
@@ -10,7 +10,8 @@ import { RoomPlanCard } from '../screenings/RoomPlanCard.tsx';
  * One timeline item (C-CHAT-BUBBLE): mine on the right, theirs on the left with the avatar,
  * name, room role and time on the first of a run; a spoiler, a card or "Message deleted". The
  * item takes the keyboard focus (↑ from the composer); right-click or Shift+F10 opens its menu,
- * and so does its ⋯ More button.
+ * and so does its ⋯ More button. A blocked member's message, which only the people who run the
+ * room get (`from_blocked`, SR-16), is collapsed to one line until Show; its actions stay.
  */
 export function MessageItem({
   message,
@@ -34,6 +35,7 @@ export function MessageItem({
 }) {
   const author = message.author;
   const filmTitle = useFilmTitle(message.spoiler?.film ?? null);
+  const [shown, setShown] = useState(false);
   if (message.kind === 'card' && message.card) {
     return (
       <li data-testid={testId} data-message={message.id} className="px-1 py-2">
@@ -70,22 +72,53 @@ export function MessageItem({
         }}
         className="rounded-m focus-visible:bg-surface-1"
       >
-        <ChatBubble
-          kind={deleted ? 'deleted' : mine ? 'mine' : 'theirs'}
-          mine={mine}
-          author={author && { ...author, avatarUrl: photoOf(author) }}
-          showHeader={showHeader}
-          badge={role && <RoleTag role={role} />}
-          text={message.body ?? ''}
-          time={{ label: clockTime(message.created_at), iso: message.created_at }}
-          spoiler={spoiler}
-          quote={
-            message.reply_to && <ReplyQuote reply={message.reply_to} testId={`${testId}.quote`} />
-          }
-          actions={hasActions ? barEntries(actions) : undefined}
-          onMore={hasActions ? (event) => onContextMenu(event) : undefined}
-          partsTestId={testId}
-        />
+        {message.from_blocked && !shown && !deleted ? (
+          <div
+            data-testid={`${testId}.blocked`}
+            className="flex items-center gap-2 px-2 py-1 type-body-m text-text-tertiary italic"
+          >
+            <Icon name="block" size={16} />
+            <span className="min-w-0 flex-1">Message from a blocked user</span>
+            <Button
+              variant="ghost"
+              size="s"
+              onClick={() => setShown(true)}
+              className="h-9 px-2 text-accent-text not-italic"
+            >
+              Show
+            </Button>
+            {hasActions && (
+              <button
+                type="button"
+                data-testid={`${testId}.more`}
+                aria-label="More actions"
+                title="More actions"
+                aria-haspopup="menu"
+                onClick={(event) => onContextMenu(event)}
+                className="grid size-8 shrink-0 place-items-center rounded-full text-text-tertiary hover:bg-surface-2 hover:text-text-primary pointer-coarse:size-11"
+              >
+                <Icon name="more_horiz" size={20} />
+              </button>
+            )}
+          </div>
+        ) : (
+          <ChatBubble
+            kind={deleted ? 'deleted' : mine ? 'mine' : 'theirs'}
+            mine={mine}
+            author={author && { ...author, avatarUrl: photoOf(author) }}
+            showHeader={showHeader}
+            badge={role && <RoleTag role={role} />}
+            text={message.body ?? ''}
+            time={{ label: clockTime(message.created_at), iso: message.created_at }}
+            spoiler={spoiler}
+            quote={
+              message.reply_to && <ReplyQuote reply={message.reply_to} testId={`${testId}.quote`} />
+            }
+            actions={hasActions ? barEntries(actions) : undefined}
+            onMore={hasActions ? (event) => onContextMenu(event) : undefined}
+            partsTestId={testId}
+          />
+        )}
       </div>
     </li>
   );

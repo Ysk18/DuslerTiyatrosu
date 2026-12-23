@@ -273,6 +273,64 @@ describe('W-MOD-05 Content decision history', () => {
     expect(await screen.findByTestId('W-MOD-05.empty')).toHaveTextContent('No history yet');
   });
 
+  // SR-19: an Admin undoes a removal; Moderators cannot.
+  const RESTORE = `POST /api/moderation/decisions/${removal.id}/restore`;
+  const removed = () => ({
+    item: again,
+    decision: { ...removal, item_id: 'i-2' },
+    closed_at: removal.decided_at,
+  });
+  const restored = {
+    ...removal,
+    item_id: 'i-2',
+    restored_at: '2026-11-20T08:00:00Z',
+    restored_by_name: 'ilker',
+  };
+
+  test('an Admin restores removed content and the history says who did', async () => {
+    const api = fakeApi({
+      ...staffShell(),
+      [HISTORY]: [json([removed()]), json([{ ...removed(), decision: restored }])],
+      [RESTORE]: json(restored),
+    });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: admin() });
+
+    await userEvent.click(await screen.findByTestId('W-MOD-05.restore'));
+
+    expect(await screen.findByTestId('W-MOD-05.restored-toast')).toHaveTextContent(
+      'The content was restored.',
+    );
+    expect(api.keys()).toContain(RESTORE);
+    const entry = await screen.findByTestId(`W-MOD-05.decision-${removal.id}`);
+    await within(entry).findByText(/Restored by @ilker/);
+    expect(screen.getByTestId('W-MOD-05')).toHaveTextContent('Restored · visible to everyone');
+    expect(screen.queryByTestId('W-MOD-05.restore')).not.toBeInTheDocument();
+  });
+
+  test('a Moderator gets no restore button', async () => {
+    fakeApi({ ...staffShell(), [HISTORY]: json([removed()]) });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: moderator() });
+
+    await screen.findByTestId('W-MOD-05');
+    expect(screen.queryByTestId('W-MOD-05.restore')).not.toBeInTheDocument();
+  });
+
+  test('a restore that fails says so and keeps the button', async () => {
+    fakeApi({
+      ...staffShell(),
+      [HISTORY]: json([removed()]),
+      [RESTORE]: failure(409, 'conflict', 'This content was restored already.'),
+    });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: admin() });
+
+    await userEvent.click(await screen.findByTestId('W-MOD-05.restore'));
+
+    expect(await screen.findByTestId('W-MOD-05.restore-failed-toast')).toHaveTextContent(
+      "The content wasn't restored: This content was restored already.",
+    );
+    expect(screen.getByTestId('W-MOD-05.restore')).toBeEnabled();
+  });
+
   test('a long text renders', async () => {
     fakeApi({
       ...staffShell(),

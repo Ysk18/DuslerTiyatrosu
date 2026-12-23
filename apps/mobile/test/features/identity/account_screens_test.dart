@@ -1077,7 +1077,10 @@ void main() {
       await _tap(tester, '$_account.disconnect-google');
 
       expect(app.to('/api/auth/google/link').single.method, 'DELETE');
-      expect(find.text('Google disconnected.'), findsOneWidget);
+      expect(
+        find.text('Google disconnected. Other devices were logged out.'),
+        findsOneWidget,
+      );
       expect(find.text('Not connected'), findsOneWidget);
       expect(app.session.me?.googleLinked, isFalse);
     });

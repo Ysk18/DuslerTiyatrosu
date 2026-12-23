@@ -22,7 +22,7 @@ class Me {
     required this.hasPassword,
     required this.id,
 
-    /// Always `0` until auth-passkey.
+    /// Always `0`: passkeys are not built (ADR 0032).
     required this.passkeyCount,
 
     /// When the password was last set (register, change, reset). `null`: no password (Google-only)
@@ -78,7 +78,7 @@ class Me {
 
   final String id;
 
-  /// Always `0` until auth-passkey.
+  /// Always `0`: passkeys are not built (ADR 0032).
   final int passkeyCount;
 
   /// When the password was last set (register, change, reset). `null`: no password (Google-only)

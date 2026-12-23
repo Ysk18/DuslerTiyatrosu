@@ -4,7 +4,7 @@
 //! (spec §6.1, auth-google). Then the same checks as `integration_account_deletion.rs` hold: no
 //! area keeps the user's id except the report of the account itself (ADR 0020, SEC-ID-04); the
 //! cinema, review and rating are gone; the queue keeps the name. Signing in with the same Google
-//! account afterwards makes a new, empty account.
+//! account afterwards is refused for 30 days (SR-29), then makes a new, empty account.
 
 mod common;
 
@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 const SUB: &str = "110169484474386276334";
-const GMAIL: &str = "ece@gmail.test";
+const GMAIL: &str = "ece@gmail.com";
 const DUNE: i64 = 438_631;
 const ARRIVAL: i64 = 329_865;
 
@@ -125,7 +125,23 @@ async fn a_deleted_google_only_account_leaves_no_data_in_any_area(db: PgPool) {
         assert_eq!(items[0]["author_id"], Value::Null, "{kind}: {items:?}");
     }
 
-    // The same Google account signs in again: a new, empty account, not the old one.
+    // The same Google account cannot sign up again for 30 days (SR-29, ADR 0036).
+    let refused = app
+        .post(
+            "/api/auth/google",
+            None,
+            json!({ "id_token": google_token(&keys, SUB, GMAIL) }),
+        )
+        .await;
+    expect_error(&refused, StatusCode::CONFLICT, "conflict");
+    sqlx::query(
+        "UPDATE identity.deletion_tombstones SET deleted_at = deleted_at - interval '31 days'",
+    )
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    // Then it signs in again: a new, empty account, not the old one.
     let again = app.google_sign_in(&keys, SUB, GMAIL).await;
     assert_eq!(again["created"], true, "{again}");
     let new_id: Uuid = again["user"]["id"].as_str().unwrap().parse().unwrap();

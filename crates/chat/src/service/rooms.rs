@@ -2,13 +2,16 @@
 
 use std::collections::{HashMap, HashSet};
 
+use identity::VerificationService;
 use kernel::{Actor, AppError, DomainEvent, EventBus, RoomId, UserId};
 use moderation::{ContentKind, ContentRef};
 use realtime::{ConnectionId, Hub};
 use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role, push, timeline_item};
+use super::{
+    ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push, timeline_item,
+};
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
     ROOMS_PER_USER, RoomDetails, RoomKind, RoomRole, SEARCH_MAX,
@@ -94,7 +97,7 @@ impl ChatService {
             RoomKind::Public | RoomKind::Private => None,
         };
         let successor = match role {
-            RoomRole::Owner => self.next_owner(actor, room).await?,
+            RoomRole::Owner => self.next_owner(actor, room, kind).await?,
             RoomRole::Moderator | RoomRole::Member => None,
         };
         let people = self
@@ -116,10 +119,17 @@ impl ChatService {
     /// Who becomes the owner of `room` if `owner` leaves now (BG-CHAT-05): the rule of
     /// [`leave_locked`], read without the room lock, so someone may join or leave before the
     /// owner does; the leave itself decides.
-    async fn next_owner(&self, owner: &Actor, room: RoomId) -> Result<Option<UserId>, AppError> {
-        let mut others = members_with_roles(&self.db, room).await?;
+    async fn next_owner(
+        &self,
+        owner: &Actor,
+        room: RoomId,
+        kind: RoomKind,
+    ) -> Result<Option<UserId>, AppError> {
+        let mut conn = self.db.acquire().await?;
+        let mut others = members_with_roles(&mut *conn, room).await?;
         others.retain(|(user, _)| *user != owner.id.0);
-        Ok(domain::next_owner(&others).map(UserId))
+        let heir = heir(&mut conn, kind, &others).await?;
+        Ok(heir.map(|heir| UserId(heir.user)))
     }
 
     /// An open public room as Discover shows it, for any logged-in user, member or not
@@ -194,6 +204,12 @@ impl ChatService {
         }
         let kind = parse_kind(&kind)?;
         if let Some(role) = store::role_of(&mut *tx, room.0, actor.id.0).await? {
+            if kind == RoomKind::Direct {
+                // Hidden by a block like on every other call (SEC-CHAT-08); identity is asked
+                // after the room lock is let go.
+                drop(tx);
+                return self.ensure_member(actor.id, room).await;
+            }
             return Ok(Membership {
                 room,
                 kind,
@@ -218,8 +234,9 @@ impl ChatService {
     }
 
     /// `actor` leaves `room` (FR-11.5). When the owner leaves, the longest-standing room
-    /// moderator, otherwise the longest-standing member, becomes the owner; when the last
-    /// member leaves, the room is closed (FR-11.7). A private conversation cannot be left.
+    /// moderator, otherwise the longest-standing member, becomes the owner, of a public room only
+    /// a verified one (with none it becomes private, design D18); when the last member leaves,
+    /// the room is closed (FR-11.7). A private conversation cannot be left.
     pub async fn leave_room(&self, actor: &Actor, room: RoomId) -> Result<(), AppError> {
         let mut tx = self.db.begin().await?;
         let (kind, open) = store::lock_room(&mut *tx, room.0)
@@ -229,23 +246,30 @@ impl ChatService {
             Some(role) if open => parse_role(&role)?,
             _ => return Err(AppError::NotFound),
         };
-        if parse_kind(&kind)? == RoomKind::Direct {
+        let kind = parse_kind(&kind)?;
+        if kind == RoomKind::Direct {
+            // A conversation hidden by a block is `NotFound` like on every other call
+            // (SEC-CHAT-08); identity is asked after the room lock is let go.
+            drop(tx);
+            self.ensure_member(actor.id, room).await?;
             return Err(AppError::Validation(
                 "A private conversation cannot be left.".into(),
             ));
         }
-        let left = leave_locked(&mut tx, room, actor.id, role).await?;
-        tx.commit().await?;
-
-        announce_left(&self.hub, &self.events, room, actor.id, left);
-        Ok(())
+        let left = leave_locked(&mut tx, room, kind, actor.id, role).await?;
+        let (hub, events, user) = (self.hub.clone(), self.events.clone(), actor.id);
+        commit_leave(tx, self.hub.clone(), user, room, move || {
+            announce_left(&hub, &events, room, user, left);
+        })
+        .await
     }
 
     /// The open rooms and private conversations of `actor`, the most recently active first,
     /// with their unread counters (FR-11.14, FR-11.16) and the newest item `actor` sees
     /// (BG-CHAT-10). A conversation with a user blocked with
     /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
-    /// ([`ChatService::hidden_authors`]).
+    /// ([`ChatService::hidden_authors`]), except a blocked member's in a room `actor` runs
+    /// (SR-16).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
         let blocked: Vec<Uuid> = self
             .identity
@@ -256,7 +280,12 @@ impl ChatService {
             .map(|user| user.0)
             .collect();
         let hidden = self.hidden_authors(actor).await?;
-        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked).await?;
+        let staff_hidden: Vec<Uuid> = hidden
+            .iter()
+            .filter(|user| !blocked.contains(user))
+            .copied()
+            .collect();
+        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked, &staff_hidden).await?;
         let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
         let mut last = store::items(&self.db, &newest)
             .await?
@@ -403,6 +432,29 @@ async fn members_with_roles(
         .collect()
 }
 
+/// The heir among `members` (longest-standing first) of a room of `kind`, by
+/// [`domain::next_owner`] (SR-41, SR-42): the blue tick for a public room, read on `conn`, the
+/// connection that holds the room lock. Asking identity through the pool here would take a
+/// second connection while the lock is held (#442 review, `tests/pool.rs`).
+async fn heir(
+    conn: &mut PgConnection,
+    kind: RoomKind,
+    members: &[(Uuid, RoomRole)],
+) -> Result<Option<domain::Heir>, AppError> {
+    if members.is_empty() {
+        return Ok(None);
+    }
+    let public = kind == RoomKind::Public;
+    let verified: HashSet<Uuid> = if public {
+        let ids: Vec<UserId> = members.iter().map(|(user, _)| UserId(*user)).collect();
+        let ticks = VerificationService::is_verified_on(conn, &ids).await?;
+        ticks.into_iter().map(|user| user.0).collect()
+    } else {
+        HashSet::new()
+    };
+    Ok(domain::next_owner(members, public, &verified))
+}
+
 /// What a leave did to the room besides removing the member.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Left {
@@ -412,15 +464,16 @@ pub(super) struct Left {
     new_owner: Option<UserId>,
 }
 
-/// `user` leaves the group room `room`, whose row the caller holds locked (`store::lock_room`)
-/// and in which `user` has `role`. When the owner leaves, the longest-standing room moderator,
-/// otherwise the longest-standing member, becomes the owner; when nobody is left, the room is
-/// closed (FR-11.7). Shared by `leave_room` and account
-/// deletion (`AccountDeletion`), so the rule exists once. Publishes nothing: call
-/// [`announce_left`] after the commit.
+/// `user` leaves the group room `room` of `kind`, whose row the caller holds locked
+/// (`store::lock_room`) and in which `user` has `role`. When the owner leaves, the heir of
+/// [`domain::next_owner`] becomes the owner (a public room without a verified member becomes
+/// private first); when nobody is left, the room is closed (FR-11.7; SR-41, SR-42). Shared by
+/// `leave_room` and account deletion (`AccountDeletion`), so the rule exists once. Publishes
+/// nothing: call [`announce_left`] after the commit.
 pub(super) async fn leave_locked(
     conn: &mut PgConnection,
     room: RoomId,
+    kind: RoomKind,
     user: UserId,
     role: RoomRole,
 ) -> Result<Left, AppError> {
@@ -431,16 +484,35 @@ pub(super) async fn leave_locked(
             new_owner: None,
         });
     }
-    let remaining = members_with_roles(&mut *conn, room).await?;
-    let new_owner = domain::next_owner(&remaining);
-    match new_owner {
-        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
-        None => store::close_room(&mut *conn, room.0).await?,
-    };
+    let new_owner = pass_ownership_locked(&mut *conn, room, kind).await?;
+    if new_owner.is_none() {
+        store::close_room(&mut *conn, room.0).await?;
+    }
     Ok(Left {
         closed: new_owner.is_none(),
-        new_owner: new_owner.map(UserId),
+        new_owner,
     })
+}
+
+/// Makes the next owner of `room` (`kind`, locked by the caller) by the succession rule
+/// (`domain::next_owner`, design D18): the longest-standing room moderator, otherwise the
+/// longest-standing member; a public room only to a verified one, and with none it becomes
+/// private. `None` when nobody is left. The one place of the succession rule: a leave and an
+/// Admin's restore of a removed room whose owner is gone both use it (#425 review).
+pub(super) async fn pass_ownership_locked(
+    conn: &mut PgConnection,
+    room: RoomId,
+    kind: RoomKind,
+) -> Result<Option<UserId>, AppError> {
+    let remaining = members_with_roles(&mut *conn, room).await?;
+    let Some(heir) = heir(&mut *conn, kind, &remaining).await? else {
+        return Ok(None);
+    };
+    if heir.becomes_private {
+        store::make_private(&mut *conn, room.0).await?;
+    }
+    store::set_role(&mut *conn, room.0, heir.user, RoomRole::Owner.as_str()).await?;
+    Ok(Some(UserId(heir.user)))
 }
 
 /// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with

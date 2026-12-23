@@ -1,7 +1,7 @@
 //! SQL on `identity.verification_requests` only.
 
 use kernel::UserId;
-use sqlx::{PgPool, postgres::PgRow, prelude::FromRow};
+use sqlx::{PgExecutor, PgPool, postgres::PgRow, prelude::FromRow};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -157,7 +157,10 @@ pub(crate) async fn revoke(
 }
 
 /// Those of `users` who are verified.
-pub(crate) async fn verified_among(db: &PgPool, users: &[UserId]) -> sqlx::Result<Vec<UserId>> {
+pub(crate) async fn verified_among(
+    db: impl PgExecutor<'_>,
+    users: &[UserId],
+) -> sqlx::Result<Vec<UserId>> {
     let ids: Vec<Uuid> = users.iter().map(|u| u.0).collect();
     sqlx::query_scalar(
         "SELECT user_id FROM identity.verification_requests

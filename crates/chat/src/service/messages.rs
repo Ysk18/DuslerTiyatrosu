@@ -5,7 +5,9 @@ use moderation::{ContentKind, ContentRef};
 use uuid::Uuid;
 
 use super::{ChatService, MessageGoneFrame, timeline_item};
-use crate::domain::{self, HISTORY_PAGE, ItemContent, NewMessage, RoomKind, TimelineItem};
+use crate::domain::{
+    self, HISTORY_PAGE, ItemContent, Membership, NewMessage, RoomKind, TimelineItem,
+};
 use crate::store;
 
 /// The foreign key of `chat.messages.reply_to`.
@@ -32,14 +34,22 @@ impl ChatService {
         let membership = self.ensure_member(actor.id, room).await?;
         let text = domain::message_text(&message.text)?;
         if let Some(quoted) = message.reply_to {
-            self.ensure_can_reply(actor, room, quoted).await?;
+            self.ensure_can_reply(actor, &membership, quoted).await?;
         }
         let id = Uuid::now_v7();
         let target = ContentRef {
             kind: ContentKind::Message,
             id,
         };
-        self.moderation.screen(actor.id, target, text).await?;
+        // SR-02: a private conversation's text is refused by a block like any other, but a
+        // flag copies nothing into the staff queue; staff see it only when a member reports it.
+        if membership.kind == RoomKind::Direct {
+            self.moderation
+                .screen_private(actor.id, target, text)
+                .await?;
+        } else {
+            self.moderation.screen(actor.id, target, text).await?;
+        }
 
         let spoiler = message
             .spoiler
@@ -85,9 +95,10 @@ impl ChatService {
     async fn ensure_can_reply(
         &self,
         actor: &Actor,
-        room: RoomId,
+        membership: &Membership,
         quoted: MessageId,
     ) -> Result<(), AppError> {
+        let room = membership.room;
         let row = store::item(&self.db, quoted.0)
             .await?
             .filter(|row| row.room_id == room.0 && !row.removed)
@@ -96,7 +107,13 @@ impl ChatService {
         let (ItemContent::Text { .. }, Some(author)) = (item.content, item.author) else {
             return Err(cannot_reply());
         };
-        if self.hidden_authors(actor).await?.contains(&author.0) {
+        // The room staff answer the messages they see (SR-16).
+        if self
+            .visibility(actor, membership)
+            .await?
+            .hidden
+            .contains(&author.0)
+        {
             return Err(cannot_reply());
         }
         Ok(())
@@ -105,21 +122,27 @@ impl ChatService {
     /// One page of the room's timeline for a member: the 50 newest items before `before`
     /// (the id of the oldest item already shown), newest first (FR-11.9). Removed messages are
     /// missing, except for Moderators and Admins (FR-15.6), and so are the messages of users
-    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]).
+    /// blocked with `actor` and of suspended users ([`ChatService::hidden_authors`]). The owner
+    /// and the room moderators still get a blocked member's messages, with `from_blocked`, so a
+    /// block never hides a room's messages from the people who run it (SR-16).
     pub async fn history(
         &self,
         actor: &Actor,
         room: RoomId,
         before: Option<MessageId>,
     ) -> Result<Vec<TimelineItem>, AppError> {
-        self.ensure_member(actor.id, room).await?;
+        let membership = self.ensure_member(actor.id, room).await?;
         let staff = actor.role >= Role::Moderator;
-        let hidden = self.hidden_authors(actor).await?;
+        let seen = self.visibility(actor, &membership).await?;
         let before = before.map(|id| id.0);
-        store::history(&self.db, room.0, before, staff, &hidden, HISTORY_PAGE)
+        store::history(&self.db, room.0, before, staff, &seen.hidden, HISTORY_PAGE)
             .await?
             .into_iter()
-            .map(timeline_item)
+            .map(|row| {
+                let mut item = timeline_item(row)?;
+                item.from_blocked = seen.collapses(&item);
+                Ok(item)
+            })
             .collect()
     }
 

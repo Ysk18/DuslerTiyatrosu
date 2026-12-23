@@ -120,7 +120,7 @@ async fn end_suspension(db: &PgPool, user: UserId) {
 // F4 -------------------------------------------------------------------------------------------
 
 #[sqlx::test(migrator = "api::MIGRATOR")]
-async fn staff_browse_like_anyone_and_see_hidden_content_only_in_the_queue(db: PgPool) {
+async fn staff_browse_and_report_like_anyone(db: PgPool) {
     let app = app(db).await;
     let ada = app.user("ada").await;
     let carl = app.user("carl").await;
@@ -166,18 +166,15 @@ async fn staff_browse_like_anyone_and_see_hidden_content_only_in_the_queue(db: P
             .contains(&"carl".to_owned())
     );
 
-    // In the tools they see it: a report of content hidden from them while browsing is taken
-    // (spec §25), and the queue shows its text.
-    let reported = report(&app, &deniz, "review", &review).await;
-    expect(&reported, StatusCode::NO_CONTENT);
-    let reported = report(&app, &deniz, "list", &carl_list).await;
-    expect(&reported, StatusCode::NO_CONTENT);
-    let reviews = queue(&app, &erin, "review").await;
-    assert_eq!(reviews.len(), 1, "{reviews:?}");
-    assert_eq!(reviews[0]["text"], "ada liked it.", "{reviews:?}");
-    let lists = queue(&app, &erin, "list").await;
-    assert_eq!(lists.len(), 1, "{lists:?}");
-    assert_eq!(lists[0]["author_name"], "carl", "{lists:?}");
+    // A report is a user's act: content hidden from them while browsing is not theirs to report
+    // (SR-19, replacing spec §25's "staff report what they see in the tools"), so nothing reaches
+    // the queue from them.
+    let refused = report(&app, &deniz, "review", &review).await;
+    expect_error(&refused, StatusCode::NOT_FOUND, "not_found");
+    let refused = report(&app, &deniz, "list", &carl_list).await;
+    expect_error(&refused, StatusCode::NOT_FOUND, "not_found");
+    assert!(queue(&app, &erin, "review").await.is_empty());
+    assert!(queue(&app, &erin, "list").await.is_empty());
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

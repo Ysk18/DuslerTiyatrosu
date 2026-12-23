@@ -225,7 +225,9 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   and started at most 36 hours ago, the 20 soonest by `starts_at` (SEC-SCR-05); the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
 - **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
-  changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
+  changes the time, or cancels, before `starts_at`; only the creator changes the venue, links or
+  note, since moderation attributes them to the creator (a room moderator's change of them is
+  `Validation`, SR-24, added 2026-12-21). The edit form sends
   every editable field (`FilmEventChange`), so a link is removed by sending none. A started or
   cancelled event is `Conflict` before the fields are checked; otherwise texts and links are
   checked as in E1. The cancel reason is `creator` or `room_moderator`, by who acted.
@@ -259,7 +261,10 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   there is no catch-up yet (`SEC-SCR-04`).
 - **A4. Account deletion (ADR 0020, FR-01.19).** Participants, votes and ticket marks cascade.
   Nights and events created by the user stay (`created_by` becomes `NULL`, the name snapshot
-  remains); room moderators can still change or cancel them, and V5 lets them pick.
+  remains); room moderators can still change or cancel them, and V5 lets them pick. They stay
+  moderated (SR-22, added 2026-12-21): `snapshot` answers with no author and the name snapshot,
+  so members report them, the blocked-domain scan finds their links and staff remove them; only
+  a suspension and the author's notice have nobody to go to.
 
 ## 10. Moderation
 
@@ -308,7 +313,8 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
 
 - **J2. Notifications (FR-13.12, FR-14.5, FR-14.6).** `notification` cannot ask `chat` who is in
   a room (layer 3 below layer 4), so `screenings` puts the recipients into the event (agreed on
-  #57). One new kernel variant (free under ADR 0016) carries all screening notices:
+  #57). A recipient who no longer sees the room is left out, a job's notice included: a block
+  hides a private conversation from both users (SR-23, added 2026-12-21). One new kernel variant (free under ADR 0016) carries all screening notices:
 
   ```rust
   /// A Movie Night or Film Event notice for `recipients` (FR-13.9, FR-13.10, FR-13.12,
@@ -380,7 +386,7 @@ a `ScreeningUser`: id, current username and `verified`, the blue tick shown wher
 `added_by_name` stay as the snapshot for a deleted account (ADR 0020).
 
 `403` is used only where the caller can already see the night or event (a member who is not
-the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys.
+the creator or a room moderator, or not a participant); everything hidden is `404`. Every write use case counts against one limit, 60 writes a minute per user (`identity::KeyedLimit`, ADR 0015/0021), as `SEC-SCR-01`; `jobs::hourly` forgets idle keys. Creating a night or an event also counts against 10 an hour per user (nights and events together; a failed create is given back), and a room holds at most 5 open nights and 10 upcoming events (`409`), counted under a per-room advisory lock in the create's transaction (SR-25, added 2026-12-21).
 
 ## 13. Tests
 

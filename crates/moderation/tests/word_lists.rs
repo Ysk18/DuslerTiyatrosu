@@ -361,11 +361,158 @@ async fn a_list_holds_at_most_2000_entries(db: PgPool) {
 
     conflict(
         w.moderation
-            .add_word(&deniz, word(WordList::En, "one more", WordAction::Flag))
+            .add_word(&deniz, word(WordList::En, "spam more", WordAction::Flag))
             .await,
     );
     w.moderation
         .add_word(&deniz, word(WordList::Tr, "bir tane", WordAction::Flag))
         .await
         .unwrap();
+}
+
+/// SR-50 (#303): every change to the lists and the mode leaves a record of who made it, so
+/// turning blocking off entry by entry is not silent. Removing what is not there adds none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn every_list_change_is_recorded_with_who_made_it(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ilker = w.user("ilker", Role::Admin).await;
+
+    let entry = w
+        .moderation
+        .add_word(&deniz, word(WordList::Tr, "Kumar", WordAction::Block))
+        .await
+        .unwrap();
+    w.moderation
+        .change_word(&deniz, entry.id, WordAction::Flag)
+        .await
+        .unwrap();
+    w.moderation.remove_word(&deniz, entry.id).await.unwrap();
+    w.moderation.remove_word(&deniz, entry.id).await.unwrap();
+    w.moderation
+        .block_domain(
+            &deniz,
+            NewBlockedDomain {
+                domain: "BetKing.example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    w.moderation
+        .unblock_domain(&deniz, "betking.example")
+        .await
+        .unwrap();
+    w.moderation
+        .unblock_domain(&deniz, "betking.example")
+        .await
+        .unwrap();
+    w.moderation.set_flag_only(&ilker, true).await.unwrap();
+
+    type Row = (
+        String,
+        Option<Uuid>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<bool>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT change, actor_id, actor_name, list, word, from_action, action, domain, flag_only
+           FROM moderation.list_changes ORDER BY changed_at, id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let s = |text: &str| Some(text.to_owned());
+    let by_deniz = |change: &str| (change.to_owned(), Some(deniz.id.0), "deniz".to_owned());
+    let word_row = |change: &str, from: Option<String>, to: Option<String>| {
+        let (change, id, name) = by_deniz(change);
+        (change, id, name, s("tr"), s("Kumar"), from, to, None, None)
+    };
+    let domain_row = |change: &str| {
+        let (change, id, name) = by_deniz(change);
+        (
+            change,
+            id,
+            name,
+            None,
+            None,
+            None,
+            None,
+            s("betking.example"),
+            None,
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            word_row("word_added", None, s("block")),
+            word_row("word_changed", s("block"), s("flag")),
+            word_row("word_removed", s("flag"), None),
+            domain_row("domain_blocked"),
+            domain_row("domain_unblocked"),
+            (
+                "flag_only_changed".to_owned(),
+                Some(ilker.id.0),
+                "ilker".to_owned(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(true),
+            ),
+        ]
+    );
+}
+
+/// The record outlives the staff account that made the change (ADR 0020).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_list_change_keeps_the_name_after_the_account_is_deleted(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    w.moderation
+        .add_word(&deniz, word(WordList::En, "casino", WordAction::Block))
+        .await
+        .unwrap();
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(deniz.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (actor, name): (Option<Uuid>, String) =
+        sqlx::query_as("SELECT actor_id, actor_name FROM moderation.list_changes")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!((actor, name.as_str()), (None, "deniz"));
+}
+
+/// #422 review: an entry added before the common-word guard cannot be changed either; it can
+/// only be removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_common_entry_from_before_the_guard_is_not_changed(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO moderation.word_entries (id, list, word, word_key, action, added_by_name)
+         VALUES ($1, 'tr', 'bir', 'bir', 'flag', 'seed')",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let refused = w
+        .moderation
+        .change_word(&deniz, id, WordAction::Block)
+        .await;
+    assert!(validation(refused).contains("too common"));
+    w.moderation.remove_word(&deniz, id).await.unwrap();
 }
