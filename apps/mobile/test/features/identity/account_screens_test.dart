@@ -1244,4 +1244,59 @@ void main() {
       );
     });
   });
+
+  // After a session ended on one of these screens, logging in reopens it alone (UI-171).
+  group('A settings screen with nothing below it', () {
+    for (final (path, id, parent) in [
+      (Paths.account, _account, _settings),
+      (Paths.region, _region, _settings),
+      (Paths.privacy, ScreenIds.privacy, _settings),
+      (Paths.blockedUsers, ScreenIds.blockedUsers, _settings),
+      (Paths.changeUsername, _username, _account),
+      (Paths.changePassword, _password, _account),
+      (Paths.setPassword, _setPassword, _account),
+    ]) {
+      testWidgets('$id: Back opens $parent', (tester) async {
+        await _signedIn(tester, api(), at: path);
+        expect(byId(id), findsOneWidget);
+        await _tap(tester, '$id.back');
+        expect(byId(id), findsNothing);
+        expect(byId(parent), findsOneWidget);
+      });
+    }
+
+    testWidgets('a saved username opens the account', (tester) async {
+      await _signedIn(
+        tester,
+        api(
+          routes: {
+            'PATCH /api/users/me/username': (_) =>
+                json(200, meJson(username: 'ece_films')),
+          },
+        ),
+        at: Paths.changeUsername,
+      );
+      await tester.enterText(byId('$_username.username'), 'ece_films');
+      await _tap(tester, '$_username.save');
+      expect(byId(_account), findsOneWidget);
+    });
+
+    testWidgets('a changed password opens the account', (tester) async {
+      await _signedIn(
+        tester,
+        api(routes: {'POST /api/auth/password/change': (_) => noContent()}),
+        at: Paths.changePassword,
+      );
+      await tester.enterText(
+        byId('$_password.current-password'),
+        'old password here',
+      );
+      await tester.enterText(
+        byId('$_password.new-password'),
+        'a new long password',
+      );
+      await _tap(tester, '$_password.change-password');
+      expect(byId(_account), findsOneWidget);
+    });
+  });
 }

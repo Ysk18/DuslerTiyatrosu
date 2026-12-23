@@ -168,7 +168,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `before_delete(conn, user)` runs inside the deletion's transaction, after the user row lock
   and the confirmation, before the `users` row goes; it writes only its own schema and returns
   frames and events as `AfterCommit::new(async move { … })` (or `AfterCommit::nothing()`),
-  which runs only after the commit. An error rolls the whole deletion back (`500`; only the
+  which runs only after the commit, in a task of its own, so a dropped request cannot skip it
+  (SEC-CHAT-14). An error rolls the whole deletion back (`500`; only the
   step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
   with `test_service(db).0.with_deletion_step(...)`.
 - `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in

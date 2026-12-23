@@ -255,3 +255,86 @@ describe('W-ADMIN-08 Verification requests', () => {
     expect(await screen.findByTestId('W-ADMIN-08.panel')).toHaveTextContent(LONG.repeat(3));
   });
 });
+
+describe('W-ADMIN-08 after a decision', () => {
+  // WST-025.
+  test('an application another Admin decided is counted and marked as decided', async () => {
+    fakeApi({
+      ...staffShell(),
+      [LIST]: json({ applications: [ECE, DEMO16], page_size: 50, total: 2 }),
+      [`POST ${APP(ECE.id)}/approve`]: failure(409, 'conflict'),
+      [`GET ${APP(ECE.id)}`]: json({
+        ...ECE,
+        status: 'rejected',
+        decided_by: 'someone-else',
+        decided_by_name: 'ayse',
+        decided_at: '2026-11-08T16:02:00Z',
+      }),
+    });
+    renderApp(`/admin/verification/${ECE.id}`, { as: admin() });
+    await userEvent.click(await screen.findByTestId('W-ADMIN-08.approve'));
+
+    const box = await screen.findByTestId('W-ADMIN-08.already-decided');
+    expect(box).toHaveTextContent('Already decided by another admin');
+    await waitFor(() => expect(box).toHaveFocus());
+    expect(screen.getByTestId('W-ADMIN-08.count')).toHaveTextContent('1 pending · oldest first');
+    expect(screen.getByTestId(`W-ADMIN-08.row-${ECE.id}`)).toHaveTextContent('Not approved');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next application' }));
+    expect(screen.queryByTestId(`W-ADMIN-08.row-${ECE.id}`)).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Application' })).toHaveFocus());
+  });
+
+  // WST-026.
+  test('the focus goes to the next application, or to the list when none is left', async () => {
+    fakeApi({
+      ...staffShell(),
+      [LIST]: json({ applications: [ECE, DEMO16], page_size: 50, total: 2 }),
+      [`POST ${APP(ECE.id)}/approve`]: json({ ...ECE, status: 'approved' }),
+      [`POST ${APP(DEMO16.id)}/reject`]: json({ ...DEMO16, status: 'rejected' }),
+    });
+    renderApp(`/admin/verification/${ECE.id}`, { as: admin() });
+    await userEvent.click(await screen.findByTestId('W-ADMIN-08.approve'));
+    await waitFor(() => {
+      expect(screen.getByTestId('W-ADMIN-08.panel')).toHaveTextContent('neighbourhood');
+      expect(screen.getByRole('heading', { name: 'Application' })).toHaveFocus();
+    });
+
+    await userEvent.click(screen.getByTestId('W-ADMIN-08.reject'));
+    await userEvent.click(screen.getByTestId('W-ADMIN-08.reject-confirm'));
+    expect(await screen.findByTestId('W-ADMIN-08.empty')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: 'Pending applications' })).toHaveFocus(),
+    );
+  });
+
+  // WST-050.
+  test('the pager reaches the applications after the first page', async () => {
+    fakeApi({
+      ...staffShell(),
+      [LIST]: json({ applications: [ECE], page_size: 1, total: 2 }),
+      'GET /api/admin/verification/applications?page=1': json({
+        applications: [DEMO16],
+        page_size: 1,
+        total: 2,
+      }),
+    });
+    const router = renderApp('/admin/verification', { as: admin() });
+    expect(await screen.findByTestId('W-ADMIN-08.range')).toHaveTextContent('1–1 of 2');
+    await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
+
+    const row = await screen.findByTestId(`W-ADMIN-08.row-${DEMO16.id}`);
+    expect(screen.getByTestId('W-ADMIN-08.range')).toHaveTextContent('2–2 of 2');
+    await userEvent.click(row);
+    expect(router.state.location.search).toBe('?page=2');
+    expect(await screen.findByTestId('W-ADMIN-08.panel')).toHaveTextContent('neighbourhood');
+  });
+
+  // WST-027.
+  test('the Status column stays while an application is open', async () => {
+    fakeApi({ ...staffShell(), [LIST]: json({ applications: [ECE], page_size: 50 }) });
+    renderApp(`/admin/verification/${ECE.id}`, { as: admin() });
+
+    expect(await screen.findByTestId(`W-ADMIN-08.row-${ECE.id}`)).toHaveTextContent('Pending');
+  });
+});

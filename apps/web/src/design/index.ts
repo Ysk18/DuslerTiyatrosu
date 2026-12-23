@@ -85,5 +85,5 @@ export { parseDateText, parseTimeText } from './dateText.ts';
 export { TicketCard } from './TicketCard.tsx';
 export { Toast, ToastProvider, type ToastTone } from './Toast.tsx';
 export { type ShownToast, useToast, useToastLift } from './toastContext.ts';
-export { Avatar, type ChipUser, UserChip } from './UserChip.tsx';
+export { Avatar, type ChipUser, UserAvatar, UserChip } from './UserChip.tsx';
 export { Sidebar, SidebarLink, WebShell } from './WebShell.tsx';

@@ -406,3 +406,142 @@ describe('W-MOD-08 Moderation settings', () => {
     expect(await screen.findByTestId('W-MOD-08.error')).toBeInTheDocument();
   });
 });
+
+describe('W-MOD-06 after an action', () => {
+  const POST = 'POST /api/moderation/words';
+  const ISIK = wordEntry({ id: 'w-isik', word: 'ışık' });
+  const ICKILI = wordEntry({ id: 'w-ickili', word: 'içkili' });
+
+  // WST-033: the Action filter would hide the word just added.
+  test('a new word is shown although the Action filter was on', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR, BAHIS] }),
+      [POST]: json(ISIK, 201),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+    await userEvent.click(await screen.findByTestId('W-MOD-06.action-filter'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Block' }));
+    await userEvent.type(screen.getByTestId('W-MOD-06.word'), 'ışık');
+    await userEvent.click(screen.getByTestId('W-MOD-06.add'));
+
+    expect(await screen.findByTestId('W-MOD-06.entry-w-isik')).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+  });
+
+  // WST-034.
+  test('after a removal the focus is on the row that took its place', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR, BAHIS] }),
+      [`DELETE /api/moderation/words/${KUMAR.id}`]: empty(204),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+    const row = await screen.findByTestId(`W-MOD-06.entry-${KUMAR.id}`);
+    await userEvent.click(within(row).getByTestId('W-MOD-06.remove'));
+    expect(screen.getByTestId('W-MOD-06.remove-dialog')).toHaveTextContent('Word lists');
+    await userEvent.click(screen.getByTestId('W-MOD-06.remove-dialog.confirm'));
+
+    const next = screen.getByTestId(`W-MOD-06.entry-${BAHIS.id}`);
+    await waitFor(() => expect(within(next).getByTestId('W-MOD-06.remove')).toHaveFocus());
+  });
+
+  // WST-035: the server folds I and İ the Turkish way, so the page does too.
+  test('search and the duplicate highlight know the Turkish I and İ', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR, ISIK, ICKILI] }),
+      [POST]: failure(409, 'conflict', '“içkili” is already on the Turkish list (Flag).'),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+    await userEvent.type(await screen.findByTestId('W-MOD-06.search'), 'IŞIK');
+    expect(screen.getByTestId('W-MOD-06.entry-w-isik')).toBeInTheDocument();
+    expect(screen.queryByTestId(`W-MOD-06.entry-${KUMAR.id}`)).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId('W-MOD-06.word'), 'İÇKİLİ');
+    await userEvent.click(screen.getByTestId('W-MOD-06.add'));
+    // The search is cleared, so the entry it points at can be seen.
+    expect(await screen.findByTestId('W-MOD-06.entry-w-ickili')).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+  });
+
+  // WST-036: only the result of the last action.
+  test('removing a word clears the error of the add before it', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR, ISIK] }),
+      [POST]: failure(409, 'conflict', '“ışık” is already on the Turkish list (Flag).'),
+      'DELETE /api/moderation/words/w-isik': empty(204),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+    await userEvent.type(await screen.findByTestId('W-MOD-06.word'), 'ışık');
+    await userEvent.click(screen.getByTestId('W-MOD-06.add'));
+    expect(await screen.findByTestId('W-MOD-06.error')).toBeInTheDocument();
+    await userEvent.click(
+      within(screen.getByTestId('W-MOD-06.entry-w-isik')).getByTestId('W-MOD-06.remove'),
+    );
+    await userEvent.click(screen.getByTestId('W-MOD-06.remove-dialog.confirm'));
+
+    expect(await screen.findByTestId('W-MOD-06.status')).toHaveTextContent('removed');
+    expect(screen.queryByTestId('W-MOD-06.error')).not.toBeInTheDocument();
+  });
+
+  // WST-038.
+  test('both tabs count their entries', async () => {
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR, BAHIS] }),
+      [EN_LIST]: json({ list: 'en', entries: [CASINO] }),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+
+    await waitFor(() => expect(screen.getByTestId('W-MOD-06.tab-en')).toHaveTextContent('1'));
+    expect(screen.getByTestId('W-MOD-06.tab-tr')).toHaveTextContent('2');
+  });
+
+  // WST-064, the same cause in the other staff dialogs.
+  test('the Remove dialog stays while the word is being removed', async () => {
+    let answer!: (response: Response) => void;
+    fakeApi({
+      ...staffShell(),
+      [TR_LIST]: json({ list: 'tr', entries: [KUMAR] }),
+      [`DELETE /api/moderation/words/${KUMAR.id}`]: () =>
+        new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    renderApp('/moderation/words/tr', { as: moderator() });
+    await userEvent.click(await screen.findByTestId('W-MOD-06.remove'));
+    await userEvent.click(screen.getByTestId('W-MOD-06.remove-dialog.confirm'));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByTestId('W-MOD-06.remove-dialog')).toBeInTheDocument();
+
+    answer(new Response(null, { status: 204 }));
+    await waitFor(() =>
+      expect(screen.queryByTestId('W-MOD-06.remove-dialog')).not.toBeInTheDocument(),
+    );
+  });
+});
+
+describe('W-MOD-07 after an action', () => {
+  // WST-036.
+  test('removing a domain clears the error of the add before it', async () => {
+    const tix = blockedDomain({ domain: 'tix-free.example' });
+    fakeApi({
+      ...staffShell(),
+      'GET /api/moderation/domains': json({ entries: [tix] }),
+      'DELETE /api/moderation/domains/tix-free.example': empty(204),
+    });
+    renderApp('/moderation/domains', { as: moderator() });
+    await userEvent.type(await screen.findByTestId('W-MOD-07.domain'), 'not a domain');
+    await userEvent.click(screen.getByTestId('W-MOD-07.add'));
+    expect(screen.getByTestId('W-MOD-07.error')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-MOD-07.remove'));
+    await userEvent.click(screen.getByTestId('W-MOD-07.remove-dialog.confirm'));
+
+    expect(await screen.findByTestId('W-MOD-07.status')).toHaveTextContent('allowed again');
+    expect(screen.queryByTestId('W-MOD-07.error')).not.toBeInTheDocument();
+  });
+});
