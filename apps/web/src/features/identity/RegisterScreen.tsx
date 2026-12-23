@@ -184,6 +184,7 @@ export default function RegisterScreen() {
         <TextField
           testId="W-AUTH-03.username"
           label="Username"
+          icon="alternate_email"
           name="username"
           autoComplete="username"
           placeholder="yourname"

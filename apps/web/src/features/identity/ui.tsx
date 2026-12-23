@@ -10,52 +10,49 @@ import { useDocumentTitle } from './authState.ts';
  * come from the design system.
  */
 
-/** The tones of the decorative poster tiles: token containers, nothing else. */
-const TILE_TONES = [
-  'bg-accent-fill/35',
-  'bg-verified-tick/30',
-  'bg-success-text/25',
-  'bg-warning-text/25',
-  'bg-accent-text/25',
-  'bg-verified-text/25',
-  'bg-surface-3',
-  'bg-danger-text/25',
-  'bg-success-container',
-  'bg-accent-container',
-  'bg-warning-container',
+/** The hues of the poster tiles, in the order of the frames (W-AUTH-01, W-AUTH-02 …). */
+const HUES = [
+  30, 200, 120, 300, 60, 170, 10, 350, 140, 250, 330, 50, 80, 230, 90, 280, 190, 15, 220, 100, 160,
+  40, 310, 260, 70,
 ];
 
 /**
- * The poster wall under projector light (W-AUTH-01, W-AUTH-02 …): tilted poster-shaped tiles in
- * the token tones. Decorative only, hidden from screen readers. `rows` and `columns` set how
- * many tiles fill it.
+ * One poster of the wall: a hue at the lightness and strength of the frames' posters, as
+ * `avatarColour` does for people, under the light stripes of a poster without a picture.
  */
-export function PosterWall({
-  className,
-  columns = 5,
-  rows = 5,
-}: {
-  className?: string;
-  columns?: number;
-  rows?: number;
-}) {
+const poster = (hue: number) =>
+  'repeating-linear-gradient(135deg, color-mix(in srgb, var(--color-text-primary) 6%, transparent) 0 2px, transparent 2px 9px), ' +
+  `linear-gradient(165deg, oklch(0.64 0.13 ${hue}), oklch(0.36 0.09 ${(hue + 20) % 360}))`;
+
+/**
+ * The poster wall (W-AUTH-01, W-AUTH-02 …): tilted posters that run past every edge of their
+ * box, so only the page's own fade ends them. Decorative, hidden from screen readers. `className`
+ * places the grid and sets its columns, gap and strength; the parent clips it.
+ */
+export function PosterWall({ className }: { className: string }) {
   return (
-    <div aria-hidden="true" className={cx('pointer-events-none overflow-hidden', className)}>
-      <div
-        className="grid origin-top-left -translate-x-[8%] -translate-y-[6%] -rotate-6 scale-115 gap-3 overflow-hidden"
-        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
-      >
-        {Array.from({ length: columns * rows }, (_, index) => (
-          <div
-            key={index}
-            className={cx(
-              'aspect-[2/3] rounded-s',
-              TILE_TONES[(index * 3 + Math.floor(index / columns)) % TILE_TONES.length],
-            )}
-          />
-        ))}
-      </div>
+    <div aria-hidden="true" className={cx('pointer-events-none absolute grid', className)}>
+      {HUES.map((hue) => (
+        <div
+          key={hue}
+          className="aspect-poster rounded-poster"
+          style={{ background: poster(hue) }}
+        />
+      ))}
     </div>
+  );
+}
+
+/** Projector light from above the wall, at `x` (a class that sets the gradient's place). */
+export function ProjectorLight({ className }: { className: string }) {
+  return (
+    <div
+      aria-hidden="true"
+      className={cx(
+        'absolute inset-0 [--light:color-mix(in_srgb,var(--color-accent-on-fill)_20%,transparent)]',
+        className,
+      )}
+    />
   );
 }
 
@@ -85,20 +82,22 @@ function BackArrow() {
 /**
  * The frame of the sign-in pages (W-AUTH-02 … W-AUTH-06), without the app shell: from 1024 px
  * the poster wall fills the left half with the SOLARIS wordmark and tagline, the form sits in a
- * 400 px column on the right; 768–1023 px a poster band over the centred column; phones only
- * the column, under the logo.
+ * 400 px column on the right; 768–1023 px a poster band over a 440 px column; phones only the
+ * column, under the Back arrow (`phoneBack`; W-AUTH-06 has nothing to go back to).
  */
 export function AuthLayout({
   testId,
   eyebrow,
   title,
   intro,
+  phoneBack = true,
   children,
 }: {
   testId: string;
   eyebrow: string;
   title: string;
   intro?: ReactNode;
+  phoneBack?: boolean;
   children: ReactNode;
 }) {
   useDocumentTitle(title);
@@ -110,12 +109,12 @@ export function AuthLayout({
       className="min-h-dvh bg-surface-0 text-text-primary focus:outline-none laptop-compact:grid laptop-compact:grid-cols-2"
     >
       <div className="relative hidden min-h-dvh overflow-hidden laptop-compact:block">
-        <PosterWall className="absolute inset-0" columns={5} rows={6} />
+        <PosterWall className="-inset-x-15 -top-15 -rotate-6 grid-cols-5 gap-3 opacity-70" />
+        <ProjectorLight className="bg-[radial-gradient(60%_50%_at_30%_0,var(--light),transparent_70%)]" />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-linear-to-r from-transparent via-transparent to-surface-0"
+          className="absolute inset-0 bg-linear-to-r from-surface-0/20 via-surface-0/55 via-70% to-surface-0"
         />
-        <div aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
         <div className="absolute inset-x-12 bottom-12 flex flex-col gap-3">
           {/* The wordmark leads back to the start page (RR-034). */}
           <Logo
@@ -130,21 +129,25 @@ export function AuthLayout({
       </div>
       <div className="flex min-h-dvh flex-col">
         <div className="relative hidden h-60 shrink-0 overflow-hidden tablet:block laptop-compact:hidden">
-          <PosterWall className="absolute inset-0" columns={8} rows={2} />
-          <div aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
-          <Logo variant="wordmark" className="absolute top-4 left-6" />
+          <PosterWall className="-inset-x-10 -top-10 -rotate-5 grid-cols-8 gap-2.5 opacity-60" />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 bg-linear-to-b from-transparent to-surface-0"
+          />
         </div>
-        <div className="flex items-center gap-1 px-2 pt-2 tablet:hidden">
-          <BackArrow />
-          <Logo variant="wordmark" size="s" />
-        </div>
+        {phoneBack && (
+          <div className="flex h-14 shrink-0 items-center px-1 tablet:hidden">
+            <BackArrow />
+          </div>
+        )}
         <section
           data-testid={testId}
-          className="mx-auto flex w-full max-w-110 flex-1 flex-col gap-4 px-5 py-6 tablet:justify-center tablet:px-6 tablet:py-8 laptop-compact:max-w-100 laptop-compact:px-0"
+          className="mx-auto flex w-full flex-1 flex-col gap-3.5 px-5 pt-2 pb-5 tablet:max-w-134 tablet:px-12 tablet:pt-0 tablet:pb-8 laptop-compact:max-w-100 laptop-compact:justify-center laptop-compact:px-0 laptop-compact:pt-8"
         >
-          <header className="flex flex-col gap-2">
+          <header className="flex flex-col gap-1.5">
             <p className="type-mono-s text-accent-text uppercase">{eyebrow}</p>
-            <h1 className="type-display-xl text-text-primary uppercase [overflow-wrap:anywhere]">
+            {/* 44 px, as every auth frame draws it. */}
+            <h1 className="type-display-xl text-[length:calc(var(--text-display-xl)*0.917)] text-text-primary uppercase [overflow-wrap:anywhere]">
               {title}
             </h1>
             {intro && <div className="type-body-l text-text-secondary">{intro}</div>}
@@ -173,7 +176,7 @@ export function LinkPage({
 }: {
   testId: string;
   icon?: string;
-  iconTone?: 'neutral' | 'success' | 'accent';
+  iconTone?: 'neutral' | 'success';
   title: string;
   children?: ReactNode;
   actions?: ReactNode;
@@ -208,22 +211,22 @@ export function LinkPage({
             className="size-10 animate-spin rounded-full border-3 border-accent-text border-r-transparent motion-reduce:animate-none"
           />
         ) : icon ? (
-          <span
-            className={cx(
-              'grid size-12 place-items-center rounded-full',
-              iconTone === 'success' && 'bg-success-text text-surface-0',
-              iconTone === 'accent' && 'bg-accent-container text-accent-text',
-              iconTone === 'neutral' && 'text-text-secondary',
-            )}
-          >
-            <Icon
-              name={icon}
-              size={iconTone === 'neutral' ? 48 : 28}
-              filled={iconTone !== 'neutral'}
-            />
-          </span>
+          <Icon
+            name={icon}
+            size={48}
+            filled={iconTone === 'success'}
+            className={iconTone === 'success' ? 'text-success-text' : 'text-text-secondary'}
+          />
         ) : null}
-        <h1 className="type-display-xl text-text-primary uppercase [overflow-wrap:anywhere]">
+        {/* 40 px; the forms 34 px on a phone, so "Set a new password" keeps one line. */}
+        <h1
+          className={cx(
+            'type-display-xl leading-none text-text-primary uppercase [overflow-wrap:anywhere]',
+            align === 'start'
+              ? 'text-[length:calc(var(--text-display-xl)*0.708)] tablet:text-[length:calc(var(--text-display-xl)*0.833)]'
+              : 'text-[length:calc(var(--text-display-xl)*0.833)]',
+          )}
+        >
           {title}
         </h1>
         {children && <div className="type-body-l text-text-secondary">{children}</div>}
@@ -306,14 +309,15 @@ export function SettingsGroup({
 }
 
 /**
- * One settings row: an icon, a label with its value under it, an action on the right (under
- * the text on phones) and an optional note with an info icon.
+ * One settings row: an icon, a label with its value under it, an action on the right (on phones
+ * too; `actionClassName` can give it a line of its own) and an optional note with an info icon.
  */
 export function SettingsRow({
   icon,
   label,
   value,
   note,
+  noteId,
   action,
   actionClassName,
   danger = false,
@@ -323,6 +327,8 @@ export function SettingsRow({
   label: ReactNode;
   value?: ReactNode;
   note?: ReactNode;
+  /** For an action whose reason is the note (`aria-describedby`). */
+  noteId?: string;
   action?: ReactNode;
   /** Sizes the action's box (Google's button measures it). */
   actionClassName?: string;
@@ -330,19 +336,27 @@ export function SettingsRow({
   testId?: string;
 }) {
   return (
-    <li data-testid={testId} className="flex flex-col gap-2 px-4 py-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+    <li data-testid={testId} className="flex flex-col gap-2 py-2.5 pr-2.5 pl-4">
+      <div
+        className={cx(
+          'flex min-h-10 items-center gap-x-3.5 gap-y-3',
+          actionClassName && 'flex-wrap',
+        )}
+      >
         <span className={cx('shrink-0', danger ? 'text-danger-text' : 'text-text-secondary')}>
           {typeof icon === 'string' ? <Icon name={icon} size={22} /> : icon}
         </span>
-        <div className="flex min-w-0 flex-1 basis-40 flex-col">
-          <span className={cx('type-title-m', danger ? 'text-danger-text' : 'text-text-primary')}>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span
+            className={cx(
+              'type-body-l font-medium',
+              danger ? 'text-danger-text' : 'text-text-primary',
+            )}
+          >
             {label}
           </span>
           {value && (
-            <span className="type-body-m text-text-secondary [overflow-wrap:anywhere]">
-              {value}
-            </span>
+            <span className="type-body-m text-text-tertiary [overflow-wrap:anywhere]">{value}</span>
           )}
         </div>
         {action && (
@@ -352,7 +366,7 @@ export function SettingsRow({
         )}
       </div>
       {note && (
-        <p className="flex items-start gap-1.5 pl-10 type-body-m text-text-secondary">
+        <p id={noteId} className="flex items-start gap-1.5 pl-9 type-body-m text-text-secondary">
           <Icon name="info" size={16} className="mt-0.5 shrink-0" />
           <span>{note}</span>
         </p>
@@ -395,7 +409,7 @@ export function SettingsPage({
   const phone = layout === 'phone';
   const wide = layout === 'wide';
   return (
-    <div className="flex gap-10">
+    <div className="flex gap-8">
       <section
         data-testid={testId}
         aria-busy={busy || undefined}
@@ -415,7 +429,10 @@ export function SettingsPage({
             )}
             <h1
               tabIndex={-1}
-              className="type-display-l text-text-primary uppercase [overflow-wrap:anywhere] focus:outline-none"
+              className={cx(
+                'text-text-primary uppercase [overflow-wrap:anywhere] focus:outline-none',
+                phone ? 'type-display-s' : 'type-display-l',
+              )}
             >
               {title}
             </h1>
@@ -426,7 +443,7 @@ export function SettingsPage({
         {/* Below 1280 px the aside follows the sections (RR-033). */}
         {aside && !wide && <aside className="pt-4">{aside}</aside>}
       </section>
-      {aside && wide && <aside className="w-80 shrink-0 pt-20">{aside}</aside>}
+      {aside && wide && <aside className="w-60 shrink-0 pt-14">{aside}</aside>}
     </div>
   );
 }

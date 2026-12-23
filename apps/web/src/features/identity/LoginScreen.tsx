@@ -55,9 +55,7 @@ export default function LoginScreen() {
   const accountLimited = useSecondsUntil(accountLimit?.until ?? null) > 0;
   const googleLimited = useSecondsUntil(googleLimitedUntil) > 0;
   const limited = accountLimited || googleLimited;
-  const limitedUntil = limited
-    ? Math.max(accountLimit?.until ?? 0, googleLimitedUntil ?? 0)
-    : null;
+  const limitedUntil = limited ? Math.max(accountLimit?.until ?? 0, googleLimitedUntil ?? 0) : null;
   const resendWait = useSecondsUntil(resendAt);
   const google = useGoogleSignIn({
     onLimited: (seconds) => {
@@ -216,7 +214,11 @@ export default function LoginScreen() {
           Check your connection and try again.
         </Banner>
       )}
-      <GoogleProblemBanner testId="W-AUTH-02.banner" problem={google.problem} limited={googleLimited} />
+      <GoogleProblemBanner
+        testId="W-AUTH-02.banner"
+        problem={google.problem}
+        limited={googleLimited}
+      />
       {quiet && ended === 'other-tab' && (
         <Banner
           variant="inline"

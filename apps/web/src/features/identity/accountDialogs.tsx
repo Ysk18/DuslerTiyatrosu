@@ -71,6 +71,7 @@ export function UsernameDialog({
         <TextField
           testId="W-ACCOUNT-01.new-username"
           label="Username"
+          icon="alternate_email"
           name="username"
           autoComplete="username"
           value={value}

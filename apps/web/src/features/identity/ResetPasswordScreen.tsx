@@ -91,7 +91,7 @@ export default function ResetPasswordScreen() {
     return (
       <LinkPage
         testId="W-AUTH-08"
-        icon="check"
+        icon="check_circle"
         iconTone="success"
         title="Password saved"
         actions={

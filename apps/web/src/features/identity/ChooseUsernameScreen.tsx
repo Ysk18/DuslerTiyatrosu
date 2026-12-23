@@ -81,12 +81,14 @@ export default function ChooseUsernameScreen() {
       testId="W-AUTH-06"
       eyebrow="One last thing"
       title="Pick your username"
+      phoneBack={false}
       intro="It's how people find your cinema. Keep our suggestion or make it yours. You can change it later."
     >
       <form noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
         <TextField
           testId="W-AUTH-06.username"
           label="Username"
+          icon="alternate_email"
           name="username"
           autoComplete="username"
           inputRef={input}
@@ -108,7 +110,7 @@ export default function ChooseUsernameScreen() {
         {nowOpen && (
           <div
             aria-hidden="true"
-            className="mx-auto flex max-w-full flex-col items-center rounded-s border-2 border-dotted border-text-primary px-5 py-2"
+            className="mx-auto flex max-w-full flex-col items-center rounded-s border-3 border-dotted border-text-primary px-4.5 py-3"
           >
             <span className="type-mono-s text-accent-text uppercase">Now open</span>
             <span className="type-display-m text-text-primary uppercase [overflow-wrap:anywhere]">

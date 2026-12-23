@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -36,6 +36,7 @@ export default function AccountScreen() {
   const [settingPassword, setSettingPassword] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
   const [googleUnavailable, setGoogleUnavailable] = useState(false);
+  const disconnectReason = useId();
 
   // The session's copy may be older than a change made in another tab or device.
   useEffect(() => {
@@ -199,14 +200,15 @@ export default function AccountScreen() {
               icon={<GoogleMark />}
               label="Google"
               value={`Connected · ${me.google_email ?? ''}`}
+              note={me.has_password ? undefined : 'Set a password first, so you can still log in.'}
+              noteId={disconnectReason}
               action={
                 <Button
                   size="s"
                   testId="W-ACCOUNT-01.disconnect-google"
                   loading={googleBusy}
-                  disabledReason={
-                    me.has_password ? null : 'Set a password first, so you can still log in.'
-                  }
+                  aria-disabled={!me.has_password || undefined}
+                  aria-describedby={me.has_password ? undefined : disconnectReason}
                   onClick={() => void disconnectGoogle()}
                 >
                   Disconnect

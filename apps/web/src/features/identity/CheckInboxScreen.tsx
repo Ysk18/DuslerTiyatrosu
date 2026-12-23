@@ -96,12 +96,7 @@ export default function CheckInboxScreen({ variant }: { variant: 'signup' | 'res
       {sent && <LiveStatus>We sent a new link.</LiveStatus>}
       {reset ? (
         <>
-          <ButtonLink
-            to={logIn}
-            variant="secondary"
-            fullWidth
-            testId="W-AUTH-04.back-to-log-in"
-          >
+          <ButtonLink to={logIn} variant="secondary" fullWidth testId="W-AUTH-04.back-to-log-in">
             Back to log in
           </ButtonLink>
           {email && (

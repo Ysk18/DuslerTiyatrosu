@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe('W-AUTH-02 · Log in', () => {
-  test('the wordmark goes to the start page; on a phone a back arrow does too (RR-034)', async () => {
+  test('the wordmark goes to the start page; a visit that began here also goes there with Back (RR-034)', async () => {
     renderApp('/login', { width: 390 });
     await screen.findByTestId('W-AUTH-02');
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
