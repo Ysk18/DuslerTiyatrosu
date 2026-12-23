@@ -181,7 +181,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
-  for the blue tick and public rooms (no actor: the tick is public); `account_types(&[UserId])`,
+  for the blue tick and public rooms (no actor: the tick is public), and
+  `VerificationService::is_verified_on(conn, &[UserId])`, the same answer on the caller's
+  connection, for an area holding a transaction or row lock (chat's room heir, SR-42);
+  `account_types(&[UserId])`,
   the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). `pending_count(actor)`:
   the pending applications in all, for Admins (`total` of the pending list, BG-STAFF-01).
   `with_profile_cards(Arc<dyn ProfileCards>)` (bound in `state.rs`): the Admin's answers carry

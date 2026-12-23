@@ -246,11 +246,12 @@ updates:
   (FR-03.6). With no verified member left, the room **becomes private** and passes by the same
   order: it leaves Discover and is joined only with an invite code.
 - One rule, `domain::next_owner`, used by `leave_locked` (leave and account deletion) and by the
-  successor the owner is shown (`RoomDetails.successor`, BG-CHAT-05). `Succession` asks
-  `VerificationService::is_verified` for the candidates; account deletion uses a pool-only
-  `VerificationService`, because identity holds that step (`tests/state_drop.rs`).
+  successor the owner is shown (`RoomDetails.successor`, BG-CHAT-05). The candidates' blue
+  ticks are read with `VerificationService::is_verified_on` on the connection that holds the
+  room lock: leave, account deletion (inside identity's transaction) and an Admin's restore all
+  hold one, and asking through the pool would take a second (#442 review, `tests/pool.rs`).
 - Not changed: a revoked account keeps the public rooms it owns (verified accounts design,
-  FR-03.5), and the room's moderation snapshot still names the current owner as the author of its
-  name and description (SR-42's first point; the Moderator sees the room's history), and a
-  suspended member can still inherit (SR-42; a suspended account cannot use the app, so it
-  cannot run the room until the suspension ends).
+  FR-03.5). The room's moderation snapshot still names the current owner as the author of its
+  name and description (SR-42's first point), and the queue item shows only the room's id, kind
+  and name (`context_room`), so nothing there tells the Moderator that the owner changed. A
+  suspended member can still inherit (SR-42). Both stay open as the planned row SEC-CHAT-15.

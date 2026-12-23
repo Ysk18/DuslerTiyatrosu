@@ -1435,7 +1435,7 @@
             "description": "`not_found`: no match with this user, or the user is hidden"
           },
           "409": {
-            "description": "`conflict`: either user is in 100 rooms"
+            "description": "`conflict`: either user already has 200 private conversations"
           },
           "422": {
             "description": "`validation`: the caller's own id, or a malformed body"
@@ -6258,7 +6258,7 @@
     "/api/rooms/{room}/leave": {
       "post": {
         "tags": ["chat"],
-        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; the last member's leaving closes it. A private conversation cannot be left.",
+        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; a public room only to a verified one, and with none it becomes private (design D18).\nThe last member's leaving closes it. A private conversation cannot be left.",
         "operationId": "leave_room",
         "parameters": [
           {
@@ -12198,7 +12198,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChatUser",
-                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember). `null` for everyone else, in a private conversation and for a lone owner."
+                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember; of a public room only a verified one, and with none the room becomes private,\ndesign D18). `null` for everyone else, in a private conversation and for a lone owner."
               },
               {
                 "type": "null"

@@ -221,12 +221,8 @@ impl ContentSource for RoomSource {
         let reopen = if store::has_owner(&mut *tx, id).await? {
             true
         } else {
-            // A pool-only VerificationService made here, never stored: this source must not
-            // hold identity's services (reference cycle, `tests/state_drop.rs`).
-            let succession = super::rooms::Succession::pool_only(self.0.db.clone());
             new_owner =
-                super::rooms::pass_ownership_locked(&mut tx, room, parse_kind(&kind)?, &succession)
-                    .await?;
+                super::rooms::pass_ownership_locked(&mut tx, room, parse_kind(&kind)?).await?;
             new_owner.is_some()
         };
         store::restore_room(&mut tx, id, reopen).await?;

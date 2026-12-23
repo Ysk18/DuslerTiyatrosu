@@ -198,7 +198,8 @@ pub struct RoomDetails {
     pub role: RoomRole,
     /// Only for the owner of a group room with other members: who becomes the owner if the
     /// owner leaves now (the longest-standing room moderator, otherwise the longest-standing
-    /// member). `null` for everyone else, in a private conversation and for a lone owner.
+    /// member; of a public room only a verified one, and with none the room becomes private,
+    /// design D18). `null` for everyone else, in a private conversation and for a lone owner.
     pub successor: Option<ChatUser>,
     /// The other member of a private conversation; `null` for a group room, or when the other
     /// account is being deleted.

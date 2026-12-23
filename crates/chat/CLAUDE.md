@@ -81,7 +81,8 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `with_photos(ChatPhotos)` (profile photos on `ChatUser`, BG-CHAT-01; `ProfileChatPhotos` in
   `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
 - `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
-  a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+  a blocked conversation left out, at most `ROOMS_PER_USER` rooms and `CONVERSATIONS_PER_USER`
+  conversations; screenings' "mine" lists.
 - `SharedRooms::new(db)` (SR-20): `have_shared(a, b)`, whether two users have a private
   conversation (in any state) or share a room now; pool-only, for moderation's reporting rule
   through `services/api` (`MetInChatOrMatches`). Never behind an HTTP answer about a room.
