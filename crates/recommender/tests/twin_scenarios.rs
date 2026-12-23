@@ -7,12 +7,14 @@
 //! for twin lists and pair percents, `fold_in` for a user whose ratings changed, and
 //! `FilmSpace` for predictions.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use kernel::{FilmId, UserId};
 use recommender::Ratings;
-use recommender::taste::TasteModel;
-use recommender::thresholds::{MIN_RATINGS, MIN_TWIN_SCORE, TWIN_LIST_LEN};
+use recommender::evaluation::{HeldOut, model_mae, user_mean_mae};
+use recommender::recommend::{for_you, group_ranking};
+use recommender::taste::{FilmSpace, TasteModel};
+use recommender::thresholds::{MIN_RATINGS, MIN_TWIN_SCORE, MISERY_FLOOR, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
 use uuid::Uuid;
 
@@ -392,4 +394,89 @@ fn the_more_two_users_agree_the_higher_their_percent() {
         "the probe that disagrees on everything is listed"
     );
     assert_eq!(twins(&index, anchor)[0].0, probes[10]);
+}
+
+// ---------------------------------------------------------------------------------------------
+// A4: For you and Movie Night suggestions on the same catalog (FR-10.1, FR-10.3)
+// ---------------------------------------------------------------------------------------------
+
+/// Every user's For you list leaves out what they rated, and its first five films are films
+/// their group loves.
+#[test]
+fn for_you_suggests_unwatched_films_the_users_group_loves() {
+    let world = World::new();
+    let (model, _) = fit(&world.ratings);
+    let space = FilmSpace::from_saved(&model.to_saved());
+    for who in world.users() {
+        let mine = &world.ratings[&who];
+        let watched: HashSet<FilmId> = mine.keys().copied().collect();
+        let list = for_you(&space, mine, &watched, 10);
+        assert!(list.iter().all(|f| !watched.contains(f)), "{who:?}");
+        let g = world.group[&who];
+        let loved = list
+            .iter()
+            .take(5)
+            .filter(|f| group_of_film(f.0 as usize - 1) == g)
+            .count();
+        assert!(loved >= 4, "{who:?} of group {g}: {list:?}");
+    }
+}
+
+/// With every fifth rating held out, the model predicts them better than each user's own mean
+/// rating does.
+#[test]
+fn the_model_predicts_held_out_ratings_better_than_the_users_mean() {
+    let world = World::new();
+    let mut train = HashMap::new();
+    let mut held_out: Vec<HeldOut> = Vec::new();
+    for who in world.users() {
+        let mut films: Vec<(FilmId, f32)> =
+            world.ratings[&who].iter().map(|(&f, &r)| (f, r)).collect();
+        films.sort_by_key(|&(f, _)| f);
+        let mut kept = Ratings::new();
+        for (i, (f, r)) in films.into_iter().enumerate() {
+            if i % 5 == 4 {
+                held_out.push((who, f, r));
+            } else {
+                kept.insert(f, r);
+            }
+        }
+        train.insert(who, kept);
+    }
+    let model = TasteModel::fit(&train);
+
+    let engine = model_mae(&model, &held_out);
+    let baseline = user_mean_mae(&train, &held_out);
+    assert!(
+        engine < baseline * 0.8,
+        "engine {engine:.3}, user mean {baseline:.3}"
+    );
+}
+
+/// A Movie Night of two group 0 and two group 1 members: group 0 likes group 1's films and
+/// group 1 loves them, while group 1 dislikes group 0's own favourites. The suggestions start
+/// with group 1's films, which nobody in the group minds (MISERY_FLOOR), not with the films only
+/// one half loves.
+#[test]
+fn a_mixed_movie_night_gets_the_films_nobody_minds_first() {
+    let world = World::new();
+    let (model, _) = fit(&world.ratings);
+    let space = FilmSpace::from_saved(&model.to_saved());
+    let participants: Vec<UserId> = world.members(0)[..2]
+        .iter()
+        .chain(&world.members(1)[..2])
+        .copied()
+        .collect();
+    let predictors = space.predictors(&world.ratings, &participants);
+
+    let ranking = group_ranking(&space, &predictors, &HashSet::new(), 10);
+    assert!(
+        ranking.iter().all(|f| group_of_film(f.0 as usize - 1) == 1),
+        "{ranking:?}"
+    );
+    for f in &ranking {
+        for p in &predictors {
+            assert!(p.predict(*f).expect("known") >= MISERY_FLOOR);
+        }
+    }
 }
