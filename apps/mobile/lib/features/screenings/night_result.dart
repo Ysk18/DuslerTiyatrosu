@@ -180,6 +180,7 @@ class _ResultScreenState extends State<ResultScreen>
             id: '$_id.winner',
             film: winner,
             eyebrow: ended ? 'Movie Night · Ended' : winnerEyebrow(night),
+            curtains: true,
           ),
           const SizedBox(height: SolarisSpacing.s4),
           Text(
@@ -431,13 +432,20 @@ class _PickRow extends StatelessWidget {
   }
 }
 
-/// The winner on the curtain: its poster, the eyebrow and the title (a link to the film).
+/// The winner between the open curtains (M-NIGHT-05), or without them the film that plays
+/// (M-NIGHT-07): its poster, the eyebrow and the title (a link to the film).
 class _Curtain extends StatelessWidget {
-  const _Curtain({required this.id, required this.film, required this.eyebrow});
+  const _Curtain({
+    required this.id,
+    required this.film,
+    required this.eyebrow,
+    this.curtains = false,
+  });
 
   final String id;
   final api.ScreeningFilm? film;
   final String eyebrow;
+  final bool curtains;
 
   @override
   Widget build(BuildContext context) {
@@ -448,16 +456,22 @@ class _Curtain extends StatelessWidget {
       id,
       child: Column(
         children: [
-          if (winner != null)
-            FilmLink(
-              filmId: winner.id,
-              title: winner.title,
-              child: PosterImage(
-                posterUrl: tmdbImage(winner.posterPath, size: TmdbSize.w342),
-                width: 150,
+          if (winner != null) ...[
+            if (curtains) const SizedBox(height: SolarisSpacing.s2 + 12),
+            _OpenCurtains(
+              shown: curtains,
+              child: FilmLink(
+                filmId: winner.id,
+                title: winner.title,
+                child: PosterImage(
+                  posterUrl: tmdbImage(winner.posterPath, size: TmdbSize.w342),
+                  width: curtains ? _OpenCurtains.posterWidth : 150,
+                ),
               ),
             ),
-          const SizedBox(height: SolarisSpacing.s4),
+            if (curtains) const SizedBox(height: 12),
+          ],
+          SizedBox(height: curtains ? SolarisSpacing.s2 : SolarisSpacing.s4),
           Text(
             eyebrow.toUpperCase(),
             semanticsLabel: eyebrow,
@@ -482,6 +496,109 @@ class _Curtain extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The curtains beside the winner's poster, from its edges to the screen's. They part when the
+/// result opens (600 ms, emphasized); with reduced motion they are open at once.
+class _OpenCurtains extends StatelessWidget {
+  const _OpenCurtains({required this.shown, required this.child});
+
+  static const double posterWidth = 200;
+
+  /// How far an open curtain covers the poster, and stands out above and below it.
+  static const double _over = 20;
+  static const double _out = 12;
+
+  final bool shown;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!shown) return child;
+    final side = (MediaQuery.sizeOf(context).width - posterWidth) / 2;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : SolarisMotion.reveal,
+      curve: SolarisMotion.emphasized,
+      child: child,
+      builder: (context, open, poster) {
+        final width = side + _over + (posterWidth / 2 - _over) * (1 - open);
+        Widget curtain({required bool left}) => Positioned(
+          top: -_out,
+          bottom: -_out,
+          left: left ? -side : null,
+          right: left ? null : -side,
+          width: width,
+          child: IgnorePointer(
+            child: ExcludeSemantics(
+              child: CustomPaint(
+                painter: _CurtainPainter(
+                  left: left,
+                  fold: context.colors.accentFill,
+                  shade: context.colors.surface0,
+                ),
+              ),
+            ),
+          ),
+        );
+        return SizedBox(
+          width: posterWidth,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [poster!, curtain(left: true), curtain(left: false)],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// One curtain: folds of 22 dp in four shades of [fold], with the lower inner corner drawn back.
+class _CurtainPainter extends CustomPainter {
+  const _CurtainPainter({
+    required this.left,
+    required this.fold,
+    required this.shade,
+  });
+
+  final bool left;
+  final Color fold;
+  final Color shade;
+
+  /// The folds from the outer edge: how wide, and how much of [shade] is over the red.
+  static const _folds = [(6.0, 0.55), (7.0, 0.16), (3.0, 0.0), (6.0, 0.36)];
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!left) {
+      canvas
+        ..translate(size.width, 0)
+        ..scale(-1, 1);
+    }
+    final cloth = RRect.fromRectAndCorners(
+      Offset.zero & size,
+      bottomRight: const Radius.circular(40),
+    );
+    canvas
+      ..drawShadow(Path()..addRRect(cloth), shade, 8, false)
+      ..clipRRect(cloth);
+    var x = 0.0;
+    while (x < size.width) {
+      for (final (width, dark) in _folds) {
+        canvas.drawRect(
+          Rect.fromLTWH(x, 0, width, size.height),
+          Paint()..color = Color.lerp(fold, shade, dark)!,
+        );
+        x += width;
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_CurtainPainter old) =>
+      old.left != left || old.fold != fold || old.shade != shade;
 }
 
 /// M-NIGHT-06: the film leader counting down to the start; "Everyone presses play at 21:00".

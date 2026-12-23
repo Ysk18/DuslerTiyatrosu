@@ -73,7 +73,7 @@ class RoomScreen extends StatefulWidget {
 
 class _RoomScreenState extends State<RoomScreen>
     with LiveUpdates, OnReconnect, OnReturn {
-  final _text = TextEditingController();
+  late final _text = TextEditingController()..addListener(_typed);
   final _scroll = ScrollController();
   final _composerFocus = FocusNode();
 
@@ -567,6 +567,11 @@ class _RoomScreenState extends State<RoomScreen>
   }
 
   // ── Sending ──
+
+  /// A refusal goes with the text it is about.
+  void _typed() {
+    if (_refusal != null && _text.text.isEmpty) setState(() => _refusal = null);
+  }
 
   void _send(String text) {
     final pending = _Pending('pending-${_sent++}', text, _spoiler, _replying);

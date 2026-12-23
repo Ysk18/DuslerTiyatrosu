@@ -50,8 +50,12 @@ String month(DateTime date) => _months[date.toLocal().month - 1];
 /// `Fri 20 Nov, 21:00`.
 String dayTime(DateTime date) => '${dayLabel(date)}, ${clock(date)}';
 
-/// `Thu 23:00`: a time within the coming week.
-String weekdayTime(DateTime date) => '${weekday(date)} ${clock(date)}';
+/// `Thu 23:00` for a time within a week from now; further away the weekday alone would name the
+/// wrong day, so it is `Thu 19 Nov, 23:00`.
+String weekdayTime(DateTime date) =>
+    date.difference(DateTime.now()).abs() < const Duration(days: 6)
+    ? '${weekday(date)} ${clock(date)}'
+    : dayTime(date);
 
 /// `2 h 4 min` for a runtime, null when unknown.
 String? runtime(int? minutes) {
