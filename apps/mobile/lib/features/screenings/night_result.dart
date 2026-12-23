@@ -232,7 +232,7 @@ class _ResultScreenState extends State<ResultScreen>
                 : 'Open ${page.room!.label}',
             icon: Symbols.forum_rounded,
             expand: true,
-            onPressed: () => context.go(Paths.room(night.room)),
+            onPressed: () => openWithBack(context, Paths.room(night.room)),
           ),
           const SizedBox(height: SolarisSpacing.s6),
           SectionTitle(
@@ -621,7 +621,7 @@ class _LiveNightScreenState extends State<LiveNightScreen>
               label: 'Join the night',
               icon: Symbols.play_arrow_rounded,
               expand: true,
-              onPressed: () => context.go(Paths.room(night.room)),
+              onPressed: () => openWithBack(context, Paths.room(night.room)),
             )
           else ...[
             // Someone who did not join watches from the room (M-NIGHT-08.too-late-to-join,
@@ -639,7 +639,7 @@ class _LiveNightScreenState extends State<LiveNightScreen>
               label: 'Open the room',
               icon: Symbols.forum_rounded,
               expand: true,
-              onPressed: () => context.go(Paths.room(night.room)),
+              onPressed: () => openWithBack(context, Paths.room(night.room)),
             ),
           ],
           const SizedBox(height: SolarisSpacing.s6),

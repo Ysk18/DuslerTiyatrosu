@@ -100,6 +100,10 @@ assets/brand/          launcher icon and splash images, rendered by test/visual/
   `features/<area>/routes.dart`; `app/router.dart` only collects the lists. The four tab roots
   (`homeTab`, `searchTab`, `roomsTab`, `profileTab`) are branches of the shell; every other screen
   is pushed above the tabs. Back on a tab root goes to Home first, then leaves the app (UI-179).
+  A button that opens another pushed screen uses `context.push`, never `context.go`: the routes
+  outside the tabs are flat, so `go` leaves the new screen alone, without Back or bottom bar
+  (#451). To return to a screen that may be below (the room of a night), use screenings'
+  `openWithBack`: it goes back when the screen is below, and pushes it otherwise.
   The session redirect decides who may open what; screens never check the login themselves. An
   unknown path or a hidden resource shows `NotFoundScreen` (M-SYSTEM-01).
 - **Placeholders:** `PlaceholderScreen(id: 'M-…')` stands for a screen not built yet. Replace it,
