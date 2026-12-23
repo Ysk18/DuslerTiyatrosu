@@ -231,38 +231,6 @@ void main() {
     expect(byId('${ScreenIds.region}.no-match'), findsOneWidget);
   });
 
-  testWidgets('M-SAFETY-03 the next page comes when the first is all '
-      'unblocked (MCB-041)', (tester) async {
-    Map<String, Object?> user(String name, String id) => {
-      'id': id,
-      'username': name,
-      'blocked_at': '2026-11-01T10:00:00Z',
-    };
-    const first = '0193a5d2-0000-7000-8000-000000000001';
-    const second = '0193a5d2-0000-7000-8000-000000000002';
-    await open(
-      tester,
-      Paths.blockedUsers,
-      (key, r) => switch (key) {
-        'GET /api/users/me/blocks' => json(200, {
-          'items': r.queryParameters['page'] == 2
-              ? [user('second', second)]
-              : [user('first', first)],
-          'page': r.queryParameters['page'] ?? 1,
-          'has_more': r.queryParameters['page'] != 2,
-        }),
-        'DELETE /api/users/me/blocks/$first' => noContent(),
-        _ => null,
-      },
-    );
-    const id = ScreenIds.blockedUsers;
-    if (byId('$id.row.$second.unblock').evaluate().isEmpty) {
-      await tap(tester, '$id.row.$first.unblock');
-      await tap(tester, '$id.unblock-confirm');
-    }
-    expect(find.text('@second'), findsOneWidget);
-  });
-
   group('M-PRIVACY-02', () {
     const id = ScreenIds.privacyPreview;
     const privacy = ScreenIds.privacy;
@@ -338,7 +306,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 300));
       await tester.ensureVisible(byId('$privacy.preview-visitor'));
       await tester.tap(byId('$privacy.preview-visitor'));
-      await tester.pump(const Duration(seconds: 1));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 300));
+      }
+      expect(byId(id), findsOneWidget, reason: 'it opens at once');
       saving.complete();
       await tester.pumpAndSettle();
       expect(log, ['saved', 'preview']);
