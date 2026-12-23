@@ -84,9 +84,9 @@ export default function ShellBell({
   const panelId = useId();
 
   const loadRows = useCallback(() => {
-    setFailed(false);
     api<NotificationPage>('/api/notifications?page=1')
       .then((answer) => {
+        setFailed(false);
         setRows(answer.items.slice(0, LATEST));
         setUnread(answer.unread);
       })
@@ -280,7 +280,14 @@ export default function ShellBell({
             {rows === null && failed ? (
               <div role="alert" className="flex flex-col items-center gap-3 px-3 py-6 text-center">
                 <p className="type-body-m text-text-secondary">Couldn't load this.</p>
-                <Button size="s" testId="W-NOTIF-01.try-again" onClick={loadRows}>
+                <Button
+                  size="s"
+                  testId="W-NOTIF-01.try-again"
+                  onClick={() => {
+                    setFailed(false);
+                    loadRows();
+                  }}
+                >
                   Try again
                 </Button>
               </div>
