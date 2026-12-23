@@ -289,6 +289,8 @@ void main() {
     final far = DateTime.now().add(const Duration(days: 30));
     expect(weekdayTime(near), '${weekday(near)} ${clock(near)}');
     expect(weekdayTime(far), dayTime(far));
+    expect(stubTime(near), clock(near));
+    expect(stubTime(far), '${month(far)} ${clock(far)}');
   });
 
   testWidgets('MOB-035 the winner stands between open curtains, to both edges '

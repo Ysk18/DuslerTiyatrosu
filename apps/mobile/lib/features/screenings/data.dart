@@ -53,9 +53,14 @@ String dayTime(DateTime date) => '${dayLabel(date)}, ${clock(date)}';
 /// `Thu 23:00` for a time within a week from now; further away the weekday alone would name the
 /// wrong day, so it is `Thu 19 Nov, 23:00`.
 String weekdayTime(DateTime date) =>
-    date.difference(DateTime.now()).abs() < const Duration(days: 6)
-    ? '${weekday(date)} ${clock(date)}'
-    : dayTime(date);
+    _withinAWeek(date) ? '${weekday(date)} ${clock(date)}' : dayTime(date);
+
+/// Under a ticket's day: `19:30`, or `Nov 19:30` when the day is further away than a week.
+String stubTime(DateTime date) =>
+    _withinAWeek(date) ? clock(date) : '${month(date)} ${clock(date)}';
+
+bool _withinAWeek(DateTime date) =>
+    date.difference(DateTime.now()).abs() < const Duration(days: 6);
 
 /// `2 h 4 min` for a runtime, null when unknown.
 String? runtime(int? minutes) {
