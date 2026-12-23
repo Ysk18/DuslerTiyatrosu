@@ -69,11 +69,12 @@ describe('W-MOD-01 Queue', () => {
       `/lists/${LIST_ITEM.target.id}`,
     );
     expect(screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`)).toHaveTextContent('Movie Night');
+    // WST-001: staff outside the room cannot open its night (404), so there is no link.
     expect(
-      within(screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`)).getByRole('link', {
-        name: /Open the Movie Night/,
+      within(screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`)).queryByRole('link', {
+        name: /Open the/,
       }),
-    ).toHaveAttribute('href', `/movie-nights/${NIGHT.target.id}`);
+    ).not.toBeInTheDocument();
     expect(screen.getByTestId('W-MOD-01.count')).toHaveTextContent('3 open · oldest first');
   });
 

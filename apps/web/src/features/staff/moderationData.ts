@@ -257,7 +257,8 @@ export const authorUsername = (item: Pick<QueueItem, 'author_name' | 'author_use
  * Where a queue item's content lives in Solaris, or `null` when staff cannot open it there
  * (BG-STAFF-06): a message opens its room when the room is public; private rooms and
  * conversations open only in the panel (staff cannot browse them), and a message without its
- * room (the contract placeholder) has no link. A review opens its diary entry, or the author's
+ * room (the contract placeholder) has no link. A Movie Night or Film Event opens only for members
+ * of its room, and the item does not say which room, so it has no link. A review opens its diary entry, or the author's
  * diary while the entry is unknown.
  */
 export function targetPath(
@@ -277,9 +278,8 @@ export function targetPath(
     case 'room':
       return item.room && item.room.kind !== 'public' ? null : appPaths.room(id);
     case 'movie_night':
-      return appPaths.night(id);
     case 'film_event':
-      return appPaths.event(id);
+      return null;
     case 'message':
       return item.room?.kind === 'public' ? appPaths.room(item.room.id) : null;
   }
