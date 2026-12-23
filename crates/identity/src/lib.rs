@@ -22,6 +22,7 @@ mod store;
 #[cfg(feature = "test-util")]
 pub mod testing;
 mod tokens;
+mod tombstone;
 mod verification;
 
 pub use admin::{
@@ -39,15 +40,18 @@ pub use http::{ApiDoc, admin_router, router, verification::router as verificatio
 pub use operator::{DemoPasswords, GrantAdmin, Operator};
 pub use policy::{AccessPolicy, PrivacyLevel, Scope};
 pub use profile_cards::{ProfileCard, ProfileCards};
-pub use rate_limit::{ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies};
+pub use rate_limit::{
+    ClientIp, KeyedLimit, Quota, RateLimiter, Rule, TrustedProxies, ip_limit_key,
+};
 pub use relationships::RelationshipLookup;
 pub use service::{
     BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser, Country, DeleteAccountInput, GoogleSignIn,
-    GoogleSignInInput, IdentityService, IssuedTokens, LoginInput, Me, PasswordStrength,
-    PasswordStrengthInput, PreviewViewer, PrivacyChange, PrivacyPreview, PrivacySettings,
-    RegisterInput, SessionClient, StaffUserCard, SuspensionNotice, SuspensionProof, UserRole,
-    UsernameAvailability, UsernameProblem, WebHandoff, WsTicket,
+    GoogleSignInInput, HandoffRedeemed, IdentityService, IssuedTokens, LoginInput, Me,
+    PasswordStrength, PasswordStrengthInput, PreviewViewer, PrivacyChange, PrivacyPreview,
+    PrivacySettings, RegisterInput, SessionClient, StaffUserCard, SuspensionNotice,
+    SuspensionProof, UserRole, UsernameAvailability, UsernameProblem, WebHandoff, WsTicket,
 };
+pub use service::{Confirmation, VerifyEmailInput, VerifyLink};
 pub use stats::{PlatformCount, StatsSource};
 pub use verification::{
     AccountType, Application, ApplicationForm, ApplicationId, LinkCheck, PENDING_PAGE_SIZE,

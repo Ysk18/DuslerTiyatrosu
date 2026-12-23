@@ -320,6 +320,18 @@ pub async fn set_role(db: &PgPool, user: UserId, role: Role) {
         .expect("update the role");
 }
 
+/// Gives `user` the password `password` directly (argon2id, as register stores it), without
+/// the strength rule, the limit, the session revocation or the mail of a password change.
+pub async fn set_password(db: &PgPool, user: UserId, password: &str) {
+    let hash = crate::password::hash_password(password.to_owned())
+        .await
+        .expect("hash the password");
+    let mut conn = db.acquire().await.expect("a connection");
+    users::set_password_hash(&mut conn, user.0, &hash, OffsetDateTime::now_utc())
+        .await
+        .expect("store the password");
+}
+
 /// Receives the events the service publishes from now on (`SessionsRevoked`, …).
 pub fn subscribe(svc: &IdentityService) -> tokio::sync::broadcast::Receiver<kernel::DomainEvent> {
     svc.inner.events.subscribe()
@@ -364,9 +376,13 @@ pub async fn register_and_verify(
         .rev()
         .find(|mail| mail.to.eq_ignore_ascii_case(email.trim()) && mail.template == "verify")
         .expect("a verification mail was sent");
-    svc.verify_email(&link_token(&mail))
-        .await
-        .expect("the link verifies");
+    svc.verify_email(crate::VerifyEmailInput {
+        token: link_token(&mail),
+        password: password.to_owned(),
+        ip,
+    })
+    .await
+    .expect("the link verifies");
     let mut conn = svc.inner.db.acquire().await.expect("a connection");
     let user = users::find_by_email(&mut conn, email.trim(), false)
         .await

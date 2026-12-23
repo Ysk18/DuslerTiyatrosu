@@ -18,7 +18,7 @@
 //! `AppError` has no `413` or timeout variant and the kernel is closed (ADR 0016), so those two
 //! answers are built here in the same `{"error": {"code", "message"}}` shape.
 
-use std::{net::IpAddr, time::Duration};
+use std::time::Duration;
 
 use axum::{
     Json, Router,
@@ -146,12 +146,13 @@ pub fn apply(router: Router, limits: RequestLimits) -> Router {
 
 async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let ClientIp(ip) = match ClientIp::from_request_parts(&mut parts, &()).await {
-        Ok(ip) => ip,
+    let client = match ClientIp::from_request_parts(&mut parts, &()).await {
+        Ok(client) => client,
         Err(error) => return error.into_response(),
     };
-    // A refusal is logged with the limit's name only, never the address.
-    let key = budget_key(ip);
+    // A refusal is logged with the limit's name only, never the address. The key is the one
+    // identity's per-IP rules use: the /64 of an IPv6 client (SR-35).
+    let key = client.limit_key();
     if let Err(error) = limits.per_ip.check(&key) {
         return error.into_response();
     }
@@ -187,19 +188,6 @@ async fn limit(State(limits): State<RequestLimits>, request: Request, next: Next
                 "timeout",
                 "the request took too long",
             )
-        }
-    }
-}
-
-/// The address a budget (and a share of catalog's on-demand fetches) belongs to: an IPv4 address, or the /64 of an IPv6 address (one host
-/// usually owns a whole /64, so single addresses would give it endless budgets). An IPv4-mapped
-/// IPv6 address counts as the IPv4 address.
-fn budget_key(ip: IpAddr) -> String {
-    match ip.to_canonical() {
-        IpAddr::V4(ip) => ip.to_string(),
-        IpAddr::V6(ip) => {
-            let [a, b, c, d, ..] = ip.segments();
-            format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
         }
     }
 }
@@ -287,15 +275,6 @@ fn error_response(status: StatusCode, code: &str, message: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn budget_keys_group_ipv6_by_64_and_unmap_ipv4() {
-        let key = |ip: &str| budget_key(ip.parse().unwrap());
-        assert_eq!(key("198.51.100.7"), "198.51.100.7");
-        assert_eq!(key("::ffff:198.51.100.7"), "198.51.100.7");
-        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff::9"));
-        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
-    }
 
     #[test]
     fn the_film_and_people_lists_are_searches_their_pages_are_not() {
