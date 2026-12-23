@@ -20,6 +20,7 @@ import '../../design/design.dart';
 import '../../safety/safety.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
+import 'diary_parts.dart';
 import 'parts.dart';
 import 'photo.dart';
 import 'refresh.dart';
@@ -65,7 +66,6 @@ class _CinemaScreenState extends State<CinemaScreen>
   String? _username;
   Load<LobbyDto> _lobby = const Loading();
   Load<WatchlistPageDto> _watchlist = const Loading();
-  Load<ShelvesPageDto> _shelf = const Loading();
   Load<ListsPageDto> _lists = const Loading();
   Load<DiaryPageDto> _diaryYear = const Loading();
   Load<TwinDetail> _twin = const Loading();
@@ -78,8 +78,10 @@ class _CinemaScreenState extends State<CinemaScreen>
   bool _editing = false;
   bool _started = false;
 
-  /// Counts the shelf's reads: the answer to an earlier sort or year is dropped.
-  int _shelfAsked = 0;
+  /// The Watched shelf, page by page; the answer to an earlier sort or year is dropped.
+  late final _shelf = PagedList<ShelfFilmDto>(() {
+    if (mounted) setState(() {});
+  });
 
   bool get _owner =>
       _me != null && _username != null && sameUser(_me!, _username!);
@@ -92,6 +94,7 @@ class _CinemaScreenState extends State<CinemaScreen>
   void initState() {
     super.initState();
     photoUploads.addListener(_uploadChanged);
+    entryRestored.addListener(_entryRestored);
   }
 
   @override
@@ -106,8 +109,13 @@ class _CinemaScreenState extends State<CinemaScreen>
   @override
   void dispose() {
     photoUploads.removeListener(_uploadChanged);
+    entryRestored.removeListener(_entryRestored);
     _scroll.dispose();
     super.dispose();
+  }
+
+  void _entryRestored() {
+    if (mounted) unawaited(_loadAll());
   }
 
   @override
@@ -164,7 +172,7 @@ class _CinemaScreenState extends State<CinemaScreen>
     setState(() {
       if (known && !sections.watchlist) _watchlist = const Hidden();
       if (known && !sections.diary) {
-        _shelf = const Hidden();
+        _shelf.items = const Hidden();
         _diaryYear = const Hidden();
       }
       if (known && !sections.lists) _lists = const Hidden();
@@ -197,17 +205,35 @@ class _CinemaScreenState extends State<CinemaScreen>
     if (mounted) setState(() => _watchlist = keepShown(_watchlist, result));
   }
 
-  Future<void> _loadShelf() async {
-    final asked = ++_shelfAsked;
-    final result = await load(
-      () => _api.profile.shelves(
-        username: _username!,
-        sort: _sort.query,
-        year: _year,
-      ),
-    );
-    if (!mounted || asked != _shelfAsked) return;
-    setState(() => _shelf = keepShown(_shelf, result));
+  /// The films of the chosen sort and year.
+  Future<PageOf<ShelfFilmDto>> Function(int page) _shelfReader() {
+    final profile = _api.profile;
+    final username = _username!;
+    final sort = _sort.query;
+    final year = _year;
+    return (page) async {
+      final answer = await profile.shelves(
+        username: username,
+        sort: sort,
+        year: year,
+        page: page == 1 ? null : page,
+      );
+      return (
+        items: answer.films,
+        hasMore: answer.hasMore,
+        total: answer.total,
+      );
+    };
+  }
+
+  Future<void> _loadShelf({bool fresh = false}) =>
+      _shelf.load(_shelfReader(), fresh: fresh);
+
+  Future<void> _moreShelf() async {
+    final error = await _shelf.more(_shelfReader());
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
 
   /// This year's diary, for the Diary row's "212 entries in 2026" (BG-PROF-03).
@@ -333,20 +359,22 @@ class _CinemaScreenState extends State<CinemaScreen>
     if (sort == null || sort == _sort) return;
     setState(() {
       _sort = sort;
-      _shelf = const Loading();
     });
-    await _loadShelf();
+    await _loadShelf(fresh: true);
   }
 
   Future<void> _pickYear() async {
-    final now = profileClock().year;
+    int? first;
+    try {
+      first = await firstDiaryYear(_api, _username!);
+    } on DioException {
+      // The last years are offered then.
+    }
+    if (!mounted) return;
     final year = await _choose<int>(
       id: '$_screenId.shelf-year',
       title: 'Watched in',
-      options: [
-        (0, 'All years'),
-        for (var y = now; y > now - 10; y--) (y, '$y'),
-      ],
+      options: [(0, 'All years'), for (final y in diaryYears(first)) (y, '$y')],
       current: _year ?? 0,
     );
     if (year == null) return;
@@ -354,9 +382,8 @@ class _CinemaScreenState extends State<CinemaScreen>
     if (next == _year) return;
     setState(() {
       _year = next;
-      _shelf = const Loading();
     });
-    await _loadShelf();
+    await _loadShelf(fresh: true);
   }
 
   Future<T?> _choose<T>({
@@ -506,7 +533,7 @@ class _CinemaScreenState extends State<CinemaScreen>
     final owner = _owner;
     final sections = <Widget>[];
     final watchlist = _watchlist;
-    final shelf = _shelf;
+    final shelf = _shelf.items;
     final lists = _lists;
 
     // In the order the sections come below (RR-079): the watchlist shelf, the watched shelf,
@@ -518,12 +545,12 @@ class _CinemaScreenState extends State<CinemaScreen>
           (watchlist is Ready<WatchlistPageDto> &&
               watchlist.data.films.isNotEmpty))
         ('watchlist', 'Watchlist'),
-      if (shelf is! Hidden<ShelvesPageDto>) ('watched', 'Watched'),
+      if (shelf is! Hidden<List<ShelfFilmDto>>) ('watched', 'Watched'),
       if (lists is! Hidden<ListsPageDto> &&
           (owner ||
               (lists is Ready<ListsPageDto> && lists.data.lists.isNotEmpty)))
         ('lists', 'Lists'),
-      if (shelf is! Hidden<ShelvesPageDto>) ('diary', 'Diary'),
+      if (shelf is! Hidden<List<ShelfFilmDto>>) ('diary', 'Diary'),
     ];
 
     sections.add(
@@ -652,13 +679,16 @@ class _CinemaScreenState extends State<CinemaScreen>
     }
 
     // Watched shelf.
-    if (shelf is! Hidden<ShelvesPageDto>) {
+    if (shelf is! Hidden<List<ShelfFilmDto>>) {
       sections.add(
         KeyedSubtree(
           key: _sectionKeys['watched'],
           child: _WatchedShelf(
             id: id,
             shelf: shelf,
+            hasMore: _shelf.hasMore,
+            loadingMore: _shelf.loadingMore,
+            onMore: _moreShelf,
             owner: owner,
             sort: _sort,
             year: _year,
@@ -697,7 +727,7 @@ class _CinemaScreenState extends State<CinemaScreen>
 
     // Diary and Watchlist entries, with their totals (BG-PROF-03).
     final rows = <Widget>[
-      if (shelf is! Hidden<ShelvesPageDto>)
+      if (shelf is! Hidden<List<ShelfFilmDto>>)
         EntryRow(
           id: '$id.diary',
           icon: Symbols.menu_book_rounded,
@@ -711,7 +741,7 @@ class _CinemaScreenState extends State<CinemaScreen>
           icon: Symbols.bookmark_rounded,
           label: 'Watchlist',
           detail: _watchlistDetail(),
-          divider: shelf is! Hidden<ShelvesPageDto>,
+          divider: shelf is! Hidden<List<ShelfFilmDto>>,
           onTap: () =>
               unawaited(_open(Paths.watchlist(owner ? null : _username))),
         ),
@@ -1640,6 +1670,9 @@ class _WatchedShelf extends StatelessWidget {
   const _WatchedShelf({
     required this.id,
     required this.shelf,
+    required this.hasMore,
+    required this.loadingMore,
+    required this.onMore,
     required this.owner,
     required this.sort,
     required this.year,
@@ -1649,7 +1682,10 @@ class _WatchedShelf extends StatelessWidget {
   });
 
   final String id;
-  final Load<ShelvesPageDto> shelf;
+  final Load<List<ShelfFilmDto>> shelf;
+  final bool hasMore;
+  final bool loadingMore;
+  final VoidCallback onMore;
   final bool owner;
   final ShelfSort sort;
   final int? year;
@@ -1664,17 +1700,29 @@ class _WatchedShelf extends StatelessWidget {
     final shelf = this.shelf;
     Widget body;
     switch (shelf) {
-      case Ready(:final data) when data.films.isNotEmpty:
+      case Ready(:final data) when data.isNotEmpty:
         body = SizedBox(
           height: 110,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4),
-            itemCount: data.films.length,
+            itemCount: data.length + (hasMore ? 1 : 0),
             separatorBuilder: (_, _) =>
                 const SizedBox(width: SolarisSpacing.s2),
             itemBuilder: (context, i) {
-              final item = data.films[i];
+              if (i == data.length) {
+                return loadingMore
+                    ? const Skeleton.poster()
+                    : Center(
+                        child: IconAction(
+                          id: '$id.watched-more',
+                          icon: Symbols.chevron_right_rounded,
+                          label: 'Show more films',
+                          onPressed: onMore,
+                        ),
+                      );
+              }
+              final item = data[i];
               return SizedBox(
                 width: 72,
                 child: PosterCard(

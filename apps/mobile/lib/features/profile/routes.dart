@@ -17,6 +17,7 @@ import 'lists_screens.dart';
 import 'log_film_screen.dart';
 import 'parts.dart';
 import 'review_editor.dart';
+import 'sheet_page.dart';
 import 'watchlist_screen.dart';
 import 'photo.dart';
 
@@ -81,8 +82,11 @@ final List<RouteBase> profileRoutes = [
   ),
   GoRoute(
     path: Paths.logFilm,
-    builder: (context, state) =>
-        LogFilmScreen(film: FilmRef.fromExtra(state.extra)),
+    pageBuilder: (context, state) => SheetPage(
+      key: state.pageKey,
+      name: state.name,
+      child: LogFilmScreen(film: FilmRef.fromExtra(state.extra)),
+    ),
   ),
   GoRoute(
     path: Paths.reviewPattern,
@@ -92,6 +96,7 @@ final List<RouteBase> profileRoutes = [
       return ReviewEditorScreen(
         filmId: filmId,
         args: state.extra is EntryArgs ? state.extra! as EntryArgs : null,
+        draft: state.extra is ReviewDraft ? state.extra! as ReviewDraft : null,
       );
     },
   ),
@@ -106,7 +111,11 @@ final List<RouteBase> profileRoutes = [
     path: Paths.diaryPattern,
     builder: (context, state) {
       final user = state.uri.queryParameters['user'];
-      return DiaryScreen(key: ValueKey('diary-$user'), username: user);
+      return DiaryScreen(
+        key: ValueKey('diary-$user'),
+        username: user,
+        year: state.extra is int ? state.extra! as int : null,
+      );
     },
   ),
   GoRoute(
