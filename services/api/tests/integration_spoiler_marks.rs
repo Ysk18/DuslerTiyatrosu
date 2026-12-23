@@ -44,6 +44,20 @@ async fn room(app: &TestApp, owner: &User, members: &[&User]) -> String {
     id
 }
 
+/// Moves the mark on `message` `days` days back. The marks of one room count once a day
+/// (SR-43), so a test that needs three counted marks in one room spreads them over days.
+async fn age_mark(app: &TestApp, message: &str, days: i32) {
+    sqlx::query(
+        "UPDATE chat.spoiler_marks SET marked_at = marked_at - make_interval(days => $2)
+          WHERE message_id = $1::uuid",
+    )
+    .bind(message)
+    .bind(days)
+    .execute(&app.db)
+    .await
+    .unwrap();
+}
+
 async fn appoint(app: &TestApp, owner: &User, room: &str, user: &User) {
     let answer = app
         .put(
@@ -164,12 +178,13 @@ async fn the_third_counted_mark_reaches_the_staff_queue_with_the_marks(db: PgPoo
     appoint(&app, &owner, &room, &can).await;
 
     let mut messages = Vec::new();
-    for (text, by) in [("one", &owner), ("two", &ece), ("three", &can)] {
+    for (text, by, days) in [("one", &owner, 2), ("two", &ece, 1), ("three", &can, 0)] {
         let message = say(&app, &author, &room, text).await;
         expect(
             &app.put(&mark_uri(&room, &message), by.bearer(), None).await,
             StatusCode::NO_CONTENT,
         );
+        age_mark(&app, &message, days).await;
         messages.push(message);
     }
     // The author deletes the first one: the queue still shows it.

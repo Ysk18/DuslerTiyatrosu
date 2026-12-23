@@ -87,10 +87,7 @@ impl ContentSource for MessageSource {
         if viewer.role < Role::Moderator {
             ensure_member(&self.0.db, viewer.id, RoomId(room)).await?;
         }
-        Ok(ContentSnapshot {
-            author: UserId(author),
-            text,
-        })
+        Ok(ContentSnapshot::by(UserId(author), text))
     }
 
     /// SR-02: whether the message is in a private conversation, so moderation's domain scan
@@ -190,10 +187,7 @@ impl ContentSource for RoomSource {
             Some(description) => format!("{name}\n{description}"),
             None => name,
         };
-        Ok(ContentSnapshot {
-            author: UserId(owner),
-            text,
-        })
+        Ok(ContentSnapshot::by(UserId(owner), text))
     }
 
     /// The room itself, also when it is closed or removed.
@@ -231,14 +225,15 @@ impl ContentSource for RoomSource {
         // closed (#425 review).
         let room = RoomId(id);
         let mut tx = self.0.db.begin().await?;
-        if store::lock_room(&mut *tx, id).await?.is_none() {
+        let Some((kind, _)) = store::lock_room(&mut *tx, id).await? else {
             return Err(AppError::NotFound);
-        }
+        };
         let mut new_owner = None;
         let reopen = if store::has_owner(&mut *tx, id).await? {
             true
         } else {
-            new_owner = super::rooms::pass_ownership_locked(&mut tx, room).await?;
+            new_owner =
+                super::rooms::pass_ownership_locked(&mut tx, room, parse_kind(&kind)?).await?;
             new_owner.is_some()
         };
         store::restore_room(&mut tx, id, reopen).await?;

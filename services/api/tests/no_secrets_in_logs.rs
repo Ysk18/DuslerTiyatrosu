@@ -62,7 +62,19 @@ async fn secrets_never_reach_the_logs(db: PgPool) {
     .await;
     let link = testing::link_token(&mailer.last_to("ada@solaris.test").unwrap());
     secrets.push(link.clone());
-    call(&app, post("/api/auth/verify-email", json!({"token": link}))).await;
+    call(
+        &app,
+        post("/api/auth/verify-email/check", json!({"token": link})),
+    )
+    .await;
+    call(
+        &app,
+        post(
+            "/api/auth/verify-email",
+            json!({"token": link, "password": PASSWORD}),
+        ),
+    )
+    .await;
 
     let mut login = post(
         "/api/auth/login",

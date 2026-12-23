@@ -1,5 +1,5 @@
 //! E-mail: the `Mailer` port, its SMTP and in-memory implementations, and the account mails
-//! (identity auth spec §11.4 and §13; templates E-01 to E-05 of `design/email/`).
+//! (identity auth spec §11.4 and §13; templates E-01 to E-06 of `design/email/`).
 
 use std::sync::{
     Arc, Mutex,
@@ -70,10 +70,8 @@ impl Mailer for SmtpMailer {
     async fn send(&self, mail: Mail) -> Result<(), AppError> {
         let template = mail.template;
         let domain = recipient_domain(&mail.to).to_owned();
-        let to: Mailbox = mail
-            .to
-            .parse()
-            .map_err(|_| AppError::internal(format!("invalid recipient for {template} mail")))?;
+        let to = recipient(&mail.to)
+            .ok_or_else(|| AppError::internal(format!("invalid recipient for {template} mail")))?;
         let builder = Message::builder()
             .from(self.from.clone())
             .to(to)
@@ -152,6 +150,16 @@ impl<M: Mailer + ?Sized> Mailer for Arc<M> {
     }
 }
 
+/// The recipient of a mail: the stored address as a bare addr-spec, never parsed as a mailbox
+/// (a display name or angle brackets would deliver it somewhere other than the stored string;
+/// SR-32, #285). `None` when it is not a bare address.
+fn recipient(address: &str) -> Option<Mailbox> {
+    address
+        .parse::<lettre::Address>()
+        .ok()
+        .map(|address| Mailbox::new(None, address))
+}
+
 /// The part after `@`, the only part of an address that is logged.
 pub(crate) fn recipient_domain(address: &str) -> &str {
     address.rsplit_once('@').map_or("?", |(_, domain)| domain)
@@ -195,6 +203,13 @@ const GOOGLE_LINKED: Template = Template {
     subject: "Google was connected to your Solaris account",
     text: include_str!("mail/templates/google-linked.txt"),
     html: include_str!("mail/templates/google-linked.html"),
+};
+
+const ROLE_CHANGED: Template = Template {
+    id: "role-changed",
+    subject: "A staff role changed on Solaris",
+    text: include_str!("mail/templates/role-changed.txt"),
+    html: include_str!("mail/templates/role-changed.html"),
 };
 
 fn render(template: &Template, to: &str, values: &[(&str, &str)]) -> Mail {
@@ -258,7 +273,8 @@ pub fn already_registered_mail(to: &str, username: &str, login_url: &str, reset_
     )
 }
 
-/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account.
+/// E-03: the reset link (30 minutes); also sets the first password of a Google-only account, and
+/// says a reset disconnects Google (SR-01, ADR 0038).
 pub fn reset_password_mail(to: &str, username: &str, link: &str) -> Mail {
     render(
         &RESET,
@@ -315,6 +331,33 @@ pub fn google_linked_mail(
     )
 }
 
+/// E-06: an Admin changed a staff role (ADR 0037). Sent to every Admin and to the user after the
+/// change committed; `username` is the recipient, `target` the user whose role changed, `admin`
+/// the deciding Admin, the roles their labels ("User", "Moderator", "Admin"). No link, no token.
+pub fn role_changed_mail(
+    to: &str,
+    username: &str,
+    target: &str,
+    old_role: &str,
+    new_role: &str,
+    admin: &str,
+    changed_at: OffsetDateTime,
+) -> Mail {
+    let changed_at = istanbul_time(changed_at);
+    render(
+        &ROLE_CHANGED,
+        to,
+        &[
+            ("username", username),
+            ("target", target),
+            ("old_role", old_role),
+            ("new_role", new_role),
+            ("admin", admin),
+            ("changed_at", &changed_at),
+        ],
+    )
+}
+
 /// "19 Nov 2026, 14:05 (Istanbul time, UTC+3)". Istanbul is UTC+3 all year (#56 Q26).
 pub(crate) fn istanbul_time(at: OffsetDateTime) -> String {
     let istanbul = UtcOffset::from_hms(3, 0, 0).expect("valid offset");
@@ -333,6 +376,20 @@ mod tests {
     use super::*;
 
     const LINK: &str = "http://localhost:8080/verify-email#token=abc";
+
+    #[test]
+    fn the_recipient_is_the_bare_address_never_a_mailbox() {
+        let to = recipient("ada@solaris.test").unwrap();
+        assert_eq!(to.name, None);
+        assert_eq!(to.email.to_string(), "ada@solaris.test");
+        for mailbox in [
+            "<victim@example.com>",
+            "a<victim@example.com>",
+            "Victim <victim@example.com>",
+        ] {
+            assert!(recipient(mailbox).is_none(), "{mailbox}");
+        }
+    }
 
     #[tokio::test]
     async fn memory_mailer_records_mail() {
@@ -359,6 +416,15 @@ mod tests {
                 .contains("If you didn't create a Solaris account, you can ignore")
         );
         assert!(mail.html.as_deref().unwrap().contains(LINK));
+    }
+
+    #[test]
+    fn reset_mail_says_it_disconnects_google() {
+        // SR-01 (ADR 0038): a reset also removes the Google link; the mail says so first.
+        const SENTENCE: &str = "Resetting also disconnects Google from this account; you can connect it again in Account.";
+        let mail = reset_password_mail("ada@solaris.test", "ada", LINK);
+        assert!(mail.text.contains(SENTENCE), "{}", mail.text);
+        assert!(mail.html.as_deref().unwrap().contains(SENTENCE));
     }
 
     #[test]
@@ -439,6 +505,32 @@ mod tests {
     }
 
     #[test]
+    fn role_changed_mail_names_the_user_both_roles_and_the_admin() {
+        let mail = role_changed_mail(
+            "ece@solaris.test",
+            "ece",
+            "mertkaya",
+            "User",
+            "Moderator",
+            "bkoc",
+            datetime!(2026-11-19 11:05 UTC),
+        );
+        assert_eq!(mail.template, "role-changed");
+        assert_eq!(mail.to, "ece@solaris.test");
+        assert_eq!(mail.subject, "A staff role changed on Solaris");
+        let html = mail.html.clone().unwrap();
+        for body in [&mail.text, &html] {
+            assert!(body.contains("@mertkaya"), "{body}");
+            assert!(body.contains("@bkoc"), "{body}");
+            assert!(body.contains("User"), "{body}");
+            assert!(body.contains("Moderator"), "{body}");
+            assert!(body.contains("19 Nov 2026, 14:05 (Istanbul time, UTC+3)"));
+            assert!(body.contains("Tell another Admin now."), "{body}");
+        }
+        assert!(mail.text.contains("Hi ece,"));
+    }
+
+    #[test]
     fn istanbul_time_crosses_midnight() {
         assert_eq!(
             istanbul_time(datetime!(2026-01-05 22:30 UTC)),
@@ -461,6 +553,15 @@ mod tests {
                 datetime!(2026-11-19 11:05 UTC),
                 base,
                 base,
+            ),
+            role_changed_mail(
+                "a@b.test",
+                "ada",
+                "mertkaya",
+                "Moderator",
+                "Admin",
+                "bkoc",
+                datetime!(2026-11-19 11:05 UTC),
             ),
         ];
         for mail in mails {

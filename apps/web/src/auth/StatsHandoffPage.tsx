@@ -13,7 +13,9 @@ type State = 'redeeming' | 'expired' | 'failed' | 'done';
  * `/stats`, the address the app opens for the yearly statistics (W-STATS-01, FR-08.9):
  * `/stats#code=…` redeems the hand-off code once and opens the user's own statistics
  * (`/u/{username}?tab=stats`, @cigdemahmet27's page). A used or expired code, or no session,
- * asks to log in first and comes back here (W-STATS-01.opened-from-the-app-log-in-first).
+ * asks to log in first and comes back here (W-STATS-01.opened-from-the-app-log-in-first). A
+ * browser that is already logged in stays logged in as itself, also when the code was another
+ * user's (SR-09), and opens its own statistics.
  */
 export default function StatsHandoffPage() {
   const code = useFragmentValue('code');
@@ -46,11 +48,11 @@ export default function StatsHandoffPage() {
       />
     );
   }
-  if (state === 'expired' || (state === 'done' && session.status === 'anonymous')) {
-    return <Navigate to={loginPath('/stats')} replace />;
-  }
-  if (state === 'done' && user) {
-    return <Navigate to={paths.cinema(user.username, 'stats')} replace />;
+  if (state === 'done' || state === 'expired') {
+    if (user) return <Navigate to={paths.cinema(user.username, 'stats')} replace />;
+    if (state === 'expired' || session.status === 'anonymous') {
+      return <Navigate to={loginPath('/stats')} replace />;
+    }
   }
   return (
     <p

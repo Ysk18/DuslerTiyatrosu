@@ -94,6 +94,7 @@ class FakeChannel {
 
 beforeEach(() => {
   signOutLocally();
+  localStorage.clear();
   // jsdom has no Web Locks; tests that need it stub it.
   vi.stubGlobal('navigator', { ...navigator, locks: undefined });
   vi.stubGlobal('BroadcastChannel', FakeChannel);
@@ -633,6 +634,120 @@ describe('logging out', () => {
 
     expect(getSession()).toEqual({ status: 'anonymous' });
     expect(getAccessToken()).toBeNull();
+  });
+
+  // SR-62: the refresh cookie is HttpOnly, so only the server's answer clears it. A logout the
+  // server did not complete is remembered (never a token) and sent again before any refresh, so
+  // the next page load cannot sign the same user back in.
+  test.each([
+    ['a server error', () => new Response(null, { status: 503 })],
+    ['a proxy error', () => new Response(null, { status: 502 })],
+    ['a rate limit', error(429, 'rate_limited', 'too many', { 'Retry-After': '3' })],
+    ['no connection', () => Promise.reject(new TypeError('Failed to fetch'))],
+  ] as const)(
+    'a logout refused with %s is sent again before the next startup, which does not refresh',
+    async (_name, refused) => {
+      startSessionWith(tokenResponse('t'));
+      const keys: string[] = [];
+      const server = fakeApi({
+        'POST /api/auth/logout': [
+          () => (keys.push('logout'), refused()),
+          () => (keys.push('logout'), new Response(null, { status: 204 })),
+        ],
+        'POST /api/auth/refresh': () => (
+          keys.push('refresh'),
+          Response.json(tokenResponse('back'))
+        ),
+      });
+
+      await logOut();
+      expect(getSession()).toEqual({ status: 'anonymous' });
+      expect(JSON.stringify({ ...localStorage })).not.toContain('"t"');
+
+      // The next page load: the pending logout goes first, and nobody is signed back in.
+      await startSession();
+      expect(keys).toEqual(['logout', 'logout']);
+      expect(server.count('POST /api/auth/refresh')).toBe(0);
+      expect(getSession()).toEqual({ status: 'anonymous' });
+      expect(getAccessToken()).toBeNull();
+
+      // Done now: the load after that refreshes as usual.
+      await startSession();
+      expect(keys).toEqual(['logout', 'logout', 'refresh']);
+    },
+  );
+
+  test.each([
+    ['204', 204],
+    ['401 (no session left)', 401],
+  ] as const)(
+    'a logout answered %s is complete: the next startup only refreshes',
+    async (_n, status) => {
+      startSessionWith(tokenResponse('t'));
+      const server = fakeApi({
+        'POST /api/auth/logout': () => new Response(null, { status }),
+        'POST /api/auth/refresh': error(401, 'unauthorized'),
+      });
+
+      await logOut();
+      await startSession();
+
+      expect(server.count('POST /api/auth/logout')).toBe(1);
+      expect(server.count('POST /api/auth/refresh')).toBe(1);
+      expect(localStorage.length).toBe(0);
+    },
+  );
+
+  test('a pending logout that fails again stays pending, anonymous and without a refresh', async () => {
+    startSessionWith(tokenResponse('t'));
+    const server = fakeApi({
+      'POST /api/auth/logout': () => new Response(null, { status: 503 }),
+      'POST /api/auth/refresh': json(tokenResponse('back')),
+    });
+    await logOut();
+
+    await startSession();
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    await startSession();
+
+    expect(server.count('POST /api/auth/logout')).toBe(3);
+    expect(server.count('POST /api/auth/refresh')).toBe(0);
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('while a logout is pending, a refresh from anywhere sends the logout instead', async () => {
+    startSessionWith(tokenResponse('t'));
+    const server = fakeApi({
+      'POST /api/auth/logout': [
+        () => new Response(null, { status: 503 }),
+        () => new Response(null, { status: 204 }),
+      ],
+      'POST /api/auth/refresh': json(tokenResponse('back')),
+    });
+    await logOut();
+
+    await expect(refreshSession()).resolves.toBeInstanceOf(ApiError);
+
+    expect(server.count('POST /api/auth/logout')).toBe(2);
+    expect(server.count('POST /api/auth/refresh')).toBe(0);
+    expect(getAccessToken()).toBeNull();
+  });
+
+  test('a login clears a pending logout: its new cookie is refreshed as usual', async () => {
+    startSessionWith(tokenResponse('t'));
+    const server = fakeApi({
+      'POST /api/auth/logout': () => new Response(null, { status: 503 }),
+      'POST /api/auth/refresh': json(tokenResponse('again')),
+    });
+    await logOut();
+
+    startSessionWith(tokenResponse('from-login'));
+    await startSession();
+
+    expect(server.count('POST /api/auth/logout')).toBe(1);
+    expect(server.count('POST /api/auth/refresh')).toBe(1);
+    expect(getAccessToken()).toBe('again');
   });
 
   test('ending the session after "log out of all devices" or a deletion tells other tabs', () => {

@@ -94,7 +94,10 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
 - `ContentSource` (`snapshot`, `remove`, `context`, `in_private_conversation`: SR-02, the scan
   leaves such content alone; chat's messages and screenings' nights answer it): implemented by
-  each area that owns content,
+  each area that owns content; a `ContentSnapshot` is `ContentSnapshot::by(author, text)` or,
+  for content that stays after its author deleted their account,
+  `of_deleted_account(name, text)` (still reported, scanned and removed; no suspension or author
+  notice, SR-22),
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
   only (chat's message and room sources, profile's review source through its adapter).
 - `ModerationService::restore(actor, decision)` (Admin, SR-19): undoes a removal through
@@ -119,6 +122,7 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   index, a removal decision drops it, and `linked_scans` handles each content once per domain.
   `BlockedDomain` carries `scanning` and `scan_queued` (`tests/linked_content.rs`,
   `services/api/tests/moderation_linked_content.rs`).
+- `AccountDeletion::new()`: identity's deletion step (ADR 0023), registered in `services/api/src/state.rs`: deletes the deleting account's `linked_content` rows except those of nights and events, which keep a `NULL` author (SR-22, #424 review).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Web screens

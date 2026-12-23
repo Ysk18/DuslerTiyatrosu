@@ -364,7 +364,9 @@ secret is never used**: do not put it in a variable, a file or a prompt.
 - **Google Cloud console** (OAuth client "Web"): add the staging and production origins
   (`https://<SITE_ADDRESS>`) to **Authorized JavaScript origins** before opening the site; today
   only `http://localhost:8080` and `http://localhost` are there. The consent screen asks only for
-  `openid`, `email` and `profile`.
+  `openid`, `email` and `profile`. **Before production opens** (SR-30, #283, SEC-ID-31): give it
+  its own web and iOS clients instead of adding its origin here, put only those ids in its
+  `GOOGLE_CLIENT_IDS`, and build its web image with its own `VITE_GOOGLE_CLIENT_ID`.
 - **Android:** the app sends the web id as `serverClientId` (Credential Manager), so tokens from
   Android carry the web id. Google still needs an **Android OAuth client** with the package name
   and the SHA-1 of the signing key in the same project, or the picker fails; it is not created
