@@ -4139,6 +4139,12 @@ export interface components {
     /** @description The caller's own part in an event, and what they may do with it. */
     MyAttendance: {
       /**
+       * @description May change its venue, address, links and note (SR-24, #440): only its creator, while
+       *     `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+       *     read-only.
+       */
+      can_edit_texts: boolean;
+      /**
        * @description May change or cancel (E4): the creator or a room moderator, before the start of an
        *     event that is not cancelled.
        */

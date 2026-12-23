@@ -10502,8 +10502,12 @@
       "MyAttendance": {
         "type": "object",
         "description": "The caller's own part in an event, and what they may do with it.",
-        "required": ["going", "has_ticket", "can_manage", "can_report"],
+        "required": ["going", "has_ticket", "can_manage", "can_edit_texts", "can_report"],
         "properties": {
+          "can_edit_texts": {
+            "type": "boolean",
+            "description": "May change its venue, address, links and note (SR-24, #440): only its creator, while\n`can_manage`. A room moderator moves or cancels it, and the apps show them those fields\nread-only."
+          },
           "can_manage": {
             "type": "boolean",
             "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
