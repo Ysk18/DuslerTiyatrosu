@@ -73,9 +73,9 @@ export default function WatchlistPage({ username }: { username: string }) {
     onLog: owner ? openLog : undefined,
   });
   const focusAfter = useFocusAfter();
-  // Without hover (touch) the actions stand under the poster (W-DIARY-04.phone).
+  // By touch the actions stand under the poster (W-DIARY-04.phone).
   const phone = useLayout() === 'phone';
-  const touch = useMediaQuery('(hover: none)');
+  const touch = useMediaQuery('(pointer: coarse)');
 
   if (name.status === 'hidden' || list.state.status === 'hidden') return <NotFound />;
   const shownName = name.status === 'ready' ? name.data : username;

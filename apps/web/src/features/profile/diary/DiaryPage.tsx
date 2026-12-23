@@ -554,8 +554,9 @@ function Row({
   const row = `${ID}.entry-${entry.id}`;
   const title = entry.film.title;
   const phone = useLayout() === 'phone';
-  // Without hover (touch) the actions that appear on hover are one ⋮ menu.
-  const touch = useMediaQuery('(hover: none)');
+  // By touch the actions that appear on hover are one ⋮ menu. Not `hover: none`: a computer
+  // without a mouse keeps the buttons, for the keyboard.
+  const touch = useMediaQuery('(pointer: coarse)');
   const menu = phone || touch;
 
   // The row itself is for the mouse; the keyboard opens the entry from its day.
