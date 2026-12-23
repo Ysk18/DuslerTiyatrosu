@@ -350,3 +350,41 @@ async fn a_private_text_is_refused_when_blocked_but_never_queued_or_indexed(db: 
         );
     }
 }
+
+/// #425 review: a restore puts the content's links back into the index, so a domain blocked
+/// after the restore finds it again.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_content_is_found_by_a_later_scan(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ilker = w.user("ilker", Role::Admin).await;
+    let ada = w.user("ada", Role::User).await;
+    let bob = w.user("bob", Role::User).await;
+    let review = stored(&w, ContentKind::Review, &ada, "see https://later.example/x").await;
+    w.moderation
+        .report(&bob, report(review, ReportReason::Spam))
+        .await
+        .unwrap();
+    let item = items_about(&w, &deniz, review).await[0].id;
+    let removal = w
+        .moderation
+        .decide(
+            &deniz,
+            item,
+            DecisionInput {
+                action: DecisionAction::Remove,
+                reason: Some(ReportReason::Spam),
+                details: None,
+                suspend_days: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(index_rows(&w).await, 0, "the removal forgets the links");
+
+    w.moderation.restore(&ilker, removal.id).await.unwrap();
+
+    assert_eq!(index_rows(&w).await, 1);
+    block(&w.moderation, &deniz, "later.example").await;
+    assert_eq!(w.moderation.scan_linked_content().await.unwrap(), 1);
+}

@@ -364,3 +364,24 @@ async fn a_private_conversations_night_is_never_copied_into_the_queue(db: PgPool
     assert_eq!(indexed, 0);
     assert_eq!(queued(&r.world.db).await, 1, "the room's night only");
 }
+
+/// SR-19 (#272): an Admin's restore shows a removed night and event again; the removal's
+/// cancellation stays.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_restored_night_and_event_are_shown_again_still_cancelled(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night(Some("Friday sci-fi")).await;
+    let event = r.event().await;
+    r.nights().remove(night.0).await.unwrap();
+    r.events().remove(event.0).await.unwrap();
+
+    r.nights().restore(night.0).await.unwrap();
+    r.events().restore(event.0).await.unwrap();
+    r.nights().restore(night.0).await.unwrap();
+
+    let screenings = &r.world.screenings;
+    let seen = screenings.movie_night(&r.ada, night).await.unwrap();
+    assert_eq!(seen.state, NightState::Cancelled);
+    let seen = screenings.film_event(&r.ada, event).await.unwrap();
+    assert!(seen.cancelled.is_some());
+}

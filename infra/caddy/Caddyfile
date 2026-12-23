@@ -17,11 +17,13 @@
 
 	# Content-Security-Policy (SEC-OPS-06), checked by scripts/check-caddy-headers.sh in CI.
 	# The web app: its own files; Google Identity Services (script, popup frame, its requests and
-	# button style); TMDB posters and logos; blob: for the photo crop; the WebSocket (CSP 3
+	# button style; its button also sets inline styles and a data: logo, so style-src has
+	# 'unsafe-inline' and img-src data:, #432); TMDB posters and logos; blob: for the photo crop;
+	# the WebSocket (CSP 3
 	# browsers count wss:// as 'self', older Safari needs it named). Profile photos come from the
 	# API, so 'self'. A new external host goes here and into the check script.
 	@app not path /api/docs
-	header @app Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' https://accounts.google.com/gsi/style; img-src 'self' blob: https://image.tmdb.org; font-src 'self'; connect-src 'self' wss://{hostport} https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	header @app Content-Security-Policy "default-src 'self'; script-src 'self' https://accounts.google.com/gsi/client; style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style; img-src 'self' blob: data: https://image.tmdb.org; font-src 'self'; connect-src 'self' wss://{hostport} https://accounts.google.com/gsi/; frame-src https://accounts.google.com/gsi/; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 	# Swagger UI at /api/docs (services/api/src/openapi.rs): its files from unpkg and its one inline
 	# script by hash. Changing that script or the version changes this line (the check says so).
 	@docs path /api/docs

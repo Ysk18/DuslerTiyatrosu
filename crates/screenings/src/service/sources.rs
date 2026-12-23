@@ -89,6 +89,15 @@ impl ContentSource for MovieNightSource {
         }
         Ok(())
     }
+
+    /// SR-19: shows the night again (still cancelled if the removal cancelled it).
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        if let Some(room) = store::nights::restore(&self.db, id).await? {
+            self.rooms
+                .broadcast(RoomId(room), "screenings.night_updated", &Updated { id });
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -126,6 +135,15 @@ impl ContentSource for FilmEventSource {
     /// Cancels the event (`moderation`) and hides it from everyone but staff.
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         if let Some(room) = store::events::remove(&self.db, id).await? {
+            self.rooms
+                .broadcast(RoomId(room), "screenings.event_updated", &Updated { id });
+        }
+        Ok(())
+    }
+
+    /// SR-19: shows the event again, still cancelled.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        if let Some(room) = store::events::restore(&self.db, id).await? {
             self.rooms
                 .broadcast(RoomId(room), "screenings.event_updated", &Updated { id });
         }

@@ -87,6 +87,7 @@ Map<String, Object?> message(
   int? spoilerFilm,
   bool spoiler = false,
   bool marked = false,
+  bool fromBlocked = false,
   Map<String, Object?>? card,
 }) => {
   'id': id,
@@ -99,6 +100,7 @@ Map<String, Object?> message(
   'spoiler_marked': marked,
   'removed': false,
   'card': card,
+  if (fromBlocked) 'from_blocked': true,
 };
 
 final members = [

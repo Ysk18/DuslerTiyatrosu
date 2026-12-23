@@ -331,8 +331,9 @@ The production Caddyfile sends a `Content-Security-Policy` and
 
 - **The web app** may load only its own files. The exceptions are Google Identity Services
   (`https://accounts.google.com/gsi/client`, frames and requests under `/gsi/`, the
-  `/gsi/style` stylesheet), TMDB images (`https://image.tmdb.org`), `blob:` images (the photo
-  crop) and its own WebSocket. No inline script or style, no `eval`, no framing. Profile photos
+  `/gsi/style` stylesheet), TMDB images (`https://image.tmdb.org`), `blob:` and `data:` images
+  (the photo crop; Google's logo) and its own WebSocket. Inline styles are allowed for Google's
+  button (ADR 0028, amended for #432); no inline script, no `eval`, no framing. Profile photos
   come from the API, so they need no storage host.
 - **`/api/docs`** (Swagger UI) has its own policy: the pinned `swagger-ui-dist` files on
   unpkg and its one inline script, allowed by its SHA-256.
