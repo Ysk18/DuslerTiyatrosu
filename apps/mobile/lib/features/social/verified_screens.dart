@@ -330,6 +330,21 @@ class _FormState extends State<_Form> {
   String? _failed;
   bool _sending = false;
 
+  bool get _dirty =>
+      _type != widget.previous?.accountType ||
+      _description.text != (widget.previous?.description ?? '') ||
+      _link.text != (widget.previous?.link ?? '');
+
+  /// Cancel asks before typed answers go, as Back does ([DiscardGuard]).
+  Future<void> _cancel() async {
+    if (context.canPop()) {
+      await Navigator.of(context).maybePop();
+      return;
+    }
+    if (_dirty && !await confirmDiscard(context, id: '$id.discard')) return;
+    if (mounted) context.go(Paths.verified);
+  }
+
   @override
   void dispose() {
     _description.dispose();
@@ -410,161 +425,164 @@ class _FormState extends State<_Form> {
     final colors = context.colors;
     final previous = widget.previous;
     final link = normalisedLink(_link.text);
-    return SolarisScaffold(
+    return DiscardGuard(
       id: id,
-      appBar: const SolarisAppBar(),
-      bottomAction: Row(
-        children: [
-          Expanded(
-            child: Button.secondary(
-              id: '$id.cancel',
-              label: 'Cancel',
-              expand: true,
-              onPressed: () =>
-                  context.canPop() ? context.pop() : context.go(Paths.verified),
-            ),
-          ),
-          const SizedBox(width: SolarisSpacing.s3),
-          Expanded(
-            child: Button(
-              id: '$id.send',
-              label: 'Send application',
-              loading: _sending,
-              loadingLabel: 'Sending',
-              expand: true,
-              onPressed: () => unawaited(_send()),
-            ),
-          ),
-        ],
-      ),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (previous != null &&
-              (previous.status == api.VerificationStatus.rejected ||
-                  previous.status == api.VerificationStatus.revoked)) ...[
-            StatusCard(application: previous, compact: true),
-            const SizedBox(height: SolarisSpacing.s5),
-          ],
-          Text(
-            'VERIFIED ACCOUNT',
-            style: context.type.monoS.copyWith(color: colors.accentText),
-          ),
-          DisplayText('Apply for the blue tick', style: context.type.displayL),
-          const SizedBox(height: SolarisSpacing.s4),
-          Text('Account type', style: context.type.labelL),
-          const SizedBox(height: SolarisSpacing.s2),
-          Semantics(
-            container: true,
-            label: 'Account type',
-            child: GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: SolarisSpacing.s2,
-              crossAxisSpacing: SolarisSpacing.s2,
-              mainAxisExtent: 64,
-              children: [
-                for (final type in accountTypes)
-                  _TypeCard(
-                    id: '$id.type.${type.testId}',
-                    info: type,
-                    selected: _type == type.type,
-                    onTap: () => setState(() {
-                      _type = type.type;
-                      _typeError = null;
-                    }),
-                  ),
-              ],
-            ),
-          ),
-          if (_typeError != null)
-            Padding(
-              padding: const EdgeInsets.only(top: SolarisSpacing.s2),
-              child: Text(
-                _typeError!,
-                style: context.type.bodyM.copyWith(color: colors.dangerText),
+      dirty: _dirty,
+      fallback: Paths.verified,
+      child: SolarisScaffold(
+        id: id,
+        appBar: const SolarisAppBar(),
+        bottomAction: Row(
+          children: [
+            Expanded(
+              child: Button.secondary(
+                id: '$id.cancel',
+                label: 'Cancel',
+                expand: true,
+                onPressed: () => unawaited(_cancel()),
               ),
             ),
-          const SizedBox(height: SolarisSpacing.s5),
-          SolarisTextField(
-            id: '$id.description',
-            label: 'Description',
-            kind: TextFieldKind.multiline,
-            controller: _description,
-            hint: 'What the account does, where, and since when.',
-            minLines: 4,
-            maxLines: 8,
-            maxLength: descriptionLimit,
-            alwaysShowCounter: true,
-            errorText: _descriptionError,
-            onChanged: (_) {
-              if (_descriptionError != null) {
-                setState(() => _descriptionError = null);
-              }
-            },
-          ),
-          const SizedBox(height: SolarisSpacing.s4),
-          SolarisTextField(
-            id: '$id.link',
-            label: 'Supporting link',
-            controller: _link,
-            hint: 'https://',
-            keyboardType: TextInputType.url,
-            errorText: _linkError,
-            helperText: link != null && link.startsWith('https://')
-                ? 'Looks good'
-                : 'A website or page that shows the account is yours.',
-            onChanged: (_) => setState(() => _linkError = null),
-          ),
-          const SizedBox(height: SolarisSpacing.s4),
-          Text(
-            'The Solaris team reviews each application by hand and may open your link.',
-            style: context.type.bodyM.copyWith(color: colors.textTertiary),
-          ),
-          if (_failed != null) ...[
+            const SizedBox(width: SolarisSpacing.s3),
+            Expanded(
+              child: Button(
+                id: '$id.send',
+                label: 'Send application',
+                loading: _sending,
+                loadingLabel: 'Sending',
+                expand: true,
+                onPressed: () => unawaited(_send()),
+              ),
+            ),
+          ],
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (previous != null &&
+                (previous.status == api.VerificationStatus.rejected ||
+                    previous.status == api.VerificationStatus.revoked)) ...[
+              StatusCard(application: previous, compact: true),
+              const SizedBox(height: SolarisSpacing.s5),
+            ],
+            Text(
+              'VERIFIED ACCOUNT',
+              style: context.type.monoS.copyWith(color: colors.accentText),
+            ),
+            DisplayText(
+              'Apply for the blue tick',
+              style: context.type.displayL,
+            ),
             const SizedBox(height: SolarisSpacing.s4),
-            TestId(
-              '$id.error',
-              child: Semantics(
-                liveRegion: true,
-                child: Container(
-                  padding: const EdgeInsets.all(SolarisSpacing.s4),
-                  decoration: BoxDecoration(
-                    color: colors.dangerContainer,
-                    borderRadius: BorderRadius.circular(SolarisRadius.m),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(Symbols.error_rounded, color: colors.dangerText),
-                      const SizedBox(width: SolarisSpacing.s3),
-                      Expanded(
-                        child: _failed == 'network'
-                            ? Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    "Couldn't send your application",
-                                    style: context.type.titleM.copyWith(
-                                      color: colors.dangerText,
+            Text('Account type', style: context.type.labelL),
+            const SizedBox(height: SolarisSpacing.s2),
+            Semantics(
+              container: true,
+              label: 'Account type',
+              child: GridView.count(
+                crossAxisCount: 2,
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                mainAxisSpacing: SolarisSpacing.s2,
+                crossAxisSpacing: SolarisSpacing.s2,
+                mainAxisExtent: 64,
+                children: [
+                  for (final type in accountTypes)
+                    _TypeCard(
+                      id: '$id.type.${type.testId}',
+                      info: type,
+                      selected: _type == type.type,
+                      onTap: () => setState(() {
+                        _type = type.type;
+                        _typeError = null;
+                      }),
+                    ),
+                ],
+              ),
+            ),
+            if (_typeError != null)
+              Padding(
+                padding: const EdgeInsets.only(top: SolarisSpacing.s2),
+                child: Text(
+                  _typeError!,
+                  style: context.type.bodyM.copyWith(color: colors.dangerText),
+                ),
+              ),
+            const SizedBox(height: SolarisSpacing.s5),
+            SolarisTextField(
+              id: '$id.description',
+              label: 'Description',
+              kind: TextFieldKind.multiline,
+              controller: _description,
+              hint: 'What the account does, where, and since when.',
+              minLines: 4,
+              maxLines: 8,
+              maxLength: descriptionLimit,
+              alwaysShowCounter: true,
+              errorText: _descriptionError,
+              onChanged: (_) => setState(() => _descriptionError = null),
+            ),
+            const SizedBox(height: SolarisSpacing.s4),
+            SolarisTextField(
+              id: '$id.link',
+              label: 'Supporting link',
+              controller: _link,
+              hint: 'https://',
+              keyboardType: TextInputType.url,
+              errorText: _linkError,
+              helperText: link != null && link.startsWith('https://')
+                  ? 'Looks good'
+                  : 'A website or page that shows the account is yours.',
+              onChanged: (_) => setState(() => _linkError = null),
+            ),
+            const SizedBox(height: SolarisSpacing.s4),
+            Text(
+              'The Solaris team reviews each application by hand and may open your link.',
+              style: context.type.bodyM.copyWith(color: colors.textTertiary),
+            ),
+            if (_failed != null) ...[
+              const SizedBox(height: SolarisSpacing.s4),
+              TestId(
+                '$id.error',
+                child: Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    padding: const EdgeInsets.all(SolarisSpacing.s4),
+                    decoration: BoxDecoration(
+                      color: colors.dangerContainer,
+                      borderRadius: BorderRadius.circular(SolarisRadius.m),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(Symbols.error_rounded, color: colors.dangerText),
+                        const SizedBox(width: SolarisSpacing.s3),
+                        Expanded(
+                          child: _failed == 'network'
+                              ? Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      "Couldn't send your application",
+                                      style: context.type.titleM.copyWith(
+                                        color: colors.dangerText,
+                                      ),
                                     ),
-                                  ),
-                                  Text(
-                                    'Your answers are kept. Check your connection and try again.',
-                                    style: context.type.bodyM,
-                                  ),
-                                ],
-                              )
-                            : Text(_failed!, style: context.type.bodyM),
-                      ),
-                    ],
+                                    Text(
+                                      'Your answers are kept. Check your connection and try again.',
+                                      style: context.type.bodyM,
+                                    ),
+                                  ],
+                                )
+                              : Text(_failed!, style: context.type.bodyM),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
