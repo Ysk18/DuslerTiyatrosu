@@ -50,6 +50,17 @@ export function initials(name: string): string {
   return (name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1) || '?').toUpperCase();
 }
 
+/**
+ * A person's own avatar colour (W-CHAT-07, WSO-014), at the lightness and strength of the design's
+ * avatars (`oklch(0.52 0.1 h)`): the hue comes from the username, so it is the same on every page
+ * and in the app (`apps/mobile/lib/design/user_chip.dart` uses the same sum).
+ */
+export function avatarColour(name: string): string {
+  let hue = 7;
+  for (let i = 0; i < name.length; i++) hue = (hue * 31 + name.charCodeAt(i)) & 0xffff;
+  return `oklch(0.52 0.1 ${hue % 360})`;
+}
+
 type AccountType = Schemas['AccountType'];
 
 /** An account type as a header or tooltip names it ("Film club"). */
