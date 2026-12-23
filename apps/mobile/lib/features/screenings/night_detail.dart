@@ -15,8 +15,8 @@ import '../../safety/report_sheet.dart';
 import '../../safety/safety_menu.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
-import 'date_time_fields.dart';
 import 'film_sheet.dart';
+import 'night_manage.dart';
 import 'night_screen.dart';
 import 'parts.dart';
 
@@ -41,10 +41,9 @@ class _NightDetailState extends State<NightDetail> {
 
   api.MovieNight get _night => widget.page.night;
 
-  /// Runs [action] with its button busy; [what] null (a sheet with its own busy button) leaves
-  /// the screen's buttons as they are.
-  Future<void> _run(String? what, Future<void> Function() action) async {
-    if (what != null) setState(() => _busy = what);
+  /// Runs [action] with its button busy.
+  Future<void> _run(String what, Future<void> Function() action) async {
+    setState(() => _busy = what);
     try {
       await action();
     } on DioException catch (error) {
@@ -59,7 +58,7 @@ class _NightDetailState extends State<NightDetail> {
         await widget.page.onChanged();
       }
     } finally {
-      if (mounted && what != null) setState(() => _busy = null);
+      if (mounted) setState(() => _busy = null);
     }
   }
 
@@ -69,42 +68,15 @@ class _NightDetailState extends State<NightDetail> {
   });
 
   Future<void> _leave() async {
-    final last = _night.participantCount <= 1;
-    final sure = await showConfirmation(
+    final sure = await confirmLeaveNight(
       context,
       id: '$_id.leave-dialog',
-      title: 'Leave this Movie Night?',
-      text: last
-          ? "You're the last participant, so the Movie Night will be cancelled."
-          : 'You can join again until voting closes.',
-      confirmLabel: last ? 'Leave and cancel' : 'Leave',
-      cancelLabel: 'Stay',
+      night: _night,
     );
     if (!sure || !mounted) return;
     await _run('leave', () async {
       await AppScope.of(context).api.screenings.leaveNight(id: _night.id);
       await widget.page.onChanged();
-    });
-  }
-
-  Future<void> _cancel() async {
-    final scope = AppScope.of(context);
-    // Only the creator may leave a note (BG-SCR-06); a room moderator sends `{}`.
-    final creator =
-        _night.createdBy != null &&
-        _night.createdBy?.id == scope.session.me?.id;
-    await _run(null, () async {
-      final night = await showCancelSheet<api.MovieNight>(
-        context,
-        id: '$_id.cancel-dialog',
-        title: 'Cancel this Movie Night?',
-        text: 'Participants will be told.',
-        confirmLabel: 'Cancel night',
-        withNote: creator,
-        send: (body) =>
-            scope.api.screenings.cancelNight(id: _night.id, body: body),
-      );
-      if (night != null) await widget.page.onChanged(night);
     });
   }
 
@@ -152,11 +124,6 @@ class _NightDetailState extends State<NightDetail> {
     );
   }
 
-  Future<void> _changeTime() => showSolarisSheet<void>(
-    context: context,
-    builder: (_) => _ChangeTimeSheet(page: widget.page),
-  );
-
   void _showPeople() => unawaited(
     showSolarisSheet<void>(
       context: context,
@@ -187,11 +154,6 @@ class _NightDetailState extends State<NightDetail> {
     final allVoted =
         night.candidates.isNotEmpty &&
         night.candidates.every((c) => c.myVote != null);
-    final manage =
-        night.me.canManage &&
-        (night.state == api.NightState.voting ||
-            night.state == api.NightState.awaitingPick ||
-            night.state == api.NightState.scheduled);
     return SolarisScaffold(
       id: _id,
       appBar: SolarisAppBar(
@@ -376,33 +338,7 @@ class _NightDetailState extends State<NightDetail> {
                 ),
               ),
           ],
-          if (manage) ...[
-            const SizedBox(height: SolarisSpacing.s8),
-            Row(
-              children: [
-                Expanded(
-                  child: Button.ghost(
-                    id: '$_id.change-time',
-                    label: 'Change times',
-                    icon: Symbols.schedule_rounded,
-                    expand: true,
-                    onPressed: () => unawaited(_changeTime()),
-                  ),
-                ),
-                const SizedBox(width: SolarisSpacing.s2),
-                Expanded(
-                  child: Button.destructive(
-                    id: '$_id.cancel',
-                    label: 'Cancel night',
-                    expand: true,
-                    onPressed: _busy == null
-                        ? () => unawaited(_cancel())
-                        : null,
-                  ),
-                ),
-              ],
-            ),
-          ],
+          NightManage(id: _id, page: widget.page),
           if (widget.page.room != null) ...[
             const SizedBox(height: SolarisSpacing.s6),
             Center(
@@ -426,126 +362,4 @@ class _NightDetailState extends State<NightDetail> {
       ),
     );
   }
-}
-
-/// Change times (M-NIGHT-03, creator and room moderators): the start, and the deadline while
-/// the vote is open.
-class _ChangeTimeSheet extends StatefulWidget {
-  const _ChangeTimeSheet({required this.page});
-
-  final NightPage page;
-
-  @override
-  State<_ChangeTimeSheet> createState() => _ChangeTimeSheetState();
-}
-
-class _ChangeTimeSheetState extends State<_ChangeTimeSheet> {
-  late DateTime _start = widget.page.night.startsAt.toLocal();
-  late DateTime _deadline = widget.page.night.votingDeadline.toLocal();
-  String? _startError;
-  String? _deadlineError;
-  String? _formError;
-  bool _saving = false;
-
-  bool get _voting => widget.page.night.state == api.NightState.voting;
-
-  Future<void> _save() async {
-    final problems = nightTimeProblems(
-      start: _start,
-      deadline: _voting ? _deadline : null,
-      now: DateTime.now(),
-    );
-    setState(() {
-      _startError = problems.start;
-      _deadlineError = problems.deadline;
-      _formError = null;
-    });
-    if (problems.start != null || problems.deadline != null) return;
-    setState(() => _saving = true);
-    try {
-      final night = await AppScope.of(context).api.screenings.changeNightTime(
-        id: widget.page.night.id,
-        body: api.NightTimeChange(
-          startsAt: _start,
-          votingDeadline: _voting ? _deadline : null,
-        ),
-      );
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      await widget.page.onChanged(night);
-    } on DioException catch (error) {
-      if (!mounted) return;
-      final failure = ApiError.from(error);
-      final problem = formProblem(failure.message);
-      setState(() {
-        _saving = false;
-        if (failure.status == 400 || failure.status == 422) {
-          if (problem.field == 'start') _startError = problem.text;
-          if (problem.field == 'deadline') _deadlineError = problem.text;
-          if (problem.field != 'start' && problem.field != 'deadline') {
-            _formError = problem.text;
-          }
-        } else {
-          _formError = failureText(error);
-        }
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => SolarisBottomSheet(
-    id: '$_id.change-time-sheet',
-    title: 'Change times',
-    showClose: true,
-    content: Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        DateTimeFields(
-          id: '$_id.change-time-sheet.starts',
-          label: 'Film starts',
-          value: _start,
-          days: nightDays,
-          error: _startError,
-          onChanged: (value) => setState(() => _start = value),
-        ),
-        if (_voting) ...[
-          const SizedBox(height: SolarisSpacing.s4),
-          DateTimeFields(
-            id: '$_id.change-time-sheet.deadline',
-            label: 'Voting closes',
-            value: _deadline,
-            days: nightDays,
-            error: _deadlineError,
-            onChanged: (value) => setState(() => _deadline = value),
-          ),
-        ],
-        if (_formError != null) ...[
-          const SizedBox(height: SolarisSpacing.s3),
-          Text(
-            _formError!,
-            style: context.type.bodyM.copyWith(
-              color: context.colors.dangerText,
-            ),
-          ),
-        ],
-        const SizedBox(height: SolarisSpacing.s3),
-        Text(
-          'Participants will be told.',
-          style: context.type.bodyM.copyWith(
-            color: context.colors.textSecondary,
-          ),
-        ),
-      ],
-    ),
-    actions: [
-      Button.primary(
-        id: '$_id.change-time-sheet.save',
-        label: 'Save times',
-        loading: _saving,
-        expand: true,
-        onPressed: () => unawaited(_save()),
-      ),
-    ],
-  );
 }

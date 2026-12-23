@@ -80,7 +80,11 @@ class _RoomPlanCardState extends State<RoomPlanCard> with LiveUpdates {
     final event = _event;
     final Widget card;
     if (night != null) {
-      card = MovieNightCard(night: night, onJoin: _join);
+      card = MovieNightCard(
+        night: night,
+        onJoin: _join,
+        onLeave: () => _act((s) => s.leaveNight(id: widget.card.id)),
+      );
     } else if (event != null) {
       card = FilmEventCard(
         event: event,
