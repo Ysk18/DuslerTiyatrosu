@@ -38,20 +38,22 @@ export function AuthorCard({
 }) {
   const username = user?.username || name;
   const display = user?.display_name ?? null;
+  const shown = display ?? (userId ? `@${username}` : username);
   return (
     <div data-testid={testId} className="flex items-start gap-3 rounded-m bg-surface-2 p-3">
       <Avatar name={display ?? username} src={photoOf(username, user?.photo_version)} size="m" />
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          {userId ? (
+          {/* The API hides a suspended person's cinema from staff too: no link (WST-018). */}
+          {userId && !user?.suspended_now ? (
             <UserLink
               username={username}
               className="type-label-l [overflow-wrap:anywhere] text-text-primary hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
             >
-              {display ?? username}
+              {shown}
             </UserLink>
           ) : (
-            <p className="type-label-l [overflow-wrap:anywhere] text-text-primary">{username}</p>
+            <p className="type-label-l [overflow-wrap:anywhere] text-text-primary">{shown}</p>
           )}
           {display && (
             <span className="type-body-m [overflow-wrap:anywhere] text-text-secondary">

@@ -60,7 +60,7 @@ describe('W-MOD-01 Queue', () => {
     expect(row).toHaveTextContent('Films for people with taste');
     expect(row).toHaveTextContent('Spam');
     expect(row).toHaveTextContent('1 report');
-    expect(within(row).getByRole('link', { name: 'mertkaya' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: '@mertkaya' })).toHaveAttribute(
       'href',
       '/u/mertkaya',
     );
@@ -553,7 +553,7 @@ describe('W-MOD-01 Queue', () => {
       'href',
       '/u/spoilerking?tab=diary&entry=01900000-0000-7000-8000-0000000000f4',
     );
-    expect(within(reviewRow).getByRole('link', { name: 'spoilerking' })).toHaveAttribute(
+    expect(within(reviewRow).getByRole('link', { name: '@spoilerking' })).toHaveAttribute(
       'href',
       '/u/spoilerking',
     );
@@ -730,5 +730,133 @@ describe('W-MOD-01 Queue', () => {
       'deniz dismissed this list. Nothing was changed by you.',
     );
     expect(screen.getByTestId('W-MOD-01.next-item')).toBeInTheDocument();
+  });
+});
+
+/** Every item answers its detail, so any of them can be opened. */
+const details = (items: ReturnType<typeof queueItem>[]) =>
+  Object.fromEntries(
+    items.map((item) => [`GET /api/moderation/queue/${item.id}`, json(itemDetail(item))]),
+  );
+const ALL = [LIST_ITEM, NIGHT, FLAGGED];
+
+describe('W-MOD-01 keyboard: one current item (WST-002)', () => {
+  test('J and K open the next and previous row and take the focus with them', async () => {
+    fakeApi({ ...staffShell(), [QUEUE]: queue(ALL), ...details(ALL) });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    const first = await screen.findByTestId(`W-MOD-01.item-${ITEM_ID}`);
+    act(() => first.focus());
+
+    await userEvent.keyboard('j');
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    expect(first).toHaveFocus();
+
+    await userEvent.keyboard('j');
+    const second = screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`);
+    expect(second).toHaveAttribute('aria-selected', 'true');
+    expect(second).toHaveFocus();
+
+    await userEvent.keyboard('k');
+    expect(first).toHaveAttribute('aria-selected', 'true');
+    expect(first).toHaveFocus();
+  });
+
+  test('with an item open the arrows open the row they reach', async () => {
+    fakeApi({ ...staffShell(), [QUEUE]: queue(ALL), ...details(ALL) });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    const first = await screen.findByTestId(`W-MOD-01.item-${ITEM_ID}`);
+    act(() => first.focus());
+    await userEvent.keyboard('j{ArrowDown}');
+
+    const second = screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`);
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('with nothing open the arrows only move the focus, and J opens the focused row', async () => {
+    fakeApi({ ...staffShell(), [QUEUE]: queue(ALL), ...details(ALL) });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    const first = await screen.findByTestId(`W-MOD-01.item-${ITEM_ID}`);
+    act(() => first.focus());
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.queryByTestId('W-MOD-01.panel')).not.toBeInTheDocument();
+    const second = screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`);
+    expect(second).toHaveFocus();
+
+    await userEvent.keyboard('j');
+    expect(second).toHaveAttribute('aria-selected', 'true');
+  });
+});
+
+describe('W-MOD-01 already closed by another moderator', () => {
+  async function conflictOnSecond() {
+    fakeApi({
+      ...staffShell(),
+      [QUEUE]: queue(ALL),
+      ...details(ALL),
+      [`POST /api/moderation/queue/${NIGHT.id}/decision`]: failure(
+        409,
+        'conflict',
+        'Already closed: deniz chose "remove". Nothing was changed by you.',
+      ),
+    });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    await userEvent.click(await screen.findByTestId(`W-MOD-01.open-${NIGHT.id}`));
+    await userEvent.click(await screen.findByTestId('W-MOD-01.remove'));
+    await userEvent.click(screen.getByTestId('W-MOD-02.reason-spam'));
+    await userEvent.click(screen.getByTestId('W-MOD-02.confirm'));
+    return screen.findByTestId('W-MOD-01.already-closed');
+  }
+
+  // WST-015: the notice stands under a long item, so the focus brings it into view.
+  test('the notice takes the focus', async () => {
+    const notice = await conflictOnSecond();
+    await waitFor(() => expect(notice).toHaveFocus());
+  });
+
+  // WST-016: the next item is the one after the closed one, not the first of the list.
+  test('Next item opens the item after the closed one', async () => {
+    await conflictOnSecond();
+    await userEvent.click(screen.getByTestId('W-MOD-01.next-item'));
+    await waitFor(async () => expect(await panelHeading()).toHaveTextContent('can_ozturk'));
+  });
+
+  test('J opens the item after the closed one', async () => {
+    await conflictOnSecond();
+    await userEvent.keyboard('j');
+    await waitFor(async () => expect(await panelHeading()).toHaveTextContent('can_ozturk'));
+  });
+});
+
+describe('W-MOD-01 rows and counts', () => {
+  // WST-004: with an item open the row still says whose it is, where, and how often reported.
+  test('rows with an open item keep the place, the author and the counts', async () => {
+    const inRoom = queueItem({
+      ...FLAGGED,
+      report_count: 2,
+      report_reasons: ['harassment'],
+      room: { id: 'r-1', kind: 'private', name: 'Horror Thursdays' },
+    });
+    fakeApi({ ...staffShell(), [QUEUE]: queue([inRoom]), ...details([inRoom]) });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    const row = await screen.findByTestId(`W-MOD-01.item-${inRoom.id}`);
+    expect(row).toHaveTextContent('Horror Thursdays · room');
+    await userEvent.click(screen.getByTestId(`W-MOD-01.open-${inRoom.id}`));
+
+    expect(row).toHaveTextContent('Horror Thursdays · room · @can_ozturk');
+    expect(row).toHaveTextContent(/2 reports · 1 flag · \d+ d ago/);
+  });
+
+  // WST-057: the button goes away with the last page; the focus goes to the first new row.
+  test('Load more moves the focus to the first new row', async () => {
+    fakeApi({
+      ...staffShell(),
+      [QUEUE]: queue([LIST_ITEM], 'c-2'),
+      [`${QUEUE}?after=c-2`]: queue([NIGHT, FLAGGED]),
+    });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+    await userEvent.click(await screen.findByTestId('W-MOD-01.load-more'));
+
+    await waitFor(() => expect(screen.getByTestId(`W-MOD-01.item-${NIGHT.id}`)).toHaveFocus());
   });
 });

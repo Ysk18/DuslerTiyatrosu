@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { Button, cx, Icon, Menu, Skeleton } from '../../design/index.ts';
+import { type ReactNode, type Ref, useId } from 'react';
+import { Button, type ButtonProps, cx, Icon, Menu, Skeleton, Spinner } from '../../design/index.ts';
 
 /**
  * A staff page: its root (the frozen screen ID as test id), the title in the display face, a
@@ -69,6 +69,155 @@ export function StaffError({
     </div>
   );
 }
+
+/** The mono face for a value (a date, an age, a count): `type-mono-s` alone is for labels. */
+export const MONO_VALUE = 'type-mono-s tracking-normal normal-case';
+
+/** The empty state inside a staff table's box: the header row stays above it. */
+export function TableEmpty({
+  icon,
+  title,
+  text,
+  action,
+  testId,
+}: {
+  icon: string;
+  title: string;
+  text: string;
+  action?: ReactNode;
+  testId: string;
+}) {
+  return (
+    <div
+      data-testid={testId}
+      className="flex flex-col items-center gap-2 px-4 py-14 text-center [overflow-wrap:anywhere]"
+    >
+      <Icon name={icon} size={40} className="text-outline-strong" />
+      <p className="type-title-m text-text-primary">{title}</p>
+      <p className="max-w-100 type-body-m text-text-secondary">{text}</p>
+      {action && <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div>}
+    </div>
+  );
+}
+
+/**
+ * An action this person cannot use here: a dashed grey outline at full strength, with the
+ * reason and an info icon under it. It keeps the focus, so the reason is read with it.
+ */
+export function BlockedButton({
+  reason,
+  className,
+  ...button
+}: Omit<ButtonProps, 'disabledReason' | 'onClick' | 'variant'> & { reason: string }) {
+  const id = useId();
+  return (
+    <span className="flex max-w-55 flex-col items-start gap-1">
+      <Button
+        {...button}
+        aria-disabled
+        aria-describedby={id}
+        className={cx(
+          'border border-dashed border-outline-subtle! bg-surface-1! text-text-tertiary! opacity-100!',
+          className,
+        )}
+      />
+      <span id={id} className="flex gap-1 type-label-m font-regular text-text-secondary">
+        <Icon name="info" size={15} className="shrink-0" />
+        {reason}
+      </span>
+    </span>
+  );
+}
+
+/** A state inside a page or a panel: "Already closed by another moderator", a running scan. */
+export function StateBox({
+  tone,
+  icon = 'info',
+  title,
+  children,
+  busy = false,
+  testId,
+  ref,
+}: {
+  tone: 'info' | 'warning';
+  icon?: string;
+  title: ReactNode;
+  children?: ReactNode;
+  /** A spinner at the right end. */
+  busy?: boolean;
+  testId: string;
+  ref?: Ref<HTMLDivElement>;
+}) {
+  const info = tone === 'info';
+  return (
+    <div
+      ref={ref}
+      role="status"
+      tabIndex={-1}
+      data-testid={testId}
+      className={cx(
+        'flex gap-2.5 rounded-m border px-3.5 py-3',
+        info
+          ? 'border-verified-text/30 bg-verified-container'
+          : 'border-warning-text/30 bg-warning-container',
+      )}
+    >
+      <Icon
+        name={icon}
+        size={20}
+        className={cx('shrink-0', info ? 'text-verified-text' : 'text-warning-text')}
+      />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5 [overflow-wrap:anywhere]">
+        <p className="type-label-l text-text-primary">{title}</p>
+        {children && <div className="type-body-m text-text-secondary">{children}</div>}
+      </div>
+      {busy && (
+        <span className="shrink-0 text-warning-text">
+          <Spinner />
+        </span>
+      )}
+    </div>
+  );
+}
+
+/**
+ * A list with its open item: from 1024 px the panel is a column docked to the right edge, from
+ * the staff bar to the bottom of the window, scrolling on its own (W-MOD-01, W-ADMIN-08).
+ */
+export function SplitView({
+  list,
+  panel,
+  size,
+}: {
+  list: ReactNode;
+  panel: ReactNode;
+  /** The panel's width: `m` 380 / 440 px, `l` 420 / 480 px (from 1600 px). */
+  size: 'm' | 'l';
+}) {
+  if (!panel) return <div className="flex min-w-0 flex-1 flex-col">{list}</div>;
+  return (
+    <div
+      className={cx(
+        'grid min-w-0 flex-1 gap-x-7',
+        size === 'l'
+          ? 'grid-cols-[minmax(0,1fr)_26.25rem] wide:grid-cols-[minmax(0,1fr)_30rem]'
+          : 'grid-cols-[minmax(0,1fr)_23.75rem] wide:grid-cols-[minmax(0,1fr)_27.5rem]',
+      )}
+    >
+      {list}
+      <div className="-my-6 -mr-7 border-l border-surface-3 bg-surface-1">{panel}</div>
+    </div>
+  );
+}
+
+/** The box of a panel in a `SplitView`, or a card of its own on a narrow screen. */
+export const panelClasses = (docked: boolean) =>
+  cx(
+    'flex min-w-0 flex-col gap-3 px-5 py-4.5',
+    docked
+      ? 'sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto'
+      : 'rounded-m border border-surface-3 bg-surface-1',
+  );
 
 /** Rows of grey bars while a card or a list loads. */
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
@@ -146,11 +295,14 @@ export function KeyHints({ keys }: { keys: [string, string][] }) {
   return (
     <p
       aria-hidden="true"
-      className="hidden flex-wrap items-center gap-x-4 gap-y-1 type-body-m text-text-tertiary laptop-compact:flex"
+      className={cx(
+        'hidden flex-wrap items-center gap-x-4 gap-y-4 text-text-tertiary laptop-compact:flex',
+        MONO_VALUE,
+      )}
     >
       {keys.map(([key, what]) => (
         <span key={key} className="inline-flex items-center gap-1.5">
-          <kbd className="inline-grid h-5 min-w-5 place-items-center rounded-xs border border-outline-subtle px-1 type-mono-s text-text-secondary">
+          <kbd className="inline-grid h-5 min-w-5 place-items-center rounded-xs border border-outline-strong px-1 text-text-secondary">
             {key}
           </kbd>
           {what}
@@ -189,7 +341,12 @@ export function Timeline({ entries, label }: { entries: TimelineEntry[]; label: 
           data-testid={entry.testId}
           className="grid grid-cols-[2rem_minmax(0,1fr)] gap-x-3 tablet:grid-cols-[9.5rem_2rem_minmax(0,1fr)]"
         >
-          <p className="col-span-2 type-mono-s text-text-tertiary max-tablet:pb-1 max-tablet:normal-case tablet:col-span-1 tablet:pt-1.5">
+          <p
+            className={cx(
+              'col-span-2 text-text-secondary max-tablet:pb-1 tablet:col-span-1 tablet:pt-1.5',
+              MONO_VALUE,
+            )}
+          >
             {entry.at}
           </p>
           <div className="flex flex-col items-center">
