@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
@@ -16,6 +17,7 @@ import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'diary_parts.dart';
 import 'parts.dart';
+import 'refresh.dart';
 
 const _id = ScreenIds.diary;
 
@@ -32,15 +34,15 @@ class DiaryScreen extends StatefulWidget {
   State<DiaryScreen> createState() => _DiaryScreenState();
 }
 
-class _DiaryScreenState extends State<DiaryScreen> {
+class _DiaryScreenState extends State<DiaryScreen>
+    with OnReconnect, ShownAgain {
   String? _me;
   String? _username;
   int? _year;
   int? _month;
-  Load<List<DiaryEntryDto>> _entries = const Loading();
-  bool _hasMore = false;
-  int _page = 1;
-  bool _more = false;
+  late final _list = PagedList<DiaryEntryDto>(() {
+    if (mounted) setState(() {});
+  });
   bool _started = false;
 
   /// The diary's own month counts of [_year] (BG-PROF-13), by month; `null` while unknown.
@@ -58,39 +60,51 @@ class _DiaryScreenState extends State<DiaryScreen> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
-    try {
-      _me ??= await myUsername(context);
-    } on DioException catch (error) {
-      if (widget.username == null) {
-        if (mounted) setState(() => _entries = Failed(ApiError.from(error)));
-        return;
-      }
-    }
-    if (!mounted) return;
-    final username = _username = widget.username ?? _me!;
-    final api = AppScope.of(context).api;
-    unawaited(_loadMonths(api, username, _year));
-    final result = await load(
-      () => api.profile.diary(
+  @override
+  void onShownAgain() => unawaited(_load());
+
+  @override
+  void onReconnect() => unawaited(_load());
+
+  /// The entries of the chosen year and month, page by page.
+  Future<PageOf<DiaryEntryDto>> Function(int page) _reader() {
+    final diary = AppScope.of(context).api.profile;
+    final username = _username!;
+    final year = _year;
+    final month = year == null ? null : _month;
+    return (page) async {
+      final answer = await diary.diary(
         username: username,
-        year: _year,
-        month: _year == null ? null : _month,
-      ),
-    );
-    if (!mounted) return;
-    setState(() {
-      _entries = switch (result) {
-        Ready(:final data) => Ready(data.entries),
-        Hidden() => const Hidden(),
-        Failed(:final error) => Failed(error),
-        Loading() => const Loading(),
-      };
-      if (result case Ready(:final data)) {
-        _hasMore = data.hasMore;
-        _page = data.page;
-      }
-    });
+        year: year,
+        month: month,
+        page: page == 1 ? null : page,
+      );
+      return (
+        items: answer.entries,
+        hasMore: answer.hasMore,
+        total: answer.total,
+      );
+    };
+  }
+
+  Future<ApiError?> _load({bool fresh = false}) async {
+    try {
+      _me = await myUsername(context);
+    } on DioException catch (error) {
+      if (widget.username == null) return _list.fail(ApiError.from(error));
+    }
+    if (!mounted) return null;
+    final username = _username = widget.username ?? _me!;
+    unawaited(_loadMonths(AppScope.of(context).api, username, _year));
+    return _list.load(_reader(), fresh: fresh);
+  }
+
+  /// Pull to refresh: a failure says why, what is loaded stays.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
 
   /// The month counts at the diary's level (BG-PROF-13), for the month headings: they count
@@ -117,28 +131,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
   }
 
   Future<void> _loadMore() async {
-    final entries = _entries;
-    if (entries is! Ready<List<DiaryEntryDto>>) return;
-    setState(() => _more = true);
-    try {
-      final next = await AppScope.of(context).api.profile.diary(
-        username: _username!,
-        year: _year,
-        month: _year == null ? null : _month,
-        page: _page + 1,
-      );
-      if (!mounted) return;
-      setState(() {
-        _entries = Ready([...entries.data, ...next.entries]);
-        _hasMore = next.hasMore;
-        _page = next.page;
-      });
-    } on DioException catch (error) {
-      if (mounted) {
-        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
-      }
-    } finally {
-      if (mounted) setState(() => _more = false);
+    final error = await _list.more(_reader());
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
     }
   }
 
@@ -151,9 +146,8 @@ class _DiaryScreenState extends State<DiaryScreen> {
         _year = year ?? _year ?? profileClock().year;
         _month = month;
       }
-      _entries = const Loading();
     });
-    unawaited(_load());
+    unawaited(_load(fresh: true));
   }
 
   Future<void> _pickYear() async {
@@ -187,10 +181,9 @@ class _DiaryScreenState extends State<DiaryScreen> {
     }
   }
 
-  Future<void> _open(String path, {Object? extra}) async {
-    await context.push(path, extra: extra);
-    if (mounted) await _load();
-  }
+  /// The diary reads itself again when the opened page is left ([onShownAgain]).
+  Future<void> _open(String path, {Object? extra}) =>
+      context.push(path, extra: extra);
 
   Future<void> _delete(DiaryEntryDto entry) => deleteEntry(
     context,
@@ -203,7 +196,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final entries = _entries;
+    final entries = _list.items;
     final title = _owner || widget.username == null
         ? 'Diary'
         : "${widget.username}'s diary";
@@ -237,7 +230,7 @@ class _DiaryScreenState extends State<DiaryScreen> {
     return SolarisScaffold(
       id: _id,
       padding: SolarisScaffold.bleed,
-      onRefresh: _load,
+      onRefresh: _refresh,
       appBar: SolarisAppBar(id: _id, title: title),
       floatingActionButton: owner
           ? FloatingActionButton.extended(
@@ -412,13 +405,13 @@ class _DiaryScreenState extends State<DiaryScreen> {
               onDelete: () => unawaited(_delete(entry)),
             ),
         ],
-        if (_hasMore)
+        if (_list.hasMore)
           Padding(
             padding: const EdgeInsets.all(SolarisSpacing.s4),
             child: Button.secondary(
               id: '$_id.load-more',
               label: 'Show older entries',
-              loading: _more,
+              loading: _list.loadingMore,
               onPressed: _loadMore,
             ),
           ),
