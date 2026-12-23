@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -7,7 +8,9 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/live_updates.dart';
+import '../../app/notification_center.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/live/live_connection.dart';
@@ -17,11 +20,16 @@ import '../../theme/solaris_theme.dart';
 import '../screenings/new_plan_sheet.dart';
 import '../screenings/room_plan_card.dart';
 import 'data.dart';
+import 'on_return.dart';
 import 'room_sheets.dart';
+import 'timeline.dart';
 import 'widgets.dart';
 
 /// History comes in pages of this many messages.
 const _pageSize = 50;
+
+/// This close to the newest message counts as reading the end.
+const _endSlack = 48.0;
 
 /// Why I can no longer write here.
 enum _Ended { removed, left, closed }
@@ -36,7 +44,16 @@ class _Pending {
 
   /// The message this one answers (BG-CHAT-11).
   final api.MessageView? replyTo;
-  var failed = false;
+  var state = BubbleState.sending;
+
+  /// Why the server refused it, under the bubble.
+  String? reason;
+
+  /// No answer came, so the server may have it.
+  var unsure = false;
+
+  /// Written offline: it goes when the connection is back (M-CHAT-10.offline).
+  var waiting = false;
 }
 
 /// M-CHAT-10 · Room (FR-11.8–FR-11.15) and M-CHAT-09 · Private conversation (FR-11.12): the
@@ -54,7 +71,8 @@ class RoomScreen extends StatefulWidget {
   State<RoomScreen> createState() => _RoomScreenState();
 }
 
-class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
+class _RoomScreenState extends State<RoomScreen>
+    with LiveUpdates, OnReconnect, OnReturn {
   final _text = TextEditingController();
   final _scroll = ScrollController();
   final _composerFocus = FocusNode();
@@ -70,6 +88,14 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
 
   /// What came while the room was loading: applied, or read again, once it has loaded (#383).
   final _early = <LiveFrame>[];
+
+  /// What changed the timeline since it was loaded. An answer that was on its way meanwhile may
+  /// be older, so what came after its request is applied to it again.
+  final _log = <LiveFrame>[];
+
+  /// The newest reading of the room: the answer of an older one is dropped.
+  var _reading = 0;
+  Timer? _refresh;
   var _earlyResync = false;
   final _revealed = <String>{};
 
@@ -91,6 +117,15 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
 
   /// Messages from others that came in while the connection was down (the back-online banner).
   var _caughtUp = 0;
+
+  /// While I read further up: the last item of the timeline when I left the end. What is newer
+  /// grows below it, so the page does not move under my eyes; `null` at the end.
+  String? _leftAt;
+  var _jumping = false;
+
+  /// I was removed, said the notice; the room's own frame does not tell it from leaving.
+  var _removedNotice = false;
+  var _sendingWaiting = false;
 
   String get _base => widget.roomId;
   bool get _direct => _room?.kind == api.RoomKind.direct;
@@ -124,6 +159,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
 
   @override
   void dispose() {
+    _refresh?.cancel();
     _text.dispose();
     _scroll.dispose();
     _composerFocus.dispose();
@@ -154,7 +190,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         ..clear();
       if (_earlyResync) {
         _earlyResync = false;
-        _catchUp(reconnected: false);
+        unawaited(_reread());
       }
       unawaited(_markRead());
       if (room.kind == api.RoomKind.direct && room.other != null) {
@@ -228,21 +264,45 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     if (position.pixels >= position.maxScrollExtent - 200) {
       unawaited(_loadOlder());
     }
+    final atEnd = position.pixels <= position.minScrollExtent + _endSlack;
+    if (_jumping || atEnd == (_leftAt == null)) return;
+    if (atEnd) {
+      // All in one list again: the end is at offset 0 there.
+      setState(() => _leftAt = null);
+      position.correctPixels(position.pixels - position.minScrollExtent);
+    } else {
+      setState(() => _leftAt = _pending.lastOrNull?.key ?? _messages.last.id);
+    }
+  }
+
+  /// To the newest message.
+  void _toEnd() {
+    if (_leftAt != null) setState(() => _leftAt = null);
+    if (!_scroll.hasClients) return;
+    _jumping = true;
+    _scroll.jumpTo(0);
+    _jumping = false;
   }
 
   Future<void> _loadOlder() async {
     if (_loadingOlder || _allLoaded || _messages.isEmpty) return;
     setState(() => _loadingOlder = true);
+    final from = _log.length;
+    final reading = _reading;
     try {
       final page = await AppScope.of(context).api.chat
           .roomHistory(room: _base, before: _messages.first.id);
-      if (!mounted) return;
-      final fresh = page.where((message) => _known.add(message.id)).toList();
+      // The room is being read again (a block?): this page may show what is hidden now.
+      if (!mounted || reading != _reading) return;
+      _known.addAll(page.map((message) => message.id));
       setState(() {
-        _messages = [...fresh.reversed, ..._messages];
+        _messages = _log
+            .skip(from)
+            .where((frame) => frame.type != 'chat.message')
+            .fold(mergeMessages(_messages, page), applyFrame);
         _allLoaded = page.length < _pageSize;
       });
-      _askFilms(fresh);
+      _askFilms(page);
     } on Object {
       // Scrolling up again tries again.
     } finally {
@@ -255,6 +315,14 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
   @override
   void onLiveFrame(LiveFrame frame) {
     final data = frame.object;
+    if (NotificationUpdate.of(frame)
+        case NotificationArrived(:final notification)
+        when notification.kind == api.NotificationKind.removedFromRoom &&
+            notification.targetId == widget.roomId) {
+      _removedNotice = true;
+      if (_ended == _Ended.left) setState(() => _ended = _Ended.removed);
+      return;
+    }
     if (data == null || data['room'] != widget.roomId) return;
     if (_room == null) {
       // After a failed load, Try again reads everything anew.
@@ -274,15 +342,28 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     if (data == null) return;
     switch (frame.type) {
       case 'chat.message':
-        _add(api.MessageView.fromJson(data));
-      case 'chat.message_deleted' || 'chat.message_removed':
-        _change(data['id'], (message) => _deleted(message));
-      case 'chat.spoiler_mark':
-        final marked = data['marked'] == true;
-        _change(data['id'], (message) => _withMark(message, marked));
+        final message = api.MessageView.fromJson(data);
+        _add(message);
+        // Written by somebody who joined after the members were read.
+        final author = message.author?.id;
+        if (author != null &&
+            _members != null &&
+            !_members!.any((member) => member.user.id == author)) {
+          _refreshSoon();
+        }
+      case 'chat.message_deleted' ||
+          'chat.message_removed' ||
+          'chat.spoiler_mark':
+        _change(frame);
       case 'chat.member_left':
         if (data['user'] == _me) {
-          setState(() => _ended ??= _Ended.removed);
+          if (_direct) {
+            _lost();
+          } else {
+            setState(
+              () => _ended ??= _removedNotice ? _Ended.removed : _Ended.left,
+            );
+          }
         } else {
           // The owner left: `owner` names who owns the room now (BG-CHAT-13, UI-163).
           final owner = data['owner'];
@@ -303,9 +384,15 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
               _room = withRole(room, api.RoomRole.owner);
             }
           });
+          // Who joined before was never told, so the new count comes from the server.
+          _refreshSoon();
         }
       case 'chat.room_closed':
-        setState(() => _ended = _Ended.closed);
+        if (_direct) {
+          _lost();
+        } else {
+          setState(() => _ended = _Ended.closed);
+        }
     }
   }
 
@@ -315,94 +402,169 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       _earlyResync = true;
       return;
     }
-    _catchUp(reconnected: true);
+    unawaited(_reread(reconnected: true));
+    unawaited(_sendWaiting());
   }
 
-  /// Reads the newest page again, for frames that may have been missed. After a reconnect what
-  /// is new is marked with the "New messages" line and counted for "Back online" (UI-178); a
-  /// first connection that opened while the room loaded is no such return.
-  void _catchUp({required bool reconnected}) {
-    unawaited(() async {
-      try {
-        final page = await AppScope.of(context).api.chat
-            .roomHistory(room: _base);
-        if (!mounted) return;
-        final fresh = page.reversed
-            .where((message) => !_known.contains(message.id))
-            .toList();
-        for (final message in fresh) {
-          _add(message);
-        }
-        _askFilms(fresh);
-        if (!reconnected) {
-          if (fresh.isNotEmpty) unawaited(_markRead());
-          return;
-        }
-        final firstNew = fresh
-            .where((message) => message.author?.id != _me)
-            .firstOrNull;
-        if (firstNew != null) setState(() => _firstNew = firstNew.id);
-        setState(
-          () => _caughtUp = fresh
-              .where((message) => message.author?.id != _me)
-              .length,
-        );
-      } on Object {
-        // The next resync tries again.
+  @override
+  void onReconnect() {
+    if (_room != null) {
+      unawaited(_sendWaiting());
+    } else if (_error != null) {
+      unawaited(_load());
+    }
+  }
+
+  /// No frame says that a role or the name changed, or that a member blocked me: coming back to
+  /// the room reads it again.
+  @override
+  void onReturn() {
+    if (_room != null && _ended == null) unawaited(_reread());
+  }
+
+  /// The room answers Not found. A group room was left or lost; a private conversation is simply
+  /// gone, the same as when it is opened again, whatever the reason (a block is never told,
+  /// FR-02.6).
+  void _lost() {
+    setState(() {
+      if (_direct) {
+        _reading++;
+        _room = null;
+        _messages = [];
+        _missing = true;
+      } else {
+        _ended ??= _Ended.removed;
       }
-    }());
+    });
+  }
+
+  void _refreshSoon() {
+    _refresh?.cancel();
+    _refresh = Timer(const Duration(milliseconds: 100), () {
+      if (mounted && _room != null) unawaited(_readRoom());
+    });
+  }
+
+  /// Reads the details and the members again. Another role also changes what I may read.
+  Future<void> _readRoom() async {
+    unawaited(_loadMembers());
+    try {
+      final room = await AppScope.of(context).api.chat.room(room: _base);
+      final before = _room;
+      if (!mounted || before == null) return;
+      setState(() => _room = room);
+      if (room.role != before.role) unawaited(_reread());
+    } on Object catch (error) {
+      if (mounted && _room != null && isNotFound(error)) _lost();
+    }
+  }
+
+  /// Reads the room, its members and the loaded part of the timeline again. What the server no
+  /// longer sends goes: after a block neither side keeps the other's messages (SEC-CHAT-08).
+  /// After a reconnect what is new is marked with the "New messages" line and counted for "Back
+  /// online" (UI-178); a first connection that opened while the room loaded is no such return.
+  /// False when the answer did not come or is an old one.
+  Future<bool> _reread({bool reconnected = false}) async {
+    final reading = ++_reading;
+    final from = _log.length;
+    final oldest = _messages.firstOrNull;
+    final chat = AppScope.of(context).api.chat;
+    unawaited(_loadMembers());
+    try {
+      final room = await chat.room(room: _base);
+      var page = await chat.roomHistory(room: _base);
+      final read = [...page];
+      while (page.length >= _pageSize &&
+          oldest != null &&
+          compareMessages(page.last, oldest) > 0) {
+        page = await chat.roomHistory(room: _base, before: page.last.id);
+        read.addAll(page);
+      }
+      if (!mounted || reading != _reading || _room == null) return false;
+      final kept = oldest == null
+          ? read
+          : read.where((m) => compareMessages(m, oldest) >= 0).toList();
+      final fresh = mergeMessages(
+        const [],
+        kept,
+      ).where((message) => !_known.contains(message.id)).toList();
+      _known.addAll(kept.map((message) => message.id));
+      setState(() {
+        _room = room;
+        // Older pages that came meanwhile are as new as this answer.
+        final older = oldest == null
+            ? const <api.MessageView>[]
+            : _messages.where((m) => compareMessages(m, oldest) < 0).toList();
+        _messages = _log
+            .skip(from)
+            .fold(mergeMessages(older, kept), applyFrame);
+        _allLoaded = page.length < _pageSize && kept.length == read.length;
+        fresh.forEach(_arrived);
+        _checkReply();
+        final others = fresh
+            .where((message) => message.author?.id != _me)
+            .toList();
+        if (reconnected) {
+          _firstNew = others.firstOrNull?.id ?? _firstNew;
+          _caughtUp = others.length;
+        }
+      });
+      _askFilms(kept);
+      if (fresh.isNotEmpty) unawaited(_markRead());
+      return true;
+    } on Object catch (error) {
+      // Any other failure: the next resync tries again.
+      if (mounted && reading == _reading && _room != null) {
+        if (isNotFound(error)) _lost();
+      }
+      return false;
+    }
   }
 
   void _add(api.MessageView message) {
     if (!_known.add(message.id)) return;
-    // Before the newer ones: a message missed earlier may be read after a live one (#383).
-    final at = DateTime.parse(message.createdAt);
-    final before = _messages.lastIndexWhere(
-      (other) => !DateTime.parse(other.createdAt).isAfter(at),
-    );
-    setState(
-      () => _messages = [
-        ..._messages.take(before + 1),
-        message,
-        ..._messages.skip(before + 1),
-      ],
-    );
+    _log.add(LiveFrame('chat.message', message.toJson()));
+    setState(() {
+      _messages = mergeMessages(_messages, [message]);
+      _arrived(message);
+    });
     _askFilms([message]);
   }
 
-  void _change(Object? id, api.MessageView Function(api.MessageView) update) {
+  /// A change of the timeline: a frame, or what I just did here.
+  void _change(LiveFrame frame) {
+    _log.add(frame);
     setState(() {
-      _messages = [
-        for (final message in _messages)
-          message.id == id ? update(message) : message,
-      ];
+      _messages = applyFrame(_messages, frame);
+      _checkReply();
     });
   }
 
-  static api.MessageView _deleted(api.MessageView message) => api.MessageView(
-    author: message.author,
-    createdAt: message.createdAt,
-    id: message.id,
-    kind: api.ItemKind.deleted,
-    room: message.room,
-    removed: message.removed,
-    spoilerMarked: false,
-  );
+  void _markDeleted(String id) =>
+      _change(LiveFrame('chat.message_deleted', {'room': _base, 'id': id}));
 
-  static api.MessageView _withMark(api.MessageView message, bool marked) =>
-      api.MessageView(
-        author: message.author,
-        body: message.body,
-        card: message.card,
-        createdAt: message.createdAt,
-        id: message.id,
-        kind: message.kind,
-        room: message.room,
-        removed: message.removed,
-        replyTo: message.replyTo,
-        spoiler: message.spoiler,
-        spoilerMarked: marked,
-      );
+  /// The message I am answering, as it is now; one that is gone is answered no longer.
+  void _checkReply() {
+    final id = _replying?.id;
+    if (id == null) return;
+    final now = _messages.where((message) => message.id == id).firstOrNull;
+    _replying = now?.kind == api.ItemKind.text ? now : null;
+  }
+
+  /// [pending] is [message] now, also as the place where I left the end.
+  void _landed(_Pending pending, api.MessageView message) {
+    _pending.remove(pending);
+    if (_leftAt == pending.key) _leftAt = message.id;
+  }
+
+  /// [message] is in the room now: one of mine without an answer was this one.
+  void _arrived(api.MessageView message) {
+    if (message.author?.id != _me || message.kind != api.ItemKind.text) return;
+    final same = _pending
+        .where((pending) => pending.unsure && pending.text == message.body)
+        .firstOrNull;
+    if (same != null) _landed(same, message);
+  }
 
   // ── Sending ──
 
@@ -415,12 +577,28 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       _replying = null;
     });
     _text.clear();
+    // I go to what I just wrote, wherever I was reading.
+    _toEnd();
     unawaited(_deliver(pending));
   }
 
   Future<void> _deliver(_Pending pending) async {
-    setState(() => pending.failed = false);
+    setState(() {
+      pending
+        ..state = BubbleState.sending
+        ..reason = null
+        ..waiting = false;
+    });
     final spoiler = pending.spoiler;
+    if (pending.unsure) {
+      // The server may have it from the last try: look before sending it again.
+      final looked = await _reread();
+      if (!mounted || !_pending.contains(pending)) return;
+      if (!looked) {
+        setState(() => pending.state = BubbleState.failed);
+        return;
+      }
+    }
     try {
       final message = await AppScope.of(context).api.chat.send(
         room: _base,
@@ -432,21 +610,45 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       );
       if (!mounted) return;
       if (spoiler != null) _films[spoiler.id] = spoiler.title;
-      setState(() => _pending.remove(pending));
+      setState(() => _landed(pending, message));
       _add(message);
     } on Object catch (raw) {
       if (!mounted) return;
       final error = apiErrorOf(raw);
-      if (error.isNetwork) {
-        setState(() => pending.failed = true);
+      final status = error.status;
+      if (error.isNetwork || (status != null && status >= 500)) {
+        final notSent =
+            raw is DioException &&
+            (raw.type == DioExceptionType.connectionError ||
+                raw.type == DioExceptionType.connectionTimeout);
+        final offline =
+            AppScope.of(context).connection?.value == ConnectionStatus.offline;
+        setState(() {
+          pending.unsure = pending.unsure || !notSent;
+          if (notSent && offline) {
+            pending.waiting = true;
+          } else {
+            pending.state = BubbleState.failed;
+          }
+        });
+        return;
+      }
+      if (status == 404) {
+        setState(() => _pending.remove(pending));
+        _lost();
+        return;
+      }
+      if (_text.text.isNotEmpty || _spoiler != null || _replying != null) {
+        // The composer has the next message already: this one stays where it is.
+        setState(() {
+          pending
+            ..state = BubbleState.refused
+            ..reason = status == 422 ? refusalText(error) : errorText(error);
+        });
         return;
       }
       setState(() {
         _pending.remove(pending);
-        if (error.status == 404) {
-          _ended = _Ended.removed;
-          return;
-        }
         // Refused or too fast: the text goes back into the composer with the reason. A refused
         // reply ("You can't reply to this message.") goes back without its quote.
         final replyRefused = pending.replyTo != null && isReplyRefusal(error);
@@ -456,20 +658,58 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
             ? refusalText(error)
             : errorText(error);
         _spoiler = spoiler;
-        if (!replyRefused) _replying ??= pending.replyTo;
+        if (!replyRefused) _replying = pending.replyTo;
+        _checkReply();
       });
-      // Only into an empty composer: a draft typed since stays, as on the web.
-      if (_text.text.isEmpty) {
-        _text.value = TextEditingValue(
-          text: pending.text,
-          selection: TextSelection.collapsed(offset: pending.text.length),
-        );
-      }
+      _text.value = TextEditingValue(
+        text: pending.text,
+        selection: TextSelection.collapsed(offset: pending.text.length),
+      );
     }
   }
 
+  /// What I wrote offline goes now, in order.
+  Future<void> _sendWaiting() async {
+    if (_sendingWaiting) return;
+    _sendingWaiting = true;
+    for (final pending in [..._pending]) {
+      if (mounted && pending.waiting) await _deliver(pending);
+    }
+    _sendingWaiting = false;
+  }
+
+  /// Copy or delete one of mine that did not get there.
+  Future<void> _pendingActions(_Pending pending) async {
+    final choice = await showMessageMenu(
+      context,
+      id: _id,
+      author: 'You',
+      quote: pending.text,
+      entries: const [
+        MenuEntry('copy', Symbols.content_copy_rounded, 'Copy text'),
+        MenuEntry('delete', Symbols.delete_rounded, 'Delete', danger: true),
+      ],
+    );
+    if (!mounted) return;
+    if (choice == 'copy') {
+      await Clipboard.setData(ClipboardData(text: pending.text));
+      if (mounted) showToast(context, 'Copied');
+    }
+    if (choice == 'delete' && mounted) setState(() => _pending.remove(pending));
+  }
+
   Future<void> _pickSpoiler() async {
-    final film = await showSpoilerPicker(context, id: _id);
+    final talked = <int>{
+      for (final message in _messages.reversed) ?message.spoiler?.film,
+    };
+    final film = await showSpoilerPicker(
+      context,
+      id: _id,
+      talkedAbout: [
+        for (final id in talked)
+          if (_films[id] case final title?) (id: id, title: title),
+      ],
+    );
     if (film != null && mounted) setState(() => _spoiler = film);
   }
 
@@ -495,7 +735,8 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         const MenuEntry('copy', Symbols.content_copy_rounded, 'Copy text'),
       if (message.kind == api.ItemKind.text && _ended == null)
         const MenuEntry('reply', Symbols.reply_rounded, 'Reply'),
-      if (mine || _moderator)
+      // A card goes only when its Movie Night or Film Event is cancelled.
+      if ((mine || _moderator) && message.kind == api.ItemKind.text)
         MenuEntry(
           'delete',
           Symbols.delete_rounded,
@@ -526,11 +767,15 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         ),
       ],
     ];
+    if (entries.isEmpty) return;
+    final hidden =
+        (veiled && !_revealed.contains(message.id)) ||
+        ((message.fromBlocked ?? false) && !_shownBlocked.contains(message.id));
     final choice = await showMessageMenu(
       context,
       id: _id,
       author: mine ? 'You' : author?.username,
-      quote: veiled && !_revealed.contains(message.id) ? null : message.body,
+      quote: hidden ? null : message.body,
       entries: entries,
     );
     if (!mounted || choice == null) return;
@@ -566,12 +811,12 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     try {
       await AppScope.of(context).api.chat
           .deleteMessage(room: _base, message: message.id);
-      _change(message.id, _deleted);
+      _markDeleted(message.id);
     } on Object catch (raw) {
       if (!mounted) return;
       final error = apiErrorOf(raw);
       if (error.status == 404) {
-        _change(message.id, _deleted);
+        _markDeleted(message.id);
       } else {
         showToast(context, errorText(error), kind: ToastKind.error);
       }
@@ -586,7 +831,13 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       } else {
         await chat.unmarkSpoiler(room: _base, message: message.id);
       }
-      _change(message.id, (current) => _withMark(current, marked));
+      _change(
+        LiveFrame('chat.spoiler_mark', {
+          'room': _base,
+          'id': message.id,
+          'marked': marked,
+        }),
+      );
       if (mounted) {
         showToast(
           context,
@@ -615,7 +866,7 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     if (result == ReportResult.sentAndBlocked && author != null) {
       _blocked(author);
     }
-    if (result == ReportResult.notFound) _change(message.id, _deleted);
+    if (result == ReportResult.notFound) _markDeleted(message.id);
   }
 
   Future<void> _block(api.ChatUser user) async {
@@ -635,10 +886,11 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       return;
     }
     setState(() {
-      _messages = _messages
-          .where((message) => message.author?.id != user.id)
-          .toList();
+      _messages = withoutBlocked(_messages, user.id, staff: _moderator);
+      _checkReply();
     });
+    // Then the server says what I may read.
+    unawaited(_reread());
   }
 
   /// The mute entry of a ⋯ menu (BG-CHAT-12): "Mute room" / "Unmute room".
@@ -930,7 +1182,8 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
   }
 
   Widget _timeline(api.RoomDetails room) {
-    final items = <Widget>[];
+    // Each with a key, so an item keeps its state when others come before or after it.
+    final items = <(String, Widget)>[];
     final roles = {
       for (final member in _members ?? const <api.MemberView>[])
         member.user.id: member.role,
@@ -939,9 +1192,14 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     for (final (index, message) in _messages.indexed) {
       final time = localTime(message.createdAt);
       if (previousDay == null || !sameDay(previousDay, time)) {
-        items.add(DayChip(text: dayLabel(time)));
+        items.add((
+          'day-${time.year}-${time.month}-${time.day}',
+          DayChip(text: dayLabel(time)),
+        ));
       }
-      if (message.id == _firstNew) items.add(const _NewMessagesRule());
+      if (message.id == _firstNew) {
+        items.add(('new', const _NewMessagesRule()));
+      }
       final before = index > 0 ? _messages[index - 1] : null;
       final after = index + 1 < _messages.length ? _messages[index + 1] : null;
       final startsRun =
@@ -953,40 +1211,48 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
           after == null ||
           after.author?.id != message.author?.id ||
           !sameDay(localTime(after.createdAt), time);
-      items.add(
+      items.add((
+        message.id,
         _message(message, roles, startsRun: startsRun, endsRun: endsRun),
-      );
+      ));
       previousDay = time;
     }
     if (_pending.isNotEmpty &&
         (previousDay == null || !sameDay(previousDay, DateTime.now()))) {
-      items.add(DayChip(text: dayLabel(DateTime.now())));
+      items.add(('day-pending', DayChip(text: dayLabel(DateTime.now()))));
     }
     for (final pending in _pending) {
-      items.add(
+      final unsent =
+          pending.waiting ||
+          pending.state == BubbleState.failed ||
+          pending.state == BubbleState.refused;
+      items.add((
+        pending.key,
         ChatBubble(
           id: '$_id.message.${pending.key}',
           kind: BubbleKind.mine,
           text: pending.text,
-          state: pending.failed ? BubbleState.failed : BubbleState.sending,
+          state: pending.state,
+          refusedReason: pending.reason,
           onRetry: () => unawaited(_deliver(pending)),
-          onLongPress: pending.failed
-              ? () => setState(() => _pending.remove(pending))
+          onLongPress: unsent
+              ? () => unawaited(_pendingActions(pending))
               : null,
         ),
-      );
+      ));
     }
     if (_ended != null) {
-      items.add(
+      items.add((
+        'ended',
         ChatBubble(
           kind: BubbleKind.system,
           text: switch (_ended!) {
             _Ended.removed => 'You were removed from this room',
-            _Ended.left => 'You left this room',
+            _Ended.left => leftText,
             _Ended.closed => 'This room was closed',
           },
         ),
-      );
+      ));
     }
     if (_messages.isEmpty && _pending.isEmpty && _ended == null) {
       return ListView(
@@ -997,20 +1263,59 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
         ],
       );
     }
-    if (_loadingOlder) items.insert(0, const _LoadingOlder());
-    final reversed = items.reversed.toList();
-    return ListView.builder(
-      controller: _scroll,
-      reverse: true,
-      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(
-        SolarisSpacing.s4,
-        SolarisSpacing.s2,
-        SolarisSpacing.s4,
-        SolarisSpacing.s2,
-      ),
-      itemCount: reversed.length,
-      itemBuilder: (context, index) => reversed[index],
+    if (_loadingOlder) items.insert(0, ('older', const _LoadingOlder()));
+    final left = items.indexWhere((item) => item.$1 == _leftAt);
+    final split = left < 0 ? items.length : left + 1;
+    final newer = items.sublist(split);
+    final newCount = left < 0
+        ? 0
+        : _messages
+              .skip(_messages.indexWhere((m) => m.id == _leftAt) + 1)
+              .where((message) => message.author?.id != _me)
+              .length;
+    const side = EdgeInsets.symmetric(horizontal: SolarisSpacing.s4);
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scroll,
+          reverse: true,
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          center: _older,
+          slivers: [
+            if (newer.isNotEmpty)
+              SliverPadding(
+                padding: side.copyWith(bottom: SolarisSpacing.s2),
+                sliver: _items(newer),
+              ),
+            SliverPadding(
+              key: _older,
+              padding: side.copyWith(
+                top: SolarisSpacing.s2,
+                bottom: SolarisSpacing.s2,
+              ),
+              sliver: _items(items.sublist(0, split).reversed.toList()),
+            ),
+          ],
+        ),
+        if (_leftAt != null)
+          Positioned(
+            right: SolarisSpacing.s3,
+            bottom: SolarisSpacing.s2,
+            child: _JumpToLatest(count: newCount, onTap: _toEnd),
+          ),
+      ],
+    );
+  }
+
+  static const _older = ValueKey('older-messages');
+
+  Widget _items(List<(String, Widget)> items) {
+    final index = {for (final (at, item) in items.indexed) item.$1: at};
+    return SliverList.builder(
+      itemCount: items.length,
+      findChildIndexCallback: (key) => index[(key as ValueKey<String>).value],
+      itemBuilder: (context, at) =>
+          KeyedSubtree(key: ValueKey(items[at].$1), child: items[at].$2),
     );
   }
 
@@ -1146,6 +1451,63 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
       actionLabel: 'Plan a Movie Night',
       onAction: () => unawaited(context.push(Paths.newNight(widget.roomId))),
       card: false,
+    );
+  }
+}
+
+/// "12 new", down to the newest message while I read further up (M-CHAT-10.back-online-12-new).
+class _JumpToLatest extends StatelessWidget {
+  const _JumpToLatest({required this.count, required this.onTap});
+
+  final int count;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return withTestId(
+      '${ScreenIds.room}.jump-to-latest',
+      Semantics(
+        button: true,
+        label: count == 0 ? 'Jump to latest' : 'Jump to latest, $count new',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            borderRadius: BorderRadius.all(Radius.circular(SolarisRadius.full)),
+            boxShadow: SolarisElevation.level2,
+          ),
+          child: Material(
+            color: colors.surface3,
+            borderRadius: BorderRadius.circular(SolarisRadius.full),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minHeight: SolarisSize.touchMin,
+                  minWidth: SolarisSize.touchMin,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: SolarisSpacing.s3,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Symbols.arrow_downward_rounded, size: 20),
+                      if (count > 0) ...[
+                        const SizedBox(width: SolarisSpacing.s1),
+                        Text('$count new', style: context.type.labelM),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
