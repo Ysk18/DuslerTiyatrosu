@@ -40,7 +40,10 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
-  Block → `Validation`; flag → stored and queued.
+  Block → `Validation`; flag → stored and queued. `screen_private` for a private
+  conversation's text (chat's messages, a night's title and cancel note there): block →
+  `Validation`, a flag stores nothing and the links are not indexed (SR-02); staff see it only
+  through a report.
 - `ModerationService::text_check()`: a `TextCheck` over the shared word lists for a text no user
   wrote (upcoming films from TMDB, SEC-CAT-06); its `allows(text)` is `false` when the filter
   blocks it, and nothing is queued. It holds only the lists, so catalog keeps it without a
@@ -89,10 +92,12 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `unblock_domain`, `settings`, `set_flag_only` (Admin); each change that took effect is appended
   to `list_changes` in its transaction (SR-50). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
-- `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content;
-  a `ContentSnapshot` is `ContentSnapshot::by(author, text)` or, for content that stays after
-  its author deleted their account, `of_deleted_account(name, text)` (still reported, scanned
-  and removed; no suspension or author notice, SR-22),
+- `ContentSource` (`snapshot`, `remove`, `context`, `in_private_conversation`: SR-02, the scan
+  leaves such content alone; chat's messages and screenings' nights answer it): implemented by
+  each area that owns content; a `ContentSnapshot` is `ContentSnapshot::by(author, text)` or,
+  for content that stays after its author deleted their account,
+  `of_deleted_account(name, text)` (still reported, scanned and removed; no suspension or author
+  notice, SR-22),
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
   only (chat's message and room sources, profile's review source through its adapter).
 - `ModerationService::restore(actor, decision)` (Admin, SR-19): undoes a removal through

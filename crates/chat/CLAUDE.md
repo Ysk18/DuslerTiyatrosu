@@ -130,7 +130,7 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
 
 ## Rules for this area
 
-- On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
+- On every send: membership, block check (`identity`), `moderation.screen` (see the moderation contract; `screen_private` in a private conversation, so a flag copies nothing into the staff queue, SR-02), then store, then publish to `realtime`. Stored before delivered (reliability NFR).
 - A private conversation is a room of kind `Direct` (two `Member`s, no owner, never listed), one
   per pair, opened only between users with an approved match (`recommender::are_matched`).
 - Public rooms can be created only by verified users (`VerificationService::is_verified`,

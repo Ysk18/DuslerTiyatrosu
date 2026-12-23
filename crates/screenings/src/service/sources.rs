@@ -75,6 +75,14 @@ impl ContentSource for MovieNightSource {
         Ok(snapshot_of(created_by, created_by_name, text))
     }
 
+    /// SR-02: a night of a private conversation is left alone by moderation's domain scan.
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        match store::nights::snapshot(&self.db, id).await? {
+            Some(row) => self.rooms.is_private_conversation(RoomId(row.0)).await,
+            None => Ok(false),
+        }
+    }
+
     /// Cancels the night (`moderation`) unless it is live or over, and hides it from everyone
     /// but staff. The participants' notice comes with the notifications (J2).
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {

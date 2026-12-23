@@ -29,6 +29,7 @@ pub struct FakeSource {
     removed: Mutex<Vec<Uuid>>,
     restored: Mutex<Vec<Uuid>>,
     contexts: Mutex<HashMap<Uuid, ContentContext>>,
+    private: Mutex<HashSet<Uuid>>,
     context_calls: Mutex<Vec<(Uuid, u8)>>,
 }
 
@@ -36,6 +37,11 @@ impl FakeSource {
     /// The ids `remove` was called with, in order.
     pub fn removed(&self) -> Vec<Uuid> {
         self.removed.lock().unwrap().clone()
+    }
+
+    /// `id` lives in a private conversation (SR-02: the scan leaves it alone).
+    pub fn set_private(&self, id: Uuid) {
+        self.private.lock().unwrap().insert(id);
     }
 
     /// The ids `restore` was called with, in order (SR-19).
@@ -86,6 +92,10 @@ impl ContentSource for FakeSource {
     async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
         self.context_calls.lock().unwrap().push((id, around));
         Ok(self.contexts.lock().unwrap().get(&id).cloned())
+    }
+
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        Ok(self.private.lock().unwrap().contains(&id))
     }
 }
 

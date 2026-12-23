@@ -28,6 +28,15 @@ snapshot (ADR 0020): the screens show who added an entry.
   `I` → `ı`, `İ` → `i`; English: the default), joined by one space. `Casino` and `casino` have
   the same key, so the second is a `Conflict`:
   `"casino" is already on the English list (Flag). Matching ignores case, so "Casino" is the same word.`
+  An entry needs at least one word of 3 or more characters that is not on the common-word
+  list (Turkish and English, `domain::COMMON_WORDS`): `bir`, `ve bu` or `the` would match almost
+  every text, flagging every private message into the queue or refusing everything (SR-02,
+  added 2026-12-21): `This entry is too common: it would match almost every text. Use a longer word or a phrase with one.`
+  The check runs on every case form the filter matches (`BIR` on the Turkish list is `bır` and
+  `bir`), and an entry from before the rule is not changed, only removed (#422 review). Words
+  of 1–2 characters are refused for blocking too: every list applies to every text, so a short
+  Turkish insult such as `am` would also refuse English text (`I am`); a phrase that holds it
+  is fine.
 - **W2. Phrases match** as consecutive whole words of the text, ignoring case and the
   punctuation between them (`free tickets`, `Free-Tickets!`). Single words match as before.
 - **W3. A domain** is entered without a scheme, path, port or user info: `example.com`, or
