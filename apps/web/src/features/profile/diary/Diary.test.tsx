@@ -17,6 +17,16 @@ const ada = () => user();
 const ENTRY = entry().id;
 const year = new Date().getFullYear();
 
+const YEAR_PAGE = (username: string, extra = '') =>
+  `GET /api/profiles/${username}/diary?page=1&year=2026${extra}`;
+/** The month counts of 2026, `{ 11: 4 }` for four viewings in November. */
+const months = (counts: Record<number, number>) =>
+  json({
+    year: 2026,
+    months: Array.from({ length: 12 }, (_, i) => ({ month: i + 1, viewings: counts[i + 1] ?? 0 })),
+  });
+const MONTHS_2026 = 'GET /api/profiles/ada/diary/months?year=2026';
+
 const search = {
   'GET /api/films?q=Arrival': json({
     films: [{ ...ARRIVAL, genres: ['Drama'], original_title: 'Arrival' }],
@@ -99,6 +109,7 @@ describe('W-DIARY-03 diary', () => {
   test('deleting asks first, says what goes, removes the row and offers Undo (BG-PROF-14)', async () => {
     const api = fakeApi(
       cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [json(diaryPage()), json(diaryPage([]))],
         [`DELETE /api/diary/${ENTRY}`]: empty(204),
         'POST /api/diary': json({ id: 'again' }, 201),
       }),
@@ -175,7 +186,7 @@ describe('W-DIARY-03 diary', () => {
   test('my empty diary invites to log the first film', async () => {
     fakeApi(cinemaRoutes('ada', { 'GET /api/profiles/ada/diary?page=1': json(diaryPage([])) }));
     renderApp('/u/ada?tab=diary', { as: ada() });
-    expect(await screen.findByText('Your diary is empty')).toBeInTheDocument();
+    expect(await screen.findByText('Your first reel')).toBeInTheDocument();
   });
 
   test('a long film title wraps in its row', async () => {
@@ -420,8 +431,7 @@ describe('W-DIARY-04 watchlist', () => {
   test('the title is centred on the poster like the rest of the row (RR-042)', async () => {
     fakeApi(cinemaRoutes('ada'));
     renderApp('/u/ada?tab=diary', { as: ada(), width: 1440 });
-    const link = await screen.findByRole('link', { name: /Arrival/ });
-    expect(link.closest('.gap-3')).toHaveClass('items-center');
+    expect(await screen.findByTestId(`W-DIARY-03.entry-${ENTRY}`)).toHaveClass('items-center');
   });
 });
 
@@ -476,7 +486,8 @@ describe('W-DIARY-04 watchlist from the backend gaps contract', () => {
     await userEvent.click(chip);
     expect(chip).toHaveAttribute('aria-pressed', 'true');
     await waitFor(() =>
-      expect(api.count('GET /api/profiles/deniz/watchlist?page=1&unreleased=true')).toBe(1),
+      // Once for the "4 unreleased" of the caption, once for the filtered films.
+      expect(api.count('GET /api/profiles/deniz/watchlist?page=1&unreleased=true')).toBe(2),
     );
     expect(await screen.findByText('4 unreleased')).toBeInTheDocument();
     expect(screen.getByTestId(`W-DIARY-04.film-${INTERSTELLAR.id}.soon`)).toHaveTextContent(
@@ -532,6 +543,7 @@ describe('W-DIARY-03 diary from the backend gaps contract', () => {
   test('Undo brings the deleted entry back with its id (BG-PROF-14)', async () => {
     const api = fakeApi(
       cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [json(diaryPage()), json(diaryPage([])), json(diaryPage())],
         [`DELETE ${ENTRY_PATH}`]: empty(204),
         [`POST ${ENTRY_PATH}/restore`]: empty(204),
       }),
@@ -548,6 +560,7 @@ describe('W-DIARY-03 diary from the backend gaps contract', () => {
   test('an Undo that comes too late says the entry cannot come back', async () => {
     fakeApi(
       cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [json(diaryPage()), json(diaryPage([]))],
         [`DELETE ${ENTRY_PATH}`]: empty(204),
         [`POST ${ENTRY_PATH}/restore`]: failure(404, 'not_found'),
       }),
@@ -660,5 +673,324 @@ describe('W-DIARY-01 search from the backend gaps contract', () => {
       await within(result).findByTestId(`W-DIARY-01.result-${ARRIVAL.id}.watched`),
     ).toHaveTextContent('Watched 2×');
     expect(api.count(`GET /api/profiles/me/films?ids=${ARRIVAL.id}`)).toBe(1);
+  });
+});
+
+describe('W-DIARY-03 after a change (UI audit)', () => {
+  const second = entry({
+    id: '0190e6c0-0000-7000-8000-00000000e002',
+    film: INTERSTELLAR,
+    watched_on: '2026-11-02',
+  });
+  const both = json(diaryPage([entry(), second]));
+
+  test('the month counts follow a delete and its Undo (WPR-002)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [both, json(diaryPage([second])), both],
+        [MONTHS_2026]: [months({ 11: 2 }), months({ 11: 1 }), months({ 11: 2 })],
+        [`DELETE /api/diary/${ENTRY}`]: empty(204),
+        [`POST /api/diary/${ENTRY}/restore`]: empty(204),
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    const all = () => screen.getByRole('radio', { name: /All/ });
+    await waitFor(() => expect(all()).toHaveTextContent('2'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete entry: Arrival' }));
+    await userEvent.click(await screen.findByTestId('W-DIARY-03.delete-dialog.confirm'));
+    await waitFor(() => expect(all()).toHaveTextContent('1'));
+    // The keyboard goes on from the next entry, not from the top of the page (WPR-046).
+    await waitFor(() =>
+      expect(screen.getByTestId(`W-DIARY-03.entry-${second.id}.open`)).toHaveFocus(),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(all()).toHaveTextContent('2'));
+  });
+
+  test('an entry moved to an earlier day takes its place in the order (WPR-003)', async () => {
+    const moved = entry({ watched_on: '2026-08-10' });
+    fakeApi(
+      cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [both, json(diaryPage([second, moved]))],
+        [`PUT /api/diary/${ENTRY}`]: empty(204),
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit entry: Arrival' }));
+    const date = await screen.findByTestId('W-DIARY-03.edit-dialog.date');
+    await userEvent.clear(date);
+    await userEvent.type(date, '10 Aug 2026');
+    await userEvent.click(screen.getByTestId('W-DIARY-03.edit-dialog.save'));
+    await waitFor(() =>
+      expect(
+        screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent),
+      ).toEqual(['November 2026', 'August 2026']),
+    );
+  });
+
+  test('an entry moved to another year leaves the year shown (WPR-003)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: [both, json(diaryPage([second]))],
+        [`PUT /api/diary/${ENTRY}`]: empty(204),
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit entry: Arrival' }));
+    const date = await screen.findByTestId('W-DIARY-03.edit-dialog.date');
+    await userEvent.clear(date);
+    await userEvent.type(date, '3 Mar 2025');
+    await userEvent.click(screen.getByTestId('W-DIARY-03.edit-dialog.save'));
+    await waitFor(() => expect(screen.queryByTestId(`W-DIARY-03.entry-${ENTRY}`)).toBeNull());
+    expect(screen.getByTestId(`W-DIARY-03.entry-${second.id}`)).toBeInTheDocument();
+  });
+
+  test('an unreadable date is not saved in the edit dialog (WPR-001)', async () => {
+    const api = fakeApi(cinemaRoutes('ada', { [`PUT /api/diary/${ENTRY}`]: empty(204) }));
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit entry: Arrival' }));
+    const date = await screen.findByTestId('W-DIARY-03.edit-dialog.date');
+    await userEvent.clear(date);
+    await userEvent.type(date, 'rubbish');
+    await userEvent.click(screen.getByTestId('W-DIARY-03.edit-dialog.save'));
+    expect(await screen.findByTestId('W-DIARY-03.edit-dialog.date-error')).toBeInTheDocument();
+    expect(api.count(`PUT /api/diary/${ENTRY}`)).toBe(0);
+  });
+
+  test('a month heading gives the month’s whole count while more are on the next page (WPR-012)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: json({ ...diaryPage(), has_more: true }),
+        [MONTHS_2026]: months({ 11: 42 }),
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    expect(await screen.findByText('42 entries')).toBeInTheDocument();
+  });
+
+  test('a failed Load more says so and can be tried again (WPR-013)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [YEAR_PAGE('ada')]: json({ ...diaryPage(), has_more: true }),
+        'GET /api/profiles/ada/diary?page=2&year=2026': [
+          failure(500, 'internal'),
+          json(diaryPage([second])),
+        ],
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Couldn’t load more.');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId(`W-DIARY-03.entry-${second.id}`)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('a diary that failed offline loads again with the connection (WPR-051)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        'GET /api/profiles/ada/diary?page=1': [failure(500, 'internal'), both],
+      }),
+    );
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    expect(await screen.findByText('Couldn’t load the diary')).toBeInTheDocument();
+    window.dispatchEvent(new Event('online'));
+    expect(await screen.findByTestId(`W-DIARY-03.entry-${ENTRY}`)).toBeInTheDocument();
+  });
+
+  test('the year and the month are in the address, for Back and links (WPR-004, WPR-021)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        'GET /api/profiles/ada/diary?page=1&year=2025&month=3': json(
+          diaryPage([entry({ watched_on: '2025-03-03' })]),
+        ),
+      }),
+    );
+    const router = renderApp('/u/ada?tab=diary&year=2025&month=3', { as: ada() });
+    expect(await screen.findByText('March 2025')).toBeInTheDocument();
+    expect(screen.getByLabelText('Year')).toHaveValue('2025');
+    await userEvent.selectOptions(screen.getByLabelText('Year'), 'All years');
+    expect(router.state.location.search).toBe('?tab=diary&year=all');
+    expect(await screen.findByText('November 2026')).toBeInTheDocument();
+  });
+});
+
+describe('W-DIARY-03 the entry panel from a row (UI audit)', () => {
+  const routes = cinemaRoutes('ada', {
+    [`GET /api/diary/${ENTRY}`]: json({ owner_id: user().id, username: 'ada', entry: entry() }),
+  });
+
+  test('a click on a row opens its entry beside the diary; Escape closes it (WPR-005)', async () => {
+    fakeApi(routes);
+    const router = renderApp('/u/ada?tab=diary', { as: ada() });
+    const row = await screen.findByTestId(`W-DIARY-03.entry-${ENTRY}`);
+    await userEvent.click(within(row).getByRole('img', { name: '4 stars' }));
+    const panel = await screen.findByRole('complementary', { name: 'Diary entry' });
+    expect(router.state.location.search).toContain(`entry=${ENTRY}`);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(panel).toHaveFocus();
+    expect(row).toHaveAttribute('data-selected');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByTestId('W-DIARY-03.entry-panel')).toBeNull());
+    expect(screen.getByTestId(`W-DIARY-03.entry-${ENTRY}.open`)).toHaveFocus();
+  });
+
+  test('the keyboard opens an entry from its day', async () => {
+    fakeApi(routes);
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    const day = await screen.findByRole('button', { name: 'Open entry: Arrival, 13 Nov 2026' });
+    day.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByTestId('W-DIARY-03.entry-panel')).toBeInTheDocument();
+  });
+
+  test('on a phone the entry is a sheet', async () => {
+    fakeApi(routes);
+    renderApp(`/u/ada?tab=diary&entry=${ENTRY}`, { as: ada(), width: 390, touch: true });
+    expect(await screen.findByRole('dialog', { name: 'Arrival' })).toBeInTheDocument();
+  });
+
+  test('Log a film is in the top bar and there is no back link (WPR-015)', async () => {
+    fakeApi(routes);
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    const page = await screen.findByTestId('W-DIARY-03');
+    await screen.findByTestId(`W-DIARY-03.entry-${ENTRY}`);
+    expect(
+      within(screen.getByTestId('W-SYSTEM-05.header')).getByTestId('W-PROFILE-05.log-film'),
+    ).toBeInTheDocument();
+    expect(within(page).queryByRole('link', { name: /’s cinema/ })).toBeNull();
+  });
+});
+
+describe('W-DIARY-01 keyboard, dates and failures (UI audit)', () => {
+  async function openLog(routes: Parameters<typeof fakeApi>[0] = {}) {
+    const api = fakeApi(cinemaRoutes('ada', { ...search, ...routes }));
+    const router = renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-PROFILE-05.log-film'));
+    const dialog = await screen.findByTestId('W-DIARY-01');
+    return { api, router, dialog };
+  }
+  async function chooseArrival(dialog: HTMLElement) {
+    await userEvent.keyboard('Arrival');
+    await userEvent.click(await within(dialog).findByTestId(`W-DIARY-01.result-${ARRIVAL.id}`));
+  }
+
+  test('typing searches at once, and after choosing a film the keys rate it (WPR-006, WPR-016)', async () => {
+    const { dialog } = await openLog();
+    expect(within(dialog).getByTestId('W-DIARY-01.search')).toHaveFocus();
+    await chooseArrival(dialog);
+    const slider = within(dialog).getByRole('slider', { name: 'Rating' });
+    expect(slider).toHaveFocus();
+    await userEvent.keyboard('4');
+    expect(slider).toHaveAttribute('aria-valuetext', '4 stars');
+  });
+
+  test('an unreadable watch date is not logged (WPR-001)', async () => {
+    const { api, dialog } = await openLog({ 'POST /api/diary': json({ id: 'new' }, 201) });
+    await chooseArrival(dialog);
+    const date = within(dialog).getByTestId('W-DIARY-01.date');
+    await userEvent.clear(date);
+    await userEvent.type(date, 'rubbish');
+    await userEvent.click(within(dialog).getByTestId('W-DIARY-01.save'));
+    expect(await within(dialog).findByTestId('W-DIARY-01.date-error')).toBeInTheDocument();
+    expect(api.count('POST /api/diary')).toBe(0);
+  });
+
+  test('View in diary opens the entry in the year it was watched (WPR-004)', async () => {
+    const { router, dialog } = await openLog({ 'POST /api/diary': json({ id: 'new' }, 201) });
+    await chooseArrival(dialog);
+    const date = within(dialog).getByTestId('W-DIARY-01.date');
+    await userEvent.clear(date);
+    await userEvent.type(date, '3 Mar 2025');
+    await userEvent.click(within(dialog).getByTestId('W-DIARY-01.save'));
+    await userEvent.click(await screen.findByRole('button', { name: 'View in diary' }));
+    expect(router.state.location.search).toBe('?tab=diary&entry=new&year=2025');
+  });
+
+  test('a save that did not get through offers Try again (WPR-017)', async () => {
+    const { api, dialog } = await openLog({
+      'POST /api/diary': [failure(500, 'internal'), json({ id: 'new' }, 201)],
+    });
+    await chooseArrival(dialog);
+    const save = within(dialog).getByTestId('W-DIARY-01.save');
+    await userEvent.click(save);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Couldn’t save. Your log is still here.',
+    );
+    expect(save).toHaveTextContent('Try again');
+    await userEvent.click(save);
+    await waitFor(() => expect(api.count('POST /api/diary')).toBe(2));
+  });
+
+  test('R saves and opens the review editor (WPR-035)', async () => {
+    const { dialog } = await openLog({ 'POST /api/diary': json({ id: 'new' }, 201) });
+    await chooseArrival(dialog);
+    await userEvent.keyboard('r');
+    expect(await screen.findByTestId('W-DIARY-02')).toBeInTheDocument();
+  });
+
+  test('the chosen film keeps its director (WPR-034)', async () => {
+    const { dialog } = await openLog({
+      'GET /api/films?q=Arrival': json({
+        films: [
+          {
+            ...ARRIVAL,
+            genres: [],
+            original_title: 'Arrival',
+            directors: [{ id: 137427, name: 'Denis Villeneuve' }],
+          },
+        ],
+        has_more: false,
+        page: 1,
+      }),
+    });
+    await chooseArrival(dialog);
+    expect(within(dialog).getByText('2016 · Denis Villeneuve')).toBeInTheDocument();
+  });
+});
+
+describe('W-DIARY-04 (UI audit)', () => {
+  const PAGE = 'GET /api/profiles/ada/watchlist?page=1';
+  const soonFilm = { ...INTERSTELLAR, release_date: '2099-12-12', turkish_date: true };
+
+  test('an unreleased film has no Log action (WPR-018)', async () => {
+    fakeApi(cinemaRoutes('ada', { [PAGE]: json(watchlistPage([soonFilm, ARRIVAL])) }));
+    renderApp('/u/ada?tab=watchlist', { as: ada() });
+    expect(await screen.findByRole('button', { name: 'Log: Arrival' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Log: Interstellar' })).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'Remove from watchlist: Interstellar' }),
+    ).toBeInTheDocument();
+  });
+
+  test('the caption follows a log from the watchlist, with the unreleased count (WPR-019, WPR-020)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [PAGE]: [
+          json({ ...watchlistPage([soonFilm, ARRIVAL]), total: 6 }),
+          json({ ...watchlistPage([soonFilm]), total: 5 }),
+        ],
+        [`${PAGE}&unreleased=true`]: json({ ...watchlistPage([soonFilm]), total: 4 }),
+        'POST /api/diary': json({ id: 'new' }, 201),
+      }),
+    );
+    renderApp('/u/ada?tab=watchlist', { as: ada() });
+    expect(await screen.findByText('6 films · 4 unreleased')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Log: Arrival' }));
+    await userEvent.click(await screen.findByTestId('W-DIARY-01.save'));
+    expect(await screen.findByText('5 films · 4 unreleased')).toBeInTheDocument();
+  });
+
+  test('the sort and the Unreleased filter are in the address (WPR-021)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        [`${PAGE}&sort=release&unreleased=true`]: json(watchlistPage([soonFilm])),
+      }),
+    );
+    const router = renderApp('/u/ada?tab=watchlist&sort=release&only=unreleased', { as: ada() });
+    expect(await screen.findByRole('link', { name: /Interstellar/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Sort the watchlist')).toHaveValue('release');
+    await userEvent.click(screen.getByTestId('W-DIARY-04.unreleased'));
+    expect(router.state.location.search).toBe('?tab=watchlist&sort=release');
   });
 });
