@@ -16,7 +16,6 @@ import {
   StatusBadge,
   TextField,
   UserLink,
-  useLayout,
   useToast,
 } from '../../../design/index.ts';
 import {
@@ -81,8 +80,6 @@ export default function VerificationPage() {
   const navigate = useNavigate();
   const toast = useToast();
   const { reloadPending } = useStaffFrame();
-  const layout = useLayout();
-  const narrow = layout === 'phone' || layout === 'tablet';
   const [params] = useSearchParams();
   const asked = Number(params.get('page'));
   const pageNumber = Number.isInteger(asked) && asked >= 1 && asked <= 10_000 ? asked : 1;
@@ -367,8 +364,7 @@ export default function VerificationPage() {
       key={applicationId}
       applicationId={applicationId}
       listed={selected}
-      narrow={narrow}
-      focusOnOpen={narrow || focusPanel}
+      focusOnOpen={focusPanel}
       onClose={closePanel}
       onApproved={(app) => {
         setApproved(app);
@@ -393,14 +389,6 @@ export default function VerificationPage() {
     />
   );
 
-  if (narrow && panel) {
-    return (
-      <section data-testid="W-ADMIN-08" className="flex flex-col gap-4">
-        <h1 className="sr-only">Verification requests</h1>
-        {panel}
-      </section>
-    );
-  }
   return <SplitView size="m" list={list} panel={panel} />;
 }
 
@@ -408,7 +396,6 @@ export default function VerificationPage() {
 function Panel({
   applicationId,
   listed,
-  narrow,
   focusOnOpen,
   onClose,
   onApproved,
@@ -419,8 +406,6 @@ function Panel({
   applicationId: string;
   /** The application as the list has it; otherwise it is read (an older link). */
   listed: Application | undefined;
-  /** On a narrow screen the panel stands alone, in place of the list. */
-  narrow: boolean;
   /** The heading takes the focus when the panel opens (after a decision). */
   focusOnOpen: boolean;
   onClose: () => void;
@@ -431,7 +416,9 @@ function Panel({
   onNext: () => void;
 }) {
   const me = useCurrentUser();
-  const [read] = useLoad<Application>(listed ? null : paths.application(applicationId));
+  // Approved, it leaves the list a moment before the next one opens: it is not read again.
+  const [first] = useState(listed);
+  const [read] = useLoad<Application>(listed || first ? null : paths.application(applicationId));
   const [fresh, setFresh] = useState<Application | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const [note, setNote] = useState('');
@@ -439,21 +426,23 @@ function Panel({
   const [failed, setFailed] = useState<string | null>(null);
   const noteField = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
-  const app = fresh ?? listed ?? (read.kind === 'ready' ? read.data : null);
-  const frame = panelClasses(!narrow);
+  const app = fresh ?? listed ?? first ?? (read.kind === 'ready' ? read.data : null);
+  const frame = panelClasses(true);
   const heading = useRef<HTMLHeadingElement>(null);
   const decidedBox = useRef<HTMLDivElement>(null);
   const focusAtFirst = useRef(focusOnOpen);
   useEffect(() => {
     if (focusAtFirst.current) heading.current?.focus();
   }, []);
+  // At once, so the first letters typed are not lost.
+  useEffect(() => {
+    if (rejecting) noteField.current?.focus();
+  }, [rejecting]);
   // The buttons are gone when another Admin was first: the focus goes to the reason.
   useEffect(() => {
     if (fresh) decidedBox.current?.focus();
   }, [fresh]);
-  const head = (
-    <PanelHead ref={heading} narrow={narrow} busy={sending !== null} onClose={onClose} />
-  );
+  const head = <PanelHead ref={heading} busy={sending !== null} onClose={onClose} />;
 
   if (!app) {
     if (read.kind === 'loading') {
@@ -663,7 +652,6 @@ function Panel({
               onClick={() => {
                 setFailed(null);
                 setRejecting(true);
-                requestAnimationFrame(() => noteField.current?.focus());
               }}
             >
               Reject
@@ -685,46 +673,28 @@ function Panel({
 }
 
 function PanelHead({
-  narrow,
   busy,
   onClose,
   ref,
 }: {
-  narrow: boolean;
   /** While a decision is saved the panel stays, as the dialogs do (WST-064). */
   busy: boolean;
   onClose: () => void;
   ref: Ref<HTMLHeadingElement>;
 }) {
   return (
-    <>
-      {narrow && (
-        <Button
-          variant="ghost"
-          size="s"
-          icon="arrow_back"
-          disabled={busy}
-          onClick={onClose}
-          className="self-start"
-        >
-          Back to the list
-        </Button>
-      )}
-      <div className="flex items-center justify-between gap-2">
-        <h2 ref={ref} tabIndex={-1} className="type-title-m text-text-primary">
-          Application
-        </h2>
-        {!narrow && (
-          <Button
-            variant="ghost"
-            size="s"
-            icon="close"
-            label="Close application"
-            disabled={busy}
-            onClick={onClose}
-          />
-        )}
-      </div>
-    </>
+    <div className="flex items-center justify-between gap-2">
+      <h2 ref={ref} tabIndex={-1} className="type-title-m text-text-primary">
+        Application
+      </h2>
+      <Button
+        variant="ghost"
+        size="s"
+        icon="close"
+        label="Close application"
+        disabled={busy}
+        onClick={onClose}
+      />
+    </div>
   );
 }

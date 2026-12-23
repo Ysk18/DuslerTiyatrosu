@@ -226,7 +226,10 @@ function Header({
             {user.verified && <StatusBadge kind="verified" />}
             <StatusBadge kind={user.suspension ? 'suspended' : 'active'} text={statusLabel(user)} />
           </div>
-          <Facts facts={facts} className="laptop:grid-cols-4" />
+          <Facts
+            facts={facts}
+            className="laptop:grid-cols-[repeat(4,auto)] laptop:justify-start laptop:gap-x-7"
+          />
           {/* A suspended person's cinema answers 404, also to staff (WST-018). */}
           {!user.suspension && (
             <UserLink

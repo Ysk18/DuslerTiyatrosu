@@ -218,6 +218,7 @@ export function RemoveDialog({
       testId="W-MOD-02"
       eyebrow="Remove"
       titleStyle="plain"
+      size="l"
       title={`Remove this ${noun}?`}
       onClose={close}
       actions={
@@ -242,7 +243,7 @@ export function RemoveDialog({
         title={contentTitle(item)}
         sub={contentPlace(item, context)}
       />
-      <p className="type-body-l text-text-secondary">{what.text}</p>
+      <p className="type-body-m text-text-secondary">{what.text}</p>
       <Reasons
         name="W-MOD-02-reason"
         value={reason}
@@ -256,7 +257,7 @@ export function RemoveDialog({
       <TextField
         label="Details for the author · optional"
         multiline
-        rows={3}
+        rows={2}
         alwaysCount
         counterBesideLabel
         counterLimit={DETAILS_MAX}
@@ -334,6 +335,7 @@ export function SuspendAuthorDialog({
       testId="W-MOD-03"
       eyebrow="Suspend author"
       titleStyle="plain"
+      size="l"
       title={`Suspend @${item.author_name}?`}
       onClose={close}
       initialFocus={first}
@@ -370,18 +372,18 @@ export function SuspendAuthorDialog({
           }`
         }
       />
-      <p className="type-body-l text-text-secondary">
+      <p className="type-body-m text-text-secondary">
         The {KIND_NOUNS[item.target.kind]} is removed and its author suspended.
       </p>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 type-label-l text-text-secondary">Duration</legend>
-        <div className="grid grid-cols-3 overflow-hidden rounded-m border border-outline-subtle">
+        <legend className="mb-1.5 type-label-m text-text-secondary">Duration</legend>
+        <div className="grid grid-cols-3 overflow-hidden rounded-m border border-outline-strong">
           {DURATIONS.map((option) => (
             <label
               key={option}
               data-testid={`W-MOD-03.duration-${option}`}
               className={cx(
-                'relative flex h-11 cursor-pointer items-center justify-center border-outline-subtle type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
+                'relative flex h-10 cursor-pointer items-center justify-center border-outline-subtle type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
                 days === option
                   ? 'bg-accent-container text-text-primary'
                   : 'text-text-secondary hover:bg-surface-2',
@@ -417,7 +419,7 @@ export function SuspendAuthorDialog({
       <TextField
         label="Details for the author · optional"
         multiline
-        rows={3}
+        rows={2}
         alwaysCount
         counterBesideLabel
         counterLimit={DETAILS_MAX}
