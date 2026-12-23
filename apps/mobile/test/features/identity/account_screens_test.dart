@@ -406,16 +406,17 @@ void main() {
       expect(find.text('Lowercase a–z, 0–9 and _'), findsOneWidget);
     });
 
-    testWidgets('a verified account (409) is told why it keeps its name '
-        '(SR-34)', (tester) async {
+    testWidgets('a verified account (403 forbidden) is told why it keeps its '
+        'name (SR-34, #407)', (tester) async {
       const keeps =
           'A verified account keeps its username. Ask an admin if it needs to change.';
       await _signedIn(
         tester,
         api(
           routes: {
+            // Its own code; the screen reads the code, not the message.
             'PATCH /api/users/me/username': (_) =>
-                apiError(409, 'conflict', keeps),
+                apiError(403, 'forbidden', 'forbidden'),
           },
         ),
         at: Paths.changeUsername,
@@ -1076,7 +1077,10 @@ void main() {
       await _tap(tester, '$_account.disconnect-google');
 
       expect(app.to('/api/auth/google/link').single.method, 'DELETE');
-      expect(find.text('Google disconnected.'), findsOneWidget);
+      expect(
+        find.text('Google disconnected. Other devices were logged out.'),
+        findsOneWidget,
+      );
       expect(find.text('Not connected'), findsOneWidget);
       expect(app.session.me?.googleLinked, isFalse);
     });

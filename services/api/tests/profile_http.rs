@@ -2,7 +2,13 @@
 //! own ratings, watchlist, diary and favorites with a login; visiting a cinema without one,
 //! behind the privacy check; the usual error body; the write limit (SEC-PROF-01).
 
-use std::sync::Arc;
+use std::{
+    convert::Infallible,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
 
 use api::AppState;
 use axum::{
@@ -1048,6 +1054,131 @@ async fn a_wrong_or_too_large_photo_is_refused_with_the_reason(db: PgPool) {
         huge.1["error"]["message"],
         "This photo is over 5 MB. Choose a smaller one."
     );
+
+    let (_, lobby) = app.get("/api/profiles/ada", None).await;
+    assert_eq!(lobby["photo_version"], Value::Null);
+}
+
+/// A photo body that records whether the server read it (SR-13): the flag is set only when the
+/// body is polled.
+fn probe_body(bytes: Vec<u8>) -> (Body, Arc<AtomicBool>) {
+    let polled = Arc::new(AtomicBool::new(false));
+    let flag = polled.clone();
+    let stream = futures::stream::once(async move {
+        flag.store(true, Ordering::SeqCst);
+        Ok::<_, Infallible>(axum::body::Bytes::from(bytes))
+    });
+    (Body::from_stream(stream), polled)
+}
+
+/// `PUT /api/profiles/me/photo` with `body`, optionally declaring a `Content-Length`.
+async fn upload_body(
+    app: &TestApp,
+    token: &str,
+    body: Body,
+    declared_length: Option<usize>,
+) -> (StatusCode, Value) {
+    let mut request = Request::put("/api/profiles/me/photo")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/octet-stream");
+    if let Some(length) = declared_length {
+        request = request.header(header::CONTENT_LENGTH, length);
+    }
+    let response = app
+        .app
+        .clone()
+        .oneshot(request.body(body).unwrap())
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+/// SR-13 (SEC-PROF-01, SEC-PROF-06): a user over the photo limit is refused before the body is
+/// read, so the limit bounds buffered memory, not only stored photos.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_over_the_photo_limit_is_refused_before_its_body_is_read(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let photo = profile::photo_samples::png(10, 10, "x");
+    for _ in 0..10 {
+        let saved = raw(
+            &app,
+            Method::PUT,
+            "/api/profiles/me/photo",
+            Some(&token),
+            photo.clone(),
+        )
+        .await;
+        assert_eq!(saved.0, StatusCode::OK);
+    }
+
+    let (body, polled) = probe_body(photo);
+    let refused = upload_body(&app, &token, body, None).await;
+    assert_error(&refused, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert!(!polled.load(Ordering::SeqCst), "the body was read");
+}
+
+/// SR-13 (SEC-PROF-01): the write limit is counted before the photo's body is read.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_over_the_write_limit_is_refused_before_its_body_is_read(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+    let uri = format!("/api/watchlist/{DUNE}");
+    for _ in 0..60 {
+        let answer = app.call(Method::PUT, &uri, Some(&token), None).await;
+        assert_eq!(answer.0, StatusCode::NO_CONTENT, "{}", answer.1);
+    }
+
+    let (body, polled) = probe_body(profile::photo_samples::png(10, 10, "x"));
+    let refused = upload_body(&app, &token, body, None).await;
+    assert_error(&refused, StatusCode::TOO_MANY_REQUESTS, "rate_limited");
+    assert!(!polled.load(Ordering::SeqCst), "the body was read");
+}
+
+/// SR-13: under the limits a streamed body (no `Content-Length`) is read and saved; this also
+/// shows that the probe body above notices a read.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_streamed_upload_under_the_limits_is_read_and_saved(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+
+    let (body, polled) = probe_body(profile::photo_samples::png(10, 10, "x"));
+    let (status, saved) = upload_body(&app, &token, body, None).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert!(saved["photo_version"].is_string());
+    assert!(polled.load(Ordering::SeqCst));
+}
+
+/// SR-13: the 5 MB cap holds for a body sent without `Content-Length`, and one that declares
+/// more than 5 MB is refused before it is read; both with the usual reason.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_upload_over_5_mb_is_refused_streamed_or_declared(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+
+    let mut huge = profile::photo_samples::png(10, 10, "x");
+    huge.resize(profile::PHOTO_MAX_BYTES + 1, 0);
+    let (body, _) = probe_body(huge);
+    let streamed = upload_body(&app, &token, body, None).await;
+    assert_error(&streamed, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(
+        streamed.1["error"]["message"],
+        "This photo is over 5 MB. Choose a smaller one."
+    );
+
+    let (body, polled) = probe_body(profile::photo_samples::png(10, 10, "x"));
+    let declared = upload_body(&app, &token, body, Some(profile::PHOTO_MAX_BYTES + 1)).await;
+    assert_error(&declared, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    assert_eq!(
+        declared.1["error"]["message"],
+        "This photo is over 5 MB. Choose a smaller one."
+    );
+    assert!(!polled.load(Ordering::SeqCst), "the body was read");
 
     let (_, lobby) = app.get("/api/profiles/ada", None).await;
     assert_eq!(lobby["photo_version"], Value::Null);

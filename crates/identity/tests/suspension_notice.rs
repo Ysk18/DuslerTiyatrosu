@@ -220,17 +220,25 @@ async fn wrong_password_is_401_and_counts_as_a_login_failure(db: PgPool) {
             .await;
         assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     }
-    // Five failures for this address: login's own budget is spent too.
-    let result = svc
-        .login(LoginInput {
+    // Five failures for this e-mail from this address: login's own budget there is spent too
+    // (failures count per e-mail and address, ADR 0035).
+    let login = |last| {
+        svc.login(LoginInput {
             email: "ada@solaris.test".to_owned(),
             password: PASSWORD.to_owned(),
             user_agent: None,
-            ip: ip(2),
+            ip: ip(last),
         })
-        .await;
+    };
+    let result = login(1).await.map(|_| ());
     assert!(
         matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // From another address the right password is refused only for the suspension.
+    let result = login(2).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::AccountSuspended)),
         "{result:?}"
     );
 }
@@ -251,13 +259,22 @@ async fn unknown_email_is_401(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn eleventh_password_proof_in_a_minute_from_one_ip_is_rate_limited(db: PgPool) {
+async fn password_proofs_share_logins_per_ip_failure_limit(db: PgPool) {
+    // Login's limits (ADR 0035): correct proofs never count per IP (SR-07), failed ones do.
     let (svc, _, clock, ada) = ada(&db).await;
     suspension(&db, ada, "Spam.", clock.now() - Duration::minutes(1), None).await;
-    for _ in 0..10 {
+    for _ in 0..31 {
         svc.suspension_notice(password(PASSWORD), ip(3))
             .await
             .unwrap();
+    }
+    for n in 0..30 {
+        let unknown = SuspensionProof::Password {
+            email: format!("nobody{n}@solaris.test"),
+            password: PASSWORD.to_owned(),
+        };
+        let result = svc.suspension_notice(unknown, ip(3)).await.map(|_| ());
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
     }
     let result = svc.suspension_notice(password(PASSWORD), ip(3)).await;
     assert!(
@@ -269,7 +286,7 @@ async fn eleventh_password_proof_in_a_minute_from_one_ip_is_rate_limited(db: PgP
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn google_proof_returns_notice(db: PgPool) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let ece = google_sign_in(&svc, &keys, "sub-ece", "ece@gmail.test")
+    let ece = google_sign_in(&svc, &keys, "sub-ece", "ece@gmail.com")
         .await
         .unwrap()
         .tokens
@@ -371,4 +388,28 @@ async fn indefinite_suspension_has_null_end(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(notice.ends_at, None);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_refresh_proofs_never_refuse_a_valid_one_from_the_same_address(db: PgPool) {
+    // SR-07: the notice shares the refresh budget, charged only when the token is not valid.
+    let (svc, _, clock, ada) = ada(&db).await;
+    let tokens = login(&svc).await;
+    suspension(&db, ada, "Spam.", clock.now() - Duration::minutes(1), None).await;
+    for _ in 0..30 {
+        let result = svc
+            .suspension_notice(SuspensionProof::RefreshToken("nope".to_owned()), ip(9))
+            .await;
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+    svc.suspension_notice(SuspensionProof::RefreshToken(tokens.refresh_token), ip(9))
+        .await
+        .unwrap();
+    let result = svc
+        .suspension_notice(SuspensionProof::RefreshToken("nope".to_owned()), ip(9))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
 }

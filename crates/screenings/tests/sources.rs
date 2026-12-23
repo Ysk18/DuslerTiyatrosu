@@ -10,7 +10,8 @@ use chat::RoomAccess;
 use common::*;
 use kernel::{Actor, Role};
 use moderation::{
-    ContentKind, ContentRef, ContentSource, ModerationService, NewReport, ReportReason,
+    ContentKind, ContentRef, ContentSource, DecisionAction, DecisionInput, ModerationService,
+    NewBlockedDomain, NewReport, ReportReason,
 };
 use screenings::{FilmEventSource, MovieNightSource, NewFilmEvent, NewMovieNight, NightState};
 use sqlx::PgPool;
@@ -103,7 +104,7 @@ async fn members_and_staff_read_a_night_and_outsiders_do_not(db: PgPool) {
 
     for viewer in [&r.ada, &r.staff] {
         let snapshot = source.snapshot(viewer, id.0).await.unwrap();
-        assert_eq!(snapshot.author, r.bob.id);
+        assert_eq!(snapshot.author, Some(r.bob.id));
         assert_eq!(snapshot.text, "Friday sci-fi");
     }
     assert_not_found(source.snapshot(&r.eve, id.0).await);
@@ -117,7 +118,7 @@ async fn an_events_texts_and_links_are_what_moderation_reads(db: PgPool) {
 
     let snapshot = r.events().snapshot(&r.ada, id.0).await.unwrap();
 
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert_eq!(
         snapshot.text,
         "Atlas 1948\nİstiklal Cd. 131\nMeet at the entrance.\nhttps://film.iksv.org/en"
@@ -275,11 +276,208 @@ async fn the_snapshot_holds_the_creators_cancel_note(db: PgPool) {
         .unwrap();
 
     let snapshot = r.nights().snapshot(&r.staff, night.0).await.unwrap();
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert_eq!(snapshot.text, "Friday sci-fi\nHalf of us are sick");
     let snapshot = r.events().snapshot(&r.staff, event.0).await.unwrap();
-    assert_eq!(snapshot.author, r.bob.id);
+    assert_eq!(snapshot.author, Some(r.bob.id));
     assert!(snapshot.text.ends_with("\nNo print"), "{}", snapshot.text);
+}
+
+/// SR-02 (#422 review): a Movie Night of a private conversation copies nothing into the staff
+/// queue: neither a flagged title nor a flagged cancel note, and the blocked-domain scan leaves
+/// such a night alone (its link may be indexed from before). In a room both are queued.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_conversations_night_is_never_copied_into_the_queue(db: PgPool) {
+    let r = Room::new(db).await;
+    let moderation = &r.world.moderation;
+    moderation.set_filter(moderation::Filter::new(
+        [("rubbish", moderation::WordAction::Flag)],
+        ["spam.example"],
+    ));
+    moderation.set_source(ContentKind::MovieNight, Arc::new(r.nights()));
+    let conversation = chat::testing::conversation(&r.world.chat, r.ada.id, r.eve.id).await;
+    let screenings = &r.world.screenings;
+    let new_night = |room| NewMovieNight {
+        room,
+        title: Some("rubbish night".into()),
+        starts_at: NOW + Duration::days(2),
+        voting_deadline: NOW + Duration::days(1),
+    };
+    let private = screenings
+        .create_night(&r.ada, new_night(conversation))
+        .await
+        .unwrap();
+    screenings
+        .cancel_night(
+            &r.ada,
+            private.id,
+            Some("rubbish, see https://maps.example"),
+        )
+        .await
+        .unwrap();
+    let queued = |db: &sqlx::PgPool| {
+        let db = db.clone();
+        async move {
+            let n: i64 = sqlx::query_scalar("SELECT count(*) FROM moderation.queue_items")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+            n
+        }
+    };
+    assert_eq!(
+        queued(&r.world.db).await,
+        0,
+        "nothing of the conversation's night"
+    );
+    // The same title in a room is queued.
+    screenings
+        .create_night(&r.bob, new_night(r.room))
+        .await
+        .unwrap();
+    assert_eq!(queued(&r.world.db).await, 1);
+
+    // A link of the night indexed before this rule: the scan forgets it and queues nothing.
+    // (Blocking a domain reloads the stored lists, so the flag word above is gone from here on.)
+    sqlx::query(
+        "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+         VALUES ('movie_night', $1, $2, ARRAY['spam.example'])",
+    )
+    .bind(private.id.0)
+    .bind(r.ada.id.0)
+    .execute(&r.world.db)
+    .await
+    .unwrap();
+    moderation
+        .block_domain(
+            &r.staff,
+            moderation::NewBlockedDomain {
+                domain: "spam.example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moderation.scan_linked_content().await.unwrap(), 0);
+    let indexed: i64 = sqlx::query_scalar("SELECT count(*) FROM moderation.linked_content")
+        .fetch_one(&r.world.db)
+        .await
+        .unwrap();
+    assert_eq!(indexed, 0);
+    assert_eq!(queued(&r.world.db).await, 1, "the room's night only");
+}
+
+/// SR-22 (#275): deleting the account must not make a night's or an event's text permanent.
+/// The creator's content stays in the room, so it stays moderated: members still read and
+/// report it, the blocked-domain scan still finds its links, and staff still remove it. Only
+/// the suspension and the author's notice have nobody to go to.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deleted_creators_night_and_event_are_still_reported_scanned_and_removed(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night(Some("Free tickets tonight")).await;
+    let event = r.event().await;
+    let moderation = ModerationService::new(r.world.db.clone(), r.world.identity.clone());
+    moderation.set_source(ContentKind::MovieNight, Arc::new(r.nights()));
+    moderation.set_source(ContentKind::FilmEvent, Arc::new(r.events()));
+    // The event's festival link is indexed as screenings stores it (FR-15.4).
+    moderation
+        .screen(
+            r.bob.id,
+            ContentRef {
+                kind: ContentKind::FilmEvent,
+                id: event.0,
+            },
+            "Atlas 1948 https://film.iksv.org/en",
+        )
+        .await
+        .unwrap();
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(r.bob.id.0)
+        .execute(&r.world.db)
+        .await
+        .unwrap();
+
+    for viewer in [&r.ada, &r.staff] {
+        let snapshot = r.nights().snapshot(viewer, night.0).await.unwrap();
+        assert_eq!(snapshot.author, None);
+        assert_eq!(snapshot.author_name.as_deref(), Some("bob"));
+        assert_eq!(snapshot.text, "Free tickets tonight");
+        let snapshot = r.events().snapshot(viewer, event.0).await.unwrap();
+        assert_eq!(snapshot.author, None);
+    }
+    assert_not_found(r.nights().snapshot(&r.eve, night.0).await);
+    let seen = r.world.screenings.film_event(&r.ada, event).await.unwrap();
+    assert!(seen.me.can_report, "a member may report it");
+
+    // A member's report and the domain scan both reach the queue.
+    moderation
+        .report(
+            &r.ada,
+            NewReport {
+                target: ContentRef {
+                    kind: ContentKind::MovieNight,
+                    id: night.0,
+                },
+                reason: ReportReason::Spam,
+                comment: None,
+            },
+        )
+        .await
+        .unwrap();
+    moderation
+        .block_domain(
+            &r.staff,
+            NewBlockedDomain {
+                domain: "film.iksv.org".into(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(moderation.scan_linked_content().await.unwrap(), 1);
+    let items = moderation
+        .queue(&r.staff, Default::default())
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(items.len(), 2);
+    for item in &items {
+        assert_eq!(item.author_id, None);
+        assert_eq!(item.author_name, "bob");
+    }
+
+    // Staff remove both; a suspension has no account to go to.
+    for item in &items {
+        let refused = moderation
+            .decide(
+                &r.staff,
+                item.id,
+                DecisionInput {
+                    action: DecisionAction::Remove,
+                    reason: Some(ReportReason::Spam),
+                    details: None,
+                    suspend_days: Some(7),
+                },
+            )
+            .await;
+        assert!(
+            matches!(refused, Err(kernel::AppError::Validation(_))),
+            "{refused:?}"
+        );
+        moderation
+            .decide(
+                &r.staff,
+                item.id,
+                DecisionInput {
+                    action: DecisionAction::Remove,
+                    reason: Some(ReportReason::Spam),
+                    details: None,
+                    suspend_days: None,
+                },
+            )
+            .await
+            .unwrap();
+    }
+    assert_not_found(r.world.screenings.movie_night(&r.ada, night).await);
+    assert_not_found(r.world.screenings.film_event(&r.ada, event).await);
 }
 
 /// SR-19 (#272): an Admin's restore shows a removed night and event again; the removal's

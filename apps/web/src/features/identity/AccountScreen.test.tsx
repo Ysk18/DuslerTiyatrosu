@@ -66,14 +66,9 @@ describe('W-ACCOUNT-01 · Account', () => {
     expect(screen.getByTestId('W-ACCOUNT-01.username')).toHaveTextContent('@ada_l');
   });
 
-  test('a verified account is told why it keeps its username (SR-34)', async () => {
-    openAccount(user(), {
-      'PATCH /api/users/me/username': failure(
-        409,
-        'conflict',
-        'A verified account keeps its username. Ask an admin if it needs to change.',
-      ),
-    });
+  test('a verified account is told why it keeps its username (SR-34, #407)', async () => {
+    // Its own code (`403 forbidden`); the screen reads the code, not the message.
+    openAccount(user(), { 'PATCH /api/users/me/username': failure(403, 'forbidden') });
 
     await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.change-username'));
     const field = screen.getByTestId('W-ACCOUNT-01.new-username');
@@ -220,6 +215,23 @@ describe('W-ACCOUNT-01 · Account', () => {
     expect(screen.getByTestId('W-ACCOUNT-01.google')).toHaveTextContent(
       'Set a password first, so you can still log in.',
     );
+  });
+
+  test('disconnecting Google says other devices were logged out', async () => {
+    const linked = user({ google_linked: true, google_email: 'ada@gmail.com' });
+    const { server } = openAccount(linked, {
+      'GET /api/auth/me': [json(linked), json(user())],
+      'DELETE /api/auth/google/link': empty(204),
+    });
+
+    await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.disconnect-google'));
+
+    expect(await screen.findByTestId('W-ACCOUNT-01.toast')).toHaveTextContent(
+      'Google disconnected. Other devices were logged out.',
+    );
+    expect(server.count('DELETE /api/auth/google/link')).toBe(1);
+    // The account is read again (the toast comes after it): the connected row is gone.
+    expect(screen.queryByText('Connected · ada@gmail.com')).not.toBeInTheDocument();
   });
 
   test('connecting Google sends the ID token and says so', async () => {

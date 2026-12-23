@@ -37,7 +37,7 @@ async fn count(db: &PgPool, sql: &str, user: uuid::Uuid) -> i64 {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
+async fn delete_removes_the_user(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
@@ -51,7 +51,7 @@ async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
         svc.login(login_input("ada@solaris.test", PASSWORD)).await,
         Err(AppError::Unauthorized)
     ));
-    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    // The e-mail and username wait 30 days (SR-29, ADR 0036; `deletion_cooling_off.rs`).
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -115,7 +115,7 @@ async fn google_only_account(
     db: &PgPool,
 ) -> (identity::IdentityService, GoogleTestKeys, kernel::Actor) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();
@@ -246,6 +246,34 @@ async fn sixth_attempt_in_15_minutes_is_rate_limited(db: PgPool) {
     let result = svc.delete_account(&actor, with_password(PASSWORD)).await;
     assert!(matches!(result, Err(AppError::RateLimited { .. })));
     assert_eq!(user_count(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_confirmations_of_another_session_do_not_block_deletion(db: PgPool) {
+    // SR-01 (#254, ADR 0038): counted per session, so someone else's session cannot hold the
+    // owner's way out at `429`.
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let ada = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for _ in 0..5 {
+        let result = svc
+            .delete_account(&mallory, with_password("wrong horse battery staple"))
+            .await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc
+        .delete_account(&mallory, with_password("wrong horse battery staple"))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+
+    svc.delete_account(&ada, with_password(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(user_count(&db).await, 0);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

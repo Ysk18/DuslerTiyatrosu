@@ -300,7 +300,7 @@
     "/api/admin/users/{id}/role": {
       "put": {
         "tags": ["admin"],
-        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Every change is\nconfirmed in the same request with the acting Admin's password (or, without one, a fresh\nGoogle ID token), and afterwards every Admin and the user get the e-mail \"A staff role\nchanged on Solaris\" (ADR 0037). Giving the role they already have changes nothing, sends\nnothing and is also `204`.",
         "operationId": "change_role",
         "parameters": [
           {
@@ -341,10 +341,10 @@
             "description": "`conflict`: a staff role for a suspended user"
           },
           "422": {
-            "description": "`validation`: unknown role or malformed body"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"
           },
           "429": {
-            "description": "`rate_limited`, with `Retry-After`"
+            "description": "`rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes"
           }
         },
         "security": [
@@ -752,7 +752,7 @@
             "description": "`not_found`: Google sign-in is not configured"
           },
           "409": {
-            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
+            "description": "`conflict`: Google does not vouch for the address (a Google account may sign in with it only through a link made in Account), or the account with this e-mail has another Google account; log in or sign up with the e-mail"
           },
           "422": {
             "description": "`validation`: no ID token"
@@ -809,11 +809,11 @@
       },
       "delete": {
         "tags": ["auth"],
-        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "summary": "Removes the caller's Google account and ends every other session of the account (this one\nstays). Needs a password, so the user can still log in.",
         "operationId": "unlink_google",
         "responses": {
           "204": {
-            "description": "Unlinked (also when nothing was linked)"
+            "description": "Unlinked and every other session ended (also when nothing was linked; then no session ends)"
           },
           "401": {
             "description": "`unauthorized`"
@@ -1043,7 +1043,7 @@
     "/api/auth/password/forgot": {
       "post": {
         "tags": ["auth"],
-        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). Always `202`, also over the limit (nothing is sent then).",
+        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over\nthe address's limit.",
         "operationId": "forgot_password",
         "requestBody": {
           "content": {
@@ -1061,6 +1061,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }
@@ -1248,7 +1251,7 @@
     "/api/auth/verify-email": {
       "post": {
         "tags": ["auth"],
-        "summary": "Verifies the e-mail address with the token from the link.",
+        "summary": "Verifies the e-mail address with the token from the link and the account's password, so\nwhoever verifies holds both the mailbox and the credential (ADR 0037). Opening the link does\nnothing by itself: the page asks for the password first.",
         "operationId": "verify_email",
         "requestBody": {
           "content": {
@@ -1264,8 +1267,49 @@
           "204": {
             "description": "Verified; the user can log in"
           },
+          "401": {
+            "description": "`unauthorized`: wrong password; the link stays usable"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link, or no password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail)"
+          }
+        }
+      }
+    },
+    "/api/auth/verify-email/check": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Whose account a verification link verifies: the username and when it was created, nothing\nelse. The token travels in the body, never in the URL; the link is not used up and nothing is\nverified (ADR 0037).",
+        "operationId": "check_verify_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The link is valid now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyCheckResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: invalid, used or expired link"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
           }
         }
       }
@@ -1273,7 +1317,7 @@
     "/api/auth/verify-email/resend": {
       "post": {
         "tags": ["auth"],
-        "summary": "Sends a new verification link if the account exists and is not verified. Always `202`.",
+        "summary": "Sends a new verification link if the account exists and is not verified. `202`, also over\nthe e-mail's limit (nothing is sent then); `429` over the address's limit.",
         "operationId": "resend_verification",
         "requestBody": {
           "content": {
@@ -1291,6 +1335,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }
@@ -1334,7 +1381,7 @@
     "/api/auth/web-handoff/redeem": {
       "post": {
         "tags": ["auth"],
-        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site.",
+        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site. A browser that is logged in sends its bearer: a code of another user\nis then `401` and the browser keeps its session; a code of the same user starts no second\nsession and answers a new access token for the bearer's own session, without a cookie (SR-09).",
         "operationId": "redeem_web_handoff",
         "requestBody": {
           "content": {
@@ -1348,7 +1395,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logged in on the web",
+            "description": "Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1358,7 +1405,7 @@
             }
           },
           "401": {
-            "description": "`unauthorized`: unknown, used or expired code, or foreign `Origin`"
+            "description": "`unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin`"
           },
           "403": {
             "description": "`account_suspended`"
@@ -1435,7 +1482,7 @@
             "description": "`not_found`: no match with this user, or the user is hidden"
           },
           "409": {
-            "description": "`conflict`: either user is in 100 rooms"
+            "description": "`conflict`: either user already has 200 private conversations"
           },
           "422": {
             "description": "`validation`: the caller's own id, or a malformed body"
@@ -4868,7 +4915,7 @@
             "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
           },
           "429": {
-            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+            "description": "`rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second)"
           }
         },
         "security": [
@@ -6258,7 +6305,7 @@
     "/api/rooms/{room}/leave": {
       "post": {
         "tags": ["chat"],
-        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; the last member's leaving closes it. A private conversation cannot be left.",
+        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; a public room only to a verified one, and with none it becomes private (design D18).\nThe last member's leaving closes it. A private conversation cannot be left.",
         "operationId": "leave_room",
         "parameters": [
           {
@@ -7351,6 +7398,9 @@
           "401": {
             "description": "`unauthorized`"
           },
+          "403": {
+            "description": "`forbidden`: a verified account keeps its username (SR-34)"
+          },
           "409": {
             "description": "`conflict`: the username is taken"
           },
@@ -8046,9 +8096,17 @@
       },
       "ChangeRoleRequest": {
         "type": "object",
-        "description": "The role to give.",
+        "description": "The role to give, confirmed like account deletion (ADR 0037).",
         "required": ["role"],
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token of the acting Admin's own Google account, issued within the last 10\nminutes, for an Admin without a password: sign in with Google again to confirm."
+          },
+          "password": {
+            "type": ["string", "null"],
+            "description": "The acting Admin's current password (Admins with a password)."
+          },
           "role": {
             "$ref": "#/components/schemas/UserRole"
           }
@@ -9926,7 +9984,7 @@
           "passkey_count": {
             "type": "integer",
             "format": "int64",
-            "description": "Always `0` until auth-passkey."
+            "description": "Always `0`: passkeys are not built (ADR 0032)."
           },
           "password_changed_at": {
             "type": ["string", "null"],
@@ -12198,7 +12256,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChatUser",
-                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember). `null` for everyone else, in a private conversation and for a lone owner."
+                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember; of a public room only a verified one, and with none the room becomes private,\ndesign D18). `null` for everyone else, in a private conversation and for a lone owner."
               },
               {
                 "type": "null"
@@ -12852,10 +12910,39 @@
         "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
         "enum": ["pending", "approved", "rejected", "revoked"]
       },
-      "VerifyEmailRequest": {
+      "VerifyCheckRequest": {
         "type": "object",
         "required": ["token"],
         "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "VerifyCheckResponse": {
+        "type": "object",
+        "description": "The account a verification link is for (W-AUTH-07 shows it before asking for the password).",
+        "required": ["username", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account was created (RFC 3339)."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "required": ["token", "password"],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account's password, as set at registration (ADR 0037)."
+          },
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."

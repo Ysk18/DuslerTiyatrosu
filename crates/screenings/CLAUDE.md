@@ -69,7 +69,8 @@ jobs, routes).
   `my_events`, `change_event`, `cancel_event`, `join_event`, `leave_event`, `set_ticket`,
   `tickets` (asks each card's room, A1); DTOs `NewFilmEvent`, `FilmEventChange`, `FilmEvent`,
   `EventCancelReason`, `MyAttendance`. `FilmEvent` also carries `previous_starts_at` and the
-  canceller fields, as `MovieNight`.
+  canceller fields, as `MovieNight`. `change_event`: a room moderator moves the event but only
+  the creator changes its venue, links and note (SR-24, SEC-SCR-11).
 - Films (`service/films.rs`): every `ScreeningFilm` carries `directors` (`ScreeningPerson`)
   and `platforms` (`ScreeningPlatform`, the viewer's "Where to watch" country; catalog's
   `platform_links`, BG-SCR-07, asked outside any transaction; `Me.country` read once per answer).

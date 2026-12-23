@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use common::*;
 use identity::{
-    IdentityService,
-    testing::{FixedClock, log_in, log_in_mobile, register_and_verify, test_service},
+    IdentityService, IssuedTokens, SessionClient,
+    testing::{FixedClock, log_in, log_in_mobile, register_and_verify, subscribe, test_service},
 };
-use kernel::{Actor, ActorResolver, AppError};
+use kernel::{Actor, ActorResolver, AppError, DomainEvent};
 use sqlx::PgPool;
 
 async fn ada(db: &PgPool) -> (IdentityService, Actor, FixedClock) {
@@ -151,4 +151,167 @@ async fn a_session_without_a_recorded_client_counts_as_web(db: PgPool) {
         .execute(&db)
         .await;
     assert!(other.is_err(), "only 'web' and 'mobile' are stored");
+}
+
+// SR-27 (#280, ADR 0036): the web session a code makes lives only as long as the app session
+// that issued it.
+
+/// Ada's app session (its tokens, to log out or refresh with) and the web session a code from it
+/// made.
+async fn app_and_handoff_web(
+    db: &PgPool,
+) -> (IdentityService, IssuedTokens, IssuedTokens, FixedClock) {
+    let (svc, mailer) = test_service(db.clone());
+    let clock = FixedClock::default();
+    let svc = svc.with_clock(Arc::new(clock.clone()));
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let app = svc
+        .login_from(
+            SessionClient::Mobile,
+            login_input("ada@solaris.test", PASSWORD),
+        )
+        .await
+        .unwrap();
+    let app_actor = svc.resolve(&app.access_token).await.unwrap();
+    let code = svc.issue_web_handoff(&app_actor).await.unwrap();
+    let web = svc
+        .redeem_web_handoff(&code.code, Some("browser"), ip(1))
+        .await
+        .unwrap();
+    (svc, app, web, clock)
+}
+
+async fn assert_ended(svc: &IdentityService, web: &IssuedTokens) {
+    assert!(
+        matches!(
+            svc.resolve(&web.access_token).await,
+            Err(AppError::Unauthorized)
+        ),
+        "the web access token no longer resolves"
+    );
+    assert!(
+        matches!(
+            svc.refresh(&web.refresh_token, ip(1)).await,
+            Err(AppError::Unauthorized)
+        ),
+        "the web refresh token no longer works"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn logging_out_in_the_app_ends_the_web_session_its_code_made(db: PgPool) {
+    let (svc, app, web, _) = app_and_handoff_web(&db).await;
+    let mut events = subscribe(&svc);
+
+    svc.logout(Some(&app.refresh_token)).await.unwrap();
+
+    assert_ended(&svc, &web).await;
+    // One event for both, so the browser's sockets close too.
+    match events.try_recv().unwrap() {
+        DomainEvent::SessionsRevoked { sessions, .. } => {
+            let mut sessions = sessions;
+            sessions.sort_by_key(|session| session.0);
+            let mut expected = vec![app.session, web.session];
+            expected.sort_by_key(|session| session.0);
+            assert_eq!(sessions, expected);
+        }
+        other => panic!("unexpected event {other:?}"),
+    }
+    let reason: Option<String> =
+        sqlx::query_scalar("SELECT revoked_reason FROM identity.sessions WHERE id = $1")
+            .bind(web.session.0)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(reason.as_deref(), Some("logout"));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reuse_of_the_apps_refresh_token_ends_the_web_session(db: PgPool) {
+    let (svc, app, web, _) = app_and_handoff_web(&db).await;
+    svc.refresh(&app.refresh_token, ip(1)).await.unwrap();
+
+    // The old app token again: reuse revokes the app session, and with it the browser's.
+    assert!(matches!(
+        svc.refresh(&app.refresh_token, ip(1)).await,
+        Err(AppError::Unauthorized)
+    ));
+
+    assert_ended(&svc, &web).await;
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_expired_app_session_ends_the_web_sessions_refresh(db: PgPool) {
+    let (svc, app, web, _) = app_and_handoff_web(&db).await;
+    // The app session reached its absolute end (nothing revoked it).
+    sqlx::query("UPDATE identity.sessions SET expires_at = created_at WHERE id = $1")
+        .bind(app.session.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert_ended(&svc, &web).await;
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_web_session_the_clean_up_left_without_its_app_session_is_ended(db: PgPool) {
+    let (svc, app, web, _) = app_and_handoff_web(&db).await;
+    sqlx::query("DELETE FROM identity.sessions WHERE id = $1")
+        .bind(app.session.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        svc.refresh(&web.refresh_token, ip(1)).await,
+        Err(AppError::Unauthorized)
+    ));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_web_login_is_not_tied_to_the_app(db: PgPool) {
+    let (svc, app, _, _) = app_and_handoff_web(&db).await;
+    let login = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+
+    svc.logout(Some(&app.refresh_token)).await.unwrap();
+
+    svc.resolve(&login.access_token).await.unwrap();
+    svc.refresh(&login.refresh_token, ip(1)).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn logging_out_in_the_browser_leaves_the_app_logged_in(db: PgPool) {
+    let (svc, app, web, _) = app_and_handoff_web(&db).await;
+
+    svc.logout(Some(&web.refresh_token)).await.unwrap();
+
+    svc.resolve(&app.access_token).await.unwrap();
+    svc.refresh(&app.refresh_token, ip(1)).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_password_change_in_the_browser_keeps_the_browser_logged_in(db: PgPool) {
+    // The change ends every other session, the app's too; the browser proved the password, so
+    // it stays logged in on its own.
+    let (svc, app, web, clock) = app_and_handoff_web(&db).await;
+    let web_actor = svc.resolve(&web.access_token).await.unwrap();
+
+    svc.change_password(
+        &web_actor,
+        PASSWORD.to_owned(),
+        "another long passphrase entirely".to_owned(),
+    )
+    .await
+    .unwrap();
+    clock.advance(1);
+
+    assert!(matches!(
+        svc.refresh(&app.refresh_token, ip(1)).await,
+        Err(AppError::Unauthorized)
+    ));
+    svc.resolve(&web.access_token).await.unwrap();
+    svc.refresh(&web.refresh_token, ip(1)).await.unwrap();
 }

@@ -14,7 +14,8 @@ mod common;
 
 use axum::http::{Method, StatusCode};
 use common::{PASSWORD, TestApp, User, expect, expect_error};
-use kernel::{Role, UserId};
+use identity::{AccountType, ApplicationForm};
+use kernel::{Actor, Role, SessionId, UserId};
 use serde_json::{Value, json};
 use sqlx::PgPool;
 
@@ -431,4 +432,57 @@ async fn a_refused_deletion_keeps_every_areas_data(db: PgPool) {
     assert_eq!(reviewers, ["ada", "erin"]);
     let film = app.get(&format!("/api/films/{DUNE}/reviews"), None).await;
     assert_eq!(film.1["rating_count"], 2, "{}", film.1);
+}
+
+/// SR-34 (#287, #407): a verified account keeps its username. The refusal is `403 forbidden`,
+/// its own code, so clients never tell it from a taken name (`409 conflict`) by the message.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_verified_account_is_refused_a_rename_with_its_own_code(db: PgPool) {
+    let app = app(db).await;
+    let ada = app.user("ada").await;
+    app.user("bob").await;
+    let actor = |id, role| Actor {
+        id,
+        role,
+        session: SessionId(uuid::Uuid::now_v7()),
+    };
+    let application = app
+        .state
+        .verification
+        .apply(
+            &actor(ada.id, Role::User),
+            ApplicationForm {
+                account_type: AccountType::FilmClub,
+                description: "A film club that meets every Friday night.".into(),
+                link: "https://example.org/club".into(),
+            },
+        )
+        .await
+        .unwrap();
+    let admin = identity::testing::user(&app.state.db).await;
+    identity::testing::set_role(&app.state.db, admin, Role::Admin).await;
+    app.state
+        .verification
+        .approve(&actor(admin, Role::Admin), application.id)
+        .await
+        .unwrap();
+
+    let renamed = app
+        .patch(
+            "/api/users/me/username",
+            ada.bearer(),
+            json!({"username": "ada_l"}),
+        )
+        .await;
+    expect_error(&renamed, StatusCode::FORBIDDEN, "forbidden");
+    // A taken name is still `409 conflict` for everyone else.
+    let carl = app.user("carl").await;
+    let taken = app
+        .patch(
+            "/api/users/me/username",
+            carl.bearer(),
+            json!({"username": "bob"}),
+        )
+        .await;
+    expect_error(&taken, StatusCode::CONFLICT, "conflict");
 }

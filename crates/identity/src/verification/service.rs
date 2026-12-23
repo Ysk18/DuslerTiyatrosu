@@ -8,7 +8,7 @@ use std::{
 
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, UserId, VerificationDecision};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -333,6 +333,23 @@ impl VerificationService {
             return Ok(HashSet::new());
         }
         Ok(store::verified_among(&self.db, users)
+            .await?
+            .into_iter()
+            .collect())
+    }
+
+    /// [`Self::is_verified`] on the caller's connection, for an area that holds a transaction or
+    /// a row lock: asking through the pool there takes a second connection, and on a busy pool
+    /// every holder waits for one (`docs/dev-log/2026-11-28-sqlx-test-pool-starvation.md`). Chat
+    /// reads the heir of a public room this way (SR-42).
+    pub async fn is_verified_on(
+        conn: &mut PgConnection,
+        users: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        if users.is_empty() {
+            return Ok(HashSet::new());
+        }
+        Ok(store::verified_among(conn, users)
             .await?
             .into_iter()
             .collect())

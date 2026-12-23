@@ -30,7 +30,7 @@ types and forward the call, with no rules of their own.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
   (matches, for private conversations) with `chat`, and
   registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
-  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
+  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's and moderation's `AccountDeletion`
   with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as
   moderation's, runs it). It binds `recommender.match_lookup()` into identity
   (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks
@@ -60,7 +60,7 @@ types and forward the call, with no rules of their own.
   API's environment) and gives the API's role its rights. Tests: `tests/database_roles.rs`, which
   runs the SQL of `infra/deploy/database/`.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`), a
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp::limit_key`, the key of identity's per-IP rules too; `429`), a
   smaller one for `limits::SEARCH_ROUTES` (600 a minute),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,

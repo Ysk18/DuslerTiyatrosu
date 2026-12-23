@@ -316,4 +316,112 @@ void main() {
       expect(bearerOf(s.adapter.requests.single), later.accessToken);
     });
   });
+
+  // SR-64: work started for one session never acts for the next one.
+  group('after the session changed', () {
+    const other = Tokens(
+      accessToken: 'other-access',
+      refreshToken: 'other-refresh',
+    );
+
+    test(
+      'a refresh that answers after logOut leaves the store empty',
+      () async {
+        final gate = Completer<Tokens>();
+        final s = await Setup.create(
+          handler: rejectOldToken,
+          refresher: FakeRefresher((_) => gate.future),
+        );
+
+        final request = s.dio.get<Object?>('/api/x');
+        await pumpEventQueue();
+        expect(s.refresher.calls, [_old.refreshToken]);
+        await s.session.logOut();
+        gate.complete(_new);
+
+        await expectLater(request, throwsA(isA<DioException>()));
+        expect(await s.session.tokens.read(), isNull);
+        expect(s.session.status, SessionStatus.signedOut);
+        expect(s.adapter.requests, hasLength(1));
+      },
+    );
+
+    test(
+      "a refresh that answers after another login keeps that login's tokens",
+      () async {
+        final gate = Completer<Tokens>();
+        final s = await Setup.create(
+          handler: rejectOldToken,
+          refresher: FakeRefresher((_) => gate.future),
+        );
+
+        final request = s.dio.get<Object?>('/api/x');
+        await pumpEventQueue();
+        await s.session.logOut();
+        await s.session.signIn(other);
+        gate.complete(_new);
+
+        await expectLater(request, throwsA(isA<DioException>()));
+        expect(await s.session.tokens.read(), other);
+        expect(s.adapter.requests.map(bearerOf), [_old.accessToken]);
+      },
+    );
+
+    test('a 401 for a request of an earlier session is not retried', () async {
+      final answer = Completer<void>();
+      final s = await Setup.create(
+        handler: (request) async {
+          if (bearerOf(request) != _old.accessToken) {
+            return json(200, {'ok': true});
+          }
+          await answer.future;
+          return apiError(401, 'unauthorized');
+        },
+      );
+
+      final request = s.dio.get<Object?>('/api/x');
+      await pumpEventQueue();
+      await s.session.logOut();
+      await s.session.signIn(other);
+      answer.complete();
+
+      await expectLater(
+        request,
+        throwsA(
+          isA<DioException>().having(
+            (e) => e.response?.statusCode,
+            'status',
+            401,
+          ),
+        ),
+      );
+      expect(s.adapter.requests.map(bearerOf), [_old.accessToken]);
+      expect(s.refresher.calls, isEmpty);
+      expect(await s.session.tokens.read(), other);
+    });
+
+    test(
+      'a send-once request whose refresh answers after logOut is not sent',
+      () async {
+        final soon = Tokens(
+          accessToken: jwtExpiringIn(const Duration(seconds: 30)),
+          refreshToken: 'old-refresh',
+        );
+        final gate = Completer<Tokens>();
+        final s = await Setup.create(
+          stored: soon,
+          refresher: FakeRefresher((_) => gate.future),
+        );
+
+        final request = sendOnce(s.dio);
+        await pumpEventQueue();
+        await s.session.logOut();
+        gate.complete(_new);
+
+        await expectLater(request, throwsA(isA<DioException>()));
+        expect(s.adapter.requests, isEmpty);
+        expect(await s.session.tokens.read(), isNull);
+      },
+    );
+  });
 }

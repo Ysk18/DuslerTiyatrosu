@@ -145,7 +145,7 @@ impl ChatService {
         let times: Vec<MarkTime> = rows
             .iter()
             .map(|row| MarkTime {
-                marker: row.marked_by.map(UserId),
+                room: row.room_id,
                 at: row.marked_at,
             })
             .collect();
