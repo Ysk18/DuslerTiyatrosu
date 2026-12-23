@@ -47,7 +47,7 @@ describe('a guest', () => {
     );
     expect(within(header).getByTestId('W-SYSTEM-05.create-account')).toHaveAttribute(
       'href',
-      '/register',
+      '/register?next=%2Ffilm%2F27205',
     );
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
     expect(screen.queryByTestId('W-NOTIF-01.bell')).not.toBeInTheDocument();
@@ -380,6 +380,27 @@ describe('staff', () => {
     expect(sidebar).not.toHaveClass('w-58');
   });
 
+  // WST-047, 048, 049, 058: the foot says who works here, only the page's own entry is current,
+  // and the dialogs and toasts (drawn on the body) learn the area from the root element.
+  test('the staff area says who works here and marks only the page itself', async () => {
+    fakeApi({
+      ...health,
+      ...rooms(),
+      ...staffShell(),
+      'GET /api/admin/statistics': json(STATISTICS),
+    });
+    renderApp('/admin', { as: admin(), width: 1440 });
+
+    const card = await screen.findByTestId('W-SYSTEM-05.user-menu');
+    expect(card).toHaveTextContent(new RegExp(`${admin().username}.*admin`));
+    const staff = screen.getByRole('navigation', { name: 'Staff' });
+    const current = within(staff)
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(current.map((link) => link.textContent)).toEqual(['Statistics']);
+    expect(document.documentElement).toHaveAttribute('data-area', 'staff');
+  });
+
   test('an Admin finds Admin in the account menu too', async () => {
     fakeApi({ ...health, ...rooms() });
     renderApp('/search', { as: admin() });
@@ -466,6 +487,25 @@ describe('shell options', () => {
 
     expect(await screen.findByTestId('W-SYSTEM-05.log-in')).toBeInTheDocument();
   });
+});
+
+// WID-032: nothing was marked on these pages.
+test.each([
+  ['/film/27205', 'Search', 1440],
+  ['/film/27205', 'Search', 390],
+  ['/movie-nights/n-1', 'Rooms', 1440],
+  ['/lists/new', 'Profile', 390],
+])('on %s the current entry is %s at %i px', async (path, name, width) => {
+  fakeApi({ ...health, ...rooms() });
+  renderApp(path, { as: user(), width });
+
+  const nav = await screen.findByRole('navigation', { name: 'Main' });
+  const marked = within(nav)
+    .getAllByRole('link')
+    .filter((link) => link.getAttribute('aria-current') === 'page');
+  expect(marked.map((link) => link.getAttribute('aria-label') ?? link.textContent)).toEqual([
+    expect.stringContaining(name),
+  ]);
 });
 
 describe('session states', () => {

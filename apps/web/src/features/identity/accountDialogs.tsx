@@ -7,7 +7,7 @@ import GoogleButton from '../../auth/GoogleButton.tsx';
 import { googleClientId } from '../../auth/google.ts';
 import { copy, passwordError, sentence, usernameError } from '../../auth/rules.ts';
 import { Banner, Button, Confirmation, Dialog, TextField } from '../../design/index.ts';
-import { useCurrentUser } from '../../api/session.ts';
+import { endingSessionHere, useCurrentUser } from '../../api/session.ts';
 import { limitEnds, tooManyAttempts, usernameFailure, usernameFrom } from './authState.ts';
 import { strengthView, useUsernameCheck, usernameNotes, usePasswordStrength } from './checks.ts';
 
@@ -71,6 +71,7 @@ export function UsernameDialog({
         <TextField
           testId="W-ACCOUNT-01.new-username"
           label="Username"
+          icon="alternate_email"
           name="username"
           autoComplete="username"
           value={value}
@@ -234,7 +235,7 @@ export function LogOutEverywhereDialog({
     setBusy(true);
     setError(null);
     try {
-      await callWithFreshToken('/api/auth/logout-all', { method: 'POST' });
+      await endingSessionHere(() => callWithFreshToken('/api/auth/logout-all', { method: 'POST' }));
       await onDone();
     } catch (failure) {
       setError(generalFailure(failure));
@@ -257,7 +258,7 @@ export function LogOutEverywhereDialog({
       busy={busy}
       onConfirm={() => void confirm()}
       onCancel={onClose}
-      confirm={{ testId: 'W-ACCOUNT-01.confirm-log-out-everywhere' }}
+      confirm={{ variant: 'destructive', testId: 'W-ACCOUNT-01.confirm-log-out-everywhere' }}
     >
       {error && (
         <p role="alert" className="type-body-m text-danger-text">
@@ -293,10 +294,12 @@ export function DeleteAccountDialog({
     setBusy(true);
     setError(null);
     try {
-      await callWithFreshToken('/api/auth/account', {
-        method: 'DELETE',
-        body: me.has_password ? { password: value } : { google_id_token: value },
-      });
+      await endingSessionHere(() =>
+        callWithFreshToken('/api/auth/account', {
+          method: 'DELETE',
+          body: me.has_password ? { password: value } : { google_id_token: value },
+        }),
+      );
       await onDeleted();
     } catch (failure) {
       setError(deleteFailure(failure, me.has_password));

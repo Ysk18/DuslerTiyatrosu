@@ -109,6 +109,16 @@ class _VerifiedScreenState extends State<VerifiedScreen> {
   }
 }
 
+/// Opens the form above the current page. When the form closes this page reloads, so after a
+/// sent application it shows the status and Back from it returns to where the user came from
+/// (#453). It reloads on every return: the form may have sent while another screen was on top,
+/// and then closes without a result.
+Future<void> _openForm(BuildContext context) async {
+  final page = context.findAncestorStateOfType<_VerifiedScreenState>();
+  await context.push<bool>(Paths.verifiedApply);
+  if (page?.mounted ?? false) unawaited(page!._load());
+}
+
 class _Section extends StatelessWidget {
   const _Section(this.title);
 
@@ -157,7 +167,7 @@ class _Intro extends StatelessWidget {
         id: '$id.apply',
         label: 'Apply',
         expand: true,
-        onPressed: () => context.push(Paths.verifiedApply),
+        onPressed: () => unawaited(_openForm(context)),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,6 +327,21 @@ class _Form extends StatefulWidget {
 }
 
 class _FormState extends State<_Form> {
+  /// Sent (or already pending): back to the page below, which reloads and shows the status. A
+  /// form with nothing below it is replaced by the status page (#453). When another screen was
+  /// opened on top meanwhile (a notification banner), popping would close that screen instead,
+  /// so the form's own page reloads and shows the status in place.
+  void _sent() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+      final page = context.findAncestorStateOfType<_VerifiedScreenState>();
+      if (page != null) unawaited(page._load());
+      return;
+    }
+    context.canPop()
+        ? context.pop(true)
+        : context.pushReplacement(Paths.verifiedStatus);
+  }
+
   static const id = ScreenIds.verifiedForm;
 
   late api.AccountType? _type = widget.previous?.accountType;
@@ -359,6 +384,8 @@ class _FormState extends State<_Form> {
       _typeError = _type == null ? 'Choose the kind of account.' : null;
       _descriptionError = _description.text.trim().isEmpty
           ? 'Tell us a little about the account. This field is required.'
+          : descriptionTooShort(_description.text)
+          ? 'Tell us a little about the account, in at least $descriptionMin characters.'
           : descriptionTooLong(_description.text)
           ? 'The description must be $descriptionMin–$descriptionLimit characters.'
           : null;
@@ -384,13 +411,13 @@ class _FormState extends State<_Form> {
           link: link,
         ),
       );
-      if (mounted) context.go(Paths.verifiedStatus);
+      if (mounted) _sent();
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
       setState(() => _sending = false);
       if (failure.status == 409) {
-        context.go(Paths.verifiedStatus);
+        _sent();
       } else if (failure.status == 422) {
         setState(() {
           if (RegExp(
@@ -519,6 +546,10 @@ class _FormState extends State<_Form> {
               maxLength: descriptionLimit,
               alwaysShowCounter: true,
               errorText: _descriptionError,
+              helperText: descriptionTooShort(_description.text)
+                  ? 'At least $descriptionMin characters.'
+                  : null,
+              // Every change: the minimum's hint follows the text, and an error goes once edited.
               onChanged: (_) => setState(() => _descriptionError = null),
             ),
             const SizedBox(height: SolarisSpacing.s4),
@@ -849,7 +880,7 @@ class _Status extends StatelessWidget {
           id: '$id.apply-again',
           label: 'Apply again',
           expand: true,
-          onPressed: () => context.push(Paths.verifiedApply),
+          onPressed: () => unawaited(_openForm(context)),
         ),
         _ => Button.secondary(
           id: '$id.back',

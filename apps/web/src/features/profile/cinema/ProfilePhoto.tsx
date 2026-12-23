@@ -203,14 +203,15 @@ export function OwnerPhoto({
         }}
       />
       {editing && (
-        <div className="-mt-6 flex flex-wrap justify-center gap-1">
+        // Above the photo and its dashed ring, which are positioned too (WPR-024).
+        <div className="relative z-10 -mt-6 flex max-w-40 flex-wrap justify-center gap-1">
           <Button
             size="s"
             variant="secondary"
             icon={dragging ? 'download' : 'photo_camera'}
             aria-describedby="photo-hint"
             onClick={() => input.current?.click()}
-            className="h-8 rounded-full px-3 type-label-m"
+            className="h-8 rounded-full! px-3 type-label-m"
           >
             {dragging ? 'Drop to change photo' : 'Change photo'}
           </Button>
@@ -220,7 +221,7 @@ export function OwnerPhoto({
               variant="ghost"
               testId="W-PROFILE-02.remove"
               onClick={() => void remove()}
-              className="h-8 rounded-full px-3 type-label-m"
+              className="h-8 rounded-full! px-3 type-label-m"
             >
               Remove photo
             </Button>

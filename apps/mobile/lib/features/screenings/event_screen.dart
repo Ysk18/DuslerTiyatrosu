@@ -797,6 +797,9 @@ class _EditSheetState extends State<_EditSheet> {
   Widget build(BuildContext context) {
     const gap = SizedBox(height: SolarisSpacing.s4);
     const sheet = '$_id.edit-sheet';
+    // SR-24 (#440): only the creator changes the texts and links; a room moderator moves the
+    // event.
+    final texts = widget.event.me.canEditTexts;
     return SolarisBottomSheet(
       id: sheet,
       title: 'Edit the event',
@@ -805,6 +808,18 @@ class _EditSheetState extends State<_EditSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!texts) ...[
+            TestId(
+              '$sheet.creator-only',
+              child: Text(
+                'Only the creator can change the venue, the links and the note.',
+                style: context.type.bodyM.copyWith(
+                  color: context.colors.textSecondary,
+                ),
+              ),
+            ),
+            gap,
+          ],
           DateTimeFields(
             id: '$sheet.starts',
             label: 'Date and time',
@@ -816,6 +831,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.venue-name',
+            readOnly: !texts,
             label: 'Venue',
             controller: _venueName,
             maxLength: venueNameMax,
@@ -824,6 +840,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.venue-address',
+            readOnly: !texts,
             label: 'Address',
             controller: _venueAddress,
             maxLength: venueAddressMax,
@@ -832,6 +849,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.ticket-url',
+            readOnly: !texts,
             label: 'Ticket link (optional)',
             controller: _ticket,
             keyboardType: TextInputType.url,
@@ -840,6 +858,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.festival-url',
+            readOnly: !texts,
             label: 'Festival link (optional)',
             controller: _festival,
             keyboardType: TextInputType.url,
@@ -848,6 +867,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.note',
+            readOnly: !texts,
             label: 'Note (optional)',
             controller: _note,
             errorText: _problems[EventField.note],

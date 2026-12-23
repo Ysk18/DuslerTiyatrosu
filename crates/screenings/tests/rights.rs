@@ -244,6 +244,53 @@ async fn the_creator_and_room_moderators_may_manage_an_event_and_members_may_not
     );
 }
 
+/// #440 (SR-24): only the creator changes an event's venue, address, links and note, so the edit
+/// form of a room moderator shows them read-only. `can_edit_texts` says which one the apps show.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_the_creator_may_edit_an_events_texts(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(
+            &r.bob,
+            NewFilmEvent {
+                room: r.room,
+                film: MATRIX,
+                starts_at: NOW + Duration::days(3),
+                venue_name: "Atlas 1948".into(),
+                venue_address: "İstiklal Cd. 131".into(),
+                festival_url: None,
+                ticket_url: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    screenings.join_event(&r.cem, event.id).await.unwrap();
+    screenings.set_ticket(&r.cem, event.id, true).await.unwrap();
+
+    assert!(
+        event.me.can_edit_texts,
+        "the creator, in the answer to create"
+    );
+    let seen = async |who: &Actor| screenings.film_event(who, event.id).await.unwrap();
+    let owner = seen(&r.ada).await;
+    assert!(owner.me.can_manage, "the owner moves or cancels it");
+    assert!(!owner.me.can_edit_texts, "but does not change its texts");
+    assert!(!seen(&r.cem).await.me.can_edit_texts);
+    assert!(
+        !screenings.tickets(&r.cem).await.unwrap()[0]
+            .me
+            .can_edit_texts
+    );
+
+    r.world.advance(Duration::days(3) + Duration::minutes(1));
+    assert!(
+        !seen(&r.bob).await.me.can_edit_texts,
+        "a started event can no longer be changed"
+    );
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn everyone_but_the_creator_may_report_a_night_even_once_it_is_live(db: PgPool) {
     // #211 review: `can_manage` turns false when a night goes live, so it cannot tell the apps

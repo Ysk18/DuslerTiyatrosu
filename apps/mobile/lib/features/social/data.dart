@@ -283,6 +283,11 @@ const descriptionMin = 20;
 const descriptionLimit = 500;
 
 /// Whether [description] is longer than the server takes: a text kept from an application sent
-/// before the 500 limit. A short one is the server's to refuse.
+/// before the 500 limit.
 bool descriptionTooLong(String description) =>
     description.trim().runes.length > descriptionLimit;
+
+/// Whether [description] is shorter than the server takes, so the form says it before sending,
+/// like the web (#459).
+bool descriptionTooShort(String description) =>
+    description.trim().runes.length < descriptionMin;

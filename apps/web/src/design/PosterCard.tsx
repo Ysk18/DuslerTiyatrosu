@@ -93,13 +93,13 @@ export function PosterCard({
           )}
           {myRating ? (
             <span className="absolute inset-x-0 bottom-0 flex items-center gap-0.5 bg-(image:--gradient-scrim-poster) px-2 pt-6 pb-1.5 type-mono-s text-text-primary">
-              <Icon name="star" filled size={14} className="text-warning-text" />
+              <Icon name="star" filled size={14} className="text-accent-text" />
               {myRating}
             </span>
           ) : predicted ? (
             <span className="absolute inset-x-0 bottom-0 flex items-center gap-1 bg-(image:--gradient-scrim-poster) px-2 pt-6 pb-1.5 type-mono-s text-text-primary uppercase">
               For you {predicted.toFixed(1)}
-              <Icon name="star" filled size={12} className="text-warning-text" />
+              <Icon name="star" filled size={12} className="text-accent-text" />
             </span>
           ) : null}
         </span>

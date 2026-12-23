@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/google_auth.dart';
@@ -215,6 +217,126 @@ void main() {
         await _tap(tester, row);
         expect(byId(ScreenIds.verifiedIntro), findsOneWidget);
       });
+
+      // #453: the status used to open with `go`, alone, so neither it nor Settings had a way back.
+      testWidgets(
+        'after applying, Back leads from the status to Settings and on to Profile',
+        (tester) async {
+          var sent = false;
+          await _signedIn(
+            tester,
+            api(
+              routes: {
+                'GET /api/verification/me': (_) =>
+                    json(200, {'application': sent ? app('pending') : null}),
+                'POST /api/verification/applications': (_) {
+                  sent = true;
+                  return json(201, app('pending'));
+                },
+                'GET /api/profiles/ece': (_) => json(200, {
+                  'id': '0190e6c0-0000-7000-8000-00000000000e',
+                  'username': 'ece',
+                  'photo_version': null,
+                  'favorites': <Object?>[],
+                  'verified': false,
+                  'sections': {
+                    'diary': true,
+                    'reviews': true,
+                    'lists': true,
+                    'watchlist': true,
+                    'stats': true,
+                  },
+                }),
+              },
+            ),
+            at: Paths.settings,
+          );
+          await _tap(tester, row);
+          await _tap(tester, '${ScreenIds.verifiedIntro}.apply');
+          const form = ScreenIds.verifiedForm;
+          await _tap(tester, '$form.type.film-club');
+          await tester.enterText(
+            byId('$form.description'),
+            'We run weekly screenings in Moda since 2017.',
+          );
+          await tester.enterText(byId('$form.link'), 'modafilmclub.org');
+          await tester.pumpAndSettle();
+          await _tap(tester, '$form.send');
+          expect(byId('${ScreenIds.verifiedStatus}.pending'), findsOneWidget);
+
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded));
+          await tester.pumpAndSettle();
+          expect(byId(_settings), findsOneWidget);
+
+          // Settings was opened alone (`go`): its Back opens Profile instead of doing nothing.
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded));
+          await tester.pumpAndSettle();
+          expect(byId(ScreenIds.myCinema), findsOneWidget);
+        },
+      );
+
+      // #455 review: a screen opened on top while sending (a notification banner) stays open.
+      testWidgets(
+        'a send that answers under another screen leaves that screen open',
+        (tester) async {
+          var sent = false;
+          final answer = Completer<ResponseBody>();
+          await _signedIn(
+            tester,
+            api(
+              routes: {
+                'GET /api/verification/me': (_) =>
+                    json(200, {'application': sent ? app('pending') : null}),
+                'POST /api/verification/applications': (_) => answer.future,
+              },
+            ),
+            at: Paths.settings,
+          );
+          await _tap(tester, row);
+          await _tap(tester, '${ScreenIds.verifiedIntro}.apply');
+          const form = ScreenIds.verifiedForm;
+          await _tap(tester, '$form.type.film-club');
+          await tester.enterText(
+            byId('$form.description'),
+            'We run weekly screenings in Moda since 2017.',
+          );
+          await tester.enterText(byId('$form.link'), 'modafilmclub.org');
+          await tester.pumpAndSettle();
+          await tester.ensureVisible(byId('$form.send'));
+          await tester.tap(byId('$form.send'));
+          await tester.pump();
+
+          // Another screen opens on top while the answer is on its way. The form shows Sending
+          // meanwhile, so the screen never settles: step time instead of pumpAndSettle.
+          Future<void> step() async {
+            for (var i = 0; i < 10; i++) {
+              await tester.pump(const Duration(milliseconds: 100));
+            }
+          }
+
+          unawaited(
+            GoRouter.of(tester.element(byId(form))).push(Paths.account),
+          );
+          await step();
+          expect(byId(_account), findsOneWidget);
+          sent = true;
+          answer.complete(json(201, app('pending')));
+          await step();
+          expect(byId(_account), findsOneWidget);
+
+          // Below it the form's page now shows the status, and so does the page below that.
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded).last);
+          await step();
+          expect(byId('${ScreenIds.verifiedStatus}.pending'), findsOneWidget);
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded).last);
+          await step();
+          expect(byId('${ScreenIds.verifiedStatus}.pending'), findsOneWidget);
+          expect(byId('${ScreenIds.verifiedIntro}.apply'), findsNothing);
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded).last);
+          await step();
+          expect(byId(_settings), findsOneWidget);
+        },
+      );
 
       testWidgets('a failed read leaves the row without a value', (
         tester,

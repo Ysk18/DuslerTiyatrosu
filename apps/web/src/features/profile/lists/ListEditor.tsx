@@ -15,8 +15,10 @@ import {
   TextField,
   useToast,
   useLayout,
+  useRetryWhenOnline,
 } from '../../../design/index.ts';
-import { endpoints, type FilmCard, moved, sameUser, useMe } from '../data.ts';
+import { countOf, endpoints, type FilmCard, moved, sameUser, useMe } from '../data.ts';
+import { useFocusAfter } from '../hooks.ts';
 import { BackLink, Caption, FilmTitle, RowMenu, Thumb } from '../parts.tsx';
 import { FilmChecklist } from './FilmChecklist.tsx';
 
@@ -60,8 +62,8 @@ async function readAll(id: string, signal: AbortSignal): Promise<Original> {
 /**
  * W-LISTS-04 · a new list (`/lists/new`) or the owner's editor: title (1–100) and an optional
  * description, the films in order (drag, the arrow buttons or the keyboard on the handle),
- * Remove, the Add films panel, Delete list. Everything is saved once with Save list; leaving with
- * changes asks first.
+ * Remove, the Add films panel, Delete list. Everything is saved once with Save list, the films
+ * ticked in the panel too (WPR-010); leaving with changes asks first.
  */
 export default function ListEditor() {
   const { listId } = useParams();
@@ -88,6 +90,8 @@ export default function ListEditor() {
       });
     return () => controller.abort();
   }, [listId, attempt]);
+
+  useRetryWhenOnline(load.status === 'failed', () => setAttempt((n) => n + 1));
 
   if (load.status === 'hidden') return <NotFound />;
   if (load.status === 'failed')
@@ -125,6 +129,9 @@ function Editor({
   const [title, setTitle] = useState(original.title);
   const [description, setDescription] = useState(original.description);
   const [films, setFilms] = useState(original.films);
+  // Films ticked in the Add films panel; Save list adds them as "Add N films" does.
+  const [ticked, setTicked] = useState<FilmCard[]>([]);
+  const focusAfter = useFocusAfter();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -135,12 +142,21 @@ function Editor({
   const phone = useLayout() === 'phone';
 
   function takeOut(film: (typeof films)[number]) {
+    const at = films.findIndex((f) => f.id === film.id);
+    const next = films[at + 1] ?? films[at - 1];
+    // The pressed button is gone with its row: on to the next film's (WPR-046).
+    focusAfter(() =>
+      document.querySelector<HTMLElement>(
+        next ? `[data-testid="${ID}.handle-${next.id}"]` : `[data-testid="${ID}.add.search"]`,
+      ),
+    );
     setFilms(films.filter((f) => f.id !== film.id));
     setAnnouncement(`${film.title} removed.`);
   }
 
   const textsChanged = title !== original.title || description !== original.description;
   const filmsChanged =
+    ticked.length > 0 ||
     films.length !== original.films.length ||
     films.some((film, index) => film.id !== original.films[index].id);
   const dirty = !done && (textsChanged || filmsChanged);
@@ -182,7 +198,7 @@ function Editor({
       if (filmsChanged) {
         await api(endpoints.listFilms(id), {
           method: 'PUT',
-          body: { films: films.map((film) => film.id) },
+          body: { films: [...films, ...ticked].map((film) => film.id) },
         });
       }
       setDone(true);
@@ -264,7 +280,7 @@ function Editor({
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <Caption>
-              {films.length} {films.length === 1 ? 'film' : 'films'}
+              {countOf(films.length, false, 'film')}
               {films.length > 1 ? ' · Drag to reorder' : ''}
             </Caption>
             {listId && (
@@ -304,6 +320,7 @@ function Editor({
                   <button
                     type="button"
                     aria-label={`Reorder: ${film.title}. Use the up and down arrow keys.`}
+                    data-testid={`${ID}.handle-${film.id}`}
                     onKeyDown={(event) => {
                       if (event.key === 'ArrowUp') {
                         event.preventDefault();
@@ -402,6 +419,8 @@ function Editor({
           <FilmChecklist
             id={`${ID}.add`}
             onList={new Set(films.map((film) => film.id))}
+            ticked={ticked}
+            onTicked={setTicked}
             onAdd={(picked) => {
               setFilms([...films, ...picked]);
               setAnnouncement(`${picked.length} ${picked.length === 1 ? 'film' : 'films'} added.`);

@@ -109,8 +109,10 @@ export function Composer({
       <form
         onSubmit={submit}
         className={cx(
-          'flex items-end gap-2 rounded-l border bg-surface-1 p-2',
-          refusal ? 'border-danger-text' : 'border-outline-subtle focus-within:border-accent-text',
+          'flex items-end gap-1.5 rounded-ticket border bg-surface-1 p-1.5',
+          refusal
+            ? 'border-danger-text ring-1 ring-danger-text'
+            : 'border-outline-subtle focus-within:border-accent-text focus-within:ring-1 focus-within:ring-accent-text',
         )}
       >
         {onSpoiler && (
@@ -120,6 +122,7 @@ export function Composer({
             icon="visibility_off"
             label={spoilerLabel ?? 'Mark as spoiler'}
             aria-pressed={spoilerOn}
+            square
             testId={spoilerTestId}
             onClick={onSpoiler}
             className={cx('shrink-0', spoilerOn && 'bg-spoiler-veil text-spoiler-text')}
@@ -136,7 +139,7 @@ export function Composer({
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
-          className="max-h-40 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 type-body-l text-text-primary [field-sizing:content] placeholder:text-text-tertiary focus:outline-none"
+          className="max-h-40 min-h-11 tablet:min-h-15 min-w-0 flex-1 resize-none bg-transparent px-2 py-2.5 tablet:py-1.5 type-body-l text-text-primary [field-sizing:content] placeholder:text-text-tertiary focus:outline-none"
         />
         {near && (
           <span
@@ -154,12 +157,18 @@ export function Composer({
           variant={empty ? 'secondary' : 'primary'}
           size="s"
           icon="send"
+          iconFilled
+          square
           label="Send"
           testId={sendTestId}
           loading={sending}
           rateLimitedUntil={rateLimitedUntil}
           aria-disabled={empty || undefined}
-          className="shrink-0"
+          // Nothing to send yet: a quiet solid square, not a dimmed one (W-CHAT-07).
+          className={cx(
+            'shrink-0',
+            empty && 'border-transparent bg-outline-subtle! opacity-100! hover:bg-outline-subtle!',
+          )}
         />
       </form>
       {hint && (
