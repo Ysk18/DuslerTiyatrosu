@@ -109,12 +109,14 @@ class _VerifiedScreenState extends State<VerifiedScreen> {
   }
 }
 
-/// Opens the form above the current page. A sent application (`true`) reloads this page, which
-/// then shows the status, so Back from it returns to where the user came from (#453).
+/// Opens the form above the current page. When the form closes this page reloads, so after a
+/// sent application it shows the status and Back from it returns to where the user came from
+/// (#453). It reloads on every return: the form may have sent while another screen was on top,
+/// and then closes without a result.
 Future<void> _openForm(BuildContext context) async {
   final page = context.findAncestorStateOfType<_VerifiedScreenState>();
-  final sent = await context.push<bool>(Paths.verifiedApply);
-  if (sent == true && (page?.mounted ?? false)) unawaited(page!._load());
+  await context.push<bool>(Paths.verifiedApply);
+  if (page?.mounted ?? false) unawaited(page!._load());
 }
 
 class _Section extends StatelessWidget {
@@ -326,10 +328,19 @@ class _Form extends StatefulWidget {
 
 class _FormState extends State<_Form> {
   /// Sent (or already pending): back to the page below, which reloads and shows the status. A
-  /// form with nothing below it is replaced by the status page (#453).
-  void _sent() => context.canPop()
-      ? context.pop(true)
-      : context.pushReplacement(Paths.verifiedStatus);
+  /// form with nothing below it is replaced by the status page (#453). When another screen was
+  /// opened on top meanwhile (a notification banner), popping would close that screen instead,
+  /// so the form's own page reloads and shows the status in place.
+  void _sent() {
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
+      final page = context.findAncestorStateOfType<_VerifiedScreenState>();
+      if (page != null) unawaited(page._load());
+      return;
+    }
+    context.canPop()
+        ? context.pop(true)
+        : context.pushReplacement(Paths.verifiedStatus);
+  }
 
   static const id = ScreenIds.verifiedForm;
 
