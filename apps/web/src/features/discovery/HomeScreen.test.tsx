@@ -166,7 +166,7 @@ describe('W-HOME-01 Home', () => {
     const rows = within(await screen.findByTestId('W-HOME-01.twins')).getAllByRole('listitem');
     await waitFor(() => expect(photoIn(rows[0])).toHaveAttribute('src', 'blob:photo'));
     expect(photoIn(rows[1])).toBeNull();
-    expect(rows[1]).toHaveTextContent('S@selin');
+    expect(rows[1]).toHaveTextContent('SE@selin');
   });
 
   test('greets the member with the date and shows every section', async () => {
