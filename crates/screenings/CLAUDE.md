@@ -93,9 +93,10 @@ jobs, routes).
   service (reference cycle, dev log 2026-11-22); a removal tells the open room through
   `RoomAccess::broadcast` (J3).
 - What the viewer may do: `MyNightPart { participant, can_manage, can_pick, can_report }` and
-  `MyAttendance { going, has_ticket, can_manage, can_report }`, computed per view from the
-  viewer's room role (`memberships`) and, for a night waiting for a pick, whether the creator is
-  still in the room. `can_report` is anyone but the creator, in every state, and nobody once the
+  `MyAttendance { going, has_ticket, can_manage, can_edit_texts, can_report }`, computed per
+  view from the viewer's room role (`memberships`) and, for a night waiting for a pick, whether
+  the creator is still in the room. `can_edit_texts` (an event's venue, address, links and note)
+  is the creator only (SR-24, #440). `can_report` is anyone but the creator, in every state, and nobody once the
   creator deleted their account (FR-02.11); the apps show Report only with it and without
   `can_manage`. The apps show only these actions; every use case checks again.
 - Live updates (design J3): after every change, `chat.broadcast` sends

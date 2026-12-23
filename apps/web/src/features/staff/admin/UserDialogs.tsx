@@ -37,17 +37,18 @@ const DAY = 24 * 60 * 60 * 1000;
 /** The API's limit on the revoke reason (`RevokeRequest.reason`). */
 const REVOKE_MAX = 500;
 
-/** Who the dialog is about: avatar, name, "@mertkaya · User · registered 4 Jun 2025". */
+/**
+ * Who the dialog is about. The title already names them, and the admin API has no display name,
+ * so the line adds only what is new (WST-023).
+ */
 function Who({ user }: { user: AdminUser }) {
   return (
-    <div className="flex items-center gap-3 rounded-m bg-surface-2 p-3">
+    <div className="flex items-center gap-2.5 rounded-m bg-surface-1 px-2.5 py-2">
       <Avatar name={user.username} size="s" />
-      <div className="flex min-w-0 flex-col">
-        <p className="truncate type-label-l text-text-primary">@{user.username}</p>
-        <p className="type-body-m text-text-secondary">
-          {ROLE_LABELS[user.role]} · registered {formatDay(user.registered_at)}
-        </p>
-      </div>
+      <p className="min-w-0 type-body-m text-text-secondary">
+        <span className="type-label-l text-text-primary">{ROLE_LABELS[user.role]}</span> ·
+        registered {formatDay(user.registered_at)}
+      </p>
     </div>
   );
 }
@@ -134,11 +135,11 @@ export function ChangeRoleDialog({
       titleStyle="plain"
       testId="W-ADMIN-04"
       title={`Change role for @${user.username}`}
-      onClose={onClose}
+      onClose={() => !sending && onClose()}
       initialFocus={chosen}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -366,11 +367,11 @@ export function SuspendDialog({
       testId="W-ADMIN-05"
       size="l"
       title={`Suspend @${user.username}?`}
-      onClose={onClose}
+      onClose={() => !sending && onClose()}
       initialFocus={reasonField}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -387,9 +388,7 @@ export function SuspendDialog({
     >
       <Who user={user} />
       <div className="flex flex-col gap-2">
-        <p className="type-label-l text-text-secondary">
-          Reason <span className="text-text-tertiary">· required</span>
-        </p>
+        <p className="type-label-m text-text-secondary">Reason · required</p>
         <div className="flex flex-wrap gap-2">
           {CHIPS.map((name) => (
             <Chip
@@ -404,7 +403,7 @@ export function SuspendDialog({
           label="Reason"
           hideLabel
           multiline
-          rows={3}
+          rows={2}
           inputRef={reasonField}
           value={reason}
           counterLimit={REASON_MAX}
@@ -420,14 +419,14 @@ export function SuspendDialog({
         />
       </div>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 type-label-l text-text-secondary">Duration</legend>
-        <div className="grid grid-cols-2 overflow-hidden rounded-m border border-outline-subtle tablet:grid-cols-5">
+        <legend className="mb-1.5 type-label-m text-text-secondary">Duration</legend>
+        <div className="grid grid-cols-2 overflow-hidden rounded-m border border-outline-strong tablet:grid-cols-5">
           {DURATIONS.map((option) => (
             <label
               key={option}
               data-testid={`W-ADMIN-05.duration-${kebab(option)}`}
               className={cx(
-                'relative flex h-11 cursor-pointer items-center justify-center border-outline-subtle px-2 text-center type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text max-tablet:border-b',
+                'relative flex h-10 cursor-pointer items-center justify-center border-outline-subtle px-2 text-center type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text max-tablet:border-b',
                 duration === option
                   ? 'bg-accent-container text-text-primary'
                   : 'text-text-secondary hover:bg-surface-2',
@@ -450,32 +449,36 @@ export function SuspendDialog({
         </div>
         {duration === 'Custom date' && (
           <div className="flex flex-col gap-1">
-            <label htmlFor="W-ADMIN-05-date" className="type-label-l text-text-secondary">
-              End date
-            </label>
-            <input
-              id="W-ADMIN-05-date"
-              ref={dateField}
-              type="date"
-              value={date}
-              min={localDay(openedAt)}
-              data-testid="W-ADMIN-05.custom-date"
-              aria-invalid={dateError || undefined}
-              onChange={(event) => {
-                setDate(event.target.value);
-                setDateError(false);
-              }}
-              className={cx(
-                'h-12 w-full rounded-m border bg-surface-1 px-4 type-body-l text-text-primary tablet:w-60',
-                dateError ? 'border-danger-text' : 'border-outline-subtle',
-              )}
-            />
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <input
+                ref={dateField}
+                type="date"
+                aria-label="End date"
+                value={date}
+                min={localDay(openedAt)}
+                data-testid="W-ADMIN-05.custom-date"
+                aria-invalid={dateError || undefined}
+                onChange={(event) => {
+                  setDate(event.target.value);
+                  setDateError(false);
+                }}
+                className={cx(
+                  'h-10 w-45 rounded-m border bg-surface-1 px-2.5 type-body-m text-text-primary',
+                  dateError ? 'border-danger-text' : 'border-outline-strong',
+                )}
+              />
+              {until && <p className="type-body-m text-text-secondary">{until}</p>}
+            </div>
             {dateError && (
-              <p className="type-body-m text-danger-text">Choose a date in the future.</p>
+              <p role="alert" className="type-body-m text-danger-text">
+                Choose a date in the future.
+              </p>
             )}
           </div>
         )}
-        {until && <p className="type-body-m text-text-secondary">{until}</p>}
+        {until && duration !== 'Custom date' && (
+          <p className="type-body-m text-text-secondary">{until}</p>
+        )}
       </fieldset>
       <Effects
         title="What happens"
@@ -544,11 +547,11 @@ export function LiftDialog({
       titleStyle="plain"
       testId="W-ADMIN-06"
       title={`Lift the suspension for @${user.username}?`}
-      onClose={onClose}
+      onClose={() => !sending && onClose()}
       initialFocus={field}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
           <Button
@@ -651,11 +654,11 @@ export function RevokeDialog({
       titleStyle="plain"
       testId="W-ADMIN-07"
       title={`Revoke the blue tick for @${user.username}?`}
-      onClose={onClose}
+      onClose={() => !sending && onClose()}
       initialFocus={field}
       actions={
         <>
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" disabled={sending} onClick={onClose}>
             Cancel
           </Button>
           <Button

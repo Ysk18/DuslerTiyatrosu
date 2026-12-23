@@ -47,6 +47,7 @@ export {
   formatWait,
   type Layout,
   useCountdown,
+  useGoBack,
   useLayout,
   useMediaQuery,
   useReducedMotion,
@@ -61,7 +62,7 @@ export { MatchBadge } from './MatchBadge.tsx';
 export { ContextMenu, Menu, type MenuEntry } from './Menu.tsx';
 export { NightCard, type NightState } from './NightCard.tsx';
 export { NotFound } from './NotFound.tsx';
-export { NotifRow } from './NotifRow.tsx';
+export { NotifLead, NotifRow } from './NotifRow.tsx';
 export { PosterCard, PosterSkeleton, type PosterFilm, type PosterSize } from './PosterCard.tsx';
 export { RatingInput, RatingStars } from './RatingInput.tsx';
 export { type Relation, RelationButton } from './RelationButton.tsx';
@@ -85,5 +86,5 @@ export { parseDateText, parseTimeText } from './dateText.ts';
 export { TicketCard } from './TicketCard.tsx';
 export { Toast, ToastProvider, type ToastTone } from './Toast.tsx';
 export { type ShownToast, useToast, useToastLift } from './toastContext.ts';
-export { Avatar, type ChipUser, UserChip } from './UserChip.tsx';
+export { Avatar, type ChipUser, UserAvatar, UserChip } from './UserChip.tsx';
 export { Sidebar, SidebarLink, WebShell } from './WebShell.tsx';

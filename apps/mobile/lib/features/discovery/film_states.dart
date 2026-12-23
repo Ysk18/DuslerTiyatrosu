@@ -17,9 +17,23 @@ class FilmStates extends ChangeNotifier {
   final Future<api.FilmStatesDto> Function(String ids) _ask;
   final Map<int, api.FilmStateItemDto> _items = {};
   final Set<int> _asked = {};
+
+  /// How often a film was changed here, so that an answer asked for before is not taken for it.
+  final Map<int, int> _edits = {};
+  bool _failed = false;
   bool _disposed = false;
 
   api.FilmStateItemDto? operator [](int filmId) => _items[filmId];
+
+  /// The last read failed: films without a state are unknown, not "not watched, not saved".
+  bool get failed => _failed;
+
+  /// Asks again for every film asked before: something changed on another screen.
+  Future<void> refresh() {
+    final ids = {..._asked, ..._items.keys};
+    _asked.clear();
+    return want(ids);
+  }
 
   /// Asks for the states of [ids] not asked yet.
   Future<void> want(Iterable<int> ids) async {
@@ -39,21 +53,29 @@ class FilmStates extends ChangeNotifier {
   }
 
   Future<void> _batch(List<int> ids) async {
+    final before = {for (final id in ids) id: _edits[id]};
     try {
       final answer = await _ask(ids.join(','));
       if (_disposed) return;
       for (final item in answer.films) {
-        _items[item.filmId] = item;
+        if (_edits[item.filmId] == before[item.filmId]) {
+          _items[item.filmId] = item;
+        }
       }
+      _failed = false;
       notifyListeners();
     } on Object {
       _asked.removeAll(ids);
+      if (_disposed) return;
+      _failed = true;
+      notifyListeners();
     }
   }
 
   /// The film's bookmark changed here.
   void setOnWatchlist(int filmId, bool onWatchlist) {
     final now = _items[filmId];
+    _edits[filmId] = (_edits[filmId] ?? 0) + 1;
     _items[filmId] = api.FilmStateItemDto(
       filmId: filmId,
       onWatchlist: onWatchlist,

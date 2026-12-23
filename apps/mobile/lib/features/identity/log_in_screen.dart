@@ -43,29 +43,55 @@ class _LogInScreenState extends State<LogInScreen>
     with GoogleSignInFlow<LogInScreen> {
   // Prefilled only when the session ended without the user's choice (expired, or logged out of
   // all devices), never after logging out or deleting the account.
-  late final _email = TextEditingController(
-    text: switch (widget.session.ended) {
-      SessionEnd.expired ||
-      SessionEnd.loggedOutEverywhere => widget.session.lastEmail ?? '',
-      _ => '',
-    },
-  );
+  late final TextEditingController _email;
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
-  late final bool _expired = widget.session.ended == SessionEnd.expired;
-  late _Notice _notice = _expired ? _Notice.sessionExpired : _Notice.none;
+  late final bool _expired;
+  late _Notice _notice;
   bool _busy = false;
   bool _resending = false;
-  DateTime? _retryAt;
 
-  /// The server's `Retry-After` of the last `429`, for the banner's words (UI-122).
+  /// The last `429`: when to try again, the address it was for, and the server's `Retry-After` for
+  /// the banner's words (UI-122). It stops that address only; the banner goes with the wait.
+  DateTime? _retryAt;
+  String _limitedEmail = '';
   Duration? _wait;
+  final _limit = WaitCountdown();
   String? _emailError;
   String? _passwordError;
   String _sentTo = '';
 
   @override
+  void initState() {
+    super.initState();
+    _limit.addListener(_limitTicked);
+    // Said once: a Log in opened later (from Create account) is the plain one, with Back.
+    final ended = widget.session.takeEndToTell();
+    _expired = ended == SessionEnd.expired;
+    _notice = _expired ? _Notice.sessionExpired : _Notice.none;
+    _email = TextEditingController(
+      text: switch (ended) {
+        SessionEnd.expired ||
+        SessionEnd.loggedOutEverywhere => widget.session.lastEmail ?? '',
+        _ => '',
+      },
+    );
+  }
+
+  bool _wasLimited = false;
+
+  /// Only the start and the end of the wait change the page (the button counts by itself).
+  void _limitTicked() {
+    if (_limit.running == _wasLimited) return;
+    setState(() => _wasLimited = _limit.running);
+  }
+
+  bool get _limited =>
+      _limit.running && _email.text.trim().toLowerCase() == _limitedEmail;
+
+  @override
   void dispose() {
+    _limit.dispose();
     _email.dispose();
     _password.dispose();
     _passwordFocus.dispose();
@@ -73,7 +99,7 @@ class _LogInScreenState extends State<LogInScreen>
   }
 
   Future<void> _logIn() async {
-    if (_busy) return;
+    if (_busy || _limited) return;
     final email = _email.text.trim();
     final problem = emailError(email);
     setState(() {
@@ -111,12 +137,16 @@ class _LogInScreenState extends State<LogInScreen>
             _notice = _Notice.tooMany;
             _wait = failure.retryAfter;
             _retryAt = retryAt(failure.retryAfter);
+            _limitedEmail = email.toLowerCase();
           case ApiError(code: 'account_suspended'):
             break; // The session shows M-AUTH-08.
           default:
             _passwordError = sentence(failure.message);
         }
       });
+      if (failure.code == 'rate_limited') {
+        _limit.start(_retryAt!.difference(DateTime.now()));
+      }
     } on Object {
       // Not an API answer: a login answer without a refresh token, or the phone's secure storage
       // failing. Nothing is said about the cause; the user can try again.
@@ -164,7 +194,7 @@ class _LogInScreenState extends State<LogInScreen>
           icon: _notice == _Notice.network ? Symbols.refresh_rounded : null,
           loading: _busy,
           loadingLabel: 'Logging in',
-          rateLimitedUntil: _retryAt,
+          rateLimitedUntil: _limited ? _retryAt : null,
           expand: true,
           onPressed: googleBusy ? null : _logIn,
         ),
@@ -185,7 +215,8 @@ class _LogInScreenState extends State<LogInScreen>
             problem: problem,
             wait: googleWait,
           ),
-        if (google) ...[
+        // The keyboard needs the room: the fields stay in view (M-AUTH-04.keyboard-open).
+        if (google && (googleBusy || !keyboardOpen(context))) ...[
           GoogleButton(
             id: '$_id.google',
             busy: googleBusy,
@@ -207,6 +238,8 @@ class _LogInScreenState extends State<LogInScreen>
                   keyboardType: TextInputType.emailAddress,
                   textInputAction: TextInputAction.next,
                   autofillHints: locked ? null : const [AutofillHints.email],
+                  // A fixed field loses its error (UI-058); a wait is the old address's.
+                  onChanged: (_) => setState(() => _emailError = null),
                   onSubmitted: (_) => _passwordFocus.requestFocus(),
                 ),
               ),
@@ -222,6 +255,11 @@ class _LogInScreenState extends State<LogInScreen>
                   readOnly: locked,
                   textInputAction: TextInputAction.done,
                   autofillHints: locked ? null : const [AutofillHints.password],
+                  onChanged: (_) {
+                    if (_passwordError != null) {
+                      setState(() => _passwordError = null);
+                    }
+                  },
                   onSubmitted: (_) => _logIn(),
                 ),
               ),
@@ -276,6 +314,7 @@ class _LogInScreenState extends State<LogInScreen>
       ),
     ],
     // UI-122: the same wait as the countdown, in words; said once, not every second.
+    _Notice.tooMany when !_limited => const [],
     _Notice.tooMany => [
       SolarisBanner.inline(
         id: '$_id.too-many-attempts',

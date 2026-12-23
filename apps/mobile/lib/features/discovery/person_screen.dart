@@ -2,10 +2,15 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:material_symbols_icons/symbols.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
+import '../../app/data_changes.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
+import '../../core/api/api_config.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
@@ -26,7 +31,8 @@ class PersonScreen extends StatefulWidget {
   State<PersonScreen> createState() => _PersonScreenState();
 }
 
-class _PersonScreenState extends State<PersonScreen> {
+class _PersonScreenState extends State<PersonScreen>
+    with OnReconnect<PersonScreen>, OnDataChange<PersonScreen> {
   static const id = ScreenIds.person;
 
   api.PersonPageDto? _person;
@@ -57,6 +63,18 @@ class _PersonScreenState extends State<PersonScreen> {
     if (_person == null && _error == null) unawaited(_load());
   }
 
+  @override
+  void onReconnect() =>
+      unawaited(_person == null ? _load() : _states.refresh());
+
+  /// A film logged or rated on its page, opened from here.
+  @override
+  void onDataChanged(Set<DataChange> changes) {
+    if (changes.any((change) => change.kind == DataKind.film)) {
+      unawaited(_states.refresh());
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     try {
@@ -70,6 +88,20 @@ class _PersonScreenState extends State<PersonScreen> {
     }
   }
 
+  /// The page's address on the web, which opens without an account. [button]: where a tablet
+  /// points its share sheet.
+  Future<void> _share(BuildContext button, String name) async {
+    final box = button.findRenderObject()! as RenderBox;
+    await SharePlus.instance.share(
+      ShareParams(
+        text:
+            '$name on Solaris: '
+            '${Uri.parse(ApiConfig.webBaseUrl()).resolve(Paths.person(widget.personId))}',
+        sharePositionOrigin: box.localToGlobal(Offset.zero) & box.size,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final error = _error;
@@ -79,7 +111,21 @@ class _PersonScreenState extends State<PersonScreen> {
     final person = _person;
     return SolarisScaffold(
       id: id,
-      appBar: const SolarisAppBar(),
+      appBar: SolarisAppBar(
+        actions: [
+          if (person != null)
+            Builder(
+              builder: (context) => TestId(
+                '$id.share',
+                child: IconButton(
+                  tooltip: 'Share',
+                  onPressed: () => unawaited(_share(context, person.name)),
+                  icon: const Icon(Symbols.share_rounded),
+                ),
+              ),
+            ),
+        ],
+      ),
       body: person != null
           ? _body(person)
           : error != null
@@ -183,29 +229,8 @@ class _PersonScreenState extends State<PersonScreen> {
             'No biography yet.',
             style: type.bodyL.copyWith(color: colors.textTertiary),
           )
-        else ...[
-          TestId(
-            '$id.biography',
-            child: Text(
-              bio,
-              maxLines: _bioOpen ? null : 3,
-              overflow: _bioOpen ? null : TextOverflow.ellipsis,
-              style: type.bodyL.copyWith(color: colors.textSecondary),
-            ),
-          ),
-          if (bio.length > 160)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextAction(
-                id: '$id.read-more',
-                label: _bioOpen ? 'Show less' : 'Read more',
-                icon: _bioOpen
-                    ? Symbols.expand_less_rounded
-                    : Symbols.expand_more_rounded,
-                onTap: () => setState(() => _bioOpen = !_bioOpen),
-              ),
-            ),
-        ],
+        else
+          _biography(bio, type.bodyL.copyWith(color: colors.textSecondary)),
         if (seen > 0) ...[
           const SizedBox(height: SolarisSpacing.s4),
           TestId(
@@ -262,6 +287,46 @@ class _PersonScreenState extends State<PersonScreen> {
       ],
     );
   }
+
+  /// Three lines, and Read more when the text needs more at this width and text size.
+  Widget _biography(String bio, TextStyle style) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: bio,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        maxLines: 3,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: constraints.maxWidth);
+      final long = painter.didExceedMaxLines;
+      painter.dispose();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TestId(
+            '$id.biography',
+            child: Text(
+              bio,
+              maxLines: _bioOpen ? null : 3,
+              overflow: _bioOpen ? null : TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+          if (long)
+            TextAction(
+              id: '$id.read-more',
+              label: _bioOpen ? 'Show less' : 'Read more',
+              icon: _bioOpen
+                  ? Symbols.expand_less_rounded
+                  : Symbols.expand_more_rounded,
+              onTap: () => setState(() => _bioOpen = !_bioOpen),
+            ),
+        ],
+      );
+    },
+  );
 
   static String _count(int n) => n == 1 ? '1 film' : '$n films';
 

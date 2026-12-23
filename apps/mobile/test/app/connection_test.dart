@@ -90,6 +90,33 @@ void main() {
       expect(reconnects, 1);
     });
 
+    // MCA-033: one slow answer is not a lost connection.
+    test(
+      'a slow request is offline only without the live connection',
+      () async {
+        for (final (state, expected) in [
+          (LiveState.open, ConnectionStatus.online),
+          (LiveState.idle, ConnectionStatus.offline),
+        ]) {
+          final monitor = ConnectionMonitor(live: ValueNotifier(state));
+          addTearDown(monitor.dispose);
+          final dio = Dio(BaseOptions(baseUrl: 'http://api.test'))
+            ..interceptors.add(monitor.interceptor)
+            ..httpClientAdapter = FakeAdapter(
+              (request) => throw DioException.receiveTimeout(
+                timeout: const Duration(seconds: 20),
+                requestOptions: request,
+              ),
+            );
+          await expectLater(
+            dio.get<Object?>('/api/x'),
+            throwsA(isA<DioException>()),
+          );
+          expect(monitor.value, expected, reason: '$state');
+        }
+      },
+    );
+
     test('stopping on purpose (signed out, background) is not offline', () {
       final live = ValueNotifier(LiveState.open);
       final monitor = ConnectionMonitor(live: live);

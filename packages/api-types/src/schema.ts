@@ -3441,6 +3441,11 @@ export interface components {
       /** Format: uuid */
       id: string;
       /**
+       * @description The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+       *     without a photo or when their profile is hidden from the caller.
+       */
+      photo_version?: string | null;
+      /**
        * Format: float
        * @description The rating given in that log, in stars; `null` when not rated, or when the caller may
        *     not see the author's diary.
@@ -4116,6 +4121,12 @@ export interface components {
     };
     /** @description The caller's own part in an event, and what they may do with it. */
     MyAttendance: {
+      /**
+       * @description May change its venue, address, links and note (SR-24, #440): only its creator, while
+       *     `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+       *     read-only.
+       */
+      can_edit_texts: boolean;
       /**
        * @description May change or cancel (E4): the creator or a room moderator, before the start of an
        *     event that is not cancelled.
@@ -5296,6 +5307,11 @@ export interface components {
       display_name?: string | null;
       /** Format: uuid */
       id: string;
+      /**
+       * @description The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+       *     without a photo or when their profile is hidden from the caller.
+       */
+      photo_version?: string | null;
       username: string;
       /** @description The blue tick (FR-03.4). */
       verified: boolean;
@@ -5800,7 +5816,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes */
+      /** @description `rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes */
       429: {
         headers: {
           [name: string]: unknown;

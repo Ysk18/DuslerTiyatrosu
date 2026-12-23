@@ -127,7 +127,7 @@ function PlansOf({ roomId, context }: { roomId: string; context: RoomContext }) 
       className="mx-auto flex w-full max-w-240 flex-col gap-8 py-4 laptop:py-8"
     >
       <header className="flex flex-col gap-2">
-        <span className="hidden tablet:block">
+        <span className="hidden laptop-compact:block">
           <BackToRoom roomId={roomId} testId="W-NIGHT-02.back" />
         </span>
         <MonoLine className="text-accent-text uppercase">{context.label}</MonoLine>

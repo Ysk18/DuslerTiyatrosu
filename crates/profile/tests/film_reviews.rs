@@ -10,7 +10,7 @@ use identity::{
     testing::{Matches, block, set_privacy, suspend},
 };
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
-use profile::{FilmReview, LogFilm, ProfileService};
+use profile::{FilmReview, LogFilm, ProfileService, photo_samples};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -575,6 +575,70 @@ async fn reviews_carry_the_author_id_and_tick(db: PgPool) {
         })
         .collect();
     assert_eq!(authors, vec![(bob, None, true), (ada, Some("Ada"), false)]);
+}
+
+/// Hiding test (#431, FR-07.4, SEC-PROF-13): a review carries its author's photo version, `None`
+/// without a photo. An author whose profile the viewer may not see gives neither a review nor a
+/// photo: a hidden profile hides its reviews too.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reviews_carry_the_photo_version_only_of_a_visible_profile(db: PgPool) {
+    let (service, matches) = setup_with_matches(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    let cem = new_user(&db).await;
+    let mut versions = Vec::new();
+    for user in [ada, bob, cem] {
+        reviewed(&service, user, DUNE, None, "Seen.", false).await;
+        versions.push(
+            service
+                .set_photo(user, &photo_samples::png(10, 10, "x"))
+                .await
+                .unwrap(),
+        );
+    }
+    let [ada_photo, bob_photo, cem_photo] = versions.try_into().unwrap();
+    // Dee has no photo; Bob's profile is for matches only and Cem's is private.
+    let dee = new_user(&db).await;
+    reviewed(&service, dee, DUNE, None, "Seen.", false).await;
+    set_privacy(&db, bob, Scope::Profile, PrivacyLevel::MatchesOnly).await;
+    set_privacy(&db, cem, Scope::Profile, PrivacyLevel::Private).await;
+    let twin = new_user(&db).await;
+    matches.add(bob, twin);
+    // Ada blocked this one.
+    let blocked = new_user(&db).await;
+    block(&db, ada, blocked).await;
+
+    let moderator = new_user(&db).await;
+    let dees = (dee, None);
+    let adas = (ada, Some(ada_photo));
+    for (viewer, expected) in [
+        (None, vec![dees.clone(), adas.clone()]),
+        (
+            Some(actor(moderator, Role::Moderator)),
+            vec![dees.clone(), adas.clone()],
+        ),
+        (
+            Some(actor(twin, Role::User)),
+            vec![dees.clone(), (bob, Some(bob_photo)), adas.clone()],
+        ),
+        (
+            Some(actor(cem, Role::User)),
+            vec![dees.clone(), (cem, Some(cem_photo)), adas],
+        ),
+        (Some(actor(blocked, Role::User)), vec![dees]),
+    ] {
+        let page = service
+            .film_reviews(viewer.as_ref(), DUNE, 1)
+            .await
+            .unwrap();
+        let photos: Vec<(UserId, Option<String>)> = page
+            .reviews
+            .items
+            .into_iter()
+            .map(|review| (review.author, review.photo_version))
+            .collect();
+        assert_eq!(photos, expected, "{viewer:?}");
+    }
 }
 
 /// Inserts `count` diary entries of `film` by `user`, each with a review, all newer than every

@@ -2,6 +2,8 @@
 
 - **Status:** Accepted, amended by [0038](0038-undo-an-unwanted-google-link.md) (wrong
   confirmations count per session, with a ceiling per user, not per Admin: SR-01)
+- **Amended:** 2026-12-23 (SR-03, #256): 10 role changes an hour per Admin instead of 30, in
+  Decision 2 and Consequences (`docs/security.md` SEC-ID-18, SEC-ID-33)
 - **Date:** 2026-12-21
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (D4 verification, D8 Google auto-link
@@ -40,7 +42,7 @@ valid, and a Google auto-link merged the owner into that account without removin
 2. **Wrong confirmations are limited like deletion's attempts**: 5 in 15 minutes per Admin
    (`admin_role_confirmation_failures_per_admin`). Only failures count (checked before, given back
    after a correct confirmation), so an Admin's ordinary work stays under the existing 30 role
-   changes an hour.
+   changes an hour (10 since 2026-12-23).
 3. **Every Admin and the user are told.** After the commit the notice E-06 "A staff role changed
    on Solaris" goes to every Admin (the deciding one included, a newly made Admin once) and to the
    user, naming the user, the old and new role, the deciding Admin and the time. It carries no
@@ -83,7 +85,13 @@ valid, and a Google auto-link merged the owner into that account without removin
 - The admin dialog W-ADMIN-04 asks for the password, or Google sign-in for an Admin without one
   (frames D1, D7, D8 in `design/web/admin.dc.html`; texts in `design/copy.md`). The acceptance
   scenario types the seeded Admin's password.
-- Mail volume: at most 30 changes an hour per Admin, times the number of Admins plus one.
+- Mail volume: at most 30 (10 since 2026-12-23) changes an hour per Admin, times the number of
+  Admins plus one.
+- **A starting point for incident alerts** (added 2026-12-23, SR-03, #256). The notice E-06, the
+  role history and the hourly limit already say who changed which role and when, and slow down a
+  run of changes. We see them as a first step: once the project has a proper incident system, the
+  same signals (for example several Admins demoted in a short time, or the limit reached) can open
+  an incident alert there instead of only sending an e-mail. Nothing of that is built today.
 - Verifying costs the user one more step (typing the password they chose minutes ago); a user
   who forgot it uses "Forgot password?", whose reset also verifies the address.
 - A mail scanner or a stranger who opens the link verifies nothing and learns only the username

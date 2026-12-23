@@ -24,26 +24,35 @@ String initialsOf(String name) {
   return letters.take(2).toString().toUpperCase();
 }
 
-/// A round avatar: the photo, or the initials on a colour that stays the same for a name.
+/// A round avatar: the photo, or the initials on a colour that stays the same for a person.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
     required this.name,
+    this.username,
     this.photoUrl,
     this.size = SolarisSize.avatarM,
   });
 
-  /// The display name or username the initials and the colour come from.
+  /// The display name or username the initials come from, and the colour without a [username].
   final String name;
+
+  /// The user the colour belongs to: give it wherever [name] may be a display name, so a person
+  /// has one colour on every screen.
+  final String? username;
   final String? photoUrl;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // A hue per name, at the lightness of the design's avatars (oklch 0.52 0.1 h).
+    // A hue per person, at the lightness of the design's avatars (oklch 0.52 0.1 h).
     final hue =
-        (name.codeUnits.fold<int>(7, (a, c) => (a * 31 + c) & 0xffff)) % 360;
+        ((username ?? name).codeUnits.fold<int>(
+          7,
+          (a, c) => (a * 31 + c) & 0xffff,
+        )) %
+        360;
     final background = HSLColor.fromAHSL(
       1,
       hue.toDouble(),
@@ -97,13 +106,14 @@ class UserChip extends StatelessWidget {
     this.id,
     required this.username,
     this.displayName,
-    this.photoUrl,
+    this.avatar,
     this.size = UserChipSize.m,
     this.verified = false,
     this.role,
     this.matchPercent,
     this.subtitle,
     this.link = true,
+    this.fill = false,
   });
 
   final String? id;
@@ -111,7 +121,9 @@ class UserChip extends StatelessWidget {
 
   /// The name shown; the username when there is none.
   final String? displayName;
-  final String? photoUrl;
+
+  /// The user's avatar with their photo, in the chip's [size]; the initials without it.
+  final Widget? avatar;
   final UserChipSize size;
   final bool verified;
 
@@ -123,13 +135,16 @@ class UserChip extends StatelessWidget {
   final String? subtitle;
   final bool link;
 
+  /// Takes the row's width, with the match badge at its end (a column of badges).
+  final bool fill;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final type = context.type;
     final name = displayName ?? username;
     final (
-      double avatar,
+      double avatarSize,
       TextStyle nameStyle,
       double tick,
       double gap,
@@ -197,7 +212,8 @@ class UserChip extends StatelessWidget {
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              avatar ??
+                  Avatar(name: name, username: username, size: avatarSize),
               SizedBox(height: gap),
               text,
               if (percent != null) ...[
@@ -207,11 +223,12 @@ class UserChip extends StatelessWidget {
             ],
           )
         : Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              avatar ??
+                  Avatar(name: name, username: username, size: avatarSize),
               SizedBox(width: gap),
-              Flexible(child: text),
+              Flexible(fit: fill ? FlexFit.tight : FlexFit.loose, child: text),
               if (percent != null) ...[
                 const SizedBox(width: SolarisSpacing.s2),
                 MatchBadge(percent: percent),
@@ -237,7 +254,7 @@ class UserChip extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: SolarisSize.touchMin),
         child: Align(
-          widthFactor: 1,
+          widthFactor: fill ? null : 1,
           heightFactor: 1,
           alignment: AlignmentDirectional.centerStart,
           child: chip,

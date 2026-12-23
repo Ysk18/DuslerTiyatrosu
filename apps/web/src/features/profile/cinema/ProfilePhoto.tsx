@@ -1,6 +1,7 @@
-import { type DragEvent, useEffect, useRef, useState } from 'react';
+import { type DragEvent, useRef, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { useProfilePhoto } from '../../../api/useProfilePhoto.ts';
 import { Button, cx, useToast } from '../../../design/index.ts';
 import { endpoints, failureText } from '../data.ts';
 import { PHOTO_TYPES, photoProblem } from '../photo.ts';
@@ -48,28 +49,8 @@ export function ProfilePhoto({
   /** A photo picked here and not saved yet (edit mode). */
   local?: string | null;
 }) {
-  const [loaded, setLoaded] = useState<{ key: string; url: string } | null>(null);
-  const key = `${username}#${version}`;
-
-  useEffect(() => {
-    if (!version) return;
-    const controller = new AbortController();
-    let url: string | null = null;
-    api<Blob>(endpoints.photo(username, version), { answer: 'blob', signal: controller.signal })
-      .then((blob) => {
-        url = URL.createObjectURL(blob);
-        setLoaded({ key, url });
-      })
-      .catch(() => {
-        // The default image stays.
-      });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [username, version, key]);
-
-  const src = local ?? (version && loaded?.key === key ? loaded.url : null);
+  const loaded = useProfilePhoto(username, version);
+  const src = local ?? loaded;
   return (
     <span
       className={cx(
@@ -222,14 +203,15 @@ export function OwnerPhoto({
         }}
       />
       {editing && (
-        <div className="-mt-6 flex flex-wrap justify-center gap-1">
+        // Above the photo and its dashed ring, which are positioned too (WPR-024).
+        <div className="relative z-10 -mt-6 flex max-w-40 flex-wrap justify-center gap-1">
           <Button
             size="s"
             variant="secondary"
             icon={dragging ? 'download' : 'photo_camera'}
             aria-describedby="photo-hint"
             onClick={() => input.current?.click()}
-            className="h-8 rounded-full px-3 type-label-m"
+            className="h-8 rounded-full! px-3 type-label-m"
           >
             {dragging ? 'Drop to change photo' : 'Change photo'}
           </Button>
@@ -239,7 +221,7 @@ export function OwnerPhoto({
               variant="ghost"
               testId="W-PROFILE-02.remove"
               onClick={() => void remove()}
-              className="h-8 rounded-full px-3 type-label-m"
+              className="h-8 rounded-full! px-3 type-label-m"
             >
               Remove photo
             </Button>

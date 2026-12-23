@@ -7,8 +7,8 @@ import {
   BlueTick,
   Button,
   type Column,
+  cx,
   DataTable,
-  EmptyState,
   Icon,
   Menu,
   NotFound,
@@ -28,7 +28,16 @@ import {
 } from '../adminData.ts';
 import { useCrumbs } from '../crumbs.ts';
 import { useLoad } from '../load.ts';
-import { ClearFilters, FilterMenu, KeyHints, StaffError, StaffPage } from '../parts.tsx';
+import {
+  ClearFilters,
+  FilterMenu,
+  KeyHints,
+  MONO_VALUE,
+  PagerRow,
+  StaffError,
+  StaffPage,
+  TableEmpty,
+} from '../parts.tsx';
 import { staffPaths } from '../staffPaths.ts';
 
 /** W-ADMIN-02: every account, searchable and filtered, 25 / 50 / 100 a page (FR-04.2). */
@@ -44,8 +53,11 @@ export default function UsersPage() {
     setParams(queryParams({ ...query, page: 1, ...change }));
   }
 
-  if (state.kind === 'not-found') return <NotFound />;
   const page = state.kind === 'ready' ? state.data : null;
+  // The last known number stays while another page or filter loads.
+  const [total, setTotal] = useState<number | null>(null);
+  if (page && page.total !== total) setTotal(page.total);
+  if (state.kind === 'not-found') return <NotFound />;
   const filtered = query.role !== null || query.verified !== null || query.status !== null;
 
   const columns: Column<AdminUser>[] = [
@@ -63,7 +75,7 @@ export default function UsersPage() {
               onClick={(event) => event.stopPropagation()}
               className="block max-w-40 truncate type-label-l text-text-primary hover:underline laptop:max-w-56"
             >
-              {user.username}
+              @{user.username}
             </Link>
             {user.verified && <BlueTick size={14} />}
             {user.id === me?.id && (
@@ -96,11 +108,7 @@ export default function UsersPage() {
       header: 'Verified',
       className: 'w-36',
       render: (user) =>
-        user.verified ? (
-          <StatusBadge kind="verified" />
-        ) : (
-          <span className="type-label-m whitespace-nowrap text-text-tertiary">Not verified</span>
-        ),
+        user.verified ? <StatusBadge kind="verified" /> : <StatusBadge kind="not-verified" />,
     },
     {
       key: 'status',
@@ -116,7 +124,7 @@ export default function UsersPage() {
       sortable: true,
       className: 'w-36',
       render: (user) => (
-        <span className="type-mono-s whitespace-nowrap text-text-secondary">
+        <span className={cx('whitespace-nowrap text-text-secondary', MONO_VALUE)}>
           {formatDay(user.registered_at)}
         </span>
       ),
@@ -137,7 +145,7 @@ export default function UsersPage() {
   let empty = null;
   if (page && page.users.length === 0) {
     empty = pastEnd ? (
-      <EmptyState
+      <TableEmpty
         icon="last_page"
         title="This page is past the end of the list"
         text="The list is shorter now."
@@ -149,7 +157,7 @@ export default function UsersPage() {
         }
       />
     ) : (
-      <EmptyState
+      <TableEmpty
         icon="person_search"
         title={query.q ? `No users match "${query.q}"` : 'No users match these filters'}
         text={
@@ -159,7 +167,7 @@ export default function UsersPage() {
         }
         testId="W-ADMIN-02.empty"
         action={
-          <div className="flex flex-wrap justify-center gap-2">
+          <>
             {query.q && (
               <Button variant="secondary" size="s" onClick={() => go({ q: '' })}>
                 Clear search
@@ -174,7 +182,7 @@ export default function UsersPage() {
                 Clear filters
               </Button>
             )}
-          </div>
+          </>
         }
       />
     );
@@ -226,9 +234,9 @@ export default function UsersPage() {
         {filtered && (
           <ClearFilters onClick={() => go({ role: null, verified: null, status: null })} />
         )}
-        {page && (
+        {total !== null && state.kind !== 'failed' && (
           <p data-testid="W-ADMIN-02.count" className="ml-auto type-mono-s text-text-tertiary">
-            {formatCount(page.total)} {page.total === 1 ? 'user' : 'users'}
+            {formatCount(total)} {total === 1 ? 'user' : 'users'}
           </p>
         )}
       </div>
@@ -239,8 +247,6 @@ export default function UsersPage() {
           title="Users couldn't be loaded"
           onReload={() => reload()}
         />
-      ) : empty ? (
-        empty
       ) : (
         <>
           <DataTable
@@ -251,6 +257,45 @@ export default function UsersPage() {
             rowKey={(user) => user.id}
             rowTestId={(user) => `W-ADMIN-02.row-${user.username}`}
             loading={state.kind === 'loading'}
+            loadingRows={8}
+            rowHeight="s"
+            empty={empty}
+            footer={
+              !empty && (
+                <PagerRow
+                  range={
+                    page
+                      ? `${first}–${Math.max(first, last)} of ${formatCount(page.total)}`
+                      : 'Loading…'
+                  }
+                  rangeTestId="W-ADMIN-02.range"
+                  hasPrevious={query.page > 1}
+                  hasNext={page !== null && query.page * query.perPage < page.total}
+                  onPrevious={() => go({ page: query.page - 1 })}
+                  onNext={() => go({ page: query.page + 1 })}
+                >
+                  Rows per page
+                  <Menu
+                    label={`Rows per page: ${query.perPage}`}
+                    testId="W-ADMIN-02.per-page"
+                    align="start"
+                    buttonClassName="inline-flex h-9 items-center gap-0.5 rounded-s border border-outline-strong pr-1.5 pl-2.5 type-label-l text-text-primary hover:bg-surface-2"
+                    button={
+                      <>
+                        {query.perPage}
+                        <Icon name="expand_more" size={18} />
+                      </>
+                    }
+                    entries={PAGE_SIZES.map((size) => ({
+                      kind: 'button' as const,
+                      label: String(size),
+                      icon: size === query.perPage ? 'check' : undefined,
+                      onSelect: () => go({ perPage: size }),
+                    }))}
+                  />
+                </PagerRow>
+              )
+            }
             sort={{
               key: 'registered',
               direction: query.sort === 'oldest' ? 'ascending' : 'descending',
@@ -258,56 +303,6 @@ export default function UsersPage() {
             onSort={(sort) => go({ sort: sort.direction === 'ascending' ? 'oldest' : 'newest' })}
             onOpen={(user) => void navigate(staffPaths.user(user.id))}
           />
-          {state.kind === 'loading' && (
-            <p role="status" className="type-body-m text-text-tertiary">
-              Loading…
-            </p>
-          )}
-          {page && (
-            <div className="flex flex-wrap items-center justify-end gap-x-6 gap-y-2">
-              <div className="flex items-center gap-2 type-body-m text-text-secondary">
-                Rows per page
-                <Menu
-                  label={`Rows per page: ${query.perPage}`}
-                  testId="W-ADMIN-02.per-page"
-                  buttonClassName="inline-flex h-9 items-center gap-1 rounded-m border border-outline-subtle px-2.5 type-label-l text-text-primary hover:bg-surface-2"
-                  button={
-                    <>
-                      {query.perPage}
-                      <Icon name="expand_more" size={18} />
-                    </>
-                  }
-                  entries={PAGE_SIZES.map((size) => ({
-                    kind: 'button' as const,
-                    label: String(size),
-                    icon: size === query.perPage ? 'check' : undefined,
-                    onSelect: () => go({ perPage: size }),
-                  }))}
-                />
-              </div>
-              <p data-testid="W-ADMIN-02.range" className="type-mono-s text-text-secondary">
-                {first}–{Math.max(first, last)} of {formatCount(page.total)}
-              </p>
-              <div className="flex gap-1">
-                <Button
-                  variant="ghost"
-                  size="s"
-                  icon="chevron_left"
-                  label="Previous page"
-                  disabled={query.page <= 1}
-                  onClick={() => go({ page: query.page - 1 })}
-                />
-                <Button
-                  variant="ghost"
-                  size="s"
-                  icon="chevron_right"
-                  label="Next page"
-                  disabled={query.page * query.perPage >= page.total}
-                  onClick={() => go({ page: query.page + 1 })}
-                />
-              </div>
-            </div>
-          )}
           <KeyHints
             keys={[
               ['↑↓', 'Move between rows'],

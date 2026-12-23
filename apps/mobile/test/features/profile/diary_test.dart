@@ -52,7 +52,8 @@ void main() {
         expect(byId('M-DIARY-04'), findsOneWidget);
         expect(findText('December 2026'), findsOneWidget);
         expect(findText('November 2026'), findsOneWidget);
-        expect(bySemantics('Edit entry: Arrival'), findsOneWidget);
+        expect(bySemantics('Arrival, watched 13 Dec 2026'), findsOneWidget);
+        expect(bySemantics('Edit entry: Arrival'), findsNothing);
         // UI-071: the actions sit in one ⋯ menu per row (M-DIARY-04).
         expect(bySemantics('Edit review: Arrival'), findsNothing);
         expect(bySemantics('Delete entry: Arrival'), findsNothing);
@@ -64,7 +65,7 @@ void main() {
         expect(byId('M-DIARY-04.log'), findsOneWidget);
 
         await tapId(tester, 'M-DIARY-04.entry-e1.more');
-        expect(find.text('Edit entry'), findsOneWidget);
+        expect(bySemantics('Edit entry: Arrival'), findsOneWidget);
         expect(bySemantics('Edit review: Arrival'), findsOneWidget);
         expect(bySemantics('Delete entry: Arrival'), findsOneWidget);
         await tester.tap(bySemantics('Edit review: Arrival'));
@@ -301,6 +302,29 @@ void main() {
       'DELETE /api/diary/e1': (_) => noContent(),
     };
 
+    Future<void> openEdit(WidgetTester tester) async {
+      await tapId(tester, 'M-DIARY-03.more');
+      await tapId(tester, 'M-DIARY-03.edit');
+    }
+
+    testWidgets('mine: a page to read, ⋯ has Edit and Delete (MCA-046)', (
+      tester,
+    ) async {
+      await signedIn(tester, safetyApi(routes()), at: '/diary/entries/e2');
+      expect(findText('Interstellar'), findsOneWidget);
+      expect(find.text('Sun 8 Nov 2026'), findsOneWidget);
+      expect(find.text('Cooper is the ghost.'), findsOneWidget);
+      expect(byId('M-DIARY-03.spoiler'), findsOneWidget);
+      expect(
+        find.text('Others see this review blurred until they tap it.'),
+        findsOneWidget,
+      );
+      expect(byId('M-DIARY-03.save'), findsNothing);
+      await tapId(tester, 'M-DIARY-03.more');
+      expect(byId('M-DIARY-03.edit'), findsOneWidget);
+      expect(byId('M-DIARY-03.delete'), findsOneWidget);
+    });
+
     testWidgets('mine: edit the rating and rewatch, Save sends them', (
       tester,
     ) async {
@@ -310,6 +334,8 @@ void main() {
         at: '/diary/entries/e1',
       );
       expect(byId('M-DIARY-03'), findsOneWidget);
+      expect(find.text('Your current rating for this film'), findsOneWidget);
+      await openEdit(tester);
       expect(byId('M-DIARY-03.date'), findsOneWidget);
       expect(
         find.text('Your current rating for this film: 4.5'),
@@ -331,6 +357,7 @@ void main() {
         safetyApi(routes()),
         at: '/diary/entries/e1',
       );
+      await openEdit(tester);
       await tapId(tester, 'M-DIARY-03.rating.clear');
       await tapId(tester, 'M-DIARY-03.save');
       expect(
@@ -369,7 +396,7 @@ void main() {
     );
 
     testWidgets(
-      'my entry read on its own (no scan) opens ready to edit (BG-PROF-15)',
+      'my entry read on its own (no scan) opens with its menu (BG-PROF-15)',
       (tester) async {
         final app = await signedIn(
           tester,
@@ -383,7 +410,7 @@ void main() {
           }),
           at: '/diary/entries/e1',
         );
-        expect(byId('M-DIARY-03.save'), findsOneWidget);
+        expect(byId('M-DIARY-03.more'), findsOneWidget);
         expect(sent(app, 'GET', '/api/profiles/ece/diary'), isEmpty);
       },
     );
@@ -398,6 +425,7 @@ void main() {
 
     testWidgets('closing with changes asks first', (tester) async {
       await signedIn(tester, safetyApi(routes()), at: '/diary/entries/e1');
+      await openEdit(tester);
       await tapId(tester, 'M-DIARY-03.rewatch');
       await tapId(tester, 'M-DIARY-03.close');
       expect(findText('Leave without saving?'), findsOneWidget);
@@ -524,8 +552,11 @@ void main() {
         find.text('4.5 stars · helps your matches and recommendations'),
         findsOneWidget,
       );
-      await type(tester, 'M-DIARY-01.review', 'Heptapods.');
-      await tapId(tester, 'M-DIARY-01.spoiler');
+      await tapId(tester, 'M-DIARY-01.add-review');
+      await type(tester, 'M-DIARY-02.text', 'Heptapods.');
+      await tapId(tester, 'M-DIARY-02.spoiler');
+      await tapId(tester, 'M-DIARY-02.save');
+      expect(sent(app, 'PUT', '/api/diary/e9/review'), isEmpty);
       await tapId(tester, 'M-DIARY-01.save');
       expect(find.text('Logged.'), findsOneWidget);
 
@@ -679,7 +710,10 @@ void main() {
       );
       await tapId(tester, 'M-DIARY-05.film-329865.log');
       expect(byId('M-DIARY-01'), findsOneWidget);
-      expect(findText('Arrival'), findsOneWidget);
+      expect(
+        find.descendant(of: byId('M-DIARY-01'), matching: findText('Arrival')),
+        findsOneWidget,
+      );
       expect(byId('M-DIARY-01.search'), findsNothing);
     });
 

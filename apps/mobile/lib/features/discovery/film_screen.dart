@@ -7,16 +7,20 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
+import '../../app/data_changes.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import '../profile/add_to_list.dart';
 import '../profile/data.dart' show FilmRef;
 import '../../safety/report_sheet.dart';
 import '../../safety/safety_menu.dart';
 import '../../theme/solaris_theme.dart';
 import 'common.dart';
+import 'latest_save.dart';
 
 /// M-FILM-01 · Film page (FR-05.3, FR-05.4, FR-06.1, FR-08.7): poster and title over the
 /// backdrop, "Releases in Turkey on …" for an upcoming film (BG-CAT-01), Log / Rate / Watchlist
@@ -33,7 +37,8 @@ class FilmScreen extends StatefulWidget {
   State<FilmScreen> createState() => _FilmScreenState();
 }
 
-class _FilmScreenState extends State<FilmScreen> {
+class _FilmScreenState extends State<FilmScreen>
+    with OnReconnect<FilmScreen>, OnDataChange<FilmScreen> {
   static const id = ScreenIds.film;
 
   api.FilmPageDto? _page;
@@ -44,16 +49,65 @@ class _FilmScreenState extends State<FilmScreen> {
     onWatchlist: false,
     viewings: 0,
   );
+  bool _stateRead = false;
   api.FilmReviewsDto? _reviews;
+
+  /// The pages after the first one.
+  List<api.FilmReviewsDto> _older = const [];
   List<api.FilmCard> _alsoLiked = const [];
 
   /// Authors blocked from this page: their reviews go at once.
   final Set<String> _hiddenAuthors = {};
 
+  /// My state could not be read: the page must not claim "not saved, not rated".
+  bool _stateFailed = false;
+
+  /// The reviews and ratings could not be read.
+  bool _reviewsFailed = false;
+  bool _loadingMore = false;
+
+  /// Content lies under the app bar, which then needs its own background.
+  bool _scrolled = false;
+
+  late final _ratingSave = LatestSave<double?>(
+    (value) => value == null
+        ? _profile.removeRating(filmId: widget.filmId)
+        : _profile.rate(
+            filmId: widget.filmId,
+            body: api.RateRequest(stars: value),
+          ),
+  );
+  late final _watchlistSave = LatestSave<bool>(
+    (on) => on
+        ? _profile.addToWatchlist(filmId: widget.filmId)
+        : _profile.removeFromWatchlist(filmId: widget.filmId),
+  );
+
+  api.ProfileClient get _profile => AppScope.of(context).api.profile;
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_page == null && _error == null) unawaited(_load());
+  }
+
+  @override
+  void onReconnect() {
+    if (_page == null || _page!.details == null) {
+      unawaited(_load());
+    } else {
+      unawaited(_reloadMine());
+    }
+  }
+
+  /// A log, an entry changed in my diary, or an author blocked in their cinema.
+  @override
+  void onDataChanged(Set<DataChange> changes) {
+    if (changes.any((change) => change.concernsFilm(widget.filmId))) {
+      unawaited(_reloadMine());
+    } else if (changes.any((change) => change.kind == DataKind.block)) {
+      unawaited(_loadReviews());
+    }
   }
 
   /// Change opens M-SETTINGS-02; back on the film, Where to watch follows the new country
@@ -83,15 +137,7 @@ class _FilmScreenState extends State<FilmScreen> {
       if (mounted) setState(() => _error = error);
       return;
     }
-    unawaited(
-      client.profile
-          .filmState(filmId: widget.filmId)
-          .then((state) {
-            if (mounted) setState(() => _state = state);
-          })
-          .catchError((Object _) {}),
-    );
-    unawaited(_loadReviews());
+    unawaited(_reloadMine());
     unawaited(
       client.recommendations
           .alsoLiked(filmId: widget.filmId)
@@ -102,25 +148,63 @@ class _FilmScreenState extends State<FilmScreen> {
     );
   }
 
-  /// After a log: my state (rating, watched, watchlist) and the reviews, which may hold mine.
-  Future<void> _reloadMine() async {
+  /// My state (rating, watched, watchlist) and the reviews, which may hold mine.
+  Future<void> _reloadMine() => Future.wait([_loadState(), _loadReviews()]);
+
+  Future<void> _loadState() async {
     try {
-      final state = await AppScope.of(context).api.profile
-          .filmState(filmId: widget.filmId);
-      if (mounted) setState(() => _state = state);
+      final state = await _profile.filmState(filmId: widget.filmId);
+      if (!mounted) return;
+      setState(() {
+        _state = state;
+        _stateRead = true;
+        _stateFailed = false;
+      });
     } on Object {
-      // The old state stays; the page still works.
+      // A state read before stays; without one the page says so.
+      if (mounted) setState(() => _stateFailed = !_stateRead);
     }
-    if (mounted) await _loadReviews();
   }
 
+  /// The first page of the reviews, with the average and its bars.
   Future<void> _loadReviews() async {
     try {
-      final reviews = await AppScope.of(context).api.profile
-          .filmReviews(filmId: widget.filmId);
-      if (mounted) setState(() => _reviews = reviews);
+      final reviews = await _profile.filmReviews(filmId: widget.filmId);
+      if (!mounted) return;
+      setState(() {
+        _reviews = reviews;
+        _older = const [];
+        _reviewsFailed = false;
+      });
     } on Object {
-      // The reviews section stays away; the rest of the page still works.
+      if (mounted) setState(() => _reviewsFailed = _reviews == null);
+    }
+  }
+
+  /// The next page of the reviews (30 each).
+  Future<void> _moreReviews() async {
+    final first = _reviews;
+    if (first == null || _loadingMore) return;
+    setState(() => _loadingMore = true);
+    try {
+      final next = await _profile.filmReviews(
+        filmId: widget.filmId,
+        page: (_older.lastOrNull?.page ?? first.page) + 1,
+      );
+      // Read again meanwhile: the pages start over.
+      if (mounted && _reviews == first) {
+        setState(() => _older = [..._older, next]);
+      }
+    } on Object {
+      if (mounted) {
+        showToast(
+          context,
+          "Couldn't load more. Try again.",
+          kind: ToastKind.error,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _loadingMore = false);
     }
   }
 
@@ -140,61 +224,71 @@ class _FilmScreenState extends State<FilmScreen> {
   );
 
   Future<void> _rate(double? value) async {
-    final client = AppScope.of(context).api.profile;
-    final before = _state;
-    setState(() => _state = _copyState(before, rating: value));
-    try {
-      if (value == null) {
-        await client.removeRating(filmId: widget.filmId);
-      } else {
-        await client.rate(
-          filmId: widget.filmId,
-          body: api.RateRequest(stars: value),
-        );
-      }
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() => _state = before);
+    final before = _state.rating?.toDouble();
+    setState(() => _state = _copyState(_state, rating: value));
+    final done = await _ratingSave.save(value, saved: before);
+    if (done == null || !mounted) return;
+    if (done.error case final error?) {
+      setState(() => _state = _copyState(_state, rating: done.saved));
       showToast(
         context,
         failureText(error, "Couldn't save your rating. Try again."),
         kind: ToastKind.error,
       );
+      return;
+    }
+    // The average, the count and the bars include it (FR-05.3).
+    unawaited(_loadReviews());
+    if (done.saved == null && before != null && _hasMyReview) {
+      showToast(
+        context,
+        'Rating removed. Your review stays.',
+        actionLabel: 'Undo',
+        onAction: () {
+          if (mounted) unawaited(_rate(before));
+        },
+      );
     }
   }
 
+  bool get _hasMyReview {
+    final me = AppScope.of(context).session.me?.username;
+    return me != null &&
+        [
+          ?_reviews,
+          ..._older,
+        ].any((page) => page.reviews.any((review) => review.username == me));
+  }
+
   Future<void> _toggleWatchlist() async {
-    final client = AppScope.of(context).api.profile;
-    final before = _state;
-    final adding = !before.onWatchlist;
-    setState(
-      () => _state = _copyState(
-        before,
-        onWatchlist: adding,
-        rating: before.rating,
-      ),
+    final before = _state.onWatchlist;
+    void show(bool on) => setState(
+      () => _state = _copyState(_state, onWatchlist: on, rating: _state.rating),
     );
-    try {
-      if (adding) {
-        await client.addToWatchlist(filmId: widget.filmId);
-      } else {
-        await client.removeFromWatchlist(filmId: widget.filmId);
-      }
-      if (mounted) {
-        showToast(
-          context,
-          adding ? 'Added to your watchlist' : 'Removed from your watchlist',
-        );
-      }
-    } on Object catch (error) {
-      if (!mounted) return;
-      setState(() => _state = before);
+    show(!before);
+    final done = await _watchlistSave.save(!before, saved: before);
+    if (done == null || !mounted) return;
+    if (done.error case final error?) {
+      show(done.saved);
       showToast(
         context,
         failureText(error, "Couldn't change your watchlist. Try again."),
         kind: ToastKind.error,
       );
+      return;
     }
+    showToast(
+      context,
+      done.saved ? 'Added to your watchlist' : 'Removed from your watchlist',
+    );
+  }
+
+  bool _onScroll(ScrollNotification note) {
+    if (note.depth == 0 && note.metrics.axis == Axis.vertical) {
+      final scrolled = note.metrics.pixels > _Hero.backdropHeight / 2;
+      if (scrolled != _scrolled) setState(() => _scrolled = scrolled);
+    }
+    return false;
   }
 
   @override
@@ -204,22 +298,29 @@ class _FilmScreenState extends State<FilmScreen> {
       return const MissingScreen(screenId: ScreenIds.film);
     }
     final page = _page;
-    return SolarisScaffold(
-      id: id,
-      padding: SolarisScaffold.bleed.copyWith(top: 0),
-      // M-FILM-01 draws the backdrop to the top edge, behind the transparent app bar.
-      extendBehindAppBar: page != null,
-      appBar: const SolarisAppBar(transparent: true),
-      body: page != null
-          ? _body(page)
-          : error != null
-          ? Gutter(
-              child: ErrorState(
-                id: '$id.error',
-                onRetry: () => unawaited(_load()),
-              ),
-            )
-          : const _FilmSkeleton(),
+    // Around the scaffold, whose own scroll view holds the page.
+    return NotificationListener<ScrollNotification>(
+      onNotification: _onScroll,
+      child: SolarisScaffold(
+        id: id,
+        padding: SolarisScaffold.bleed.copyWith(top: 0),
+        // M-FILM-01 draws the backdrop to the top edge, behind the transparent app bar.
+        extendBehindAppBar: page != null,
+        appBar: SolarisAppBar(
+          transparent: true,
+          scrolled: page != null && _scrolled,
+        ),
+        body: page != null
+            ? _body(page)
+            : error != null
+            ? Gutter(
+                child: ErrorState(
+                  id: '$id.error',
+                  onRetry: () => unawaited(_load()),
+                ),
+              )
+            : const _FilmSkeleton(),
+      ),
     );
   }
 
@@ -240,7 +341,7 @@ class _FilmScreenState extends State<FilmScreen> {
           Gutter(
             child: Padding(
               padding: const EdgeInsets.only(top: SolarisSpacing.s4),
-              child: _ReleaseBanner(film: film),
+              child: _ReleaseBanner(film: film, saved: _state.onWatchlist),
             ),
           ),
         const SizedBox(height: SolarisSpacing.s4),
@@ -251,9 +352,23 @@ class _FilmScreenState extends State<FilmScreen> {
             onRate: _rate,
             onWatchlist: _toggleWatchlist,
             onLogged: () => unawaited(_reloadMine()),
+            // Not out anywhere yet: only the watchlist (M-FILM-01.upcoming).
+            released: page.upcoming?.released ?? true,
+            unknown: _stateFailed,
             username: me?.username,
           ),
         ),
+        if (_stateFailed)
+          Gutter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: SolarisSpacing.s3),
+              child: ErrorState(
+                id: '$id.my-state.error',
+                inline: true,
+                onRetry: () => unawaited(_loadState()),
+              ),
+            ),
+          ),
         if (_state.logged)
           Gutter(
             child: Padding(
@@ -323,10 +438,24 @@ class _FilmScreenState extends State<FilmScreen> {
             ],
           ),
         ],
-        if (reviews != null)
+        if (_reviewsFailed)
+          Gutter(
+            child: Padding(
+              padding: const EdgeInsets.only(top: SolarisSpacing.s6),
+              child: ErrorState(
+                id: 'C-FILM-REVIEWS.error',
+                inline: true,
+                onRetry: () => unawaited(_loadReviews()),
+              ),
+            ),
+          )
+        else if (reviews != null)
           Gutter(
             child: _Reviews(
               reviews: reviews,
+              older: _older,
+              loadingMore: _loadingMore,
+              onMore: () => unawaited(_moreReviews()),
               filmTitle: film.title,
               me: me?.username,
               hidden: _hiddenAuthors,
@@ -368,6 +497,9 @@ class _Hero extends StatelessWidget {
   final String? backdrop;
   final bool logged;
 
+  /// The backdrop's height under the status bar.
+  static const backdropHeight = 180.0;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -387,7 +519,7 @@ class _Hero extends StatelessWidget {
           left: 0,
           right: 0,
           child: SizedBox(
-            height: 180 + top,
+            height: backdropHeight + top,
             child: DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -538,15 +670,19 @@ class _Hero extends StatelessWidget {
 /// "Releases in Turkey on 12 Dec 2026" under the title of a film that is not out yet (BG-CAT-01,
 /// UI-044, M-FILM-01.upcoming); "Releases on … · Worldwide date" when the date is not Turkey's.
 class _ReleaseBanner extends StatelessWidget {
-  const _ReleaseBanner({required this.film});
+  const _ReleaseBanner({required this.film, required this.saved});
 
   final api.FilmInfoDto film;
+
+  /// On my watchlist: the server reminds me on the day (FR-06.7).
+  final bool saved;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final type = context.type;
-    final date = shortDate(calendarDate(film.releaseDate)!);
+    final day = calendarDate(film.releaseDate)!;
+    final date = shortDate(day);
     return TestId(
       '${ScreenIds.film}.release',
       child: Container(
@@ -560,11 +696,21 @@ class _ReleaseBanner extends StatelessWidget {
             Icon(Symbols.event_upcoming_rounded, color: colors.accentText),
             const SizedBox(width: SolarisSpacing.s3),
             Expanded(
-              child: Text(
-                film.turkishDate
-                    ? 'Releases in Turkey on $date'
-                    : 'Releases on $date · Worldwide date',
-                style: type.titleM.copyWith(color: colors.textPrimary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    film.turkishDate
+                        ? 'Releases in Turkey on $date'
+                        : 'Releases on $date · Worldwide date',
+                    style: type.titleM.copyWith(color: colors.textPrimary),
+                  ),
+                  if (saved)
+                    Text(
+                      "On your watchlist · we'll remind you that day",
+                      style: type.bodyM.copyWith(color: colors.textSecondary),
+                    ),
+                ],
               ),
             ),
           ],
@@ -661,6 +807,8 @@ class _Actions extends StatefulWidget {
     required this.onRate,
     required this.onWatchlist,
     required this.onLogged,
+    required this.released,
+    required this.unknown,
     required this.username,
   });
 
@@ -669,8 +817,14 @@ class _Actions extends StatefulWidget {
   final ValueChanged<double?> onRate;
   final VoidCallback onWatchlist;
 
-  /// A log was saved: the page asks for its state and reviews again (RR-021).
+  /// Something was written on the Log screen.
   final VoidCallback onLogged;
+
+  /// Whether the film can be logged and rated.
+  final bool released;
+
+  /// My rating and watchlist mark could not be read: both buttons wait for Try again.
+  final bool unknown;
   final String? username;
 
   @override
@@ -680,11 +834,16 @@ class _Actions extends StatefulWidget {
 class _ActionsState extends State<_Actions> {
   bool _rating = false;
 
-  /// The diary's Log screen (M-DIARY-01) with this film already chosen; it answers `true` once
-  /// saved.
+  /// The diary's Log screen (M-DIARY-01) with this film already chosen. It may be a
+  /// sheet, under which the page stays in view and `OnDataChange` says nothing, so the page
+  /// listens for the log itself (RR-021).
   Future<void> _log() async {
     final film = widget.film;
-    final saved = await context.push<bool>(
+    var written = false;
+    final stop = AppScope.of(context).changes?.listen((change) {
+      if (change.concernsFilm(film.id)) written = true;
+    });
+    await context.push<Object?>(
       Paths.logFilm,
       extra: FilmRef(
         id: film.id,
@@ -694,7 +853,8 @@ class _ActionsState extends State<_Actions> {
         director: film.directors.isEmpty ? null : film.directors.first.name,
       ),
     );
-    if (saved == true && mounted) widget.onLogged();
+    stop?.call();
+    if (written && mounted) widget.onLogged();
   }
 
   @override
@@ -712,10 +872,22 @@ class _ActionsState extends State<_Actions> {
             // Dense buttons keep their words and icons down to 320 dp (RR-075); narrower, the
             // icons go.
             final roomy = constraints.maxWidth >= 300;
+            final watchlist = Button(
+              id: 'C-WATCHLIST-BUTTON.toggle',
+              dense: true,
+              variant: ButtonVariant.secondary,
+              label: onList ? 'On watchlist' : 'Watchlist',
+              semanticLabel: onList ? 'On your watchlist' : 'Add to watchlist',
+              icon: roomy ? Symbols.bookmark_rounded : null,
+              selected: onList,
+              expand: true,
+              onPressed: widget.unknown ? null : widget.onWatchlist,
+            );
+            if (!widget.released) return watchlist;
             return Row(
               children: [
                 Expanded(
-                  flex: 5,
+                  flex: 9,
                   child: Button(
                     id: '$film.log-film',
                     dense: true,
@@ -728,7 +900,7 @@ class _ActionsState extends State<_Actions> {
                 ),
                 const SizedBox(width: SolarisSpacing.s2),
                 Expanded(
-                  flex: 4,
+                  flex: 8,
                   child: Button(
                     id: '$film.rate',
                     dense: true,
@@ -739,34 +911,18 @@ class _ActionsState extends State<_Actions> {
                         : 'Your rating ${stars(rating)}. Change it',
                     icon: roomy ? Symbols.star_rounded : null,
                     expand: true,
-                    onPressed: () => setState(() => _rating = !_rating),
+                    onPressed: widget.unknown
+                        ? null
+                        : () => setState(() => _rating = !_rating),
                   ),
                 ),
                 const SizedBox(width: SolarisSpacing.s2),
-                Expanded(
-                  flex: 6,
-                  child: Button(
-                    id: 'C-WATCHLIST-BUTTON.toggle',
-                    dense: true,
-                    variant: ButtonVariant.secondary,
-                    label: 'Watchlist',
-                    semanticLabel: onList
-                        ? 'On your watchlist'
-                        : 'Add to watchlist',
-                    icon: !roomy
-                        ? null
-                        : onList
-                        ? Symbols.bookmark_added_rounded
-                        : Symbols.bookmark_rounded,
-                    expand: true,
-                    onPressed: widget.onWatchlist,
-                  ),
-                ),
+                Expanded(flex: 14, child: watchlist),
               ],
             );
           },
         ),
-        if (_rating) ...[
+        if (_rating && widget.released && !widget.unknown) ...[
           const SizedBox(height: SolarisSpacing.s3),
           TestId(
             '$film.rating',
@@ -1114,13 +1270,20 @@ class _Cast extends StatelessWidget {
 class _Reviews extends StatelessWidget {
   const _Reviews({
     required this.reviews,
+    required this.older,
+    required this.loadingMore,
+    required this.onMore,
     required this.filmTitle,
     required this.me,
     required this.hidden,
     required this.onHide,
   });
 
+  /// The first page, with the average.
   final api.FilmReviewsDto reviews;
+  final List<api.FilmReviewsDto> older;
+  final bool loadingMore;
+  final VoidCallback onMore;
   final String filmTitle;
   final String? me;
 
@@ -1133,9 +1296,13 @@ class _Reviews extends StatelessWidget {
     final colors = context.colors;
     final type = context.type;
     final average = reviews.averageRating;
-    final shown = reviews.reviews
-        .where((r) => !hidden.contains(r.authorId))
-        .toList();
+    // A new review shifts the pages: each one once.
+    final seen = <String>{};
+    final shown = [
+      for (final page in [reviews, ...older])
+        for (final review in page.reviews)
+          if (!hidden.contains(review.authorId) && seen.add(review.id)) review,
+    ];
     final distribution = [...reviews.ratingDistribution]
       ..sort((a, b) => a.stars.compareTo(b.stars));
     final highest = distribution.fold<int>(
@@ -1203,6 +1370,12 @@ class _Reviews extends StatelessWidget {
                 id: 'C-FILM-REVIEWS.review-${review.id}',
                 username: review.username,
                 displayName: review.displayName,
+                avatar: ChatAvatar(
+                  name: review.displayName ?? review.username,
+                  username: review.username,
+                  photoVersion: review.photoVersion,
+                  size: ReviewCard.avatarSize,
+                ),
                 verified: review.verified,
                 rating: review.rating?.toDouble(),
                 text: review.text,
@@ -1233,6 +1406,13 @@ class _Reviews extends StatelessWidget {
                 ),
               const SizedBox(height: SolarisSpacing.s3),
             ],
+            if ((older.lastOrNull ?? reviews).hasMore)
+              Button.secondary(
+                id: 'C-FILM-REVIEWS.load-more',
+                label: 'Load more',
+                loading: loadingMore,
+                onPressed: onMore,
+              ),
           ],
         ),
       ),

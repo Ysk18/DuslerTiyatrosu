@@ -7,21 +7,24 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
-import '../../core/api/api_error.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'diary_parts.dart';
+import 'entry_editor.dart';
 import 'parts.dart';
+import 'refresh.dart';
 
 const _id = ScreenIds.diaryEntry;
 
-/// One diary entry (M-DIARY-03, FR-08.4). Mine opens ready to edit: date, rating in this log,
-/// rewatch, the review, Save and Delete. Someone else's is read only. The entry comes from the
-/// diary (`extra`); a link is read on its own (`GET /api/diary/{id}`, BG-PROF-15), and while
-/// that answers nothing my newest diary pages are searched; anything else is not found.
+/// One diary entry to read (M-DIARY-03.entry-detail, FR-08.4): the day, the rating in this log,
+/// the rewatch mark and the whole review. Mine has ⋯ with Edit (the edit sheet) and Delete. The
+/// entry comes from the diary (`extra`) and is read again when the page is shown again; a link is
+/// read on its own (`GET /api/diary/{id}`, BG-PROF-15), and while that answers nothing my newest
+/// diary pages are searched; anything else is not found.
 class EntryScreen extends StatefulWidget {
   const EntryScreen({super.key, required this.entryId, this.args});
 
@@ -32,17 +35,13 @@ class EntryScreen extends StatefulWidget {
   State<EntryScreen> createState() => _EntryScreenState();
 }
 
-class _EntryScreenState extends State<EntryScreen> {
+class _EntryScreenState extends State<EntryScreen>
+    with OnReconnect, ShownAgain {
   Load<EntryArgs> _entry = const Loading();
   String? _me;
-  DateTime _date = today();
-  double? _rating;
-  bool _rewatch = false;
-  ReviewDto? _review;
   num? _currentRating;
-  bool _saving = false;
-  String? _banner;
   bool _started = false;
+  int _asked = 0;
 
   bool get _owner {
     final entry = _entry;
@@ -56,132 +55,69 @@ class _EntryScreenState extends State<EntryScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    unawaited(_load());
+    unawaited(_load(given: widget.args));
   }
 
-  Future<void> _load() async {
+  @override
+  void onShownAgain() => unawaited(_load());
+
+  @override
+  void onReconnect() => unawaited(_load());
+
+  Future<void> _load({EntryArgs? given}) async {
+    final asked = ++_asked;
     final api = AppScope.of(context).api;
     final result = await load(() async {
       final me = _me = await myUsername(context);
-      final args = widget.args;
-      if (args != null && args.entry.id == widget.entryId) return args;
+      if (given != null && given.entry.id == widget.entryId) return given;
       return readEntry(api, me, widget.entryId);
     });
-    if (!mounted) return;
+    if (!mounted || asked != _asked) return;
     setState(() {
       switch (result) {
-        case Ready(data: null):
+        case Ready(data: null) || Hidden():
           _entry = const Hidden();
         case Ready(data: final EntryArgs args):
           _entry = Ready(args);
-          _fill(args.entry);
-        case Hidden():
-          _entry = const Hidden();
         case Failed(:final error):
-          _entry = Failed(error);
+          _entry = keepShown(_entry, Failed(error));
         case Loading():
           break;
       }
     });
+    await _loadRating();
+  }
+
+  /// My current rating of the film, which is not always the one of this log.
+  Future<void> _loadRating() async {
     final entry = _entry;
-    if (entry is Ready<EntryArgs> && _owner) {
-      try {
-        final state = await api.profile.filmState(
-          filmId: entry.data.entry.film.id,
-        );
-        if (mounted) setState(() => _currentRating = state.rating);
-      } on DioException {
-        // The current rating line is optional.
-      }
-    }
-  }
-
-  void _fill(DiaryEntryDto entry) {
-    _date = parseDay(entry.watchedOn);
-    _rating = entry.rating?.toDouble();
-    _rewatch = entry.rewatch;
-    _review = entry.review;
-  }
-
-  DiaryEntryDto? get _data => switch (_entry) {
-    Ready(:final data) => data.entry,
-    _ => null,
-  };
-
-  bool get _dirty {
-    final entry = _data;
-    if (entry == null || !_owner) return false;
-    return dayText(_date) != entry.watchedOn ||
-        _rating != entry.rating?.toDouble() ||
-        _rewatch != entry.rewatch;
-  }
-
-  Future<void> _leave() async {
-    if (_dirty && !await confirmDiscard(context, id: '$_id.discard')) return;
-    if (mounted) leaveScreen<void>(context);
-  }
-
-  Future<void> _save() async {
-    final entry = _data;
-    if (entry == null) return;
-    setState(() {
-      _saving = true;
-      _banner = null;
-    });
+    if (entry is! Ready<EntryArgs> || !_owner) return;
     try {
-      await AppScope.of(context).api.profile.editEntry(
-        entryId: entry.id,
-        body: EditEntryRequest(
-          watchedOn: dayText(_date),
-          rating: _rating,
-          rewatch: _rewatch,
-        ),
-      );
-      if (!mounted) return;
-      showToast(context, 'Entry saved');
+      final state = await AppScope.of(context).api.profile
+          .filmState(filmId: entry.data.entry.film.id);
+      if (mounted) setState(() => _currentRating = state.rating);
+    } on DioException {
+      // The current rating line is optional.
+    }
+  }
+
+  Future<void> _edit(EntryArgs args) async {
+    final edited = await showEntryEditor(context, args);
+    if (edited == null || !mounted) return;
+    final entry = edited.entry;
+    if (entry == null) {
       leaveScreen(context, result: true);
-    } on DioException catch (error) {
-      final apiError = ApiError.from(error);
-      if (!mounted) return;
-      setState(
-        () => _banner = isRefusal(apiError)
-            ? apiError.message
-            : "Couldn't save. Your rating and date are still here.",
-      );
-    } finally {
-      if (mounted) setState(() => _saving = false);
+      return;
     }
+    setState(() => _entry = Ready(EntryArgs(entry, username: args.username)));
+    await _loadRating();
   }
 
-  Future<void> _openReview() async {
-    final entry = _data;
-    if (entry == null) return;
-    final current = DiaryEntryDto(
-      film: entry.film,
-      id: entry.id,
-      rating: _rating,
-      review: _review,
-      rewatch: _rewatch,
-      watchedOn: dayText(_date),
-    );
-    final saved = await context.push<ReviewDto?>(
-      Paths.review(entry.film.id),
-      extra: EntryArgs(current, username: _me!),
-    );
-    if (!mounted) return;
-    if (saved != null) {
-      setState(() => _review = saved.text.isEmpty ? null : saved);
-    }
-  }
-
-  Future<void> _delete() async {
-    final entry = _data;
-    if (entry == null) return;
+  Future<void> _delete(DiaryEntryDto entry) async {
     final deleted = await deleteEntry(
       context,
       id: '$_id.delete-dialog',
       entry: entry,
-      changed: () async {},
     );
     if (deleted && mounted) leaveScreen(context, result: true);
   }
@@ -193,171 +129,253 @@ class _EntryScreenState extends State<EntryScreen> {
       Loading() => const LoadingScreen(id: _id, title: 'Diary entry'),
       Hidden() => const HiddenScreen(id: _id),
       Failed() => FailedScreen(id: _id, title: 'Diary entry', onRetry: _load),
-      Ready(:final data) => _owner ? _edit(data.entry) : _detail(data),
+      Ready(:final data) => _detail(data),
     };
-  }
-
-  Widget _edit(DiaryEntryDto entry) {
-    final colors = context.colors;
-    final type = context.type;
-    final review = _review;
-    return PopScope(
-      canPop: !_dirty,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) unawaited(_leave());
-      },
-      child: SolarisScaffold(
-        id: _id,
-        appBar: SolarisAppBar(
-          id: _id,
-          title: 'Edit entry',
-          leading: AppBarLeading.close,
-          onBack: _leave,
-        ),
-        bottomAction: Row(
-          children: [
-            Button(
-              id: '$_id.delete',
-              label: 'Delete',
-              icon: Symbols.delete_rounded,
-              semanticLabel: 'Delete entry',
-              variant: ButtonVariant.destructive,
-              onPressed: _delete,
-            ),
-            const SizedBox(width: SolarisSpacing.s2),
-            Expanded(
-              child: Button.primary(
-                id: '$_id.save',
-                label: 'Save changes',
-                loading: _saving,
-                loadingLabel: 'Saving',
-                expand: true,
-                onPressed: _save,
-              ),
-            ),
-          ],
-        ),
-        body: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            FilmHeader(
-              film: FilmRef.fromProfile(entry.film),
-              kicker: 'Edit entry',
-              trailing: WatchDateChip(
-                id: '$_id.date',
-                value: _date,
-                onChanged: (day) => setState(() => _date = day),
-              ),
-            ),
-            if (_banner != null) ...[
-              const SizedBox(height: SolarisSpacing.s4),
-              FormBanner(id: '$_id.error', text: _banner!),
-            ],
-            const SizedBox(height: SolarisSpacing.s5),
-            Center(
-              child: StarsField(
-                id: '$_id.rating',
-                value: _rating,
-                onChanged: (value) => setState(() => _rating = value),
-              ),
-            ),
-            if (_currentRating != null) ...[
-              const SizedBox(height: SolarisSpacing.s2),
-              Text(
-                'Your current rating for this film: ${stars(_currentRating!)}',
-                textAlign: TextAlign.center,
-                style: type.labelM.copyWith(
-                  color: colors.textTertiary,
-                  fontWeight: FontWeight.w400,
-                ),
-              ),
-            ],
-            const SizedBox(height: SolarisSpacing.s3),
-            SwitchRow(
-              id: '$_id.rewatch',
-              icon: Symbols.replay_rounded,
-              label: 'Rewatch',
-              value: _rewatch,
-              onChanged: (value) => setState(() => _rewatch = value),
-            ),
-            Divider(color: colors.outlineSubtle, height: 1),
-            EntryRow(
-              id: '$_id.review',
-              icon: Symbols.rate_review_rounded,
-              label: review == null ? 'Add a review' : 'Edit review',
-              detail: review?.text,
-              onTap: () => unawaited(_openReview()),
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Widget _detail(EntryArgs args) {
     final colors = context.colors;
     final type = context.type;
     final entry = args.entry;
+    final film = FilmRef.fromProfile(entry.film);
+    final owner = _owner;
     final review = entry.review;
     final rating = entry.rating;
-    Widget line(IconData icon, String label, Widget value) => Container(
-      constraints: const BoxConstraints(minHeight: 52),
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: colors.surface2)),
+    final current = _currentRating;
+    final meta = [
+      if (film.year != null) '${film.year}',
+      ?film.director,
+    ].join(' · ');
+    void openFilm() => unawaited(context.push(Paths.film(film.id)));
+
+    final lines = [
+      _Line(
+        icon: Symbols.calendar_today_rounded,
+        label: 'Watched',
+        value: Text(
+          '${weekdayName(parseDay(entry.watchedOn))} '
+          '${longDate(parseDay(entry.watchedOn))}',
+          style: type.titleM.copyWith(fontSize: 15),
+        ),
       ),
+      _Line(
+        icon: Symbols.star_rounded,
+        label: 'Rating in this log',
+        value: _rating(rating),
+      ),
+      if (owner && current != null)
+        _Line(
+          icon: Symbols.history_rounded,
+          label: 'Your current rating for this film',
+          quiet: true,
+          value: _rating(current, small: true),
+        ),
+      if (entry.rewatch)
+        _Line(
+          icon: Symbols.replay_rounded,
+          label: 'Rewatch',
+          value: Text('Yes', style: type.titleM.copyWith(fontSize: 15)),
+        ),
+    ];
+
+    return SolarisScaffold(
+      id: _id,
+      appBar: SolarisAppBar(
+        id: _id,
+        title: 'Diary entry',
+        actions: [
+          if (owner)
+            EntryMenu(
+              id: _id,
+              title: entry.film.title,
+              onEdit: () => unawaited(_edit(args)),
+              onDelete: () => unawaited(_delete(entry)),
+            ),
+        ],
+      ),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FilmLink(
+                filmId: film.id,
+                title: film.title,
+                child: PosterImage(
+                  posterUrl: tmdbImage(entry.film.posterPath),
+                  width: 104,
+                ),
+              ),
+              const SizedBox(width: SolarisSpacing.s4),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const SizedBox(height: SolarisSpacing.s1),
+                    DisplayText(film.title, style: type.displayM),
+                    if (meta.isNotEmpty) ...[
+                      const SizedBox(height: SolarisSpacing.s1),
+                      Text(
+                        meta.toUpperCase(),
+                        style: type.monoS.copyWith(
+                          color: colors.textSecondary,
+                          letterSpacing: 0.9,
+                        ),
+                      ),
+                    ],
+                    if (!owner) ...[
+                      const SizedBox(height: SolarisSpacing.s1),
+                      Text(
+                        '@${args.username}',
+                        style: type.bodyM.copyWith(color: colors.textSecondary),
+                      ),
+                    ],
+                    QuietLink(
+                      id: '$_id.film-page',
+                      label: 'Film page',
+                      onTap: openFilm,
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: SolarisSpacing.s4),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(SolarisRadius.l - 2),
+            child: ColoredBox(
+              color: colors.surface1,
+              child: Column(
+                children: [
+                  for (final (i, line) in lines.indexed) ...[
+                    if (i > 0) Divider(color: colors.surface0, height: 1),
+                    line,
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (review != null) ...[
+            const SizedBox(height: SolarisSpacing.s4),
+            ..._reviewPart(entry, review, owner: owner),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _rating(num? rating, {bool small = false}) {
+    final colors = context.colors;
+    final type = context.type;
+    if (rating == null) {
+      return Text(
+        'No rating',
+        style: type.labelL.copyWith(color: colors.textTertiary),
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        RatingStars(value: rating.toDouble(), size: small ? 13 : 16),
+        const SizedBox(width: SolarisSpacing.s2),
+        ExcludeSemantics(
+          child: Text(
+            stars(rating),
+            style: small
+                ? type.labelM.copyWith(color: colors.textSecondary)
+                : type.labelL.copyWith(color: colors.accentText),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _reviewPart(
+    DiaryEntryDto entry,
+    ReviewDto review, {
+    required bool owner,
+  }) {
+    final colors = context.colors;
+    final type = context.type;
+    final text = withTestId(
+      '$_id.text',
+      Text(review.text, style: type.bodyL.copyWith(fontSize: 15)),
+    );
+    return [
+      Row(
+        children: [
+          Flexible(
+            child: Semantics(
+              header: true,
+              child: DisplayText(
+                owner ? 'Your review' : 'Review',
+                style: type.displayS,
+              ),
+            ),
+          ),
+          if (owner && review.spoiler) ...[
+            const SizedBox(width: SolarisSpacing.s2),
+            const SpoilerLabel(id: '$_id.spoiler'),
+          ],
+        ],
+      ),
+      const SizedBox(height: SolarisSpacing.s2),
+      if (review.spoiler && !owner)
+        SpoilerVeil(
+          id: '$_id.show-spoiler',
+          filmTitle: entry.film.title,
+          child: text,
+        )
+      else
+        text,
+      if (owner && review.spoiler) ...[
+        const SizedBox(height: SolarisSpacing.s2),
+        Text(
+          'Others see this review blurred until they tap it.',
+          style: type.labelM.copyWith(
+            color: colors.textTertiary,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+      ],
+    ];
+  }
+}
+
+/// One line of the entry's card: an icon, its name and the value.
+class _Line extends StatelessWidget {
+  const _Line({
+    required this.icon,
+    required this.label,
+    required this.value,
+    this.quiet = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final Widget value;
+  final bool quiet;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final color = quiet ? colors.textTertiary : colors.textSecondary;
+    return Container(
+      constraints: BoxConstraints(minHeight: quiet ? 44 : 52),
+      padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4 - 2),
       child: Row(
         children: [
-          Icon(icon, size: 20, color: colors.textSecondary),
+          Icon(icon, size: 20, color: color),
           const SizedBox(width: SolarisSpacing.s3),
           Expanded(
             child: Text(
               label,
-              style: type.bodyM.copyWith(color: colors.textSecondary),
+              style: context.type.bodyM.copyWith(color: color),
             ),
           ),
+          const SizedBox(width: SolarisSpacing.s2),
           value,
-        ],
-      ),
-    );
-    final reviewText = review == null
-        ? null
-        : withTestId('$_id.text', Text(review.text, style: type.bodyL));
-    return SolarisScaffold(
-      id: _id,
-      appBar: const SolarisAppBar(id: _id, title: 'Diary entry'),
-      body: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          FilmHeader(
-            film: FilmRef.fromProfile(entry.film),
-            posterWidth: 96,
-            detail: '@${args.username}',
-          ),
-          const SizedBox(height: SolarisSpacing.s5),
-          line(
-            Symbols.calendar_today_rounded,
-            'Watched',
-            Text(longDate(parseDay(entry.watchedOn)), style: type.labelL),
-          ),
-          if (rating != null)
-            line(
-              Symbols.star_rounded,
-              'Rating in this log',
-              RatingStars(value: rating.toDouble()),
-            ),
-          if (entry.rewatch)
-            line(Symbols.replay_rounded, 'Rewatch', const SizedBox.shrink()),
-          if (review != null && reviewText != null) ...[
-            const SizedBox(height: SolarisSpacing.s4),
-            if (review.spoiler)
-              SpoilerVeil(
-                id: '$_id.show-spoiler',
-                filmTitle: entry.film.title,
-                child: reviewText,
-              )
-            else
-              reviewText,
-          ],
         ],
       ),
     );

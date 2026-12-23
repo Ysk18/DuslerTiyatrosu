@@ -1,7 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client.ts';
-import { Button, Dialog, ReportSheet } from '../design/index.ts';
+import { Button, Dialog, Icon, ReportSheet } from '../design/index.ts';
 import BlockDialog from './BlockDialog.tsx';
 import { safetyCopy, useSafetyAction } from './safety.ts';
 
@@ -91,6 +91,7 @@ export default function ReportDialog(props: ReportDialogProps) {
           </>
         }
       >
+        <Icon name="check_circle" filled size={40} className="-order-1 text-success-text" />
         <p data-testid="W-SAFETY-03.thanks" className="type-body-l text-text-secondary">
           Moderators will review it. They won't know it was you.
         </p>

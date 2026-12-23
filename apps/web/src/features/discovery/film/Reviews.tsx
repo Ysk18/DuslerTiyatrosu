@@ -15,23 +15,34 @@ type State =
   | { status: 'error' }
   | { status: 'ok'; page: Page; reviews: Schemas['FilmReviewDto'][]; moreFailed: boolean };
 
+/** Both lists in order, without the reviews of the second that the first already has. */
+function merged(first: Schemas['FilmReviewDto'][], second: Schemas['FilmReviewDto'][]) {
+  const ids = new Set(first.map((review) => review.id));
+  return [...first, ...second.filter((review) => !ids.has(review.id))];
+}
+
 const reviewsPath = (filmId: number, page: number) =>
   page > 1 ? `/api/films/${filmId}/reviews?page=${page}` : `/api/films/${filmId}/reviews`;
 
 /**
  * The film's reviews, newest first (FR-08.7): only those the viewer may see (the server hides
  * blocked and private authors). Spoilers are veiled; others' reviews have the ⋯ Report menu
- * for a signed-in viewer; my own review leads to my diary to edit it.
+ * for a signed-in viewer; my own review leads to my diary to edit it. A new `version` (I rated,
+ * logged or reviewed the film) reads the first page and the average again, quietly, and the list
+ * starts from it: the server keeps one review per author, so pages loaded before may hold one
+ * that is gone.
  */
 export function Reviews({
   filmId,
   title,
   member,
+  version = 0,
   onAverage,
 }: {
   filmId: number;
   title: string;
   member: string | null;
+  version?: number;
   onAverage: (
     average: number | null,
     count: number,
@@ -52,26 +63,37 @@ export function Reviews({
         onAverage(page.average_rating ?? null, page.rating_count, page.rating_distribution);
       })
       .catch(() => {
-        if (!controller.signal.aborted) setState({ status: 'error' });
+        // A failed quiet read keeps what is shown.
+        if (!controller.signal.aborted) {
+          setState((now) => (now.status === 'ok' ? now : { status: 'error' }));
+        }
       });
     return () => controller.abort();
     // `onAverage` is the page's setter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filmId, attempt]);
+  }, [filmId, attempt, version]);
 
   async function more() {
     if (state.status !== 'ok' || loadingMore) return;
+    const from = state.page;
     setLoadingMore(true);
     try {
-      const next = await api<Page>(reviewsPath(filmId, state.page.page + 1));
-      setState({
-        status: 'ok',
-        page: next,
-        reviews: [...state.reviews, ...next.reviews],
-        moreFailed: false,
-      });
+      const next = await api<Page>(reviewsPath(filmId, from.page + 1));
+      // Only after the page it follows: a quiet read may have started the list again meanwhile.
+      setState((now) =>
+        now.status === 'ok' && now.page === from
+          ? {
+              status: 'ok',
+              page: next,
+              reviews: merged(now.reviews, next.reviews),
+              moreFailed: false,
+            }
+          : now,
+      );
     } catch {
-      setState({ ...state, moreFailed: true });
+      setState((now) =>
+        now.status === 'ok' && now.page === from ? { ...now, moreFailed: true } : now,
+      );
     } finally {
       setLoadingMore(false);
     }
@@ -87,7 +109,14 @@ export function Reviews({
     >
       <SectionHeading
         id="film-reviews"
-        aside={<span className="type-mono-s text-text-tertiary">Newest first</span>}
+        aside={
+          <span className="type-mono-s text-text-tertiary uppercase">
+            {/* The API gives no total: the count is known once every page is here. */}
+            {state.status === 'ok' && !state.page.has_more && shown.length > 0
+              ? `Newest first · ${shown.length}`
+              : 'Newest first'}
+          </span>
+        }
       >
         Reviews
       </SectionHeading>
@@ -121,6 +150,7 @@ export function Reviews({
               author={{
                 username: item.username,
                 shownName: item.display_name,
+                photo_version: item.photo_version,
                 verified: item.verified,
               }}
               rating={item.rating}
@@ -146,7 +176,7 @@ export function Reviews({
                     }
                     onBlocked={(username) => {
                       setHidden((now) => [...now, username]);
-                      toast.show({ message: blockedToast(username) });
+                      toast.show({ message: blockedToast(username), tone: 'success' });
                     }}
                   />
                 ) : undefined
