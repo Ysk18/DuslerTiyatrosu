@@ -174,6 +174,7 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
       />
       <TextField
         label="Venue"
+        icon="location_on"
         placeholder="Cinema or venue name"
         value={draft.venueName}
         onChange={edit('venueName', 'venueName')}
@@ -193,7 +194,7 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
       <TextField
         label="Ticket link · optional"
         type="url"
-        icon="confirmation_number"
+        icon="link"
         placeholder="https://"
         value={draft.ticket}
         onChange={edit('ticket', 'ticket')}

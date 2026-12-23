@@ -163,7 +163,7 @@ export function RoomList({
               to={paths.discoverRooms()}
               size="s"
               glyphSize={16}
-              icon="explore"
+              icon="travel_explore"
               testId="W-CHAT-07.discover"
               aria-current={pathname === paths.discoverRooms() ? 'page' : undefined}
               className={ACTION}

@@ -187,7 +187,7 @@ export function InfoRow({
       data-testid={testId}
       onClick={onClick}
       className={cx(
-        'flex min-h-13 w-full items-center gap-3 border-b border-surface-3 px-4 text-left type-label-l last:border-b-0 hover:bg-surface-2',
+        'flex min-h-13 w-full items-center gap-3 border-b border-surface-1 px-4 text-left type-label-l last:border-b-0 hover:bg-surface-2',
         danger ? 'text-danger-text' : 'text-text-primary',
       )}
     >
