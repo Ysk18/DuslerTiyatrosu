@@ -93,7 +93,8 @@ export function applyFrame(messages: Message[], frame: ChatFrame): Message[] {
 
 /**
  * I just blocked `user`: their messages go, and so do their words in the replies (FR-02.6). Who
- * runs the room (`staff`) keeps the messages, collapsed (SR-16).
+ * runs the room (`staff`) keeps the messages, collapsed (SR-16), but not their words in replies:
+ * the server hides a quote of a blocked author from everybody.
  */
 export function withoutBlocked(messages: Message[], user: string, staff: boolean): Message[] {
   const theirIds = new Set(
@@ -109,7 +110,7 @@ export function withoutBlocked(messages: Message[], user: string, staff: boolean
       return {
         ...message,
         ...(theirs ? { from_blocked: true } : {}),
-        ...(quotes && !staff ? { reply_to: emptyQuote(quote, 'unavailable') } : {}),
+        ...(quotes ? { reply_to: emptyQuote(quote, 'unavailable') } : {}),
       };
     });
 }

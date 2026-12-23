@@ -86,5 +86,7 @@ describe('a block (WSO-044)', () => {
     const after = withoutBlocked(timeline, selin.id, true);
 
     expect(after.map((message) => Boolean(message.from_blocked))).toEqual([true, false, false]);
+    // The server hides the quote from them too: only the message itself stays.
+    expect(quoteOf(after)).toMatchObject({ state: 'unavailable', author: null, preview: null });
   });
 });
