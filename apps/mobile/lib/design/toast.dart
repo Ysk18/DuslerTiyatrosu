@@ -43,45 +43,106 @@ void showToast(
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   final colors = context.colors;
+  final type = context.type;
   final (icon, color) = _look(context, kind);
   _removeTopToast();
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        key: id == null ? null : ValueKey(id),
-        duration: duration,
-        // With an action a SnackBar stays until it is tapped unless told otherwise.
-        persist: false,
-        // The action stays on the text's row ('View in diary', RR-078); Material moves it to a
-        // second line once it is wider than a quarter of the toast.
-        actionOverflowThreshold: 0.6,
-        backgroundColor: colors.surface3,
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(SolarisRadius.m),
-        ),
-        content: Row(
-          children: [
-            Icon(icon, size: 20, fill: 1, color: color),
-            const SizedBox(width: SolarisSpacing.s3),
-            Expanded(
-              child: Text(
-                text,
-                style: context.type.bodyM.copyWith(color: colors.textPrimary),
-              ),
+  messenger.hideCurrentSnackBar();
+  final toast = _BottomToast(
+    messenger: messenger,
+    until: DateTime.now().add(duration),
+    build: (duration) => SnackBar(
+      key: id == null ? null : ValueKey(id),
+      duration: duration,
+      // With an action a SnackBar stays until it is tapped unless told otherwise.
+      persist: false,
+      // The action stays on the text's row ('View in diary', RR-078); Material moves it to a
+      // second line once it is wider than a quarter of the toast.
+      actionOverflowThreshold: 0.6,
+      backgroundColor: colors.surface3,
+      behavior: SnackBarBehavior.floating,
+      // Above the composer of the page, which stays free to tap (MOB-046).
+      margin: _composerHeight == 0
+          ? null
+          : EdgeInsets.fromLTRB(
+              SolarisSpacing.s4,
+              0,
+              SolarisSpacing.s4,
+              _composerHeight + SolarisSpacing.s2,
             ),
-          ],
-        ),
-        action: actionLabel == null
-            ? null
-            : SnackBarAction(
-                label: actionLabel,
-                textColor: colors.accentText,
-                onPressed: onAction ?? () {},
-              ),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(SolarisRadius.m),
       ),
+      content: Row(
+        children: [
+          Icon(icon, size: 20, fill: 1, color: color),
+          const SizedBox(width: SolarisSpacing.s3),
+          Expanded(
+            child: Text(
+              text,
+              style: type.bodyM.copyWith(color: colors.textPrimary),
+            ),
+          ),
+        ],
+      ),
+      action: actionLabel == null
+          ? null
+          : SnackBarAction(
+              label: actionLabel,
+              textColor: colors.accentText,
+              onPressed: onAction ?? () {},
+            ),
+    ),
+  );
+  toast.show(duration);
+}
+
+/// The toast at the bottom, kept so that it can move while it is up.
+class _BottomToast {
+  _BottomToast({
+    required this.messenger,
+    required this.until,
+    required this.build,
+  });
+
+  final ScaffoldMessengerState messenger;
+  final DateTime until;
+  final SnackBar Function(Duration duration) build;
+
+  static _BottomToast? _up;
+
+  void show(Duration duration) {
+    _up = this;
+    final shown = messenger.showSnackBar(build(duration));
+    unawaited(
+      shown.closed.then((reason) {
+        // Removed only to be shown again at another height: still up.
+        if (_up == this && reason != SnackBarClosedReason.remove) _up = null;
+      }),
     );
+  }
+
+  static void move() {
+    final toast = _up;
+    if (toast == null || !toast.messenger.mounted) return;
+    final left = toast.until.difference(DateTime.now());
+    if (left <= Duration.zero) return;
+    toast.messenger.removeCurrentSnackBar();
+    toast.show(left);
+  }
+}
+
+/// The composer of the page on screen, and its height above the bottom inset.
+Object? _composer;
+double _composerHeight = 0;
+
+/// A composer tells its [height] while its page is on screen, and 0 when it is not any more. A
+/// toast that is already up ("You joined the room" from the page before) moves with it.
+void keepToastsAbove(Object composer, double height) {
+  if (height == 0 && _composer != composer) return;
+  final moved = height != _composerHeight;
+  _composer = height == 0 ? null : composer;
+  _composerHeight = height;
+  if (moved) _BottomToast.move();
 }
 
 (IconData, Color) _look(BuildContext context, ToastKind kind) {
@@ -95,6 +156,7 @@ void showToast(
 
 /// Takes every toast away, when the account changes: an Undo must not act for the next one.
 void clearToasts(ScaffoldMessengerState? messenger) {
+  _BottomToast._up = null;
   messenger?.clearSnackBars();
   _removeTopToast();
 }
