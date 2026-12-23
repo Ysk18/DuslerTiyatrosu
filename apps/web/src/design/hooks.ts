@@ -1,4 +1,18 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useNavigate } from 'react-router';
+
+/**
+ * Back: to the previous page in the app, or Home when this is the first page of the tab. The
+ * router numbers the entries of a tab from 0; `location.key` cannot tell, because a redirect (to
+ * Log in and back) gives the first page a new key.
+ */
+export function useGoBack(): () => void {
+  const navigate = useNavigate();
+  return () => {
+    const entry = window.history.state as { idx?: number | null } | null;
+    void ((entry?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'));
+  };
+}
 
 /**
  * True while the media query matches, updated when it changes. Without `matchMedia` (old
