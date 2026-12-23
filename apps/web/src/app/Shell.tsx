@@ -102,7 +102,10 @@ export default function Shell() {
         className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-surface-2 bg-surface-0 px-6"
       >
         <div className="flex min-w-0 flex-1">
-          <TopBarSearch inputRef={search} />
+          {/* 440 px, as every member frame draws it (W-SYSTEM-05). */}
+          <div className="flex w-full max-w-110 min-w-0">
+            <TopBarSearch inputRef={search} />
+          </div>
         </div>
         {options?.topBarAction}
         <ShellBell />
@@ -136,6 +139,7 @@ export default function Shell() {
     location.pathname.startsWith('/admin') || location.pathname.startsWith('/moderation');
   const inAdmin = location.pathname.startsWith('/admin');
   const collapsed = layout === 'compact' || options?.sidebar === 'collapsed';
+  useStaffLayers(staffArea && member && desktop, collapsed);
   const profile = user ? paths.cinema(user.username) : paths.settings();
   const section =
     options?.section ?? sectionOf(location.pathname, user && paths.cinema(user.username));
@@ -191,6 +195,7 @@ export default function Shell() {
                   icon="admin_panel_settings"
                   label="Admin"
                   staff
+                  parent={inAdmin && Boolean(options?.staffNav)}
                   newTab={!staffArea}
                   collapsed={collapsed}
                 />
@@ -199,9 +204,10 @@ export default function Shell() {
               {inAdmin && options?.staffNav}
               <SidebarLink
                 to={paths.moderation()}
-                icon="shield"
+                icon="gavel"
                 label="Moderation"
                 staff
+                parent={staffArea && !inAdmin && Boolean(options?.staffNav)}
                 newTab={!staffArea}
                 collapsed={collapsed}
               />
@@ -216,15 +222,20 @@ export default function Shell() {
                 data-testid="W-SYSTEM-05.sidebar-tools"
                 className={cx(
                   'mb-2 flex items-center gap-1',
-                  collapsed ? 'flex-col' : 'justify-between px-1',
+                  collapsed ? 'flex-col' : staffArea ? 'flex-row-reverse' : 'justify-between px-1',
                 )}
               >
                 <ShellBell placement="side" />
-                <AccountMenu user={user} layout={layout} placement="side" />
+                <AccountMenu
+                  user={user}
+                  layout={layout}
+                  placement="side"
+                  card={staffArea && !collapsed}
+                />
               </div>
             )}
-            {!collapsed && (
-              <p aria-hidden="true" className="px-3 type-mono-s text-outline-strong">
+            {!collapsed && !staffArea && (
+              <p aria-hidden="true" className="px-3 type-mono-s text-text-tertiary">
                 / Search · Esc close
               </p>
             )}
@@ -383,11 +394,14 @@ function AccountMenu({
   user,
   layout,
   placement = 'top',
+  card = false,
 }: {
   user: Me | null;
   layout: Layout;
   /** `side`: at the sidebar's foot, the menu opens upwards (a page without the top bar). */
   placement?: 'top' | 'side';
+  /** In the staff areas: photo, name and role, so it says who works here (W-ADMIN, W-MOD). */
+  card?: boolean;
 }) {
   const navigate = useNavigate();
   const desktop = layout === 'wide' || layout === 'compact';
@@ -418,7 +432,7 @@ function AccountMenu({
           kind: 'link',
           to: paths.moderation(),
           label: 'Moderation',
-          icon: 'shield',
+          icon: 'gavel',
           testId: 'W-SYSTEM-05.moderation',
         });
       }
@@ -450,17 +464,25 @@ function AccountMenu({
   return (
     <Menu
       testId="W-SYSTEM-05.user-menu"
-      label={`@${name}`}
+      label={card && user ? `@${name}, ${user.role}` : `@${name}`}
+      className={cx(card && 'min-w-0 flex-1')}
       entries={entries}
       align={side ? 'start' : 'end'}
       placement={side ? 'above' : 'below'}
       buttonClassName={cx(
-        'flex items-center gap-1 rounded-full text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2',
-        desktop && !side ? 'h-11 pr-2 pl-1' : 'size-12 justify-center',
+        'flex items-center text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2',
+        card ? 'w-full gap-2.5 rounded-m bg-surface-2/50 p-2 text-left' : 'gap-1 rounded-full',
+        card ? '' : desktop && !side ? 'h-11 pr-2 pl-1' : 'size-12 justify-center',
       )}
       button={
         <>
-          <Avatar name={name} size="s" className={desktop ? 'size-9' : undefined} />
+          <Avatar name={name} size="s" className={desktop && !card ? 'size-9' : undefined} />
+          {card && user && (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate type-label-l text-text-primary">{user.username}</span>
+              <span className="type-mono-s text-text-secondary">{user.role}</span>
+            </span>
+          )}
           {desktop && !side && <Icon name="expand_more" size={20} />}
         </>
       }
@@ -484,6 +506,26 @@ function isTyping(target: EventTarget | null): boolean {
     target.tagName === 'TEXTAREA' ||
     target.tagName === 'SELECT'
   );
+}
+
+/**
+ * In a staff area the dialogs' dark layer leaves the sidebar and the staff bar bright, and the
+ * toasts sit bottom right (W-ADMIN, W-MOD). Both are drawn on `document.body`, outside the shell,
+ * so the shell says where they are on the root element.
+ */
+function useStaffLayers(on: boolean, collapsed: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const root = document.documentElement;
+    root.dataset.area = 'staff';
+    root.style.setProperty('--layer-left', collapsed ? '4.5rem' : '16rem');
+    root.style.setProperty('--layer-top', '3.5rem');
+    return () => {
+      delete root.dataset.area;
+      root.style.removeProperty('--layer-left');
+      root.style.removeProperty('--layer-top');
+    };
+  }, [on, collapsed]);
 }
 
 /** `navigator.onLine`, updated by the browser's online and offline events. */

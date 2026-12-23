@@ -46,6 +46,7 @@ export function Menu({
   align = 'end',
   placement = 'below',
   menuClassName,
+  className,
   header,
 }: {
   /** What the button shows (an icon, the avatar). */
@@ -58,6 +59,8 @@ export function Menu({
   align?: 'start' | 'end';
   placement?: 'below' | 'above';
   menuClassName?: string;
+  /** Classes of the box around the button. */
+  className?: string;
   /** Shown at the top of the open menu (who is signed in). */
   header?: ReactNode;
 }) {
@@ -111,7 +114,7 @@ export function Menu({
     'flex min-h-11 w-full items-center gap-3 px-4 text-left type-body-m font-semibold hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:-outline-offset-2';
 
   return (
-    <div ref={box} className="relative">
+    <div ref={box} className={cx('relative', className)}>
       <button
         ref={opener}
         id={buttonId}

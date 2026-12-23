@@ -146,6 +146,7 @@ export function SidebarLink({
   staff = false,
   newTab = false,
   current,
+  parent = false,
   testId,
   badgeLabel = (count) => `${count} unread`,
 }: {
@@ -161,6 +162,8 @@ export function SidebarLink({
   newTab?: boolean;
   /** Overrides the router's match (Profile is current on the user's own cinema only). */
   current?: boolean;
+  /** Its pages are listed under it: the page's own entry is marked there, not here (W-ADMIN). */
+  parent?: boolean;
   testId?: string;
 }) {
   // Collapsed, the label is only the accessible name and the tooltip (no visually hidden text).
@@ -168,7 +171,7 @@ export function SidebarLink({
   // Not NavLink: it drops `aria-current` when only `current` says the page belongs here.
   const { pathname } = useResolvedPath(to);
   const matched = useMatch({ path: pathname, end }) !== null;
-  const on = current ?? matched;
+  const on = !parent && (current ?? matched);
   return (
     <li>
       <Link
@@ -185,7 +188,10 @@ export function SidebarLink({
           collapsed ? 'w-12 justify-center' : 'gap-3.5 px-3',
           on
             ? 'bg-surface-3 text-text-primary'
-            : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary',
+            : cx(
+                parent ? 'text-text-primary' : 'text-text-secondary',
+                'hover:bg-surface-2 hover:text-text-primary',
+              ),
         )}
       >
         <Icon name={icon} size={staff ? 22 : 24} filled={on} />

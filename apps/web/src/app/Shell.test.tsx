@@ -338,6 +338,27 @@ describe('staff', () => {
     expect(sidebar).not.toHaveClass('w-58');
   });
 
+  // WST-047, 048, 049, 058: the foot says who works here, only the page's own entry is current,
+  // and the dialogs and toasts (drawn on the body) learn the area from the root element.
+  test('the staff area says who works here and marks only the page itself', async () => {
+    fakeApi({
+      ...health,
+      ...rooms(),
+      ...staffShell(),
+      'GET /api/admin/statistics': json(STATISTICS),
+    });
+    renderApp('/admin', { as: admin(), width: 1440 });
+
+    const card = await screen.findByTestId('W-SYSTEM-05.user-menu');
+    expect(card).toHaveTextContent(new RegExp(`${admin().username}.*admin`));
+    const staff = screen.getByRole('navigation', { name: 'Staff' });
+    const current = within(staff)
+      .getAllByRole('link')
+      .filter((link) => link.getAttribute('aria-current') === 'page');
+    expect(current.map((link) => link.textContent)).toEqual(['Statistics']);
+    expect(document.documentElement).toHaveAttribute('data-area', 'staff');
+  });
+
   test('an Admin finds Admin in the account menu too', async () => {
     fakeApi({ ...health, ...rooms() });
     renderApp('/search', { as: admin() });
