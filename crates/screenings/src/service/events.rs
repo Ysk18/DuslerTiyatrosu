@@ -283,7 +283,18 @@ impl ScreeningsService {
         // A started or cancelled event says so before its fields are checked.
         self.ensure_open(&row)?;
         let fields = self.checked_fields(&change)?;
-        let fields = fields.screen(self, actor, id).await?;
+        // SR-24: the texts and links are moderated as the creator's (reports, removal, a
+        // suspension), so only the creator changes them; a room moderator moves the event.
+        let fields = if acts_as_creator(actor, row.created_by) {
+            fields.screen(self, actor, id).await?
+        } else if fields.same_texts_as(&row) {
+            fields
+        } else {
+            return Err(AppError::Validation(
+                "Only the creator can change the venue, the links and the note. You can change the time or cancel the event."
+                    .into(),
+            ));
+        };
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -617,6 +628,16 @@ impl CheckedFields {
         };
         service.moderation.screen(actor.id, target, &text).await?;
         Ok(self)
+    }
+
+    /// Whether the venue, the address, the note and the links are the stored ones (SR-24).
+    fn same_texts_as(&self, row: &EventRow) -> bool {
+        let wanted = self.as_fields();
+        wanted.venue_name == row.venue_name
+            && wanted.venue_address == row.venue_address
+            && wanted.note == row.note.as_deref()
+            && wanted.festival_url == row.festival_url.as_deref()
+            && wanted.ticket_url == row.ticket_url.as_deref()
     }
 
     fn as_fields(&self) -> EventFields<'_> {
