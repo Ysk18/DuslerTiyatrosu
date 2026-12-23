@@ -96,3 +96,15 @@ describe('C-BUTTON', () => {
     );
   });
 });
+
+// WSO-011: both colours were in the class list and the variant's won.
+test("a text colour given to a button replaces the variant's own", () => {
+  render(
+    <Button variant="ghost" size="s" className="h-9 px-2 text-accent-text">
+      Retry
+    </Button>,
+  );
+  const retry = screen.getByRole('button', { name: 'Retry' });
+  expect(retry).toHaveClass('text-accent-text', 'hover:bg-surface-2', 'type-label-l');
+  expect(retry).not.toHaveClass('text-text-primary');
+});

@@ -5,7 +5,13 @@ import { formatWait, useSecondsUntil } from './hooks.ts';
 import { Icon } from './Icon.tsx';
 import { Spinner } from './Spinner.tsx';
 
-import { buttonClasses, type ButtonSize, type ButtonVariant, SIZES } from './buttonStyles.ts';
+import {
+  buttonClasses,
+  type ButtonSize,
+  type ButtonVariant,
+  SIZES,
+  withClasses,
+} from './buttonStyles.ts';
 
 export type { ButtonSize, ButtonVariant };
 
@@ -88,15 +94,14 @@ export function Button({
       aria-describedby={disabledReason ? reasonId : rest['aria-describedby']}
       disabled={disabled || limited}
       onClick={click}
-      className={cx(
+      className={withClasses(
         buttonClasses({
           variant,
           size,
           iconOnly,
           square,
-          fullWidth: fullWidth && !disabledReason,
+          fullWidth: fullWidth || Boolean(disabledReason),
         }),
-        disabledReason && 'w-full',
         className,
       )}
     >
@@ -154,7 +159,7 @@ export function ButtonLink({
   return (
     <Link
       data-testid={testId}
-      className={cx(buttonClasses({ variant, size, fullWidth }), className as string)}
+      className={withClasses(buttonClasses({ variant, size, fullWidth }), className as string)}
       {...rest}
     >
       {icon && <Icon name={icon} size={glyph} />}

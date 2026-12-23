@@ -24,6 +24,17 @@ export const SIZES: Record<ButtonSize, { text: string; icon: string; glyph: numb
   s: { text: 'h-10 rounded-m px-4', icon: 'size-11 rounded-full', glyph: 20 },
 };
 
+const TEXT_COLOUR = /(^|\s)text-(?:text|accent|danger|warning|success|spoiler)-[\w-]+/;
+
+/**
+ * Adds the caller's classes. A text colour among them replaces the variant's: with both in the
+ * list, the style sheet's order decides, and the caller's was lost (WSO-011).
+ */
+export function withClasses(classes: string, extra?: string): string {
+  if (!extra) return classes;
+  return cx(TEXT_COLOUR.test(extra) ? classes.replace(TEXT_COLOUR, '') : classes, extra);
+}
+
 /** The classes of a button, for the rare element that must look like one. */
 export function buttonClasses({
   variant = 'secondary',
