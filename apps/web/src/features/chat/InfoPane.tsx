@@ -110,7 +110,8 @@ function RoomInfo({ room, me, members, onView, onRoomChange, onEnded }: PaneProp
 
   // Who takes over when the owner leaves: the server says (`successor`, BG-CHAT-05), its role
   // comes from the member list; without it, the page reads the list the way the server does
-  // (the longest-standing room moderator, else the longest-standing member).
+  // (the longest-standing room moderator, else the longest-standing member). For a public room the
+  // server takes only a verified member (design D18), which the list cannot tell.
   const others = (members ?? []).filter((member) => member.user.id !== me.id);
   const named = room.successor
     ? {

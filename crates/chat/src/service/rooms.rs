@@ -285,7 +285,26 @@ impl ChatService {
             .filter(|user| !blocked.contains(user))
             .copied()
             .collect();
-        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked, &staff_hidden).await?;
+        // The room collapses the messages of the authors `actor` blocked, so its preview skips
+        // them; a member who blocked `actor` stays in it (`store::my_rooms`).
+        let mut staff_unpreviewed = staff_hidden.clone();
+        staff_unpreviewed.extend(
+            self.identity
+                .policy()
+                .blocks_of(actor.id)
+                .await?
+                .into_iter()
+                .map(|user| user.0),
+        );
+        let rows = store::my_rooms(
+            &self.db,
+            actor.id.0,
+            &hidden,
+            &blocked,
+            &staff_hidden,
+            &staff_unpreviewed,
+        )
+        .await?;
         let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
         let mut last = store::items(&self.db, &newest)
             .await?
