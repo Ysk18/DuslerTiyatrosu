@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../design/design.dart';
@@ -88,6 +89,7 @@ class _SetPasswordScreenState extends State<SetPasswordScreen> {
     final waiting = _cooldown.running;
     return AuthForm(
       id: _id,
+      onBack: () => leaveTo(context, Paths.account),
       eyebrow: 'ACCOUNT',
       title: 'Set a password',
       sub: "We'll e-mail you a link to set a password.",

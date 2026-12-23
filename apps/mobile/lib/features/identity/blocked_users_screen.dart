@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
@@ -133,6 +134,7 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
       id: _id,
       title: 'Blocked users',
       leading: AppBarLeading.back,
+      onBack: () => leaveTo(context, Paths.settings),
     ),
     scrollable: false,
     body: _body(),
