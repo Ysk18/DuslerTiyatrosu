@@ -395,7 +395,7 @@ function WorldwideLabel({ film, className }: { film: Film; className?: string })
       data-testid={`W-SOON-01.film-${film.id}.worldwide`}
       title="Not the Turkish release date"
       className={cx(
-        'inline-flex self-start rounded-xs border border-outline-strong px-1.5 py-0.5 type-mono-s text-text-primary',
+        'inline-flex rounded-xs border border-outline-strong px-1.5 py-0.5 type-mono-s text-text-primary',
         className,
       )}
     >
@@ -436,7 +436,7 @@ function WallCard({ film, member, states }: { film: Film; member: string | null;
           {date && <span className="type-body-m text-text-secondary">{date.full}</span>}
         </span>
       </FilmLink>
-      <WorldwideLabel film={film} />
+      <WorldwideLabel film={film} className="self-start" />
       <Bookmark
         film={film}
         member={member}
@@ -480,10 +480,10 @@ function ListRow({ film, member, states }: { film: Film; member: string | null; 
             {film.title}
           </span>
           <span className="truncate type-body-m text-text-secondary">{film.genres.join(', ')}</span>
-          {phone && <WorldwideLabel film={film} className="mt-1" />}
+          {phone && <WorldwideLabel film={film} className="mt-1 self-start" />}
         </span>
       </FilmLink>
-      {!phone && <WorldwideLabel film={film} className="shrink-0 self-center" />}
+      {!phone && <WorldwideLabel film={film} className="shrink-0" />}
       <Bookmark film={film} member={member} states={states} inList />
     </li>
   );
