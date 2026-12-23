@@ -169,8 +169,14 @@ class _ComingSoonScreenState extends State<ComingSoonScreen>
         showToast(
           context,
           adding
-              ? 'Added ${film.title} to your watchlist'
-              : 'Removed ${film.title} from your watchlist',
+              ? "Added to your watchlist. We'll remind you on release day."
+              : 'Removed from your watchlist.',
+          actionLabel: adding ? 'Undo' : null,
+          onAction: adding
+              ? () {
+                  if (mounted) unawaited(_toggle(film));
+                }
+              : null,
         );
       }
     } on Object catch (error) {

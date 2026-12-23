@@ -7,9 +7,12 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
 import '../../app/connection.dart';
+import '../../app/live_updates.dart';
+import '../../app/notification_center.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../app/shell_actions.dart';
+import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
@@ -36,13 +39,17 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen>
+    with OnReconnect<HomeScreen>, LiveUpdates<HomeScreen> {
   static const id = ScreenIds.home;
 
   /// The moment Home shows: the day, the greeting, "TODAY", whether a vote is still open. Moved
   /// on every minute, on return and with every read.
   DateTime _now = discoveryClock();
   Timer? _minute;
+
+  /// Reads the plans once for the events that come together.
+  Timer? _news;
   AppLifecycleListener? _lifecycle;
 
   /// What could not be read and has nothing older to show.
@@ -87,6 +94,22 @@ class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
 
   void _statesChanged() => _set(() {});
 
+  /// A night went live or was decided, an event changed, a match request came: the cards say it
+  /// while Home is open.
+  @override
+  void onLiveFrame(LiveFrame frame) {
+    if (frame.type != 'screenings.night_updated' &&
+        frame.type != 'screenings.event_updated' &&
+        NotificationUpdate.of(frame) is! NotificationArrived) {
+      return;
+    }
+    _news ??= Timer(const Duration(seconds: 1), () {
+      _news = null;
+      // Covered, Home reads everything when it is back.
+      if (!_away) unawaited(Future.wait(_loadPlans(_api)));
+    });
+  }
+
   @override
   void onReconnect() => unawaited(_load());
 
@@ -94,6 +117,7 @@ class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
   void dispose() {
     _router?.routerDelegate.removeListener(_routeChanged);
     _minute?.cancel();
+    _news?.cancel();
     _lifecycle?.dispose();
     _states.dispose();
     super.dispose();
@@ -122,19 +146,7 @@ class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
     await Future.wait([
       loadMe(AppScope.of(context)).then((_) => _set(() {})),
       _loadForYou(),
-      _part(_Part.nights, _nights != null, () => _loadNights(client)),
-      _part(_Part.tickets, _tickets != null, () async {
-        final tickets = await client.screenings.tickets();
-        _set(
-          () => _tickets = tickets
-              .where((t) => t.cancelled == null || t.startsAt.isAfter(_now))
-              .toList(),
-        );
-      }),
-      _part(_Part.requests, _requests != null, () async {
-        final requests = await client.matches.matchRequests();
-        _set(() => _requests = requests.received);
-      }),
+      ..._loadPlans(client),
       _part(_Part.twins, _twins != null, () async {
         final twins = await client.matches.twinList();
         _set(() => _twins = twins);
@@ -147,6 +159,23 @@ class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
       }),
     ]);
   }
+
+  /// My nights, tickets and match requests.
+  List<Future<void>> _loadPlans(api.SolarisApi client) => [
+    _part(_Part.nights, _nights != null, () => _loadNights(client)),
+    _part(_Part.tickets, _tickets != null, () async {
+      final tickets = await client.screenings.tickets();
+      _set(
+        () => _tickets = tickets
+            .where((t) => t.cancelled == null || t.startsAt.isAfter(_now))
+            .toList(),
+      );
+    }),
+    _part(_Part.requests, _requests != null, () async {
+      final requests = await client.matches.matchRequests();
+      _set(() => _requests = requests.received);
+    }),
+  ];
 
   /// Reads one part. What was read before stays when it fails ([shown]); a part never read says
   /// that it failed.

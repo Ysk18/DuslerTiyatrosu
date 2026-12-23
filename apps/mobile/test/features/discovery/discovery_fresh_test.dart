@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/app_scope.dart';
@@ -10,6 +11,7 @@ import 'package:solaris/design/design.dart';
 import 'package:solaris/features/discovery/common.dart';
 
 import '../../support/accounts.dart';
+import '../../core/live/fake_socket.dart';
 import '../../support/app.dart';
 import 'fixtures.dart';
 
@@ -32,11 +34,13 @@ void main() {
   Future<TestApp> open(
     WidgetTester tester,
     String path,
-    FutureOr<Object?> Function(RequestOptions r) answer,
-  ) async {
+    FutureOr<Object?> Function(RequestOptions r) answer, {
+    FakeSocket? socket,
+  }) async {
     final app = await TestApp.pump(
       tester,
       stored: storedTokens,
+      socket: socket,
       handler: (r) async {
         if (r.path == '/api/auth/me') return json(200, meJson());
         final found = await answer(r);
@@ -341,6 +345,64 @@ void main() {
       );
       expect(button.onPressed, isNull);
     });
+
+    testWidgets('adding a film says I will be reminded and can be undone '
+        '(MOB-041)', (tester) async {
+      final app = await open(
+        tester,
+        Paths.soon,
+        (r) => switch (r.path) {
+          '/api/releases/upcoming' => upcoming([
+            upcomingFilm(1, 'A', '2027-01-15'),
+          ]),
+          '/api/profiles/me/films' => {
+            'films': [state(1)],
+          },
+          '/api/watchlist/1' => noContent(),
+          _ => null,
+        },
+      );
+      await tester.tap(byId('M-SOON-01.film-1.watchlist'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text("Added to your watchlist. We'll remind you on release day."),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(
+        [for (final asked in app.to('/api/watchlist/1')) asked.method],
+        ['PUT', 'DELETE'],
+      );
+      expect(find.text('Removed from your watchlist.'), findsOneWidget);
+    });
+  });
+
+  testWidgets('M-PERSON-01 Share hands over the page on the web (MOB-043)', (
+    tester,
+  ) async {
+    const channel = MethodChannel('dev.fluttercommunity.plus/share');
+    final shared = <Object?>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      shared.add((call.arguments as Map)['text']);
+      return 'done';
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    await open(
+      tester,
+      Paths.person(525),
+      (r) => r.path == '/api/people/525' ? personPage() : null,
+    );
+    await tester.tap(byId('M-PERSON-01.share'));
+    await tester.pumpAndSettle();
+    expect(shared.single, matches(RegExp(r' on Solaris: http.*/person/525$')));
   });
 
   group('M-HOME-01', () {
@@ -448,6 +510,34 @@ void main() {
         (r) => answer(r, voting: night(deadline: DateTime(2027, 1, 22, 7))),
       );
       expect(find.text('VOTE NOW · CLOSES FRI 22 JAN 07:00'), findsOneWidget);
+    });
+
+    testWidgets('a night that goes live says so while Home is open (MOB-047)', (
+      tester,
+    ) async {
+      var mine = night();
+      final socket = FakeSocket();
+      final app = await open(
+        tester,
+        Paths.home,
+        (r) => answer(r, voting: mine),
+        socket: socket,
+      );
+      expect(find.textContaining('VOTE NOW'), findsOneWidget);
+      final reads = app.to('/api/movie-nights/mine').length;
+      mine = {...night(), 'state': 'live', 'starts_at': '2026-12-23T17:00:00Z'};
+      for (var i = 0; i < 3; i++) {
+        socket.say('{"type":"screenings.night_updated","data":{"id":"n-1"}}');
+      }
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('VOTE NOW'), findsNothing);
+      expect(find.text('NOW PLAYING'), findsOneWidget);
+      expect(app.to('/api/movie-nights/mine'), hasLength(reads + 1));
+      // The connection closes a second after its last listener.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     });
 
     testWidgets('a part that fails is named, with Try again (MCA-017)', (
