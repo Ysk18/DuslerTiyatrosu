@@ -2,7 +2,7 @@
 Feature: Roles and suspensions
   On a user's page in the admin panel (W-ADMIN-03, web only) an Admin changes the user's role
   (FR-04.3) and suspends them with a reason, until a date or until lifted, and lifts the suspension
-  (FR-04.4); the page lists every role change and suspension with who made it and when (FR-04.5).
+  (FR-04.4), confirming a role change with the Admin's password (ADR 0037); the page lists every role change and suspension with who made it and when (FR-04.5).
   While suspended, the user's login shows the suspended screen (FR-02.10). Uses the seeded Admin and
   two seeded demo users (yarn db:reset), opened by their seeded ids: demo07 (role change) and demo08
   (suspension). Every scenario puts the user back as it found them.
@@ -20,6 +20,7 @@ Feature: Roles and suspensions
     When I tap on "CHANGE_ROLE"
     Then I should be on "ChangeRoleDialog" page
     When I tap on "ROLE_MODERATOR"
+    And I send "${login.password}" to "PASSWORD"
     And I tap on "CONFIRM"
     Then I verify page for following items
       | ROLE_CHANGED                       |
@@ -27,6 +28,7 @@ Feature: Roles and suspensions
     When I tap on "AdminUserPage.CHANGE_ROLE"
     Then I should be on "ChangeRoleDialog" page
     When I tap on "ROLE_USER"
+    And I send "${login.password}" to "PASSWORD"
     And I tap on "CONFIRM"
     Then I verify page for following items
       | ROLE_CHANGED |

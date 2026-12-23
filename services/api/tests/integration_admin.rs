@@ -247,7 +247,7 @@ impl TestApp {
                 Method::PUT,
                 &format!("/api/admin/users/{}/role", user.id.0),
                 admin.bearer(),
-                Some(json!({"role": role})),
+                Some(json!({"role": role, "password": PASSWORD})),
             )
             .await;
         expect(&answer, StatusCode::NO_CONTENT);
@@ -446,7 +446,7 @@ async fn a_role_change_over_http_moves_the_staff_tools_and_nothing_else(db: PgPo
             Method::PUT,
             &format!("/api/admin/users/{}/role", ada.id.0),
             boss.bearer(),
-            Some(json!({"role": "moderator"})),
+            Some(json!({"role": "moderator", "password": PASSWORD})),
         )
         .await;
     expect_error(&promoted, StatusCode::CONFLICT, "conflict");

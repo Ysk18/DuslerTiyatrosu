@@ -123,7 +123,7 @@ class _AccountScreenState extends State<AccountScreen> {
     try {
       await scope.api.auth.unlinkGoogle();
       await _reloadMe(scope);
-      message = 'Google disconnected.';
+      message = 'Google disconnected. Other devices were logged out.';
       kind = ToastKind.success;
     } on DioException catch (error) {
       message = switch (ApiError.from(error)) {

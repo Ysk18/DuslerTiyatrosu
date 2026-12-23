@@ -1,3 +1,4 @@
+import type { Schemas } from '@solaris/api-types';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
@@ -5,45 +6,76 @@ import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
 import { useFragmentValue } from '../../auth/hooks.ts';
 import { copy, emailError } from '../../auth/rules.ts';
-import { Button, ButtonLink, TextField } from '../../design/index.ts';
-import { LinkPage } from './ui.tsx';
+import { Button, ButtonLink, TextField, useSecondsUntil } from '../../design/index.ts';
+import { limitEnds } from './authState.ts';
+import { shortDate } from './checks.ts';
+import { LinkPage, TextLink } from './ui.tsx';
 
-type State = 'checking' | 'verified' | 'expired' | 'failed';
+type Account = Schemas['VerifyCheckResponse'];
+type State =
+  | { kind: 'checking' }
+  | { kind: 'form'; account: Account }
+  | { kind: 'verified' }
+  | { kind: 'expired' }
+  | { kind: 'failed' };
+
+const WRONG_PASSWORD = "That password isn't right for this account. Try again.";
+const NO_PASSWORD = 'Enter your password.';
 
 /**
  * W-AUTH-07 · `/verify-email#token=…`, opened from the verification e-mail (E-01). The token is
- * read from the fragment, removed from the address, and posted once (also under StrictMode). A
- * used or expired link offers a new link and Log in (an account already verified, UI-059). The
- * app cannot be opened from here until deep links exist, so the page says to go back to it.
+ * read from the fragment and removed from the address. Opening the page verifies nothing (SR-04,
+ * ADR 0037): it asks `POST /api/auth/verify-email/check` whose account the link is for, shows the
+ * username and when it was created, and verifies only when the user gives the account's password
+ * and presses Verify. A wrong password keeps the link usable. A used or expired link offers a new
+ * link and Log in (an account already verified, UI-059). The app cannot be opened from here until
+ * deep links exist, so the page says to go back to it.
  */
 export default function VerifyEmailScreen() {
   const token = useFragmentValue('token');
-  const [state, setState] = useState<State>(token ? 'checking' : 'expired');
-  const sent = useRef(false);
+  const [state, setState] = useState<State>(token ? { kind: 'checking' } : { kind: 'expired' });
+  const checked = useRef(false);
 
-  const verify = useCallback(async () => {
+  const check = useCallback(async () => {
     try {
-      await api('/api/auth/verify-email', { method: 'POST', body: { token } });
-      setState('verified');
+      const account = await api<Account>('/api/auth/verify-email/check', {
+        method: 'POST',
+        body: { token: token ?? '' } satisfies Schemas['VerifyCheckRequest'],
+      });
+      setState({ kind: 'form', account });
     } catch (error) {
-      setState(error instanceof ApiError && error.code === 'validation' ? 'expired' : 'failed');
+      setState(
+        error instanceof ApiError && error.code === 'validation'
+          ? { kind: 'expired' }
+          : { kind: 'failed' },
+      );
     }
   }, [token]);
 
   useEffect(() => {
-    if (!token || sent.current) return;
-    sent.current = true;
-    void verify();
-  }, [token, verify]);
+    if (!token || checked.current) return;
+    checked.current = true;
+    void check();
+  }, [token, check]);
 
-  if (state === 'checking') {
+  if (state.kind === 'checking') {
     return (
       <LinkPage testId="W-AUTH-07" busy title="Checking your link">
         <p role="status">One moment…</p>
       </LinkPage>
     );
   }
-  if (state === 'verified') {
+  if (state.kind === 'form') {
+    return (
+      <VerifyForm
+        token={token ?? ''}
+        account={state.account}
+        onVerified={() => setState({ kind: 'verified' })}
+        onExpired={() => setState({ kind: 'expired' })}
+      />
+    );
+  }
+  if (state.kind === 'verified') {
     return (
       <LinkPage
         testId="W-AUTH-07"
@@ -60,7 +92,7 @@ export default function VerifyEmailScreen() {
       </LinkPage>
     );
   }
-  if (state === 'failed') {
+  if (state.kind === 'failed') {
     return (
       <LinkPage
         testId="W-AUTH-07"
@@ -72,8 +104,8 @@ export default function VerifyEmailScreen() {
             fullWidth
             testId="W-AUTH-07.try-again"
             onClick={() => {
-              setState('checking');
-              void verify();
+              setState({ kind: 'checking' });
+              void check();
             }}
           >
             Try again
@@ -85,6 +117,113 @@ export default function VerifyEmailScreen() {
     );
   }
   return <ExpiredLink />;
+}
+
+/** The account the link is for, the password and Verify (ADR 0037). */
+function VerifyForm({
+  token,
+  account,
+  onVerified,
+  onExpired,
+}: {
+  token: string;
+  account: Account;
+  onVerified: () => void;
+  onExpired: () => void;
+}) {
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
+  const limited = useSecondsUntil(limitedUntil) > 0;
+  const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+
+  async function verify(event: FormEvent) {
+    event.preventDefault();
+    if (busy || limited) return;
+    if (!password) {
+      setError(NO_PASSWORD);
+      input.current?.focus();
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/api/auth/verify-email', {
+        method: 'POST',
+        body: { token, password } satisfies Schemas['VerifyEmailRequest'],
+      });
+      onVerified();
+      return;
+    } catch (failure) {
+      if (!(failure instanceof ApiError)) setError(copy.failed);
+      else if (failure.code === 'unauthorized') {
+        setError(WRONG_PASSWORD);
+        input.current?.focus();
+      } else if (failure.code === 'validation') onExpired();
+      else if (failure.code === 'rate_limited') {
+        setLimitedUntil(limitEnds(failure.retryAfterSeconds));
+      } else setError(failure.status === 0 ? copy.noConnection : copy.failed);
+    }
+    setBusy(false);
+  }
+
+  const created = shortDate(account.created_at);
+  return (
+    <LinkPage testId="W-AUTH-07" title="Verify your e-mail" align="start">
+      <p>Enter the password you chose for this account to finish verifying your e-mail.</p>
+      <div
+        data-testid="W-AUTH-07.account"
+        className="mt-4 flex flex-col gap-0.5 rounded-m bg-surface-2 p-3"
+      >
+        <span className="type-label-l [overflow-wrap:anywhere] text-text-primary">
+          @{account.username}
+        </span>
+        {created && <span className="type-body-m text-text-secondary">Created {created}</span>}
+      </div>
+      <form
+        noValidate
+        onSubmit={(event) => void verify(event)}
+        className="mt-4 flex flex-col gap-4"
+      >
+        <TextField
+          testId="W-AUTH-07.password"
+          label="Password"
+          type="password"
+          name="current-password"
+          autoComplete="current-password"
+          inputRef={input}
+          value={password}
+          onChange={(value) => {
+            setPassword(value);
+            setError(null);
+          }}
+          error={error}
+        />
+        <Button
+          type="submit"
+          variant="primary"
+          fullWidth
+          testId="W-AUTH-07.verify"
+          loading={busy}
+          loadingLabel="Verifying"
+          rateLimitedUntil={limitedUntil}
+        >
+          Verify e-mail
+        </Button>
+      </form>
+      <p className="mt-4 type-body-m text-text-secondary">
+        <TextLink to={paths.forgotPassword()} testId="W-AUTH-07.forgot-password">
+          Forgot your password?
+        </TextLink>{' '}
+        Resetting it also verifies your e-mail. Didn't create this account? Close this page; it is
+        deleted after 7 days.
+      </p>
+    </LinkPage>
+  );
 }
 
 /** A used or expired link: "Send a new link" asks for the e-mail and sends a new one. */

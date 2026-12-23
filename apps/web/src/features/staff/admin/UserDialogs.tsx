@@ -2,6 +2,10 @@ import type { Schemas } from '@solaris/api-types';
 import { type ReactNode, useRef, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { useCurrentUser } from '../../../api/session.ts';
+import GoogleButton from '../../../auth/GoogleButton.tsx';
+import { googleClientId } from '../../../auth/google.ts';
+import { copy } from '../../../auth/rules.ts';
 import {
   Avatar,
   Banner,
@@ -65,7 +69,17 @@ const ROLE_TEXTS: Record<UserRole, string> = {
     'Everything a moderator can do, plus users, roles, suspensions, verification and statistics.',
 };
 
-/** W-ADMIN-04: give a user another role (FR-04.3). */
+/** The answers to a refused confirmation of a role change (ADR 0037). */
+const WRONG_PASSWORD = "Your password is incorrect. The role wasn't changed.";
+const GOOGLE_REFUSED =
+  "Couldn't confirm with Google. Use the Google account connected to Solaris. The role wasn't changed.";
+
+/**
+ * W-ADMIN-04: give a user another role (FR-04.3). Every change is confirmed in the same request
+ * with the acting Admin's password, or for an Admin without one by signing in with their Google
+ * account again (a fresh ID token), as account deletion is (SR-08, ADR 0037). Every Admin and the
+ * user get the notice E-06 afterwards.
+ */
 export function ChangeRoleDialog({
   user,
   onClose,
@@ -77,20 +91,40 @@ export function ChangeRoleDialog({
   onStale: () => void;
   onChanged: (role: UserRole) => void;
 }) {
+  const me = useCurrentUser();
+  const hasPassword = me?.has_password ?? true;
+  const googleHere = googleClientId() !== null;
   const [role, setRole] = useState<UserRole>(user.role);
+  const [confirmation, setConfirmation] = useState('');
+  const [confirmationError, setConfirmationError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const chosen = useRef<HTMLInputElement>(null);
+  const passwordField = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   async function confirm() {
+    if (!confirmation) return;
     setSending(true);
     setError(null);
+    setConfirmationError(null);
     try {
-      await api(paths.role(user.id), { method: 'PUT', body: { role } });
+      await api(paths.role(user.id), {
+        method: 'PUT',
+        body: hasPassword
+          ? { role, password: confirmation }
+          : { role, google_id_token: confirmation },
+      });
       onChanged(role);
     } catch (failure) {
-      setError(actionError(failure, 'role', user.username));
-      if (isStale(failure)) onStale();
+      if (failure instanceof ApiError && failure.status === 422) {
+        setConfirmationError(hasPassword ? WRONG_PASSWORD : GOOGLE_REFUSED);
+        // A Google confirmation is used up: the Admin confirms again.
+        if (!hasPassword) setConfirmation('');
+        else passwordField.current?.focus();
+      } else {
+        setError(actionError(failure, 'role', user.username));
+        if (isStale(failure)) onStale();
+      }
       setSending(false);
     }
   }
@@ -110,7 +144,7 @@ export function ChangeRoleDialog({
           <Button
             variant="primary"
             testId="W-ADMIN-04.confirm"
-            disabled={role === user.role}
+            disabled={role === user.role || !confirmation}
             loading={sending}
             loadingLabel="Saving"
             onClick={() => void confirm()}
@@ -122,7 +156,8 @@ export function ChangeRoleDialog({
     >
       <Who user={user} />
       <p className="type-body-m text-text-secondary">
-        The new role applies from their next request.
+        The new role applies from their next request. Every Admin and @{user.username} get an e-mail
+        about the change.
       </p>
       <fieldset className="flex flex-col gap-2">
         <legend className="sr-only">Role</legend>
@@ -163,6 +198,53 @@ export function ChangeRoleDialog({
           </label>
         ))}
       </fieldset>
+      {hasPassword ? (
+        <TextField
+          testId="W-ADMIN-04.password"
+          label="Your password"
+          hint="Enter your password to confirm the change."
+          type="password"
+          name="current-password"
+          autoComplete="current-password"
+          inputRef={passwordField}
+          value={confirmation}
+          onChange={(next) => {
+            setConfirmation(next);
+            setConfirmationError(null);
+          }}
+          error={confirmationError}
+        />
+      ) : googleHere ? (
+        <div className="flex flex-col gap-3">
+          <p className="type-body-m text-text-secondary">
+            {confirmation ? 'Confirmed with Google.' : 'Sign in with Google again to confirm.'}
+          </p>
+          {!confirmation && (
+            <GoogleButton
+              testId="W-ADMIN-04.google"
+              text="continue_with"
+              onCredential={(credential) => {
+                setConfirmationError(null);
+                setConfirmation(credential);
+              }}
+              onUnavailable={() => setConfirmationError(copy.failed)}
+            />
+          )}
+          {confirmationError && (
+            <p
+              role="alert"
+              data-testid="W-ADMIN-04.confirmation-error"
+              className="type-body-m text-danger-text"
+            >
+              {confirmationError}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="type-body-m text-text-secondary">
+          Google sign-in is not available here. Set a password first, then confirm with it.
+        </p>
+      )}
       {error && <ActionError testId="W-ADMIN-04.error">{error}</ActionError>}
     </Dialog>
   );

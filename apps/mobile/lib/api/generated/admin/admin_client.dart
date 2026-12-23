@@ -198,8 +198,11 @@ class AdminClient {
     return models.HistoryPage.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
-  /// already have changes nothing and is also `204`.
+  /// Gives another user a role (FR-04.3). It applies from their next request. Every change is
+  /// confirmed in the same request with the acting Admin's password (or, without one, a fresh
+  /// Google ID token), and afterwards every Admin and the user get the e-mail "A staff role
+  /// changed on Solaris" (ADR 0037). Giving the role they already have changes nothing, sends
+  /// nothing and is also `204`.
   Future<void> changeRole({
     Map<String, Object?> extra = const {
       "openapi.security": [

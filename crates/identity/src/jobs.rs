@@ -5,7 +5,8 @@ use time::Duration;
 
 use crate::{
     IdentityService,
-    store::{email_tokens, sessions, users},
+    store::{email_tokens, sessions, tombstones, users},
+    tombstone::held_since,
 };
 
 /// Accounts not verified within this time are deleted, freeing e-mail and username (SEC-32).
@@ -20,13 +21,15 @@ pub struct CleanupReport {
     pub refresh_tokens: u64,
     pub email_tokens: u64,
     pub unverified_accounts: u64,
+    /// Tombstones of deletions more than 30 days ago (SR-29): their e-mail and username are free.
+    pub tombstones: u64,
     /// Expired WebSocket tickets and hand-off codes.
     pub codes: usize,
 }
 
-/// Deletes expired sessions and tokens and stale unverified accounts, sweeps the in-memory codes
-/// and forgets idle rate-limit keys. Used refresh tokens stay until they expire: they are what
-/// detects a replayed token (spec §7.2).
+/// Deletes expired sessions and tokens, stale unverified accounts and the tombstones of deletions
+/// more than 30 days ago, sweeps the in-memory codes and forgets idle rate-limit keys. Used
+/// refresh tokens stay until they expire: they are what detects a replayed token (spec §7.2).
 pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppError> {
     let now = service.now();
     let mut conn = service.inner.db.acquire().await?;
@@ -36,6 +39,7 @@ pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppErro
     let unverified_accounts =
         users::delete_unverified_created_before(&mut conn, now - UNVERIFIED_ACCOUNT_LIFETIME)
             .await?;
+    let tombstones = tombstones::delete_made_before(&mut conn, held_since(now)).await?;
     drop(conn);
     let codes = service.sweep_ws_tickets();
     service.limits().retain_recent();
@@ -45,6 +49,7 @@ pub async fn cleanup(service: &IdentityService) -> Result<CleanupReport, AppErro
         refresh_tokens,
         email_tokens,
         unverified_accounts,
+        tombstones,
         codes,
     })
 }
