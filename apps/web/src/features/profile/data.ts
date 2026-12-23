@@ -456,6 +456,9 @@ export const MONTHS = [
   'December',
 ];
 
+export const sameFilms = (a: FilmCard[], b: FilmCard[]) =>
+  a.length === b.length && a.every((film, index) => film.id === b[index].id);
+
 /** Moves the item at `index` by `step` and returns the new array. */
 export function moved<T>(items: T[], index: number, step: number): T[] {
   const target = index + step;

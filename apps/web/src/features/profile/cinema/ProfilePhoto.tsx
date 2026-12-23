@@ -222,7 +222,8 @@ export function OwnerPhoto({
         }}
       />
       {editing && (
-        <div className="-mt-6 flex flex-wrap justify-center gap-1">
+        // Above the photo and its dashed ring, which are positioned too (WPR-024).
+        <div className="relative z-10 -mt-6 flex max-w-40 flex-wrap justify-center gap-1">
           <Button
             size="s"
             variant="secondary"

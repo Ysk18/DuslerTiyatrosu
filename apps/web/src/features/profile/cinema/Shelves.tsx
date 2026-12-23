@@ -16,6 +16,7 @@ import {
 } from '../../../design/index.ts';
 import {
   comingSoon,
+  countOf,
   endpoints,
   type ListSummary,
   type Loaded,
@@ -147,6 +148,10 @@ export function Shelves({
     known ? null : endpoints.diary(username, 1),
   );
   const diaryShown = known ? sections.diary : diary.status !== 'hidden';
+  // From the diary itself, so private statistics leave no trace on its card (WPR-026).
+  const [diaryYear] = useResource<Page<'entries', Schemas['DiaryEntryDto']>>(
+    diaryShown ? endpoints.diary(username, 1, String(year)) : null,
+  );
   const [stats] = useResource<YearStats>(ask('stats', endpoints.stats(username, year)));
 
   const shown = (loaded: Loaded<unknown>) => loaded.status !== 'hidden';
@@ -282,6 +287,7 @@ export function Shelves({
           screen={screen}
           year={year}
           diary={diaryShown}
+          entries={diaryYear.status === 'ready' ? diaryYear.data : null}
           stats={stats}
         />
       )}
@@ -487,15 +493,16 @@ function DiaryAndStats({
   screen,
   year,
   diary,
+  entries,
   stats,
 }: {
   username: string;
   screen: string;
   year: number;
   diary: boolean;
+  entries: Page<'entries', Schemas['DiaryEntryDto']> | null;
   stats: Loaded<YearStats>;
 }) {
-  const entries = stats.status === 'ready' ? stats.data.viewings : null;
   return (
     <section aria-labelledby="diary-heading" className="flex flex-col gap-4">
       <h2 id="diary-heading" className="type-display-m text-text-primary uppercase">
@@ -514,7 +521,10 @@ function DiaryAndStats({
               <span className="type-title-l text-text-primary">Diary</span>
               {entries !== null && (
                 <span className="type-body-m text-text-secondary">
-                  {entries} {entries === 1 ? 'entry' : 'entries'} in {year}
+                  {entries.total
+                    ? countOf(entries.total, false, 'entry', 'entries')
+                    : countOf(entries.entries.length, entries.has_more, 'entry', 'entries')}{' '}
+                  in {year}
                 </span>
               )}
             </span>
