@@ -411,6 +411,11 @@ describe('names, account types and percents from the backend gaps contract', () 
     // Without a display name the username is the name; a tick without a type says what it means.
     expect(within(mert).getByTestId('W-TWINS-02.twin')).toHaveTextContent('mert@mert');
     expect(tickTip(mert)).toBe('Verified account. This account was verified by the Solaris team.');
+    // The acceptance tests find the tick of a twin by its id (FR-03.4).
+    expect(within(club).getByTestId('W-TWINS-02.verified')).toContainElement(
+      within(club).getByRole('img', { name: 'Verified' }),
+    );
+    expect(within(deniz).queryByTestId('W-TWINS-02.verified')).not.toBeInTheDocument();
   });
 
   test('requests and matches: the display name, @username and the pair percent (BG-SOC-02, BG-SOC-04)', async () => {
