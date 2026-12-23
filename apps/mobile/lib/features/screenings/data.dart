@@ -50,8 +50,17 @@ String month(DateTime date) => _months[date.toLocal().month - 1];
 /// `Fri 20 Nov, 21:00`.
 String dayTime(DateTime date) => '${dayLabel(date)}, ${clock(date)}';
 
-/// `Thu 23:00`: a time within the coming week.
-String weekdayTime(DateTime date) => '${weekday(date)} ${clock(date)}';
+/// `Thu 23:00` for a time within a week from now; further away the weekday alone would name the
+/// wrong day, so it is `Thu 19 Nov, 23:00`.
+String weekdayTime(DateTime date) =>
+    _withinAWeek(date) ? '${weekday(date)} ${clock(date)}' : dayTime(date);
+
+/// Under a ticket's day: `19:30`, or `Nov 19:30` when the day is further away than a week.
+String stubTime(DateTime date) =>
+    _withinAWeek(date) ? clock(date) : '${month(date)} ${clock(date)}';
+
+bool _withinAWeek(DateTime date) =>
+    date.difference(DateTime.now()).abs() < const Duration(days: 6);
 
 /// `2 h 4 min` for a runtime, null when unknown.
 String? runtime(int? minutes) {
@@ -66,8 +75,21 @@ String? runtime(int? minutes) {
 String count(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : (many ?? '${one}s')}';
 
-/// The phone's time zone name for "Your time zone: …".
-String timeZoneName() => DateTime.now().timeZoneName;
+/// The phone's time zone for "Your time zone: …".
+String timeZoneName() {
+  final now = DateTime.now();
+  return timeZoneText(now.timeZoneName, now.timeZoneOffset);
+}
+
+/// [name], or `UTC+3`, `UTC-3:30` when the phone only knows a number for it: Android calls
+/// Istanbul "+03" (MOB-045).
+String timeZoneText(String name, Duration offset) {
+  if (RegExp('[A-Za-z]').hasMatch(name)) return name;
+  final minutes = offset.inMinutes.abs();
+  final rest = minutes % 60;
+  return 'UTC${offset.isNegative ? '-' : '+'}${minutes ~/ 60}'
+      '${rest == 0 ? '' : ':${_two(rest)}'}';
+}
 
 /// A new night's start: two days ahead at 21:00.
 DateTime defaultStart(DateTime now) =>
@@ -122,7 +144,16 @@ String? optionalText(String value) {
 }
 
 /// The fields of the event forms a problem belongs to.
-enum EventField { film, start, venueName, venueAddress, ticket, festival, form }
+enum EventField {
+  film,
+  start,
+  venueName,
+  venueAddress,
+  ticket,
+  festival,
+  note,
+  form,
+}
 
 /// The problems of a Film Event before it is sent (FR-14.1, FR-15.3).
 Map<EventField, String> eventProblems({
@@ -174,6 +205,39 @@ Map<EventField, String> eventProblems({
     return (field: 'link', text: 'Use a secure https:// link.');
   }
   return (field: 'form', text: message);
+}
+
+/// The event field a refused link ([message], a `422`) stands in. The server does not name it, so
+/// it is the only field the refusal can be about, or the form when there are several.
+EventField linkField(
+  String message, {
+  required String ticket,
+  required String festival,
+  required String venueName,
+  required String venueAddress,
+  required String note,
+}) {
+  final link = RegExp(
+    r'https?://|www\.|\.[a-z]{2,}(/|\b)',
+    caseSensitive: false,
+  );
+  // As the server reads one URL: `https://`, without a user part.
+  final secure = RegExp(
+    r'^https://[^@/?#\\\s]+([/?#]\S*)?$',
+    caseSensitive: false,
+  );
+  final insecure = message.contains('https');
+  bool alone(String text) =>
+      text.trim().isNotEmpty && (!insecure || !secure.hasMatch(text.trim()));
+  bool within(String text) => link.hasMatch(text);
+  final fields = [
+    if (alone(ticket)) EventField.ticket,
+    if (alone(festival)) EventField.festival,
+    if (within(venueName)) EventField.venueName,
+    if (within(venueAddress)) EventField.venueAddress,
+    if (within(note)) EventField.note,
+  ];
+  return fields.length == 1 ? fields.single : EventField.form;
 }
 
 /// Whether [error] is the API's `404`: the thing is missing or hidden from me.
