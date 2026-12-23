@@ -646,7 +646,11 @@ class _Tickets extends StatelessWidget {
               venue: ticket.venueName,
               weekday: weekdayShort(ticket.startsAt.toLocal()).toUpperCase(),
               day: '${ticket.startsAt.toLocal().day}',
-              time: clock(ticket.startsAt.toLocal()),
+              // The month too unless it is within the week (MOB-034).
+              time: switch (ticket.startsAt.toLocal()) {
+                final at when at.difference(now).inDays < 6 => clock(at),
+                final at => '${monthShort(at).toUpperCase()} ${clock(at)}',
+              },
               changed: ticket.changed,
               cancelled: ticket.cancelled != null,
             ),
