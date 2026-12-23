@@ -11,6 +11,10 @@ class FilmReviewDto {
     this.displayName,
     required this.id,
 
+    /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    this.photoVersion,
+
     /// The rating given in that log, in stars; `null` when not rated, or when the caller may
     /// not see the author's diary.
     this.rating,
@@ -36,6 +40,7 @@ class FilmReviewDto {
     authorId: json["author_id"] as String,
     displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     id: json["id"] as String,
+    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
     rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool? : null,
     spoiler: json["spoiler"] as bool,
@@ -57,6 +62,10 @@ class FilmReviewDto {
   final String? displayName;
 
   final String id;
+
+  /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+  /// without a photo or when their profile is hidden from the caller.
+  final String? photoVersion;
 
   /// The rating given in that log, in stars; `null` when not rated, or when the caller may
   /// not see the author's diary.
@@ -83,6 +92,7 @@ class FilmReviewDto {
     "author_id",
     "display_name",
     "id",
+    "photo_version",
     "rating",
     "rewatch",
     "spoiler",
@@ -100,6 +110,7 @@ class FilmReviewDto {
     "author_id": this.authorId,
     if (this.displayName != null) "display_name": this.displayName,
     "id": this.id,
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     if (this.rating != null) "rating": this.rating,
     if (this.rewatch != null) "rewatch": this.rewatch,
     "spoiler": this.spoiler,

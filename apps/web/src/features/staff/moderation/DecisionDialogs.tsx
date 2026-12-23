@@ -1,39 +1,86 @@
+import type { Schemas } from '@solaris/api-types';
 import { useRef, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
 import { Banner, Button, cx, Dialog, Icon, ReasonChip, TextField } from '../../../design/index.ts';
-import { formatLongDateTime } from '../adminData.ts';
+import { formatLongDateTime, ROLE_LABELS } from '../adminData.ts';
 import { messageOf } from '../load.ts';
 import { Effects } from '../parts.tsx';
 import {
+  authorUsername,
   type Decision,
   KIND_ICONS,
+  KIND_LABELS,
   KIND_NOUNS,
   paths,
+  placeOf,
   type QueueItem,
   REPORT_REASONS,
   type ReportReason,
+  veilReason,
 } from '../moderationData.ts';
 
 /** Longest explanation for the author (the server's `DECISION_DETAILS_MAX`). */
 const DETAILS_MAX = 500;
 const DAY = 24 * 60 * 60 * 1000;
 
-/** Who and what the dialog is about: "List by @mertkaya". */
-function Who({ item }: { item: QueueItem }) {
+type Context = Schemas['ItemContext'];
+
+const dayFormat = new Intl.DateTimeFormat('en-GB', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+});
+const timeFormat = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
+const dayTime = (date: Date) =>
+  `${dayFormat.format(date).replace(',', '')} ${timeFormat.format(date)}`;
+
+/** The content in one line: "Message by @mertkaya", "“Sunday double feature?” by @promo_night". */
+function contentTitle(item: QueueItem): string {
+  const by = `by @${authorUsername(item)}`;
+  const titled = ['list', 'movie_night', 'film_event'].includes(item.target.kind);
+  // A veiled text stays covered here too.
+  const title = titled && !veilReason(item) ? item.text.split('\n')[0].trim() : '';
+  return title ? `“${title}” ${by}` : `${KIND_LABELS[item.target.kind]} ${by}`;
+}
+
+/** Where and when: "Horror Thursdays · Thu 12 Nov 22:16", "Past Lives (2023)". */
+function contentPlace(item: QueueItem, context: Context | null): string | null {
+  if (item.target.kind === 'message') {
+    const target = context?.around.find((message) => message.target);
+    const room = context?.room ?? item.room;
+    return (
+      [
+        room ? (room.name ?? 'Private conversation') : null,
+        target ? dayTime(new Date(target.sent_at)) : null,
+      ]
+        .filter(Boolean)
+        .join(' · ') || null
+    );
+  }
+  if (context?.review) {
+    const { film_title: film, release_year: year } = context.review;
+    return year ? `${film} (${year})` : film;
+  }
+  return placeOf(item);
+}
+
+/** Who or what the dialog is about: an icon, a line in bold and a quiet line under it. */
+function Who({ icon, title, sub }: { icon: string; title: string; sub: string | null }) {
   return (
-    <div className="flex items-center gap-3 rounded-m bg-surface-2 p-3">
-      <Icon
-        name={KIND_ICONS[item.target.kind]}
-        size={20}
-        className="shrink-0 text-text-secondary"
-      />
-      <p className="min-w-0 type-label-l [overflow-wrap:anywhere] text-text-primary">
-        {KIND_NOUNS[item.target.kind].replace(/^\w/, (c) => c.toUpperCase())} by @{item.author_name}
-      </p>
+    <div className="flex items-center gap-2.5 rounded-m bg-surface-2 px-2.5 py-2">
+      <Icon name={icon} size={24} className="shrink-0 text-text-secondary" />
+      <div className="flex min-w-0 flex-col [overflow-wrap:anywhere]">
+        <p className="line-clamp-2 type-label-l text-text-primary">{title}</p>
+        {sub && <p className="type-label-m font-regular text-text-tertiary">{sub}</p>}
+      </div>
     </div>
   );
 }
+
+/** Puts the focus on the first reason: a missing reason is answered there (WST-012). */
+const focusReasons = (name: string) =>
+  document.querySelector<HTMLInputElement>(`input[name="${name}"]`)?.focus();
 
 function Reasons({
   name,
@@ -53,8 +100,10 @@ function Reasons({
       className="flex flex-col gap-2"
       aria-describedby={error ? `${name}-error` : undefined}
     >
-      <legend className="mb-2 type-label-l text-text-secondary">
-        Reason <span className="text-text-tertiary">· required</span>
+      <legend
+        className={cx('mb-2 type-label-m', error ? 'text-danger-text' : 'text-text-secondary')}
+      >
+        Reason · required
       </legend>
       <div role="radiogroup" className="flex flex-wrap gap-2">
         {REPORT_REASONS.map(([reason, label]) => (
@@ -100,7 +149,7 @@ function removal(item: QueueItem): { text: string; confirm: string } {
     };
   }
   return {
-    text: 'It is hidden from everyone except staff. The author is told it broke the community rules, with your reason.',
+    text: 'It is hidden from everyone except staff. The author is told it broke the community rules, with your reason. Reporters are told their report was reviewed.',
     confirm: `Remove ${noun}`,
   };
 }
@@ -121,11 +170,14 @@ async function decide(
 /** W-MOD-02: remove the content with a reason the author sees (FR-15.6). */
 export function RemoveDialog({
   item,
+  context,
   onRemoved,
   onConflict,
   onCancel,
 }: {
   item: QueueItem;
+  /** The room and time, or the film, once the panel read them. */
+  context: Context | null;
   onRemoved: (decision: Decision) => void;
   onConflict: (message: string) => void;
   onCancel: () => void;
@@ -137,10 +189,13 @@ export function RemoveDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const what = removal(item);
+  // While it is saved there is nothing to cancel any more (WST-064).
+  const close = () => !busy && onCancel();
 
   async function confirm() {
     if (reason === null) {
       setMissing(true);
+      focusReasons('W-MOD-02-reason');
       return;
     }
     setBusy(true);
@@ -163,11 +218,12 @@ export function RemoveDialog({
       testId="W-MOD-02"
       eyebrow="Remove"
       titleStyle="plain"
+      size="l"
       title={`Remove this ${noun}?`}
-      onClose={onCancel}
+      onClose={close}
       actions={
         <>
-          <Button variant="secondary" testId="W-MOD-02.cancel" onClick={onCancel}>
+          <Button variant="secondary" testId="W-MOD-02.cancel" disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button
@@ -182,8 +238,12 @@ export function RemoveDialog({
         </>
       }
     >
-      <Who item={item} />
-      <p className="type-body-l text-text-secondary">{what.text}</p>
+      <Who
+        icon={KIND_ICONS[item.target.kind]}
+        title={contentTitle(item)}
+        sub={contentPlace(item, context)}
+      />
+      <p className="type-body-m text-text-secondary">{what.text}</p>
       <Reasons
         name="W-MOD-02-reason"
         value={reason}
@@ -197,8 +257,9 @@ export function RemoveDialog({
       <TextField
         label="Details for the author · optional"
         multiline
-        rows={3}
+        rows={2}
         alwaysCount
+        counterBesideLabel
         counterLimit={DETAILS_MAX}
         placeholder="Add a short explanation"
         value={details}
@@ -223,11 +284,14 @@ type Days = (typeof DURATIONS)[number];
  */
 export function SuspendAuthorDialog({
   item,
+  author,
   onSuspended,
   onConflict,
   onCancel,
 }: {
   item: QueueItem;
+  /** The author's card: the name and the earlier suspensions. */
+  author: Schemas['ModeratedUser'] | null;
   onSuspended: (decision: Decision, days: Days) => void;
   onConflict: (message: string) => void;
   onCancel: () => void;
@@ -240,10 +304,12 @@ export function SuspendAuthorDialog({
   const [busy, setBusy] = useState(false);
   const [openedAt] = useState(() => Date.now());
   const first = useRef<HTMLInputElement>(null);
+  const close = () => !busy && onCancel();
 
   async function confirm() {
     if (reason === null) {
       setMissing(true);
+      focusReasons('W-MOD-03-reason');
       return;
     }
     setBusy(true);
@@ -269,12 +335,13 @@ export function SuspendAuthorDialog({
       testId="W-MOD-03"
       eyebrow="Suspend author"
       titleStyle="plain"
+      size="l"
       title={`Suspend @${item.author_name}?`}
-      onClose={onCancel}
+      onClose={close}
       initialFocus={first}
       actions={
         <>
-          <Button variant="secondary" testId="W-MOD-03.cancel" onClick={onCancel}>
+          <Button variant="secondary" testId="W-MOD-03.cancel" disabled={busy} onClick={close}>
             Cancel
           </Button>
           <Button
@@ -289,19 +356,34 @@ export function SuspendAuthorDialog({
         </>
       }
     >
-      <Who item={item} />
-      <p className="type-body-l text-text-secondary">
+      <Who
+        icon="person"
+        title={
+          author?.display_name
+            ? `${author.display_name} · @${author.username}`
+            : `@${author?.username || authorUsername(item)}`
+        }
+        sub={
+          author &&
+          `${ROLE_LABELS[author.role]} · ${
+            author.suspensions > 0
+              ? `${author.suspensions} earlier ${author.suspensions === 1 ? 'suspension' : 'suspensions'}`
+              : 'no earlier suspensions'
+          }`
+        }
+      />
+      <p className="type-body-m text-text-secondary">
         The {KIND_NOUNS[item.target.kind]} is removed and its author suspended.
       </p>
       <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 type-label-l text-text-secondary">Duration</legend>
-        <div className="grid grid-cols-3 overflow-hidden rounded-m border border-outline-subtle">
+        <legend className="mb-1.5 type-label-m text-text-secondary">Duration</legend>
+        <div className="grid grid-cols-3 overflow-hidden rounded-m border border-outline-strong">
           {DURATIONS.map((option) => (
             <label
               key={option}
               data-testid={`W-MOD-03.duration-${option}`}
               className={cx(
-                'relative flex h-11 cursor-pointer items-center justify-center border-outline-subtle type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
+                'relative flex h-10 cursor-pointer items-center justify-center border-outline-subtle type-label-l transition-colors duration-fast not-last:border-r has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
                 days === option
                   ? 'bg-accent-container text-text-primary'
                   : 'text-text-secondary hover:bg-surface-2',
@@ -337,8 +419,9 @@ export function SuspendAuthorDialog({
       <TextField
         label="Details for the author · optional"
         multiline
-        rows={3}
+        rows={2}
         alwaysCount
+        counterBesideLabel
         counterLimit={DETAILS_MAX}
         placeholder="Add a short explanation"
         value={details}

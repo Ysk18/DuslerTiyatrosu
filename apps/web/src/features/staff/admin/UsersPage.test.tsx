@@ -35,7 +35,7 @@ describe('W-ADMIN-02 Users', () => {
     expect(row).toHaveTextContent('Verified');
     expect(row).toHaveTextContent('Active');
     expect(row).toHaveTextContent('12 Mar 2026');
-    expect(within(row).getByRole('link', { name: 'ada' })).toHaveAttribute(
+    expect(within(row).getByRole('link', { name: '@ada' })).toHaveAttribute(
       'href',
       '/admin/users/01900000-0000-7000-8000-000000000003',
     );
@@ -68,7 +68,7 @@ describe('W-ADMIN-02 Users', () => {
     renderApp('/admin/users', { as: admin() });
 
     const row = await screen.findByTestId('W-ADMIN-02.row-ada');
-    expect(within(row).getByRole('link', { name: 'ada' })).toHaveAttribute('tabindex', '-1');
+    expect(within(row).getByRole('link', { name: '@ada' })).toHaveAttribute('tabindex', '-1');
   });
 
   test('search goes into the address and asks the API', async () => {
@@ -249,5 +249,25 @@ describe('W-ADMIN-02 Users', () => {
 
     const row = await screen.findByTestId(`W-ADMIN-02.row-${LONG}`);
     expect(within(row).getByTitle(`${LONG}@example.com`)).toBeInTheDocument();
+  });
+
+  // WST-055, WST-061: the footer is part of the table's box, also while it loads.
+  test('while users load the footer is there; arrows that lead nowhere are disabled', async () => {
+    let answer!: (response: Response) => void;
+    fakeApi({
+      ...staffShell(),
+      [`GET ${LIST}`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    renderApp('/admin/users', { as: admin() });
+    expect(await screen.findByTestId('W-ADMIN-02.range')).toHaveTextContent('Loading…');
+    expect(screen.getByTestId('W-ADMIN-02.per-page')).toBeInTheDocument();
+
+    answer(Response.json(userPage([ADA])));
+    await waitFor(() =>
+      expect(screen.getByTestId('W-ADMIN-02.range')).toHaveTextContent('1–1 of 1'),
+    );
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Next page' })).toBeDisabled();
+    expect(screen.getByTestId('W-ADMIN-02.row-ada')).toHaveTextContent('@ada');
   });
 });
