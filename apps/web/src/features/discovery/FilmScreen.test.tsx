@@ -481,7 +481,7 @@ describe('W-FILM-01 · backend gaps contract', () => {
 
     const other = screen.getByTestId('W-FILM-01.review.r-2');
     expect(photoIn(other)).toBeNull();
-    expect(other).toHaveTextContent('S@selin');
+    expect(other).toHaveTextContent('SE@selin');
   });
 
   test('a photo that cannot be read leaves the initial', async () => {
@@ -495,7 +495,7 @@ describe('W-FILM-01 · backend gaps contract', () => {
     const card = await screen.findByTestId('W-FILM-01.review.r-1');
     await waitFor(() => expect(calls.count('GET /api/profiles/deniz/photo?v=v1')).toBe(1));
     expect(photoIn(card)).toBeNull();
-    expect(card).toHaveTextContent('D@deniz');
+    expect(card).toHaveTextContent('DE@deniz');
   });
 });
 
