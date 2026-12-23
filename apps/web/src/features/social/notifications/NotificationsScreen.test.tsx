@@ -160,7 +160,7 @@ describe('W-NOTIF-02 notifications', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
     expect(await screen.findByText('Couldn’t load more. Try again.')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('W-NOTIF-02.mark-all-read'));
-    expect(await screen.findByText('Couldn’t mark them as read. Try again.')).toBeInTheDocument();
+    expect(await screen.findByText("Couldn't mark them as read. Try again.")).toBeInTheDocument();
   });
 
   test('the last page moves the focus to its first row (WDI-020)', async () => {

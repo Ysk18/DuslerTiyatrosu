@@ -223,7 +223,7 @@ export default function NotificationsScreen() {
       </div>
       {problem === 'mark' && (
         <p role="alert" className="type-body-m text-danger-text">
-          Couldn’t mark them as read. Try again.
+          Couldn't mark them as read. Try again.
         </p>
       )}
       {loaded.status === 'loading' && (
