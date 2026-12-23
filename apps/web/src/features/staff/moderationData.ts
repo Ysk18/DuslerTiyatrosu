@@ -22,6 +22,17 @@ export const listName = (list: WordList) => (list === 'tr' ? 'Turkish' : 'Englis
 
 export const actionLabel = (action: WordAction) => (action === 'block' ? 'Block' : 'Flag');
 
+/**
+ * The lower-case forms of a word as the server compares them (`lower_case_forms` in
+ * crates/moderation): the Turkish one (I → ı, İ → i) and the default one. A lower-case ı and i
+ * stay different.
+ */
+export function lowerForms(word: string): string[] {
+  const text = word.trim();
+  const usual = text.toLowerCase().replace(/\u0307/g, '');
+  return [...new Set([usual, text.toLocaleLowerCase('tr')])];
+}
+
 /** Names of the content kinds as the queue shows them (W-MOD-01). */
 export const KIND_LABELS: Record<ContentKind, string> = {
   message: 'Message',
@@ -88,6 +99,8 @@ export interface QueueFilters {
   reason: ReportReason | FilterReason | null;
 }
 
+export const NO_FILTERS: QueueFilters = { kind: null, source: null, reason: null };
+
 /** Reads the filters from the address, dropping values the API would refuse (`422`). */
 export function readFilters(params: URLSearchParams): QueueFilters {
   const kind = params.get('kind') ?? '';
@@ -133,6 +146,14 @@ export function matches(item: QueueItem, filters: QueueFilters): boolean {
 export function knownTotal(page: Schemas['QueuePage']): number | null {
   const total = page.total ?? 0;
   return total >= page.items.length && (total > 0 || page.items.length === 0) ? total : null;
+}
+
+/** The open items of an unfiltered queue page; `more` while the server's total is unknown. */
+export function openItems(page: Schemas['QueuePage']): { count: number; more: boolean } {
+  const total = knownTotal(page);
+  return total === null
+    ? { count: page.items.length, more: page.next != null }
+    : { count: total, more: false };
 }
 
 /** Reasons whose text is hard to read all day or spoils a film: veiled until revealed. */
@@ -245,7 +266,7 @@ export const KIND_ICONS: Record<ContentKind, string> = {
   user: 'person',
   list: 'list',
   room: 'forum',
-  movie_night: 'movie',
+  movie_night: 'live_tv',
   film_event: 'confirmation_number',
 };
 
@@ -257,7 +278,8 @@ export const authorUsername = (item: Pick<QueueItem, 'author_name' | 'author_use
  * Where a queue item's content lives in Solaris, or `null` when staff cannot open it there
  * (BG-STAFF-06): a message opens its room when the room is public; private rooms and
  * conversations open only in the panel (staff cannot browse them), and a message without its
- * room (the contract placeholder) has no link. A review opens its diary entry, or the author's
+ * room (the contract placeholder) has no link. A Movie Night or Film Event opens only for members
+ * of its room, and the item does not say which room, so it has no link. A review opens its diary entry, or the author's
  * diary while the entry is unknown.
  */
 export function targetPath(
@@ -277,12 +299,53 @@ export function targetPath(
     case 'room':
       return item.room && item.room.kind !== 'public' ? null : appPaths.room(id);
     case 'movie_night':
-      return appPaths.night(id);
     case 'film_event':
-      return appPaths.event(id);
+      return null;
     case 'message':
       return item.room?.kind === 'public' ? appPaths.room(item.room.id) : null;
   }
+}
+
+/** Where the content is, as far as the row knows it: "Horror Thursdays · room" (W-MOD-01). */
+export function placeOf(item: Pick<QueueItem, 'target' | 'room'>): string | null {
+  switch (item.target.kind) {
+    case 'message':
+      if (!item.room) return null;
+      return item.room.name ? `${item.room.name} · room` : 'Private conversation';
+    case 'room':
+      return item.room?.name ?? null;
+    case 'user':
+      return 'Bio and links';
+    default:
+      return null;
+  }
+}
+
+const NONE = '(none)';
+
+/**
+ * The parts of a reported profile. The server stores it as one text
+ * ("Display name: …\nBio: …\nPhoto: …", `ProfileText` in crates/profile); `null` for another text.
+ */
+export function profileParts(
+  item: Pick<QueueItem, 'target' | 'text'>,
+): { name: string | null; bio: string | null; photo: boolean } | null {
+  if (item.target.kind !== 'user') return null;
+  const parts = /^Display name: (.*)\nBio: ([\s\S]*)\nPhoto: (.*)$/.exec(item.text);
+  if (!parts) return null;
+  const [, name, bio, photo] = parts;
+  return {
+    name: name === NONE ? null : name,
+    bio: bio === NONE ? null : bio,
+    photo: photo !== NONE,
+  };
+}
+
+/** One line for the list: a profile's bio (or its name), any other content's own text. */
+export function listText(item: Pick<QueueItem, 'target' | 'text'>): string {
+  const profile = profileParts(item);
+  if (!profile) return item.text;
+  return profile.bio ?? profile.name ?? (profile.photo ? 'Profile photo' : 'Empty profile');
 }
 
 const monthYear = new Intl.DateTimeFormat('en-GB', { month: 'short', year: 'numeric' });

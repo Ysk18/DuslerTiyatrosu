@@ -1,4 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
+import { useProfilePhoto } from '../api/useProfilePhoto.ts';
 import { initials } from './labels.ts';
 import { BlueTick } from './BlueTick.tsx';
 import { cx } from './cx.ts';
@@ -10,8 +11,8 @@ export interface ChipUser {
   username: string;
   /** The display name, shown instead of "@username" when set (BG-PROF-18). */
   shownName?: string | null;
-  /** A profile photo address (same origin), when the user has one. */
-  avatar_url?: string | null;
+  /** The profile photo's version, when the user has one I may see (`UserAvatar`). */
+  photo_version?: string | null;
   verified?: boolean;
   /** The tick's account type, for its tooltip (BG-SOC-01). */
   account_type?: Schemas['AccountType'] | null;
@@ -52,6 +53,19 @@ export function Avatar({
       {src ? <img src={src} alt="" className="size-full object-cover" /> : initials(name)}
     </span>
   );
+}
+
+/** The avatar of a user by their `photo_version`: the photo once it is read, else the initial. */
+export function UserAvatar({
+  user,
+  ...avatar
+}: {
+  user: Pick<ChipUser, 'username' | 'shownName' | 'photo_version'>;
+  size?: keyof typeof AVATAR_SIZES;
+  className?: string;
+}) {
+  const src = useProfilePhoto(user.username, user.photo_version);
+  return <Avatar name={user.shownName?.trim() || user.username} src={src} {...avatar} />;
 }
 
 /**
@@ -95,7 +109,7 @@ export function UserChip({
   );
   const body = (
     <>
-      <Avatar name={user.shownName?.trim() || user.username} src={user.avatar_url} size={size} />
+      <UserAvatar user={user} size={size} />
       {name}
     </>
   );

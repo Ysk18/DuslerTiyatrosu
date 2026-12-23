@@ -1,20 +1,17 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useState } from 'react';
+import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
 import {
   Banner,
   Button,
-  Confirmation,
   DataTable,
   cx,
-  EmptyState,
   Icon,
   Menu,
   NotFound,
   StatusBadge,
-  TextField,
 } from '../../../design/index.ts';
 import { useCrumbs } from '../crumbs.ts';
 import { messageOf, useLoad } from '../load.ts';
@@ -23,13 +20,25 @@ import {
   addedBy,
   day,
   listName,
+  lowerForms,
   paths,
   WORD_LISTS,
   type WordAction,
   type WordEntry,
   type WordList,
 } from '../moderationData.ts';
-import { ChoiceGroup, FilterMenu, LoadingRows, StaffError, StaffPage } from '../parts.tsx';
+import {
+  AddForm,
+  ChoiceGroup,
+  FilterMenu,
+  LoadingRows,
+  MONO_VALUE,
+  StaffConfirmation,
+  StaffError,
+  StaffPage,
+  TableEmpty,
+} from '../parts.tsx';
+import { useRefocus } from '../refocus.ts';
 import { staffPaths } from '../staffPaths.ts';
 
 /** The longest word or phrase the API takes. */
@@ -62,18 +71,31 @@ function Lists({ list }: { list: WordList }) {
   const [removing, setRemoving] = useState<WordEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const language = listName(list);
+  const { placeOf, goTo } = useRefocus('W-MOD-06.remove', 'W-MOD-06.word');
+  // Only for the number on the other tab.
+  const [other] = useLoad<Schemas['WordListPage']>(paths.words(list === 'tr' ? 'en' : 'tr'));
+  const counted = (id: WordList) => {
+    const page = id === list ? state : other;
+    return page.kind === 'ready' ? page.data.entries.length : null;
+  };
 
   if (state.kind === 'not-found') return <NotFound />;
   const entries = state.kind === 'ready' ? state.data.entries : [];
-  const needle = query.trim().toLowerCase();
+  const needles = query.trim() ? lowerForms(query) : [];
   const shown = entries.filter(
     (entry) =>
-      (!needle || entry.word.toLowerCase().includes(needle)) &&
+      (needles.length === 0 ||
+        lowerForms(entry.word).some((form) => needles.some((needle) => form.includes(needle)))) &&
       (only === null || entry.action === only),
   );
 
-  async function add(event: FormEvent) {
-    event.preventDefault();
+  /** No search and no filter: they could hide the entry the page points at. */
+  function showAll() {
+    setQuery('');
+    setOnly(null);
+  }
+
+  async function add() {
     const text = word.trim();
     say(null);
     if (!text) {
@@ -90,15 +112,19 @@ function Lists({ list }: { list: WordList }) {
       update((page) => ({ ...page, entries: [entry, ...page.entries] }));
       setHighlight(entry.id);
       setWord('');
-      setQuery('');
+      showAll();
       say(
         `“${entry.word}” added to the ${language} list as ${actionLabel(entry.action)}. It applies to new content now.`,
       );
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 409) {
         // Already there: point at it, so it can be changed instead.
-        const same = entries.find((entry) => entry.word.toLowerCase() === text.toLowerCase());
+        const forms = lowerForms(text);
+        const same = entries.find((entry) =>
+          lowerForms(entry.word).some((form) => forms.includes(form)),
+        );
         setHighlight(same?.id ?? null);
+        if (same) showAll();
         // The server's message names the list, the action and that matching ignores case.
         setError(failure.message);
       } else {
@@ -112,6 +138,7 @@ function Lists({ list }: { list: WordList }) {
   async function change(entry: WordEntry, next: WordAction) {
     if (entry.action === next) return;
     say(null);
+    setError(null);
     try {
       const saved = await api<WordEntry>(paths.word(entry.id), {
         method: 'PATCH',
@@ -129,17 +156,21 @@ function Lists({ list }: { list: WordList }) {
   }
 
   async function remove(entry: WordEntry) {
+    const place = placeOf(`W-MOD-06.entry-${entry.id}`);
+    setError(null);
     setBusy(true);
     try {
       await api(paths.word(entry.id), { method: 'DELETE' });
       update((page) => ({ ...page, entries: page.entries.filter((e) => e.id !== entry.id) }));
       say(`“${entry.word}” removed from the ${language} list.`);
       setRemoving(null);
+      goTo(place);
     } catch (failure) {
       if (failure instanceof ApiError && failure.status === 404) {
         update((page) => ({ ...page, entries: page.entries.filter((e) => e.id !== entry.id) }));
         setRemoving(null);
         say(`“${entry.word}” was already removed from the ${language} list.`);
+        goTo(place);
       } else {
         say(messageOf(failure), true);
         setRemoving(null);
@@ -171,29 +202,32 @@ function Lists({ list }: { list: WordList }) {
             )}
           >
             {name}
-            {id === list && state.kind === 'ready' && (
-              <span className="type-mono-s text-text-tertiary">{entries.length}</span>
+            {counted(id) !== null && (
+              <span className={cx('text-text-tertiary', MONO_VALUE)}>{counted(id)}</span>
             )}
           </Link>
         ))}
       </nav>
 
-      <form onSubmit={(event) => void add(event)} className="flex flex-wrap items-start gap-3">
-        <div className="w-full tablet:w-80">
-          <TextField
-            label="New word or phrase"
-            value={word}
-            placeholder="Type a word"
-            counterLimit={WORD_MAX}
-            testId="W-MOD-06.word"
-            errorTestId="W-MOD-06.error"
-            error={error ?? undefined}
-            onChange={(next) => {
-              setWord(next);
-              setError(null);
-            }}
-          />
-        </div>
+      <AddForm
+        label="New word or phrase"
+        value={word}
+        placeholder="Type a word"
+        hint="Block: the text is refused with a reason. Flag: it is published and sent to the queue."
+        error={error}
+        counterLimit={WORD_MAX}
+        submitLabel="Add"
+        busy={adding}
+        width="tablet:w-70"
+        testId="W-MOD-06.word"
+        errorTestId="W-MOD-06.error"
+        submitTestId="W-MOD-06.add"
+        onSubmit={() => void add()}
+        onChange={(next) => {
+          setWord(next);
+          setError(null);
+        }}
+      >
         <ChoiceGroup
           label="Action"
           name="W-MOD-06-action"
@@ -205,20 +239,7 @@ function Lists({ list }: { list: WordList }) {
             ['block', 'Block', 'block'],
           ]}
         />
-        <Button
-          type="submit"
-          variant="primary"
-          icon="add"
-          testId="W-MOD-06.add"
-          loading={adding}
-          className="self-end tablet:mt-6.5 tablet:self-start"
-        >
-          Add
-        </Button>
-      </form>
-      <p className="type-body-m text-text-tertiary">
-        Block: the text is refused with a reason. Flag: it is published and sent to the queue.
-      </p>
+      </AddForm>
       {status && (
         <Banner variant="inline" tone={failed ? 'danger' : 'success'} testId="W-MOD-06.status">
           {status}
@@ -233,12 +254,6 @@ function Lists({ list }: { list: WordList }) {
         />
       ) : state.kind === 'loading' ? (
         <LoadingRows rows={4} />
-      ) : entries.length === 0 ? (
-        <EmptyState
-          icon="spellcheck"
-          title={`The ${language} list is empty.`}
-          testId="W-MOD-06.empty"
-        />
       ) : (
         <>
           <div className="flex flex-wrap items-center gap-2">
@@ -276,101 +291,108 @@ function Lists({ list }: { list: WordList }) {
                 : `${shown.length} of ${entries.length}`}
             </p>
           </div>
-          {shown.length === 0 ? (
-            <EmptyState
-              icon="search_off"
-              title="No entries match"
-              text="Try another word or action."
-            />
-          ) : (
-            <DataTable
-              label={`${language} word list`}
-              columns={[
-                {
-                  key: 'word',
-                  header: 'Word',
-                  render: (entry) => (
-                    <span className="font-mono [overflow-wrap:anywhere]">{entry.word}</span>
-                  ),
-                },
-                {
-                  key: 'action',
-                  header: 'Action',
-                  className: 'w-32',
-                  render: (entry) => (
-                    <Menu
-                      label={`Change the action of “${entry.word}”`}
-                      buttonClassName="inline-flex items-center gap-0.5 rounded-full hover:opacity-80 pointer-coarse:min-h-11"
-                      button={
-                        <>
-                          <StatusBadge kind={entry.action} text={actionLabel(entry.action)} />
-                          <Icon name="expand_more" size={16} className="text-text-tertiary" />
-                        </>
-                      }
-                      entries={(['flag', 'block'] as WordAction[]).map((option) => ({
-                        kind: 'button' as const,
-                        label: actionLabel(option),
-                        icon: option === entry.action ? 'check' : undefined,
-                        onSelect: () => void change(entry, option),
-                      }))}
-                    />
-                  ),
-                },
-                {
-                  key: 'by',
-                  header: 'Added by',
-                  className: 'w-40 max-tablet:hidden',
-                  render: (entry) => <span className="text-text-secondary">{addedBy(entry)}</span>,
-                },
-                {
-                  key: 'date',
-                  header: 'Date',
-                  className: 'w-32 max-tablet:hidden',
-                  sortable: true,
-                  render: (entry) => (
-                    <span className="type-mono-s whitespace-nowrap text-text-secondary">
-                      {day(entry.added_at)}
-                    </span>
-                  ),
-                },
-                {
-                  key: 'remove',
-                  header: '',
-                  className: 'w-14',
-                  align: 'end',
-                  render: (entry) => (
-                    <Button
-                      variant="ghost"
-                      size="s"
-                      icon="delete"
-                      label={`Remove “${entry.word}” from the list`}
-                      testId="W-MOD-06.remove"
-                      onClick={() => setRemoving(entry)}
-                    />
-                  ),
-                },
-              ]}
-              rows={shown}
-              rowKey={(entry) => entry.id}
-              rowTestId={(entry) => `W-MOD-06.entry-${entry.id}`}
-              sort={{ key: 'date', direction: 'descending' }}
-              currentKey={highlight}
-            />
-          )}
+          <DataTable
+            label={`${language} word list`}
+            columns={[
+              {
+                key: 'word',
+                header: 'Word',
+                render: (entry) => (
+                  <span className="font-mono [overflow-wrap:anywhere]">{entry.word}</span>
+                ),
+              },
+              {
+                key: 'action',
+                header: 'Action',
+                className: 'w-32',
+                render: (entry) => (
+                  <Menu
+                    label={`Change the action of “${entry.word}”`}
+                    buttonClassName="inline-flex items-center gap-0.5 rounded-xs hover:opacity-80 pointer-coarse:min-h-11"
+                    button={
+                      <>
+                        <StatusBadge kind={entry.action} text={actionLabel(entry.action)} />
+                        <Icon name="expand_more" size={16} className="text-text-tertiary" />
+                      </>
+                    }
+                    entries={(['flag', 'block'] as WordAction[]).map((option) => ({
+                      kind: 'button' as const,
+                      label: actionLabel(option),
+                      icon: option === entry.action ? 'check' : undefined,
+                      onSelect: () => void change(entry, option),
+                    }))}
+                  />
+                ),
+              },
+              {
+                key: 'by',
+                header: 'Added by',
+                className: 'w-40 max-tablet:hidden',
+                render: (entry) => <span className="text-text-secondary">{addedBy(entry)}</span>,
+              },
+              {
+                key: 'date',
+                header: 'Date',
+                className: 'w-32 max-tablet:hidden',
+                sortable: true,
+                render: (entry) => (
+                  <span className={cx('whitespace-nowrap text-text-secondary', MONO_VALUE)}>
+                    {day(entry.added_at)}
+                  </span>
+                ),
+              },
+              {
+                key: 'remove',
+                header: '',
+                className: 'w-14',
+                align: 'end',
+                render: (entry) => (
+                  <Button
+                    variant="ghost"
+                    size="s"
+                    icon="delete"
+                    label={`Remove “${entry.word}” from the list`}
+                    testId="W-MOD-06.remove"
+                    onClick={() => setRemoving(entry)}
+                  />
+                ),
+              },
+            ]}
+            rows={shown}
+            rowKey={(entry) => entry.id}
+            rowTestId={(entry) => `W-MOD-06.entry-${entry.id}`}
+            sort={{ key: 'date', direction: 'descending', arrow: 'up' }}
+            currentKey={highlight}
+            rowHeight="s"
+            empty={
+              entries.length === 0 ? (
+                <TableEmpty
+                  icon="spellcheck"
+                  title={`The ${language} list is empty.`}
+                  testId="W-MOD-06.empty"
+                />
+              ) : (
+                <TableEmpty
+                  icon="search_off"
+                  title="No entries match"
+                  text="Try another word or action."
+                  testId="W-MOD-06.no-match"
+                />
+              )
+            }
+          />
         </>
       )}
 
       {removing && (
-        <Confirmation
-          titleStyle="plain"
+        <StaffConfirmation
+          eyebrow="Word lists"
           testId="W-MOD-06.remove-dialog"
-          cancelTestId="W-MOD-06.remove-dialog.cancel"
           title={`Remove “${removing.word}” from the ${language} list?`}
           text="New content with this word will no longer be flagged. Items already in the queue stay there."
           confirmLabel="Remove word"
           destructive
           busy={busy}
-          confirm={{ testId: 'W-MOD-06.remove-dialog.confirm' }}
           onConfirm={() => void remove(removing)}
           onCancel={() => setRemoving(null)}
         />

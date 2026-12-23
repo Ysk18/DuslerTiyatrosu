@@ -57,16 +57,18 @@ export default function StatisticsPage() {
         ) : undefined
       }
       actions={
-        <Button
-          variant="secondary"
-          icon="refresh"
-          testId="W-ADMIN-01.reload"
-          loading={state.kind === 'loading'}
-          loadingLabel="Reloading"
-          onClick={() => reload(true)}
-        >
-          Reload
-        </Button>
+        state.kind === 'failed' ? undefined : (
+          <Button
+            variant="secondary"
+            icon="refresh"
+            testId="W-ADMIN-01.reload"
+            loading={state.kind === 'loading'}
+            loadingLabel="Reloading"
+            onClick={() => reload(true)}
+          >
+            Reload
+          </Button>
+        )
       }
     >
       {state.kind === 'failed' ? (
@@ -76,54 +78,56 @@ export default function StatisticsPage() {
           onReload={() => reload()}
         />
       ) : (
-        <ul className="grid grid-cols-2 gap-3 tablet:grid-cols-3 laptop-compact:grid-cols-4 wide:grid-cols-7">
-          {COUNTS.map(([key, label, icon]) => (
-            <li
-              key={key}
-              data-testid={`W-ADMIN-01.count-${key.replace('_', '-')}`}
-              className="flex min-w-0 flex-col gap-2 rounded-l border border-outline-subtle bg-surface-1 p-4"
-            >
-              <p className="flex items-center gap-2 type-body-m text-text-secondary">
-                <Icon name={icon} size={18} />
-                {label}
-              </p>
-              {ready ? (
-                <p
-                  className={cx(
-                    'type-display-xl [overflow-wrap:anywhere]',
-                    ready[key] === 0 ? 'text-text-tertiary' : 'text-text-primary',
-                  )}
-                >
-                  {formatCount(ready[key])}
+        <>
+          <ul className="grid grid-cols-2 gap-3 tablet:grid-cols-3 laptop-compact:grid-cols-4 wide:grid-cols-7">
+            {COUNTS.map(([key, label, icon]) => (
+              <li
+                key={key}
+                data-testid={`W-ADMIN-01.count-${key.replace('_', '-')}`}
+                className="flex min-w-0 flex-col gap-2 rounded-l border border-outline-subtle bg-surface-1 p-4"
+              >
+                <p className="flex items-center gap-2 type-body-m text-text-secondary">
+                  <Icon name={icon} size={18} />
+                  {label}
                 </p>
-              ) : (
-                <Skeleton className="h-11 w-24" />
-              )}
-            </li>
-          ))}
-        </ul>
+                {ready ? (
+                  <p
+                    className={cx(
+                      'type-display-xl [overflow-wrap:anywhere]',
+                      ready[key] === 0 ? 'text-text-tertiary' : 'text-text-primary',
+                    )}
+                  >
+                    {formatCount(ready[key])}
+                  </p>
+                ) : (
+                  <Skeleton className="h-11 w-24" />
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="type-body-m text-text-tertiary">
+            Suspended users' content is counted; content removed by moderation is not.
+          </p>
+          <div className="grid gap-3 laptop-compact:grid-cols-2">
+            <QuickLink
+              to={staffPaths.verification()}
+              testId="W-ADMIN-01.verification-link"
+              icon="verified_user"
+              title="Verification requests"
+              text={pending ? 'Pending applications, oldest first' : 'No pending applications'}
+              count={pending}
+              countMore={pendingMore}
+            />
+            <QuickLink
+              to={staffPaths.users()}
+              testId="W-ADMIN-01.users-link"
+              icon="group"
+              title="Users"
+              text="Search by username or e-mail"
+            />
+          </div>
+        </>
       )}
-      <p className="type-body-m text-text-tertiary">
-        Suspended users' content is counted; content removed by moderation is not.
-      </p>
-      <div className="grid gap-3 laptop-compact:grid-cols-2">
-        <QuickLink
-          to={staffPaths.verification()}
-          testId="W-ADMIN-01.verification-link"
-          icon="verified_user"
-          title="Verification requests"
-          text={pending ? 'Pending applications, oldest first' : 'No pending applications'}
-          count={pending}
-          countMore={pendingMore}
-        />
-        <QuickLink
-          to={staffPaths.users()}
-          testId="W-ADMIN-01.users-link"
-          icon="group"
-          title="Users"
-          text="Search by username or e-mail"
-        />
-      </div>
     </StaffPage>
   );
 }

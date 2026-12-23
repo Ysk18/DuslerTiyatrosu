@@ -34,7 +34,7 @@ impl AdminService {
     /// - Unknown or unverified user: `NotFound`. The same role: `Unchanged`, no audit row.
     /// - Staff roles for a suspended user: `Conflict` (`suspend` never makes a suspended
     ///   Moderator; lift first).
-    /// - 30 per hour per Admin (`RateLimited`), refused ones included.
+    /// - 10 per hour per Admin (`RateLimited`), refused ones included.
     /// - After the commit, every Admin and the user get the notice E-06; nothing is sent when
     ///   nothing changed.
     pub async fn change_role(

@@ -110,6 +110,9 @@ describe('W-ADMIN-01 Statistics', () => {
     const error = await screen.findByTestId('W-ADMIN-01.error');
     expect(error).toHaveTextContent("Statistics couldn't be loaded");
     expect(error).toHaveTextContent('Nothing has changed. Try again in a moment.');
+    // One Reload and nothing else on the page (WST-054).
+    expect(screen.getAllByRole('button', { name: 'Reload' })).toHaveLength(1);
+    expect(screen.queryByTestId('W-ADMIN-01.users-link')).not.toBeInTheDocument();
     await userEvent.click(within(error).getByRole('button', { name: 'Reload' }));
 
     expect(await screen.findByTestId('W-ADMIN-01.count-users')).toBeInTheDocument();

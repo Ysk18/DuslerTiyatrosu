@@ -7,6 +7,7 @@ import { renderApp } from '../../../test/render.tsx';
 import {
   adminUser,
   decision,
+  itemDetail,
   LONG,
   MERT_ID,
   moderatedUser,
@@ -57,7 +58,7 @@ describe('W-MOD-04 User decision history', () => {
     const page = await screen.findByTestId('W-MOD-04');
     expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('mertkaya');
     expect(page).toHaveTextContent('Decisions about their content and account, newest first');
-    expect(within(page).getAllByRole('link', { name: 'mertkaya' })[0]).toHaveAttribute(
+    expect(within(page).getAllByRole('link', { name: '@mertkaya' })[0]).toHaveAttribute(
       'href',
       '/u/mertkaya',
     );
@@ -139,10 +140,9 @@ describe('W-MOD-04 User decision history', () => {
       await screen.findByRole('heading', { level: 1, name: 'Mert Kaya · @mertkaya' }),
     ).toBeInTheDocument();
     const card = screen.getByTestId('W-MOD-04.user');
-    expect(within(card).getByRole('link', { name: 'Mert Kaya' })).toHaveAttribute(
-      'href',
-      '/u/mertkaya',
-    );
+    // WST-018: suspended now, so the cinema is hidden from staff too: a name, not a link.
+    expect(within(card).getByText('Mert Kaya')).toBeInTheDocument();
+    expect(within(card).queryByRole('link', { name: 'Mert Kaya' })).not.toBeInTheDocument();
     expect(card).toHaveTextContent('User');
     expect(card).toHaveTextContent(
       'Member since Jun 2025 · 2 removals · 1 suspension · suspended now',
@@ -159,9 +159,11 @@ describe('W-MOD-04 User decision history', () => {
     });
     renderApp(`/moderation/users/${MERT_ID}`, { as: moderator() });
 
-    expect(await screen.findByRole('heading', { level: 1, name: 'mertkaya' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: '@mertkaya' })).toBeInTheDocument();
     const card = screen.getByTestId('W-MOD-04.user');
-    expect(card).not.toHaveTextContent('@mertkaya');
+    expect(await screen.findByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      /Moderation.*Users.*@mertkaya/,
+    );
     expect(card).toHaveTextContent('Moderator');
     expect(card).toHaveTextContent('Member since Jun 2025');
   });
@@ -242,14 +244,51 @@ describe('W-MOD-05 Content decision history', () => {
     const page = await screen.findByTestId('W-MOD-05');
     expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('List by @mertkaya');
     expect(page).toHaveTextContent('Removed · visible to staff');
-    expect(within(page).getByRole('link', { name: /Open the list/ })).toHaveAttribute(
-      'href',
-      `/lists/${LIST_ID}`,
-    );
+    // WST-018: removed content is hidden from staff too.
+    expect(within(page).queryByRole('link', { name: /Open the list/ })).not.toBeInTheDocument();
     expect(screen.getByTestId('W-MOD-05.item-i-1')).toHaveTextContent('Reported');
     expect(screen.getByTestId(`W-MOD-05.decision-${dismissal.id}`)).toHaveTextContent('Dismissed');
     expect(screen.getByTestId(`W-MOD-05.decision-${removal.id}`)).toHaveTextContent('Removed');
     expect(screen.getByTestId(`W-MOD-05.decision-${removal.id}`)).toHaveTextContent('Item closed');
+  });
+
+  // WST-017: who reported it and when, one entry per report and per flag.
+  test('every report and flag has its own entry with its time and reason', async () => {
+    const report = (name: string, reason: 'harassment' | 'other', at: string) => ({
+      reporter_id: `r-${name}`,
+      reporter_name: name,
+      reason,
+      comment: null,
+      created_at: at,
+      text: first.text,
+    });
+    fakeApi({
+      ...staffShell(),
+      [HISTORY]: json([{ item: first, decision: null, closed_at: null }]),
+      'GET /api/moderation/queue/i-1': json(
+        itemDetail(first, {
+          reports: [
+            report('selin', 'harassment', '2026-11-12T22:20:00Z'),
+            report('zeynep', 'other', '2026-11-12T22:31:00Z'),
+          ],
+          flags: [
+            { reasons: ['flagged_word'], created_at: '2026-11-12T22:16:00Z', text: first.text },
+          ],
+        }),
+      ),
+    });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: moderator() });
+
+    await screen.findByText('zeynep · Other');
+    const entries = within(screen.getByRole('list', { name: 'History' }))
+      .getAllByRole('listitem')
+      .map((entry) => entry.textContent);
+    expect(entries).toHaveLength(3);
+    expect(entries[0]).toMatch(/12 Nov 2026|13 Nov 2026/);
+    expect(entries[0]).toContain('zeynep · Other');
+    expect(entries[1]).toContain('selin · Harassment');
+    expect(entries[2]).toContain('Flagged by the content filter');
+    expect(entries[2]).toContain('Flagged word');
   });
 
   test('an unknown kind or a 404 shows the not-found page', async () => {
@@ -305,6 +344,32 @@ describe('W-MOD-05 Content decision history', () => {
     await within(entry).findByText(/Restored by @ilker/);
     expect(screen.getByTestId('W-MOD-05')).toHaveTextContent('Restored · visible to everyone');
     expect(screen.queryByTestId('W-MOD-05.restore')).not.toBeInTheDocument();
+  });
+
+  // WST-014: the newest removal counts, not the oldest one.
+  test('content removed again after a restore is removed and can be restored', async () => {
+    const again = decision({
+      id: '01900000-0000-7000-8000-0000000000f9',
+      decided_at: '2026-11-22T09:00:00Z',
+    });
+    const second = {
+      ...removed(),
+      item: queueItem({
+        id: '01900000-0000-7000-8000-0000000000c9',
+        opened_at: '2026-11-21T09:00:00Z',
+      }),
+      decision: again,
+    };
+    const api = fakeApi({
+      ...staffShell(),
+      [HISTORY]: json([{ ...removed(), decision: restored }, second]),
+      [`POST /api/moderation/decisions/${again.id}/restore`]: json(again),
+    });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: admin() });
+
+    await userEvent.click(await screen.findByTestId('W-MOD-05.restore'));
+
+    expect(api.count(`POST /api/moderation/decisions/${again.id}/restore`)).toBe(1);
   });
 
   test('a Moderator gets no restore button', async () => {

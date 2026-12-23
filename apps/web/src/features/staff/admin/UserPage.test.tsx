@@ -70,10 +70,6 @@ describe('W-ADMIN-03 User', () => {
     expect(within(page).getByRole('heading', { level: 1 })).toHaveTextContent('mertkaya');
     expect(page).toHaveTextContent('mert.kaya@example.com');
     expect(page).toHaveTextContent('12 Mar 2026');
-    expect(within(page).getByRole('link', { name: /View cinema/ })).toHaveAttribute(
-      'href',
-      '/u/mertkaya',
-    );
     expect(screen.getByTestId('W-ADMIN-03.lift-suspension')).toBeInTheDocument();
     expect(screen.queryByTestId('W-ADMIN-03.suspend')).not.toBeInTheDocument();
 
@@ -468,5 +464,72 @@ describe('W-ADMIN-07 Revoke blue tick', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('W-ADMIN-03.revoke-blue-tick')).not.toBeInTheDocument(),
     );
+  });
+});
+
+describe('W-ADMIN-03 after the audit', () => {
+  // WST-066.
+  test('after a revoked tick the focus is on a button that is still there', async () => {
+    fakeApi({
+      ...staffShell(),
+      [`GET ${USER}`]: [
+        json(VERIFIED),
+        json(detail({ user: adminUser({ username: 'modafilm' }) })),
+      ],
+      [`GET ${HISTORY}`]: history(),
+      [`POST ${USER}/revoke-verification`]: empty(204),
+    });
+    renderApp(PAGE, { as: admin() });
+    await userEvent.click(await screen.findByTestId('W-ADMIN-03.revoke-blue-tick'));
+    await userEvent.type(screen.getByTestId('W-ADMIN-07.reason'), 'The club closed');
+    await userEvent.click(screen.getByTestId('W-ADMIN-07.confirm'));
+    await waitFor(() =>
+      expect(screen.queryByTestId('W-ADMIN-03.revoke-blue-tick')).not.toBeInTheDocument(),
+    );
+
+    expect(screen.getByTestId('W-ADMIN-03.change-role')).toHaveFocus();
+  });
+
+  // WST-020 and WST-018: the API answers 404 for a suspended profile, also to staff.
+  test('an active user has the Active badge and a cinema link', async () => {
+    fakeApi({
+      ...staffShell(),
+      [`GET ${USER}`]: json(VERIFIED),
+      [`GET ${HISTORY}`]: history(),
+    });
+    renderApp(PAGE, { as: admin() });
+    const page = await screen.findByTestId('W-ADMIN-03');
+    await within(page).findByText('Active');
+    expect(within(page).getByRole('link', { name: /View cinema/ })).toBeInTheDocument();
+  });
+
+  test('a suspended user has no cinema link: it would open "Nothing here"', async () => {
+    fakeApi({ ...staffShell(), [`GET ${USER}`]: json(SUSPENDED), [`GET ${HISTORY}`]: history() });
+    renderApp(PAGE, { as: admin() });
+    const page = await screen.findByTestId('W-ADMIN-03');
+    await within(page).findByTestId('W-ADMIN-03.lift-suspension');
+    expect(within(page).queryByRole('link', { name: /View cinema/ })).not.toBeInTheDocument();
+    expect(within(page).queryByText('Active')).not.toBeInTheDocument();
+  });
+
+  // WST-064, the same cause.
+  test('the Suspend dialog stays until the answer comes', async () => {
+    let answer!: (response: Response) => void;
+    fakeApi({
+      ...staffShell(),
+      [`GET ${USER}`]: json(detail()),
+      [`GET ${HISTORY}`]: history(),
+      [`POST ${USER}/suspension`]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    renderApp(PAGE, { as: admin() });
+    await userEvent.click(await screen.findByTestId('W-ADMIN-03.suspend'));
+    await userEvent.type(screen.getByTestId('W-ADMIN-05.reason'), 'Insults');
+    await userEvent.click(screen.getByTestId('W-ADMIN-05.confirm'));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByTestId('W-ADMIN-05')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+
+    answer(new Response(null, { status: 204 }));
+    await waitFor(() => expect(screen.queryByTestId('W-ADMIN-05')).not.toBeInTheDocument());
   });
 });

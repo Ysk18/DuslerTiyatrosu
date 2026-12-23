@@ -13,6 +13,7 @@ import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import '../profile/add_to_list.dart';
 import '../profile/data.dart' show FilmRef;
 import '../../safety/report_sheet.dart';
@@ -1357,6 +1358,12 @@ class _Reviews extends StatelessWidget {
                 id: 'C-FILM-REVIEWS.review-${review.id}',
                 username: review.username,
                 displayName: review.displayName,
+                avatar: ChatAvatar(
+                  name: review.displayName ?? review.username,
+                  username: review.username,
+                  photoVersion: review.photoVersion,
+                  size: ReviewCard.avatarSize,
+                ),
                 verified: review.verified,
                 rating: review.rating?.toDouble(),
                 text: review.text,

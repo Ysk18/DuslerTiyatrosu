@@ -117,6 +117,14 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
 
    `catalog_import` needs `TMDB_ACCESS_TOKEN` in `.env`.
 
+   **If a hostile Admin has demoted all the others** (SEC-ID-33), the same command brings an Admin
+   back; set `tag` again as at the start of this step. Use the verified e-mail of an account that is
+   not suspended: `grant_admin` refuses a suspended one, and the hostile Admin may have suspended
+   the former Admins. The restored Admin then, in the admin panel, first changes the hostile
+   Admin's role to User (and that of any Admin they made; the history on each user's page shows
+   who made it), then lifts the suspensions and gives the other roles back (10 role changes an
+   hour).
+
 8. **Check the client address:** after logging in once, the API log
    (`sudo docker logs solaris-api-1`) must show your own IP,
    not `172.30.0.1`. If it shows the Docker gateway, Docker's userland proxy is in the way (for
