@@ -58,12 +58,19 @@ fn invalid(message: &str) -> AppError {
     AppError::Validation(message.to_owned())
 }
 
+/// Characters of mailbox syntax (display names, angle brackets, comments, quoting, address
+/// literals, lists): none of them is part of an address the app accepts.
+const MAILBOX_SYNTAX: &[char] = &['<', '>', '(', ')', '[', ']', ',', ';', ':', '\\', '"'];
+
 /// Trimmed, at most 254 characters, exactly one `@`, a non-empty local part, a domain with a dot
-/// (not at either end), no whitespace.
+/// (not at either end), no whitespace or control characters, and only a bare address
+/// (addr-spec) as the mailer reads it: mailbox syntax such as `Name <a@b.c>` is rejected, so the
+/// stored string is the address mail is delivered to (SR-32, #285).
 pub fn parse_email(raw: &str) -> Result<Email, AppError> {
     let email = raw.trim();
     let error = || invalid("enter an e-mail like name@example.com");
-    if email.is_empty() || email.chars().count() > 254 || email.chars().any(char::is_whitespace) {
+    let bad_char = |c: char| c.is_whitespace() || c.is_control() || MAILBOX_SYNTAX.contains(&c);
+    if email.is_empty() || email.chars().count() > 254 || email.chars().any(bad_char) {
         return Err(error());
     }
     let (local, domain) = email.split_once('@').ok_or_else(error)?;
@@ -74,6 +81,7 @@ pub fn parse_email(raw: &str) -> Result<Email, AppError> {
     if local.is_empty() || !domain_ok {
         return Err(error());
     }
+    email.parse::<lettre::Address>().map_err(|_| error())?;
     Ok(Email(email.to_owned()))
 }
 
@@ -104,42 +112,15 @@ pub fn check_username(raw: &str) -> Result<Username, UsernameProblem> {
     Ok(Username(username))
 }
 
-/// The username a first Google sign-in proposes (spec §8.3): the e-mail's local part,
-/// lowercased; anything but `[a-z0-9_]` becomes `_`, runs of `_` collapse and `_` is trimmed at
-/// both ends; at most 30 characters, padded with `_` to 3; `user` when nothing is left. The
-/// user can change it at once (W-AUTH-06, M-AUTH-06).
-pub fn google_username_base(local_part: &str) -> String {
-    let mut name = String::with_capacity(local_part.len());
-    for c in local_part.chars().map(|c| c.to_ascii_lowercase()) {
-        let c = if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            c
-        } else {
-            '_'
-        };
-        if !(c == '_' && name.ends_with('_')) {
-            name.push(c);
-        }
-    }
-    let name = name.trim_matches('_');
-    if name.is_empty() {
-        return "user".to_owned();
-    }
-    let mut name: String = name.chars().take(30).collect();
-    while name.len() < 3 {
-        name.push('_');
-    }
-    name
-}
+/// The numbers of a generated username: always eight digits.
+pub const GOOGLE_USERNAME_NUMBERS: std::ops::RangeInclusive<u32> = 10_000_000..=99_999_999;
 
-/// The `n`th try for `base` (`n` from 1): `base` itself, then `base2`, `base3`, …, cutting
-/// `base` so the whole stays within 30 characters.
-pub fn username_candidate(base: &str, n: u32) -> String {
-    if n <= 1 {
-        return base.to_owned();
-    }
-    let suffix = n.to_string();
-    let keep = 30usize.saturating_sub(suffix.len()).min(base.len());
-    format!("{}{suffix}", &base[..keep])
+/// The username a first Google sign-in proposes (spec §27; SR-28, ADR 0035): `cinema_` and
+/// `number` (from [`GOOGLE_USERNAME_NUMBERS`]), nothing of the e-mail, whose local part with
+/// `@gmail.com` would give the login address away. The user can change it at once (W-AUTH-06,
+/// M-AUTH-06).
+pub fn google_username(number: u32) -> String {
+    format!("cinema_{number}")
 }
 
 /// 10–128 characters (not bytes), then a `zxcvbn` score of at least 3 with the e-mail and
@@ -509,11 +490,54 @@ mod tests {
     }
 
     #[test]
+    fn email_must_be_a_bare_address_not_a_mailbox() {
+        // SR-32 (#285): the mailer read these as mailboxes and delivered them to
+        // victim@example.com, while uniqueness and the limits saw another string.
+        for bad in [
+            "<victim@example.com>",
+            "a<victim@example.com>",
+            "Victim <victim@example.com>",
+            "\"victim\"@example.com",
+            "\"a<b\"@example.com",
+            "victim@example.com>",
+            "a(comment)@example.com",
+            "a,b@example.com",
+            "a;b@example.com",
+            "a:b@example.com",
+            "a\\b@example.com",
+            "a@[192.0.2.1]",
+            "a@example.com]",
+            "a\0b@example.com",
+            "a\u{7f}@example.com",
+            "a@exam\u{1}ple.com",
+        ] {
+            assert!(parse_email(bad).is_err(), "{bad:?}");
+        }
+        for good in [
+            "ada@solaris.test",
+            "a.b+c@sub.example.com",
+            "o'brien_1-x@mail.example.org",
+        ] {
+            assert_eq!(email(good).as_str(), good);
+        }
+    }
+
+    #[test]
     fn email_longer_than_254_is_rejected() {
-        let long = format!("{}@example.com", "a".repeat(243));
-        assert_eq!(long.len(), 255);
-        assert!(parse_email(&long).is_err());
-        assert!(parse_email(&long[1..]).is_ok());
+        // The local part stops at 64 characters (RFC 5321), so the length comes from the domain.
+        let address = |last_label: usize| {
+            format!(
+                "{}@{}.{}.{}.com",
+                "a".repeat(64),
+                "b".repeat(63),
+                "c".repeat(63),
+                "d".repeat(last_label)
+            )
+        };
+        assert_eq!(address(58).len(), 255);
+        assert!(parse_email(&address(58)).is_err());
+        assert!(parse_email(&address(57)).is_ok());
+        assert!(parse_email(&format!("{}@example.com", "a".repeat(65))).is_err());
     }
 
     #[test]
@@ -537,43 +561,17 @@ mod tests {
     }
 
     #[test]
-    fn a_google_username_comes_from_the_e_mail_local_part() {
-        // Spec §8.3, plan "Session auth-google": [a-z0-9_] only, 3–30 characters.
-        for (local, expected) in [
-            ("ece", "ece"),
-            ("Ece.Yilmaz", "ece_yilmaz"),
-            ("Ece.Yılmaz+films", "ece_y_lmaz_films"),
-            ("a..b--c", "a_b_c"),
-            ("_x_", "x__"),
-            ("a", "a__"),
-            ("...", "user"),
-            ("ğüş", "user"),
-            (
-                "0123456789012345678901234567890123456789",
-                "012345678901234567890123456789",
-            ),
+    fn a_google_username_is_neutral_and_allowed() {
+        // SR-28: nothing of the e-mail; a valid, unreserved name of fixed length.
+        for number in [
+            *GOOGLE_USERNAME_NUMBERS.start(),
+            48_213_907,
+            *GOOGLE_USERNAME_NUMBERS.end(),
         ] {
-            let base = google_username_base(local);
-            assert_eq!(base, expected, "{local:?}");
-            assert!(parse_username(&base).is_ok(), "{base}");
-        }
-    }
-
-    #[test]
-    fn a_taken_google_username_gets_a_number() {
-        assert_eq!(username_candidate("ece", 1), "ece");
-        assert_eq!(username_candidate("ece", 2), "ece2");
-        assert_eq!(username_candidate("ece", 13), "ece13");
-        // The number replaces the end of a long name, so the total stays at 30.
-        let long = "a".repeat(30);
-        assert_eq!(username_candidate(&long, 1), long);
-        assert_eq!(username_candidate(&long, 2), format!("{}2", "a".repeat(29)));
-        assert_eq!(
-            username_candidate(&long, 100),
-            format!("{}100", "a".repeat(27))
-        );
-        for n in 1..200 {
-            assert!(parse_username(&username_candidate("ab_", n)).is_ok());
+            let name = google_username(number);
+            assert_eq!(name, format!("cinema_{number}"));
+            assert_eq!(name.len(), 15, "{name}");
+            assert!(parse_username(&name).is_ok(), "{name}");
         }
     }
 

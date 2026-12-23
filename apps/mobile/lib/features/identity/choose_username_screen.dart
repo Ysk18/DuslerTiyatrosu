@@ -12,11 +12,11 @@ import 'parts.dart';
 
 const _id = ScreenIds.chooseUsername;
 
-/// M-AUTH-06 Pick your username, only after a first Google sign-in: the API generated a name
-/// from the Google e-mail; the user keeps it or picks another, then goes on to the app. No Back:
-/// the account exists, and the router holds this screen until the user continues. The marquee
-/// shows the name as the cinema will. There is no live availability check (no API route); a
-/// taken name is reported on Continue (`409`).
+/// M-AUTH-06 Pick your username, only after a first Google sign-in: the API generated a neutral
+/// name (`cinema_` and digits, nothing of the e-mail; SR-28); the user keeps it or picks
+/// another, then goes on to the app. No Back: the account exists, and the router holds this
+/// screen until the user continues. The marquee shows the name as the cinema will. There is no
+/// live availability check (no API route); a taken name is reported on Continue (`409`).
 class ChooseUsernameScreen extends StatefulWidget {
   const ChooseUsernameScreen({super.key, required this.session});
 

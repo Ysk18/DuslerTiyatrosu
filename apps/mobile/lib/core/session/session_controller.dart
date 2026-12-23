@@ -70,7 +70,16 @@ class SessionController extends ChangeNotifier {
   bool _ending = false;
   bool _expiredWhileEnding = false;
 
+  /// Counts session changes: [logIn], [signInWithGoogle], [signIn], [end] (log out, expiry,
+  /// deletion), [signOut] and [markSuspended] each start a new one (SR-64). Work started for one
+  /// session (a token refresh, the retry of a `401`, a queued change) compares it before acting,
+  /// so it never stores tokens or sends a request for the next one.
+  int _epoch = 0;
+
   SessionStatus get status => _status;
+
+  /// The current session's number (see [_epoch]); a change means another session.
+  int get epoch => _epoch;
 
   /// The token store, for the API layer.
   TokenStore get tokens => _store;
@@ -137,6 +146,7 @@ class SessionController extends ChangeNotifier {
       if (refresh == null) {
         throw StateError('The login answer has no refresh token');
       }
+      _epoch++;
       await _store.write(
         Tokens(accessToken: answer.accessToken, refreshToken: refresh),
       );
@@ -169,6 +179,7 @@ class SessionController extends ChangeNotifier {
       if (refresh == null) {
         throw StateError('The Google sign-in answer has no refresh token');
       }
+      _epoch++;
       await _store.write(
         Tokens(accessToken: answer.accessToken, refreshToken: refresh),
       );
@@ -221,6 +232,7 @@ class SessionController extends ChangeNotifier {
   /// Ends the session on this phone for [reason], after the API already ended it (log out of
   /// all devices, account deleted) or refused it (expired).
   Future<void> end(SessionEnd reason) async {
+    _epoch++;
     await _store.clear();
     await _forgetSuspended();
     _me = null;
@@ -262,6 +274,7 @@ class SessionController extends ChangeNotifier {
 
   /// Stores tokens obtained elsewhere.
   Future<void> signIn(Tokens tokens) async {
+    _epoch++;
     await _store.write(tokens);
     await _forgetSuspended();
     _ended = null;
@@ -271,6 +284,7 @@ class SessionController extends ChangeNotifier {
 
   /// Leaves the suspended screen: there is no session left to end on the server.
   Future<void> signOut() async {
+    _epoch++;
     await _store.clear();
     await _forgetSuspended();
     _me = null;
@@ -283,6 +297,7 @@ class SessionController extends ChangeNotifier {
   /// one, the refresh token stored until now proves the account for the suspension notice. A
   /// second call while suspended (parallel requests) keeps the first proof.
   Future<void> markSuspended({SuspensionProofRequest? proof}) async {
+    _epoch++;
     proof ??= await _storedRefreshProof();
     if (proof != null) {
       _suspensionProof = proof;

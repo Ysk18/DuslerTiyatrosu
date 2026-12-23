@@ -202,7 +202,7 @@ async fn a_new_role_applies_from_the_next_request(db: PgPool) {
             Method::PUT,
             &format!("/api/admin/users/{}/role", ada.0),
             Some(&admin),
-            Some(json!({ "role": role })),
+            Some(json!({ "role": role, "password": PASSWORD })),
         )
     };
 
@@ -231,26 +231,37 @@ async fn role_changes_over_http(db: PgPool) {
     };
     // The same role again: `204`, nothing changes.
     assert_eq!(
-        fx.send(put(ada.0.to_string(), json!({ "role": "user" })))
-            .await
-            .0,
+        fx.send(put(
+            ada.0.to_string(),
+            json!({ "role": "user", "password": PASSWORD })
+        ))
+        .await
+        .0,
         StatusCode::NO_CONTENT
     );
     // Own role: `403`.
     let (status, body) = fx
-        .send(put(boss.0.to_string(), json!({ "role": "user" })))
+        .send(put(
+            boss.0.to_string(),
+            json!({ "role": "user", "password": PASSWORD }),
+        ))
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(body["error"]["code"], "forbidden");
     // Unknown role, missing field: `422` in the error contract.
-    for bad in [json!({ "role": "owner" }), json!({})] {
+    for bad in [json!({ "role": "owner", "password": PASSWORD }), json!({})] {
         let (status, body) = fx.send(put(ada.0.to_string(), bad)).await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(body["error"]["code"], "validation");
     }
     // Unknown and malformed ids: `404`.
     for id in [uuid::Uuid::now_v7().to_string(), "nope".to_owned()] {
-        let (status, body) = fx.send(put(id, json!({ "role": "moderator" }))).await;
+        let (status, body) = fx
+            .send(put(
+                id,
+                json!({ "role": "moderator", "password": PASSWORD }),
+            ))
+            .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["error"]["code"], "not_found");
     }
@@ -401,7 +412,7 @@ async fn history_over_http(db: PgPool) {
             Method::PUT,
             &format!("/api/admin/users/{}/role", ada.0),
             Some(&admin),
-            Some(json!({ "role": "moderator" })),
+            Some(json!({ "role": "moderator", "password": PASSWORD })),
         ))
         .await;
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -436,4 +447,54 @@ async fn history_over_http(db: PgPool) {
         )))
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+/// SR-08 (ADR 0037): an Admin's bearer token alone changes no role. Without the password, or
+/// with a wrong one, the answer is deletion's `422` and nothing changes or is mailed; with it,
+/// the role changes and every Admin and the user get the notice E-06.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_role_change_needs_the_admins_password_over_http(db: PgPool) {
+    let fx = Fixture::new(db);
+    let (_, admin) = fx.user("boss", Role::Admin).await;
+    let (ada, _) = fx.user("ada", Role::User).await;
+    let uri = format!("/api/admin/users/{}/role", ada.0);
+    let put = |body: Value| request(Method::PUT, &uri, Some(&admin), Some(body));
+    let role_of = || async {
+        let (_, body) = fx
+            .send(request(
+                Method::GET,
+                &format!("/api/admin/users/{}", ada.0),
+                Some(&admin),
+                None,
+            ))
+            .await;
+        body["user"]["role"].clone()
+    };
+    let notices = || {
+        fx.mailer
+            .sent()
+            .into_iter()
+            .filter(|mail| mail.template == "role-changed")
+            .count()
+    };
+
+    for body in [
+        json!({ "role": "admin" }),
+        json!({ "role": "admin", "password": "not the password" }),
+        json!({ "role": "admin", "google_id_token": "not.a.token" }),
+    ] {
+        let (status, answer) = fx.send(put(body.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(answer["error"]["code"], "validation", "{body}");
+        assert_eq!(answer["error"]["message"], "wrong password", "{body}");
+    }
+    assert_eq!(role_of().await, json!("user"));
+    assert_eq!(notices(), 0);
+
+    let (status, _) = fx
+        .send(put(json!({ "role": "admin", "password": PASSWORD })))
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(role_of().await, json!("admin"));
+    assert_eq!(notices(), 2, "the deciding Admin and ada, now an Admin too");
 }

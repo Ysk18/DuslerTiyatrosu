@@ -199,7 +199,8 @@ pub(crate) async fn join_public_room(
 }
 
 /// Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or
-/// member; the last member's leaving closes it. A private conversation cannot be left.
+/// member; a public room only to a verified one, and with none it becomes private (design D18).
+/// The last member's leaving closes it. A private conversation cannot be left.
 #[utoipa::path(
     post,
     path = "/api/rooms/{room}/leave",

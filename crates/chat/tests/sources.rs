@@ -444,6 +444,8 @@ async fn a_restored_room_gets_an_owner_or_stays_closed(db: PgPool) {
         chat::RoomRole::Owner,
         "the next owner by the leave rule"
     );
+    // The leave rule includes D18: no verified member was left, so the public room is private.
+    assert_eq!(membership.kind, chat::RoomKind::Private);
     let closed: bool =
         sqlx::query_scalar("SELECT closed_at IS NOT NULL FROM chat.rooms WHERE id = $1")
             .bind(lonely.0)

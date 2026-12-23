@@ -912,7 +912,7 @@ function ModalDemos() {
       {open === 'confirm' && (
         <Confirmation
           title="Block @deniz?"
-          text="They won't see your cinema or messages, and you won't see theirs. They won't be told."
+          text="They can't contact you or see your cinema while signed in, and you won't see theirs. They won't be told."
           confirmLabel="Block"
           destructive
           onConfirm={close}

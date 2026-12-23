@@ -10,7 +10,8 @@ use identity::{
     IdentityService,
     mail::{Mail, MemoryMailer},
     testing::{
-        FixedClock, link_token, register_and_verify, service_with_mailer, subscribe, test_service,
+        FixedClock, google_sign_in, google_test_service, google_token, link_token, log_in,
+        register_and_verify, service_with_mailer, subscribe, test_service,
     },
 };
 use kernel::{AppError, DomainEvent, UserId};
@@ -291,6 +292,43 @@ async fn google_only_account_sets_a_password(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn reset_removes_the_google_link_with_the_sessions(db: PgPool) {
+    // SR-01 (#254, ADR 0038): a link someone else made would otherwise outlive the reset, and
+    // their Google account would sign in again at once.
+    let (svc, mailer, keys) = google_test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    svc.link_google(
+        &mallory,
+        &google_token(&keys, "google-mallory", "mallory@gmail.test"),
+    )
+    .await
+    .unwrap();
+    let token = forgot(&svc, &mailer).await;
+
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+
+    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM identity.oauth_identities")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(links, 0);
+    assert!(matches!(
+        svc.ensure_session_active(&mallory).await,
+        Err(AppError::Unauthorized)
+    ));
+    let result = google_sign_in(&svc, &keys, "google-mallory", "mallory@gmail.test").await;
+    assert!(matches!(result, Err(AppError::Conflict(_))), "{result:?}");
+    let tokens = svc
+        .login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .unwrap();
+    assert!(!tokens.user.google_linked);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn reset_verifies_an_unverified_account(db: PgPool) {
     // The link reached the inbox, which proves the address as the verification link does.
     let (svc, mailer) = test_service(db.clone());
@@ -319,18 +357,25 @@ async fn forgot_over_the_email_limit_is_silent(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn forgot_over_the_ip_limit_is_silent(db: PgPool) {
-    let (svc, mailer) = test_service(db.clone());
-    for n in 0..11 {
-        let email = format!("u{n}@solaris.test");
-        register_and_verify(&svc, &mailer, &email, &format!("user_{n}"), PASSWORD).await;
-    }
-    for n in 0..11 {
-        svc.forgot_password(&format!("u{n}@solaris.test"), ip(7))
+async fn forgot_over_the_ip_limit_is_rate_limited(db: PgPool) {
+    // SR-07 (#260): 30 an hour per IP, and a per-IP refusal says so (`429`); only the per-e-mail
+    // budget stays silent.
+    let (svc, mailer, _) = ada(&db).await;
+    for n in 0..30 {
+        svc.forgot_password(&format!("nobody{n}@solaris.test"), ip(7))
             .await
             .unwrap();
     }
-    assert_eq!(reset_mails(&mailer).len(), 10);
+    let result = svc.forgot_password("ada@solaris.test", ip(7)).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    assert!(reset_mails(&mailer).is_empty());
+    svc.forgot_password("ada@solaris.test", ip(8))
+        .await
+        .unwrap();
+    assert_eq!(reset_mails(&mailer).len(), 1);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -528,7 +573,8 @@ async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
     // "Attempt" notices and resends must not use up the reset mails of an address (spec §22).
     let (svc, mailer, _) = ada(&db).await;
     for n in 0..3u8 {
-        // Each spends the shared resend budget (verified address: E-02 notices).
+        // Each spends the shared resend budget (verified address: E-02 notices); the
+        // verification mail of `ada`'s own registration spent the first of its three.
         let mut input = input("ada@solaris.test", &format!("other_{n}"));
         input.ip = ip(30 + n);
         svc.register(input).await.unwrap();
@@ -539,7 +585,7 @@ async fn forgot_and_resend_have_separate_budgets(db: PgPool) {
             .iter()
             .filter(|m| m.template == "attempt")
             .count(),
-        3
+        2
     );
     svc.forgot_password("ada@solaris.test", ip(40))
         .await
@@ -605,4 +651,71 @@ async fn check_shares_the_reset_rate_limit(db: PgPool) {
     );
     // The budget is per address.
     svc.check_reset_link(&token, ip(10)).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_password_change_racing_a_reset_does_not_undo_it(db: PgPool) {
+    // SR-31 (#284): a change that verified the old password just before a reset committed must
+    // not overwrite the reset's password (SEC-64). The change runs on a pool of one connection;
+    // a parker takes that connection after the change read the user, so the reset commits in the
+    // window between the change's check and its write.
+    let (svc, mailer, _) = ada(&db).await;
+    let actor = identity::testing::log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let token = forgot(&svc, &mailer).await;
+    let single = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .connect_with((*db.connect_options()).clone())
+        .await
+        .unwrap();
+    let changer = service_with_mailer(single.clone(), mailer.clone());
+
+    let held = single.acquire().await.unwrap();
+    let change = tokio::spawn({
+        let changer = changer.clone();
+        async move {
+            changer
+                .change_password(&actor, PASSWORD.into(), "attacker owns this one now".into())
+                .await
+        }
+    });
+    // The change now waits for the only connection; the parker queues behind it.
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let (parked_tx, parked_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel::<()>();
+    let parker = tokio::spawn({
+        let single = single.clone();
+        async move {
+            let conn = single.acquire().await.unwrap();
+            parked_tx.send(()).unwrap();
+            release_rx.await.unwrap();
+            drop(conn);
+        }
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    drop(held);
+    // The change read the user and gave the connection back; the parker holds it now.
+    parked_rx.await.unwrap();
+    assert!(!change.is_finished());
+    svc.reset_password(&token, NEW_PASSWORD.into(), ip(1))
+        .await
+        .unwrap();
+    release_tx.send(()).unwrap();
+    parker.await.unwrap();
+
+    let change = change.await.unwrap();
+    assert!(
+        matches!(change, Err(AppError::Unauthorized)),
+        "the change overwrote the reset: {change:?}"
+    );
+    svc.login(login_input("ada@solaris.test", NEW_PASSWORD))
+        .await
+        .expect("the reset's password still works");
+    assert!(matches!(
+        svc.login(login_input(
+            "ada@solaris.test",
+            "attacker owns this one now"
+        ))
+        .await,
+        Err(AppError::Unauthorized)
+    ));
 }

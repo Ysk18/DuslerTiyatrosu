@@ -23,7 +23,10 @@ is `{id}`, the name #114's verification routes use at the same position (axum re
   ADRs 0013 (auth and sessions), 0014 (e-mail), 0015 (rate limiting), 0016 (closed kernel),
   0020 (account deletion), 0021 (first Admin, web hand-off code, privacy additions, shared limiter),
   0022 (`JsonBody`), 0023 (account deletion steps of other areas), 0027 (link Google without a
-  password, notice e-mail)
+  password, notice e-mail), 0036 (hand-off sessions end with the app session; a deleted account's e-mail and username wait
+  30 days), 0037 (staff role changes and e-mail verification need the password), 0038 (a reset
+  removes the Google link, Disconnect ends the other sessions, wrong confirmations count per
+  session)
 - **Plan:** `docs/superpowers/plans/2026-11-07-identity-auth.md` (sessions auth-core, auth-recovery, auth-google; auth-passkey is not built, ADR 0032);
   auth-recovery: `docs/superpowers/plans/2026-11-19-identity-auth-recovery.md`
 
@@ -39,7 +42,8 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
 
 - Schema `identity`: `users`, `sessions`, `refresh_tokens`, `email_tokens`, `suspensions`
   (auth-core); `oauth_identities` (auth-google); `privacy_settings` (six sections + `use_ratings_for_twins`), `blocks`
-  (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03). Reports are
+  (authz-policy); `role_changes` (admin-api); `verification_requests` (T-03); `deletion_tombstones`
+  (ADR 0036). Reports are
   `moderation.reports` (#40). Migrations: `db/migrations/*_identity_*.sql`. Seed:
   `db/seed/010_identity_users.sql` (fixed demo ids). `users.country` (ISO 3166-1 alpha-2,
   `TR` by default; #75).
@@ -48,7 +52,7 @@ random tokens), `policy.rs` (`AccessPolicy`), `testing.rs` (feature `test-util`)
   `/api/users/*`, `/api/admin/*`, `/api/verification/*` (list in the spec, section 9)
 - Binary: `services/api` `grant_admin` (first Admin, FR-04.9) calls `identity::Operator`
 - Jobs (hourly): delete expired refresh/e-mail tokens and challenges, delete accounts unverified
-  for 7 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
+  for 7 days, delete deletion tombstones older than 30 days, sweep WebSocket tickets, hand-off codes and idle rate-limit keys
 - Events: publishes `UserBlocked`, `UserSuspended`, `SessionsRevoked` (also on account
   deletion), and `VerificationDecided` after each approval, rejection and revocation
   (`VerificationService::with_events`; nothing for a refused or lost decision); listens to nothing
@@ -75,9 +79,9 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   owner, a block either way and the stricter of section and profile level hide (`NotFound`);
   **staff follow the same rules when browsing** and see everything only through
   `ensure_can_view_in_tools` (FR-02.4). Never call `ensure_can_view_in_tools` on a browsing
-  route. One deliberate exception: moderation's sources take their snapshot when a report is
-  filed, so staff may report content hidden from them while browsing (decision 6 counts these
-  snapshots as a tool). Unverified accounts are `NotFound` for the policy, as for blocking.
+  route. Moderation's sources take their snapshot with it when a report is filed, but a staff
+  member's own report asks as a user (SR-19, #425): staff cannot report content hidden from
+  them while browsing. Unverified accounts are `NotFound` for the policy, as for blocking.
 - Privacy preview (BG-ID-06, W-PRIVACY-01): `GET /api/users/me/privacy/preview?viewer=visitor|logged_in|match`
   (`privacy_preview`) answers which parts of the caller's own cinema that kind of viewer would see,
   from `domain::preview`, which applies `domain::access` (no block, owner not suspended). It reads
@@ -120,7 +124,7 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `log_in_mobile` (an app session, the only kind that issues hand-off codes), `link_token`,
   `subscribe` (domain events), `FixedClock`, `suspend(db, user)`, `set_role(db, user, role)`,
   `block(db, blocker, blocked)`, `set_privacy(db, user, Scope, PrivacyLevel)`,
-  `opt_out_of_twins(db, user)`, `Matches` (a `RelationshipLookup`: bind it with
+  `opt_out_of_twins(db, user)`, `set_password(db, user, password)`, `Matches` (a `RelationshipLookup`: bind it with
   `svc.bind_relationships(Arc::new(matches.clone()))`, then `matches.add(a, b)`),
   `user(db)` (a verified account without a password, for other areas' foreign keys; no tokens). Add
   `identity = { workspace = true, features = ["test-util"] }` under `[dev-dependencies]`.
@@ -170,7 +174,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in
   `state.rs` as `AppState::admin` and served by `admin_router` (`/api/admin/users`, `…/{id}`,
   `…/{id}/role`, `…/{id}/suspension`, `…/{id}/history`, `/api/admin/statistics`). Use cases:
-  `users(actor, UserQuery)`, `user`, `change_role` (→ `RoleChange`), `suspend`,
+  `users(actor, UserQuery)`, `user`, `change_role(actor, user, role, Confirmation)` (→ `RoleChange`;
+  the acting Admin's password or fresh Google token as for deletion, wrong ones counted with it
+  through `confirm_credential` (ADR 0038); E-06
+  to every Admin and the user after commit; ADR 0037), `suspend`,
   `lift_suspension(actor, user, reason)` (reason required, stored as `lift_reason`), `history(actor, user, page)`, `statistics`; Admin only, `retain_recent`
   from the hourly job. `IdentityService::suspend` stays the moderation queue's door
   (`origin = moderation_queue`); the panel records `admin_panel`.
@@ -181,7 +188,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
-  for the blue tick and public rooms (no actor: the tick is public); `account_types(&[UserId])`,
+  for the blue tick and public rooms (no actor: the tick is public), and
+  `VerificationService::is_verified_on(conn, &[UserId])`, the same answer on the caller's
+  connection, for an area holding a transaction or row lock (chat's room heir, SR-42);
+  `account_types(&[UserId])`,
   the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). `pending_count(actor)`:
   the pending applications in all, for Admins (`total` of the pending list, BG-STAFF-01).
   `with_profile_cards(Arc<dyn ProfileCards>)` (bound in `state.rs`): the Admin's answers carry
@@ -212,9 +222,13 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 ```
 
 - Key by `actor.id` for logged-in routes; by `ClientIp` (an extractor that works with any router
-  state) for anonymous ones. Never read `X-Forwarded-For` or `X-Real-IP` yourself.
+  state) for anonymous ones, always through `ClientIp::limit_key()` / `ip_limit_key(ip)` (an
+  IPv6 client counts as its /64, as the global budget does; SR-35), never `ip.to_string()`.
+  Never read `X-Forwarded-For` or `X-Real-IP` yourself.
 - Rules where only failures count: `check(key)` before the attempt, `refund(key)` after a
-  success. `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
+  success. Key a failure budget a logged-in user can hit by the session (`actor.session`), with a
+  ceiling per user, never by the user alone: a session someone else holds must not be able to
+  lock the owner out (SR-01, ADR 0038). `peek(key)` checks without counting, but peek-then-check overshoots under concurrency.
 - Call `retain_recent()` on each of your limits from your crate's hourly job.
 - Put the numbers in your spec; the requirement is FR-02.9 / NFR-10. A refusal is logged with the
   limit's name only, never the key.
@@ -235,11 +249,25 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
   and role in one query. Refresh token: random, SHA-256 stored, rotated on every use, any reuse
   revokes the session; 30 days sliding, 90 days absolute.
 - E-mail verification is mandatory before login; there is no bypass flag in any environment.
+  Verifying needs the link's token **and the account's password** (`verify_email(VerifyEmailInput)`,
+  login's `LoginPerIp` + `LoginFailuresPerEmail`; wrong `401`, the link stays usable);
+  `check_verify_link` (`POST /api/auth/verify-email/check`) gives only the username and creation
+  time for the page, without verifying (ADR 0037, SR-04).
 - Account deletion deletes the `users` row (ADR 0020). Every FK to `users` is `ON DELETE CASCADE`
   and indexed, except columns recording what a user did to someone else (`*_by`): those are
-  `SET NULL` with a `*_by_name` snapshot. An Admin cannot delete their account. Registered
+  `SET NULL` with a `*_by_name` snapshot. The deletion stores a tombstone of keyed hashes of the
+  e-mail and username (`tombstone.rs`, ADR 0036): for 30 days register, Google sign-up, the
+  username check, a username change and a Google sign-up's generated name treat them as taken; a
+  new path that takes an e-mail or username checks `store::tombstones` too. An Admin cannot delete
+  their account. Registered
   deletion steps of other areas run in the same transaction, before the delete (ADR 0023).
 - No route grants Admin except an Admin's role change; the first Admin comes from `grant_admin`.
+  Every role change is confirmed like account deletion (`Confirmation`, `confirm_credential`)
+  and mails E-06 to every Admin and the user (ADR 0037).
+- A password typed to confirm something while logged in (password change, deletion, role change)
+  is counted by `count_confirmation` (`confirm_credential` does it): 5 failures per 15 minutes
+  per session for the three together, 50 an hour per user, given back when right (ADR 0038). A
+  new confirmation uses it too.
 - Every session revocation publishes `SessionsRevoked { user, sessions }` after commit.
 - Every path that turns a credential into an `Actor` or new tokens (resolver, refresh, ws ticket,
   hand-off code) uses `service::resolver::session_access`: session alive, e-mail verified, not
@@ -252,6 +280,10 @@ self.apply_limit.check(&actor.id.to_string())?;   // AppError::RateLimited → 4
 input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
 /api/auth/google` calls `google_sign_in_from(client, input)`, so a Google sign-in in the app
   can issue hand-off codes too.
+- A redeemed hand-off code's web session records the issuing app session as `sessions.parent_id`
+  (ADR 0036): `sessions::revoke` revokes a session with its children, and `session_access` ends a
+  child whose parent is revoked, expired or gone. A new path that revokes one session uses
+  `sessions::revoke` and publishes every id it returns.
 - Lock order in transactions: user row → sessions → tokens (account deletion's cascade order).
   A new session goes through `start_session` with a `SessionProof`, which locks the user row
   `FOR SHARE` and re-checks the proof, so a concurrent reset, password change or logout-all
@@ -273,7 +305,12 @@ input)`. Google sign-in is the same: `google_sign_in(input)` is web, and `POST
   sends the notice mail E-05 (`mail::google_linked_mail`, "Google was connected to your Solaris
   account") after commit, never for a new Google account, a repeated or a refused link. A bad Google
   token is `401` on `POST /auth/google` but `422` on the Bearer routes (link, deletion
-  confirmation), so clients never end the session over it. Unlink needs a password. A
+  confirmation), so clients never end the session over it. Unlink needs a password. The way
+  back from a link the owner did not make (ADR 0038, SR-01): unlink ends every other session in
+  its transaction (`store::sessions::revoke_others` keeps the caller and its hand-off parent) and
+  has no rate limit; a password reset deletes the link with the sessions; link and unlink check
+  the caller's session again under the user row lock (`session_access`). Link attempts count per
+  session (`GoogleLinkPerSession`), only a new link per user (`GoogleNewLinkPerUser`). A
   Google-only account confirms deletion with a fresh (≤ 10 min) ID token of its own Google
   account (`testing::google_only_confirmation` gives one in other crates' tests). The client
   secret is never used. `GOOGLE_CLIENT_IDS` unset: Google routes `404`, startup warning.

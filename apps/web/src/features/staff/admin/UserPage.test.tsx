@@ -1,13 +1,20 @@
 import type { Schemas } from '@solaris/api-types';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { ADMIN_ID, admin, empty, fakeApi, failure, json } from '../../../test/api.ts';
+import { fakeGoogle } from '../../../test/google.ts';
 import { renderApp } from '../../../test/render.tsx';
 import { adminUser, historyEntry, LONG, MERT_ID, staffShell } from '../testing.ts';
 
-afterEach(() => signOutLocally());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  signOutLocally();
+});
+
+const PASSWORD = 'correct horse battery staple';
 
 const USER = `/api/admin/users/${MERT_ID}`;
 const HISTORY = `${USER}/history?page=1`;
@@ -198,7 +205,7 @@ describe('W-ADMIN-03 User', () => {
 });
 
 describe('W-ADMIN-04 Change role', () => {
-  test('makes the user a Moderator and says so on the page', async () => {
+  test("makes the user a Moderator with the Admin's password and says so on the page", async () => {
     const api = fakeApi({
       ...staffShell(),
       [`GET ${USER}`]: [json(detail()), json(detail({ user: adminUser({ role: 'moderator' }) }))],
@@ -211,16 +218,84 @@ describe('W-ADMIN-04 Change role', () => {
     const dialog = screen.getByTestId('W-ADMIN-04');
     expect(dialog).toHaveTextContent('Change role for @mertkaya');
     expect(dialog).toHaveTextContent('The new role applies from their next request.');
+    expect(dialog).toHaveTextContent('Every Admin and @mertkaya get an e-mail about the change.');
     expect(within(dialog).getByTestId('W-ADMIN-04.confirm')).toBeDisabled();
     await userEvent.click(within(dialog).getByTestId('W-ADMIN-04.role-moderator'));
     expect(within(dialog).getByTestId('W-ADMIN-04.confirm')).toHaveTextContent('Make Moderator');
+    // Without the password the role cannot be sent (SR-08, ADR 0037).
+    expect(within(dialog).getByTestId('W-ADMIN-04.confirm')).toBeDisabled();
+    await userEvent.type(within(dialog).getByTestId('W-ADMIN-04.password'), PASSWORD);
     await userEvent.click(within(dialog).getByTestId('W-ADMIN-04.confirm'));
 
     expect(await screen.findByTestId('W-ADMIN-04.role-changed')).toHaveTextContent(
       '@mertkaya is now a Moderator. It applies from their next request.',
     );
-    expect(api.bodies(`PUT ${USER}/role`)).toEqual([{ role: 'moderator' }]);
+    expect(api.bodies(`PUT ${USER}/role`)).toEqual([{ role: 'moderator', password: PASSWORD }]);
     expect(screen.queryByTestId('W-ADMIN-04')).not.toBeInTheDocument();
+  });
+
+  test('a wrong password keeps the dialog open and changes nothing', async () => {
+    const api = fakeApi({
+      ...staffShell(),
+      [`GET ${USER}`]: json(detail()),
+      [`GET ${HISTORY}`]: history(),
+      [`PUT ${USER}/role`]: [failure(422, 'validation', 'wrong password'), empty(204)],
+    });
+    renderApp(PAGE, { as: admin() });
+
+    await userEvent.click(await screen.findByTestId('W-ADMIN-03.change-role'));
+    await userEvent.click(screen.getByTestId('W-ADMIN-04.role-admin'));
+    await userEvent.type(screen.getByTestId('W-ADMIN-04.password'), 'not my password');
+    await userEvent.click(screen.getByTestId('W-ADMIN-04.confirm'));
+
+    expect(await screen.findByTestId('W-ADMIN-04.password-error')).toHaveTextContent(
+      "Your password is incorrect. The role wasn't changed.",
+    );
+    expect(screen.getByTestId('W-ADMIN-04')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-ADMIN-04.role-changed')).not.toBeInTheDocument();
+    // Typing again clears the error.
+    await userEvent.type(screen.getByTestId('W-ADMIN-04.password'), '!');
+    expect(screen.queryByTestId('W-ADMIN-04.password-error')).not.toBeInTheDocument();
+    expect(api.count(`PUT ${USER}/role`)).toBe(1);
+  });
+
+  test('an Admin without a password confirms with Google again', async () => {
+    fakeGoogle('google-token');
+    const api = fakeApi({
+      ...staffShell(),
+      [`GET ${USER}`]: [json(detail()), json(detail({ user: adminUser({ role: 'admin' }) }))],
+      [`GET ${HISTORY}`]: history(),
+      [`PUT ${USER}/role`]: [failure(422, 'validation', 'not confirmed'), empty(204)],
+    });
+    renderApp(PAGE, { as: { ...admin(), has_password: false, google_linked: true } });
+
+    await userEvent.click(await screen.findByTestId('W-ADMIN-03.change-role'));
+    const dialog = screen.getByTestId('W-ADMIN-04');
+    expect(within(dialog).queryByTestId('W-ADMIN-04.password')).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByTestId('W-ADMIN-04.role-admin'));
+    expect(within(dialog).getByTestId('W-ADMIN-04.confirm')).toBeDisabled();
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Continue with Google' }),
+    );
+    expect(dialog).toHaveTextContent('Confirmed with Google.');
+    await userEvent.click(within(dialog).getByTestId('W-ADMIN-04.confirm'));
+
+    // A refused Google confirmation is used up: the button comes back.
+    expect(await screen.findByTestId('W-ADMIN-04.confirmation-error')).toHaveTextContent(
+      "Couldn't confirm with Google. Use the Google account connected to Solaris. The role wasn't changed.",
+    );
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: 'Continue with Google' }),
+    );
+    await userEvent.click(within(dialog).getByTestId('W-ADMIN-04.confirm'));
+
+    expect(await screen.findByTestId('W-ADMIN-04.role-changed')).toHaveTextContent(
+      '@mertkaya is now an Admin.',
+    );
+    expect(api.bodies(`PUT ${USER}/role`)).toEqual([
+      { role: 'admin', google_id_token: 'google-token' },
+      { role: 'admin', google_id_token: 'google-token' },
+    ]);
   });
 
   test('a suspended user cannot become staff: the dialog says why', async () => {
@@ -234,6 +309,7 @@ describe('W-ADMIN-04 Change role', () => {
 
     await userEvent.click(await screen.findByTestId('W-ADMIN-03.change-role'));
     await userEvent.click(screen.getByTestId('W-ADMIN-04.role-admin'));
+    await userEvent.type(screen.getByTestId('W-ADMIN-04.password'), PASSWORD);
     await userEvent.click(screen.getByTestId('W-ADMIN-04.confirm'));
 
     expect(await screen.findByTestId('W-ADMIN-04.error')).toHaveTextContent(
