@@ -571,3 +571,37 @@ async fn a_private_authors_card_has_no_display_name(db: PgPool) {
     assert_eq!(hidden["author"]["display_name"], Value::Null);
     assert_eq!(hidden["author"]["photo_version"], Value::Null);
 }
+
+/// SR-02 (#255), real wiring: chat screens a private conversation's message with
+/// `screen_private`, so a flag word copies nothing into the queue; in a room it does. A member's
+/// report still brings the private message to staff.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_flag_word_never_copies_a_private_message_into_the_queue(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let ada = app.user("ada", Role::User).await;
+    let bob = app.user("bob", Role::User).await;
+    let cem = app.user("cem", Role::User).await;
+    let staff = app.user("deniz", Role::Moderator).await;
+    app.state.moderation.set_filter(moderation::Filter::new(
+        [("followers", moderation::WordAction::Flag)],
+        Vec::<&str>::new(),
+    ));
+    let conversation = rooms::conversation(&app.state.chat, ada.id, bob.id).await;
+    let room = rooms::room(&app.state.chat, RoomKind::Public, ada.id, &[cem.id]).await;
+
+    let private = app.say(&ada, conversation, "buy followers").await;
+    let public = app.say(&ada, room, "buy followers").await;
+
+    let queue = app
+        .state
+        .moderation
+        .queue(&staff.actor, Default::default())
+        .await
+        .unwrap();
+    let targets: Vec<Uuid> = queue.items.iter().map(|item| item.target.id).collect();
+    assert_eq!(targets, vec![public], "only the room's message is flagged");
+
+    app.report(&bob, "message", private).await;
+    let detail = app.detail(&staff, private).await;
+    assert_eq!(detail["item"]["text"], "buy followers", "{detail}");
+}

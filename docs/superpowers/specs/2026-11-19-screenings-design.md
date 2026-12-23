@@ -261,7 +261,10 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   there is no catch-up yet (`SEC-SCR-04`).
 - **A4. Account deletion (ADR 0020, FR-01.19).** Participants, votes and ticket marks cascade.
   Nights and events created by the user stay (`created_by` becomes `NULL`, the name snapshot
-  remains); room moderators can still change or cancel them, and V5 lets them pick.
+  remains); room moderators can still change or cancel them, and V5 lets them pick. They stay
+  moderated (SR-22, added 2026-12-21): `snapshot` answers with no author and the name snapshot,
+  so members report them, the blocked-domain scan finds their links and staff remove them; only
+  a suspension and the author's notice have nobody to go to.
 
 ## 10. Moderation
 

@@ -9,7 +9,8 @@ use uuid::Uuid;
 pub(crate) struct Signal<'a> {
     pub(crate) kind: &'a str,
     pub(crate) target_id: Uuid,
-    pub(crate) author_id: Uuid,
+    /// `None`: the author deleted their account (SR-22).
+    pub(crate) author_id: Option<Uuid>,
     pub(crate) author_name: &'a str,
     pub(crate) text: &'a str,
 }
@@ -796,6 +797,18 @@ pub(crate) async fn insert_word(
     .await
 }
 
+pub(crate) async fn word_by_id(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<WordRow>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT {WORD_COLUMNS} FROM moderation.word_entries WHERE id = $1"
+    )))
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
 pub(crate) async fn word_by_key(
     conn: &mut PgConnection,
     list: &str,
@@ -1007,7 +1020,7 @@ pub(crate) async fn record_links(
     conn: &mut PgConnection,
     kind: &str,
     id: Uuid,
-    author: Uuid,
+    author: Option<Uuid>,
     hosts: &[String],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
@@ -1021,6 +1034,22 @@ pub(crate) async fn record_links(
     .bind(id)
     .bind(author)
     .bind(hosts)
+    .execute(conn)
+    .await
+    .map(|_| ())
+}
+
+/// A deleting account's index rows, except those of nights and events, which outlive the
+/// account (#424 review): run inside the deletion's transaction.
+pub(crate) async fn forget_links_of(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "DELETE FROM moderation.linked_content
+          WHERE author_id = $1 AND target_kind NOT IN ('movie_night', 'film_event')",
+    )
+    .bind(user)
     .execute(conn)
     .await
     .map(|_| ())
