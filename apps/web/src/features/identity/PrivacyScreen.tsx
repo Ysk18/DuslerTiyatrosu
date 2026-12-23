@@ -2,7 +2,9 @@ import type { Schemas } from '@solaris/api-types';
 import { useEffect, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
+import { waitInWords } from '../../auth/rules.ts';
 import {
+  Banner,
   Dialog,
   ErrorState,
   Icon,
@@ -14,6 +16,7 @@ import {
   useToast,
   useRetryWhenOnline,
 } from '../../design/index.ts';
+import { safetyCopy } from '../../safety/safety.ts';
 import { limitEnds } from './authState.ts';
 import { SettingsGroup, SettingsPage } from './ui.tsx';
 
@@ -72,8 +75,8 @@ const OPTIONS: SegmentedOption<Choice>[] = (['public', 'matches_only', 'private'
  * W-PRIVACY-01 · Privacy (FR-02.3, FR-02.4, FR-02.12): who sees the cinema and each of its
  * sections, and "Use my ratings for film twins". A change is saved at once with only that field
  * (`PATCH /api/users/me/privacy`). One change is saved at a time (UI-132): a change made while
- * another is saved, or while a `429` asks to wait, is not sent, so answers cannot arrive out of
- * order. A failed save shows the previous level again with Try again. A section limited by a
+ * another is saved is not sent, so answers cannot arrive out of order. While a `429` asks to wait
+ * the choices are disabled and a banner says how long (WID-016). A failed save shows the previous level again with Try again. A section limited by a
  * stricter profile keeps its own choice and says so (`.limited-by-profile`, UI-128).
  */
 export default function PrivacyScreen() {
@@ -82,6 +85,7 @@ export default function PrivacyScreen() {
   const [attempt, setAttempt] = useState(0);
   const [pending, setPending] = useState<Change | null>(null);
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
+  const [waitSeconds, setWaitSeconds] = useState(0);
   const waiting = useSecondsUntil(limitedUntil) > 0;
   const [preview, setPreview] = useState<'visitor' | 'match' | null>(null);
 
@@ -106,13 +110,25 @@ export default function PrivacyScreen() {
     setPending(change);
     try {
       setLoaded(await api<Settings>(PATH, { method: 'PATCH', body: change }));
-      toast.show({ message: 'Saved', testId: 'W-PRIVACY-01.toast' });
+      toast.show({
+        message: safetyCopy.privacySaved,
+        tone: 'success',
+        testId: 'W-PRIVACY-01.toast',
+      });
     } catch (error) {
       if (error instanceof ApiError && error.code === 'rate_limited') {
-        setLimitedUntil(limitEnds(error.retryAfterSeconds));
+        const seconds = error.retryAfterSeconds ?? 60;
+        setWaitSeconds(seconds);
+        setLimitedUntil(limitEnds(seconds));
+        toast.show({
+          message: `${safetyCopy.privacyFailed} Try again in ${waitInWords(seconds)}.`,
+          tone: 'error',
+          testId: 'W-PRIVACY-01.toast',
+        });
+        return;
       }
       toast.show({
-        message: "Couldn't save. Your previous levels are kept.",
+        message: safetyCopy.privacyFailed,
         tone: 'error',
         testId: 'W-PRIVACY-01.toast',
         action: { label: 'Try again', onClick: () => void save(change) },
@@ -148,6 +164,17 @@ export default function PrivacyScreen() {
       busy={pending !== null}
       aside={<LevelsExplained />}
     >
+      {waiting && (
+        <Banner
+          variant="inline"
+          testId="W-PRIVACY-01.limited"
+          tone="danger"
+          icon="lock_clock"
+          title="Too many attempts"
+        >
+          Try again in {waitInWords(waitSeconds)}.
+        </Banner>
+      )}
       <SettingsGroup title="Whole profile">
         <LevelRow
           testId="W-PRIVACY-01.profile"
@@ -155,6 +182,7 @@ export default function PrivacyScreen() {
           label="My cinema"
           text="Who can see your cinema"
           level={shown.profile}
+          disabled={waiting}
           onChange={(profile) => void save({ profile })}
         />
       </SettingsGroup>
@@ -182,6 +210,7 @@ export default function PrivacyScreen() {
                 label={section.label}
                 text={section.text}
                 level={own}
+                disabled={waiting}
                 limitReason={
                   limited ? `Limited by profile: ${LEVEL_NAMES[shown.profile]}` : undefined
                 }
@@ -209,6 +238,7 @@ export default function PrivacyScreen() {
                 : "You won't appear in other people's film twins, match suggestions or shared favorites. You still see your own film twins."
             }
             checked={shown.use_ratings_for_twins}
+            disabled={waiting}
             onChange={(on) => void save({ use_ratings_for_twins: on })}
           />
         </li>
@@ -245,6 +275,7 @@ function LevelRow({
   text,
   level,
   limitReason,
+  disabled,
   onChange,
 }: {
   testId: string;
@@ -252,29 +283,33 @@ function LevelRow({
   label: string;
   text?: string;
   level: Level;
+  /** "Limited by profile: …", in place of `text` (W-PRIVACY-01.limited-by-profile). */
   limitReason?: string;
+  disabled: boolean;
   onChange: (level: Level) => void;
 }) {
+  const under = limitReason ?? text;
   return (
-    <li className="@container px-4 py-4">
-      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:gap-4">
-        <div className="flex min-w-0 flex-1 items-start gap-4">
-          <Icon name={icon} size={22} className="mt-0.5 shrink-0 text-text-secondary" />
+    <li className="@container py-4 pr-2.5 pl-4">
+      <div className="flex flex-col gap-3 @lg:flex-row @lg:items-center">
+        <div className="flex min-w-0 flex-1 items-center gap-3.5">
+          <Icon name={icon} size={22} className="shrink-0 text-text-secondary" />
           <div className="flex min-w-0 flex-col">
-            <span className="type-title-m text-text-primary">{label}</span>
-            {text && <span className="type-body-m text-text-secondary">{text}</span>}
+            <span className="type-body-l font-medium text-text-primary">{label}</span>
+            {under && <span className="type-body-m text-text-tertiary">{under}</span>}
           </div>
         </div>
         <div className="w-full @lg:w-auto @lg:shrink-0">
           <Segmented
-            label={label}
+            // The limit is read with the group too, not only seen beside it.
+            label={limitReason ? `${label}. ${limitReason}` : label}
             hideLabel
             look="pills"
             testId={testId}
             options={OPTIONS}
             value={toChoice(level)}
             onChange={(choice) => onChange(toLevel(choice))}
-            limitReason={limitReason}
+            disabled={disabled}
           />
         </div>
       </div>

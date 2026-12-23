@@ -2,7 +2,6 @@ import type { Schemas } from '@solaris/api-types';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { setUser, useCurrentUser } from '../../api/session.ts';
-import { copy } from '../../auth/rules.ts';
 import { cx, Icon, useToast } from '../../design/index.ts';
 import { SettingsPage } from './ui.tsx';
 
@@ -55,7 +54,8 @@ function useCountries(): Country[] {
 /**
  * W-SETTINGS-01 · Region: the country that decides "Where to watch" on film pages. A searchable
  * list (`.searching`) that saves only when a country is chosen, never while typing (UI-062,
- * UI-124): `PATCH /api/users/me/country`, then "Saved.".
+ * UI-124): `PATCH /api/users/me/country`, then "Saved.". A failed save keeps the previous country,
+ * says so and offers Try again (WID-034).
  */
 export default function RegionScreen() {
   const me = useCurrentUser();
@@ -74,9 +74,14 @@ export default function RegionScreen() {
           body: { country: code },
         }),
       );
-      toast.show({ message: 'Saved.', testId: 'W-SETTINGS-01.toast' });
+      toast.show({ message: 'Saved.', tone: 'success', testId: 'W-SETTINGS-01.toast' });
     } catch {
-      toast.show({ message: copy.saveFailed, tone: 'error', testId: 'W-SETTINGS-01.toast' });
+      toast.show({
+        message: "Couldn't save. Your previous country is kept.",
+        tone: 'error',
+        testId: 'W-SETTINGS-01.toast',
+        action: { label: 'Try again', onClick: () => void choose(code) },
+      });
     } finally {
       setSaving(false);
     }
@@ -167,7 +172,12 @@ function CountryPicker({
       event.preventDefault();
       if (shown.length === 0) return;
       const step = event.key === 'ArrowDown' ? 1 : -1;
-      setActive((at) => (at + step + shown.length) % shown.length);
+      const next = (active + step + shown.length) % shown.length;
+      setActive(next);
+      // Keeps the active row in view in a list longer than its box (WID-014).
+      document
+        .getElementById(`${listId}-${shown[next].code}`)
+        ?.scrollIntoView?.({ block: 'nearest' });
     } else if (event.key === 'Enter') {
       event.preventDefault();
       const target = shown[Math.min(active, shown.length - 1)];
@@ -200,7 +210,9 @@ function CountryPicker({
         }}
         className={cx(
           'flex min-h-12 w-full items-center gap-3 rounded-m border bg-surface-1 px-3 text-left',
-          open ? 'border-accent-text' : 'border-outline-strong hover:border-text-secondary',
+          open
+            ? 'border-accent-text ring-1 ring-accent-text'
+            : 'border-outline-strong hover:border-text-secondary',
         )}
       >
         <CodeChip code={chosen.code} />
@@ -237,7 +249,12 @@ function CountryPicker({
               placeholder="Search"
             />
           </label>
-          <ul id={listId} role="listbox" aria-labelledby={labelId} className="flex flex-col">
+          <ul
+            id={listId}
+            role="listbox"
+            aria-labelledby={labelId}
+            className="flex max-h-[min(24rem,40dvh)] flex-col overflow-y-auto overscroll-contain"
+          >
             {shown.map((country, index) => (
               <li
                 key={country.code}
@@ -248,8 +265,8 @@ function CountryPicker({
                 onMouseEnter={() => setActive(index)}
                 onClick={() => pick(country.code)}
                 className={cx(
-                  'flex min-h-12 cursor-pointer items-center gap-3 rounded-s px-3',
-                  index === active && 'bg-surface-2',
+                  'flex min-h-12 shrink-0 cursor-pointer items-center gap-3 rounded-s px-3',
+                  index === active && 'bg-outline-subtle',
                 )}
               >
                 <CodeChip code={country.code} />
