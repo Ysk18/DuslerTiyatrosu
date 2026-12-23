@@ -36,7 +36,8 @@ const box =
  * or the calendar button: a Monday-first month where the days outside [`min`, `max`] are struck
  * through, moved with the arrow keys, Page Up/Down a month, Escape closes. The time takes
  * "21:00", "2130", "8 PM". `value` and `onChange` speak `datetime-local` (`2026-11-20T21:00`);
- * a day outside the range still reaches the form, whose rules say why. Under the fields: the
+ * a day outside the range still reaches the form, whose rules say why. While the text of either
+ * field cannot be read, the value is `''`: a form must not save then (WPR-001). Under the fields: the
  * error (`<testId>-error`), else the hint, then "Your time zone: …".
  *
  * Narrower than 384 px (a phone), the time goes under the date, so the date is never cut.
@@ -79,7 +80,10 @@ export function DateTimeField({
 }) {
   const id = useId();
   const messageId = `${id}-message`;
-  const { date, time } = split(dateOnly ? `${value}T00:00` : value);
+  // What both fields said before one of them became unreadable: the other one still shows it.
+  const [kept, setKept] = useState<{ date: Date | null; time: string } | null>(null);
+  const { date, time } =
+    value === '' && kept ? kept : split(dateOnly ? `${value}T00:00` : value);
   // Only a latest day (the diary): a day typed without its year is one that has passed.
   const past = Boolean(max) && !min;
   const parse = (text: string) =>
@@ -92,30 +96,44 @@ export function DateTimeField({
   const toggle = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLDivElement>(null);
 
-  const emit = (nextDate: Date | null, nextTime: string) => {
+  /** Passes on a readable date and time; `''` while either field's text cannot be read. */
+  function emit(nextDate: Date | null, nextTime: string, readable: boolean) {
+    if (!readable) {
+      setKept({ date: nextDate, time: nextTime });
+      onChange('');
+      return;
+    }
     if (!nextDate) return;
+    setKept(null);
     onChange(dateOnly ? dayKey(nextDate) : `${dayKey(nextDate)}T${nextTime || '20:00'}`);
-  };
+  }
+  const timeReadable = timeDraft === null || parseTimeText(timeDraft) !== null;
 
   function typeDate(text: string) {
     setDateDraft(text);
     const parsed = parse(text);
-    if (!parsed) return;
+    if (!parsed) {
+      emit(date, time, false);
+      return;
+    }
     setBadDate(false);
     const [y, m, d] = parsed.date.split('-').map(Number);
     if (parsed.time) {
       setTimeDraft(null);
       setBadTime(false);
     }
-    emit(realDate(y, m, d), parsed.time ?? time);
+    emit(realDate(y, m, d), parsed.time ?? time, Boolean(parsed.time) || timeReadable);
   }
 
   function typeTime(text: string) {
     setTimeDraft(text);
     const parsed = parseTimeText(text);
-    if (!parsed) return;
+    if (!parsed) {
+      emit(date, time, false);
+      return;
+    }
     setBadTime(false);
-    emit(date, parsed);
+    emit(date, parsed, dateDraft === null || parse(dateDraft) !== null);
   }
 
   const local = badDate
@@ -123,7 +141,7 @@ export function DateTimeField({
     : badTime
       ? 'Type a time like 21:00.'
       : null;
-  const problem = error ?? local;
+  const problem = local ?? error;
   const describedBy = [problem || hint ? `${messageId}-problem` : null, timeZone ? messageId : null]
     .filter(Boolean)
     .join(' ');
@@ -170,7 +188,6 @@ export function DateTimeField({
               if (dateDraft === null) return;
               if (parse(dateDraft)) {
                 setDateDraft(null);
-                setTimeDraft(null);
               } else {
                 setBadDate(true);
               }
@@ -233,7 +250,7 @@ export function DateTimeField({
             setCalendar(false);
             setDateDraft(null);
             setBadDate(false);
-            emit(day, time);
+            emit(day, time, timeReadable);
             toggle.current?.focus();
           }}
           onClose={() => {
