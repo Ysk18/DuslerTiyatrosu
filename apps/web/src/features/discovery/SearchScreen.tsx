@@ -269,6 +269,7 @@ export default function SearchScreen() {
           onClose={() => setSheet(false)}
           size="l"
           testId="W-SEARCH-02.filter-sheet"
+          actionsInRow
           actions={
             <>
               <Button variant="secondary" onClick={() => go(withoutFilters(query))}>

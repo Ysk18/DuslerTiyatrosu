@@ -105,7 +105,7 @@ export default function ComingSoonScreen() {
             <h1
               ref={heading}
               tabIndex={-1}
-              className="outline-none type-display-m text-text-primary laptop-compact:type-display-l"
+              className="outline-none type-display-m text-text-primary laptop-compact:type-display-xl"
             >
               Coming soon
             </h1>
@@ -455,6 +455,8 @@ function WallCard({ film, member, states }: { film: Film; member: string | null;
 /** A row: the day, a small poster, title and genres, the worldwide label and the bookmark. */
 function ListRow({ film, member, states }: { film: Film; member: string | null; states: States }) {
   const date = calendarDate(film.release_date);
+  // Beside the bookmark (W-SOON-01.list-view-desktop); under the title where there is no room.
+  const phone = useLayout() === 'phone';
   return (
     <li className="flex items-center gap-3 border-b border-outline-subtle py-2">
       <FilmLink
@@ -478,10 +480,11 @@ function ListRow({ film, member, states }: { film: Film; member: string | null; 
             {film.title}
           </span>
           <span className="truncate type-body-m text-text-secondary">{film.genres.join(', ')}</span>
-          <WorldwideLabel film={film} className="mt-1" />
+          {phone && <WorldwideLabel film={film} className="mt-1" />}
         </span>
       </FilmLink>
-      <Bookmark film={film} member={member} states={states} />
+      {!phone && <WorldwideLabel film={film} className="shrink-0 self-center" />}
+      <Bookmark film={film} member={member} states={states} inList />
     </li>
   );
 }
@@ -495,11 +498,14 @@ function Bookmark({
   film,
   member,
   states,
+  inList = false,
   className,
 }: {
   film: Film;
   member: string | null;
   states: States;
+  /** On the page's black, not on a poster: a surface that can be seen. */
+  inList?: boolean;
   className?: string;
 }) {
   const [prompt, askToLogIn] = useGuestPrompt();
@@ -552,7 +558,10 @@ function Bookmark({
           'grid size-11 shrink-0 place-items-center rounded-full shadow-1 disabled:opacity-55',
           on
             ? 'bg-accent-fill text-accent-on-fill'
-            : 'bg-surface-0/85 text-text-primary hover:bg-surface-3',
+            : cx(
+                'text-text-primary hover:bg-surface-3',
+                inList ? 'bg-surface-1' : 'bg-surface-0/85',
+              ),
           className,
         )}
       >

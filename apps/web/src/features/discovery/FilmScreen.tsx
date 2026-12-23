@@ -160,7 +160,7 @@ function Film({
           <div className="flex min-w-0 flex-col gap-1 pb-1">
             <h1
               data-testid="W-FILM-01.title"
-              className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop-compact:text-[length:calc(var(--text-display-xl)*1.67)] laptop-compact:leading-[0.92]"
+              className="type-display-l text-text-primary [overflow-wrap:anywhere] tablet:text-[length:calc(var(--text-display-xl)*1.25)] laptop-compact:text-[length:calc(var(--text-display-xl)*1.67)] laptop-compact:leading-[0.92]"
             >
               {film.title}
             </h1>
@@ -213,7 +213,7 @@ function Film({
           <dl
             data-testid="W-FILM-01.facts"
             aria-label="Film facts"
-            className="grid grid-cols-2 gap-4 rounded-l bg-surface-1 p-4 tablet:grid-cols-4"
+            className="grid grid-cols-2 gap-4 rounded-l bg-surface-1 p-4 laptop-compact:grid-cols-4"
           >
             <Fact term="Year" value={film.release_year ? String(film.release_year) : '—'} />
             <Fact

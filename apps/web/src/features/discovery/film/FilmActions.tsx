@@ -103,7 +103,7 @@ export function FilmActions({
   const Dialog = dialog ? diaryDialogs[dialog] : null;
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-2 laptop-compact:flex laptop-compact:flex-wrap">
+      <div className="grid grid-cols-2 gap-2 laptop-compact:flex laptop-compact:flex-wrap laptop-compact:[&>button]:flex-auto">
         {!upcoming && (
           <>
             <Button
