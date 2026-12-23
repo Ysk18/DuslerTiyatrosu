@@ -84,6 +84,63 @@ void main() {
       expect(byId('M-EVENT-02.going'), findsNothing);
     });
 
+    testWidgets(
+      'a room moderator edits the time with the texts read-only (#440, SR-24)',
+      (tester) async {
+        final app = await openAt(tester, Paths.event(eventId), {
+          'GET $eventPath': event(
+            mine: attendance(going: true, canManage: true),
+          ),
+          'PATCH $eventPath': event(),
+        });
+
+        await tapId(tester, 'M-EVENT-02.edit');
+        const sheet = 'M-EVENT-02.edit-sheet';
+        expect(byId('$sheet.creator-only'), findsOneWidget);
+        expect(
+          find.text(
+            'Only the creator can change the venue, the links and the note.',
+          ),
+          findsOneWidget,
+        );
+        for (final field in [
+          'venue-name',
+          'venue-address',
+          'ticket-url',
+          'festival-url',
+          'note',
+        ]) {
+          expect(
+            readOnlyIn('$sheet.$field'),
+            isTrue,
+            reason: '$field is read-only',
+          );
+        }
+        await tapId(tester, '$sheet.save');
+
+        final body = TestApp.body(sentTo(app, 'PATCH', eventPath).single);
+        expect(body['venue_name'], 'Kadıköy Sineması');
+      },
+    );
+
+    testWidgets('the creator edits every field', (tester) async {
+      await openAt(tester, Paths.event(eventId), {
+        'GET $eventPath': event(
+          mine: attendance(
+            going: true,
+            canManage: true,
+            canEditTexts: true,
+            canReport: false,
+          ),
+        ),
+      });
+
+      await tapId(tester, 'M-EVENT-02.edit');
+      const sheet = 'M-EVENT-02.edit-sheet';
+      expect(byId('$sheet.creator-only'), findsNothing);
+      expect(readOnlyIn('$sheet.venue-name'), isFalse);
+    });
+
     testWidgets('the one who cancelled reads "You cancelled it." (RR-084)', (
       tester,
     ) async {
@@ -278,3 +335,10 @@ void main() {
     );
   });
 }
+
+/// Whether the text field with the test id [id] is read-only.
+bool readOnlyIn(String id) => find
+    .descendant(of: byId(id), matching: find.byType(EditableText))
+    .evaluate()
+    .map((element) => (element.widget as EditableText).readOnly)
+    .single;
