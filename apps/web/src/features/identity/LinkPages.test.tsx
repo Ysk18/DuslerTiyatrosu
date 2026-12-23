@@ -435,8 +435,12 @@ describe('W-AUTH-01 · Landing', () => {
 
     const page = await screen.findByTestId('W-AUTH-01');
     expect(page).toHaveTextContent('Every profile is a small cinema');
-    // RR-035: the hero heading's lines are balanced.
-    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-balance');
+    // RR-035: the hero heading's lines are balanced; on a phone its width breaks them as the frame
+    // does (W-AUTH-01.phone), which balancing would undo.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass(
+      'max-w-75',
+      'tablet:text-balance',
+    );
     expect(screen.getByTestId('W-AUTH-01.create-account')).toHaveAttribute('href', '/register');
     expect(screen.getByTestId('W-AUTH-01.log-in')).toHaveAttribute('href', '/login');
     // No store badges that do nothing (UI-126), no screenshot placeholders (UI-160).

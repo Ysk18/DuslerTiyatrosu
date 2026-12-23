@@ -228,7 +228,7 @@ function CountryPicker({
       </button>
       {open && (
         <div className="absolute top-full right-0 left-0 z-20 mt-2 flex flex-col gap-1 rounded-m bg-surface-3 p-2 shadow-3">
-          <label className="flex min-h-11 items-center gap-2 rounded-s border border-accent-text bg-surface-1 px-3">
+          <label className="flex min-h-11 items-center gap-2 rounded-s border border-accent-text bg-surface-1 px-3 ring-1 ring-accent-text">
             <Icon name="search" size={20} className="text-text-secondary" />
             <span className="sr-only">Search countries</span>
             <input

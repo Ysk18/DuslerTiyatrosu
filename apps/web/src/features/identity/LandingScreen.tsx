@@ -64,7 +64,7 @@ export default function LandingScreen() {
           <p className="hidden type-mono-s text-accent-text uppercase tablet:block">
             A social film platform
           </p>
-          <h1 className="font-display text-[length:calc(var(--text-display-xl)*1.125)] text-balance leading-[0.9] font-extrabold text-text-primary uppercase tablet:text-[length:calc(var(--text-display-xl)*1.75)] laptop-compact:text-[length:calc(var(--text-display-xl)*2)]">
+          <h1 className="max-w-75 font-display text-[length:calc(var(--text-display-xl)*1.125)] leading-[0.9] font-extrabold text-text-primary uppercase tablet:max-w-none tablet:text-balance tablet:text-[length:calc(var(--text-display-xl)*1.75)] laptop-compact:text-[length:calc(var(--text-display-xl)*2)]">
             Every profile is a small cinema
           </h1>
           <p className="max-w-140 type-body-l text-text-secondary">
@@ -113,7 +113,7 @@ export default function LandingScreen() {
               <Icon name={feature.icon} size={48} />
             </div>
             <h2 className="type-display-m text-text-primary uppercase">{feature.title}</h2>
-            <p className="type-body-l text-text-secondary">{feature.text}</p>
+            <p className="type-body-m text-text-secondary tablet:type-body-l">{feature.text}</p>
           </article>
         ))}
       </section>

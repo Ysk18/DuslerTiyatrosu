@@ -194,7 +194,7 @@ export function LinkPage({
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-2/3 bg-[radial-gradient(ellipse_at_top,var(--color-accent-container),transparent_65%)] opacity-70"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(60%_40%_at_50%_20%,color-mix(in_srgb,var(--color-accent-fill)_12%,transparent),transparent)]"
       />
       <section
         data-testid={testId}
@@ -343,7 +343,7 @@ export function SettingsRow({
           actionClassName && 'flex-wrap',
         )}
       >
-        <span className={cx('shrink-0', danger ? 'text-danger-text' : 'text-text-secondary')}>
+        <span className={cx('grid shrink-0', danger ? 'text-danger-text' : 'text-text-secondary')}>
           {typeof icon === 'string' ? <Icon name={icon} size={22} /> : icon}
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -443,7 +443,9 @@ export function SettingsPage({
         {/* Below 1280 px the aside follows the sections (RR-033). */}
         {aside && !wide && <aside className="pt-4">{aside}</aside>}
       </section>
-      {aside && wide && <aside className="w-60 shrink-0 pt-14">{aside}</aside>}
+      {aside && wide && (
+        <aside className="w-66 shrink-0 border-l border-outline-subtle pt-14 pl-6">{aside}</aside>
+      )}
     </div>
   );
 }

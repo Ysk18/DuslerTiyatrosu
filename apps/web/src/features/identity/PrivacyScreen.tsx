@@ -5,6 +5,7 @@ import { ApiError } from '../../api/errors.ts';
 import { waitInWords } from '../../auth/rules.ts';
 import {
   Banner,
+  formatWait,
   Dialog,
   ErrorState,
   Icon,
@@ -86,7 +87,8 @@ export default function PrivacyScreen() {
   const [pending, setPending] = useState<Change | null>(null);
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [waitSeconds, setWaitSeconds] = useState(0);
-  const waiting = useSecondsUntil(limitedUntil) > 0;
+  const wait = useSecondsUntil(limitedUntil);
+  const waiting = wait > 0;
   const [preview, setPreview] = useState<'visitor' | 'match' | null>(null);
 
   useEffect(() => {
@@ -172,7 +174,9 @@ export default function PrivacyScreen() {
           icon="lock_clock"
           title="Too many attempts"
         >
-          Try again in {waitInWords(waitSeconds)}.
+          {/* The alert is read once, with the whole wait; the eye sees it count down. */}
+          <span className="sr-only">Try again in {waitInWords(waitSeconds)}.</span>
+          <span aria-hidden="true">Try again in {formatWait(wait)}</span>
         </Banner>
       )}
       <SettingsGroup title="Whole profile">
