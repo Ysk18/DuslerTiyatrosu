@@ -111,6 +111,8 @@ class _BlockedUsersScreenState extends State<BlockedUsersScreen> {
       await AppScope.of(context).api.users.unblock(userId: user.id);
       if (!mounted) return;
       setState(() => _users.removeWhere((other) => other.id == user.id));
+      // Nobody left on the pages read, but more to read: no list end is there to ask.
+      if (_users.isEmpty) unawaited(_loadMore());
       // M-SAFETY-03.unblocked.
       showToast(
         context,

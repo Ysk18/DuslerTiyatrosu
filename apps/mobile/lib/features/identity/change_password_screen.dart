@@ -38,6 +38,10 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
   DateTime? _retryAt;
   String? _currentError;
   String? _newError;
+  bool _offline = false;
+
+  /// A failure that belongs to no field.
+  String? _formError;
 
   late final _strength = PasswordStrengthPreview(
     (body) => AppScope.of(context).api.auth.passwordStrength(body: body),
@@ -66,6 +70,8 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
           ? 'Enter your current password.'
           : null;
       _newError = newPasswordError(_new.text);
+      _offline = false;
+      _formError = null;
     });
     if (_currentError != null || _newError != null) return;
     setState(() => _busy = true);
@@ -91,12 +97,16 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       setState(() {
         _busy = false;
         switch (failure) {
+          case ApiError(isNetwork: true):
+            _offline = true;
           case ApiError(status: 401):
             _currentError = 'Your current password is incorrect.';
           case ApiError(code: 'rate_limited'):
             _retryAt = retryAt(failure.retryAfter);
-          default:
+          case ApiError(code: 'validation'):
             _newError = sentence(failure.message);
+          default:
+            _formError = sentence(failure.message);
         }
       });
     }
@@ -132,6 +142,9 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
       ),
     ],
     children: [
+      if (_offline) const NetworkErrorNotice(screenId: _id),
+      if (_formError case final message?)
+        FormErrorNotice(screenId: _id, message: message),
       AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -143,6 +156,11 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
                 controller: _current,
                 label: 'Current password',
                 errorText: _currentError,
+                onChanged: (_) {
+                  if (_currentError != null) {
+                    setState(() => _currentError = null);
+                  }
+                },
                 readOnly: _busy,
                 textInputAction: TextInputAction.next,
                 autofillHints: _busy ? null : const [AutofillHints.password],
