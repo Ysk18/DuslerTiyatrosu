@@ -54,6 +54,7 @@ final List<RouteBase> profileRoutes = [
     path: Paths.profileEdit,
     builder: (context, state) => AboutEditorScreen(
       lobby: state.extra is LobbyDto ? state.extra! as LobbyDto : null,
+      draft: state.extra is AboutDraft ? state.extra! as AboutDraft : null,
     ),
   ),
   GoRoute(
@@ -61,6 +62,9 @@ final List<RouteBase> profileRoutes = [
     builder: (context, state) => FavoritesScreen(
       films: state.extra is List<ProfileFilmCard>
           ? state.extra! as List<ProfileFilmCard>
+          : null,
+      draft: state.extra is FavoritesDraft
+          ? state.extra! as FavoritesDraft
           : null,
     ),
   ),
