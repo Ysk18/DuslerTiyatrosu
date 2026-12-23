@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
@@ -15,6 +16,7 @@ import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'parts.dart';
+import 'refresh.dart';
 
 const _id = ScreenIds.watchlist;
 
@@ -27,9 +29,12 @@ enum _Sort {
 
   final String label;
 
-  /// The server's order (`sort=`, BG-PROF-05); Title sorts what is loaded.
+  /// The server's order (`sort=`, BG-PROF-05); Title is sorted here, once every film is read.
   final String? query;
 }
+
+/// The most pages read to put a watchlist in order of title (30 films each).
+const _titlePages = 20;
 
 /// A watchlist (M-DIARY-05, FR-08.2): the films newest first, by release date (the server's
 /// order, BG-PROF-05) or by title, three to a row; the Unreleased chip keeps only films still to
@@ -45,16 +50,15 @@ class WatchlistScreen extends StatefulWidget {
   State<WatchlistScreen> createState() => _WatchlistScreenState();
 }
 
-class _WatchlistScreenState extends State<WatchlistScreen> {
+class _WatchlistScreenState extends State<WatchlistScreen>
+    with OnReconnect, ShownAgain {
   String? _me;
   String? _username;
-  Load<List<ProfileFilmCard>> _films = const Loading();
-  bool _hasMore = false;
-  int _page = 1;
-  bool _more = false;
+  late final _list = PagedList<ProfileFilmCard>(() {
+    if (mounted) setState(() {});
+  });
   _Sort _sort = _Sort.added;
   bool _unreleased = false;
-  int _total = 0;
   bool _started = false;
 
   bool get _owner =>
@@ -68,76 +72,72 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
-    try {
-      _me ??= await myUsername(context);
-    } on DioException catch (error) {
-      if (widget.username == null) {
-        if (mounted) setState(() => _films = Failed(ApiError.from(error)));
-        return;
-      }
-    }
-    if (!mounted) return;
-    final username = _username = widget.username ?? _me!;
-    final result = await load(
-      () => AppScope.of(context).api.profile.watchlist(
+  @override
+  void onShownAgain() => unawaited(_load());
+
+  @override
+  void onReconnect() => unawaited(_load());
+
+  /// The films in the chosen order and filter, page by page.
+  Future<PageOf<ProfileFilmCard>> Function(int page) _reader() {
+    final profile = AppScope.of(context).api.profile;
+    final username = _username!;
+    final sort = _sort.query;
+    final unreleased = _unreleased ? true : null;
+    return (page) async {
+      final answer = await profile.watchlist(
         username: username,
-        sort: _sort.query,
-        unreleased: _unreleased ? true : null,
-      ),
+        sort: sort,
+        unreleased: unreleased,
+        page: page == 1 ? null : page,
+      );
+      return (
+        items: answer.films,
+        hasMore: answer.hasMore,
+        total: answer.total,
+      );
+    };
+  }
+
+  Future<ApiError?> _load({bool fresh = false}) async {
+    try {
+      _me = await myUsername(context);
+    } on DioException catch (error) {
+      if (widget.username == null) return _list.fail(ApiError.from(error));
+    }
+    if (!mounted) return null;
+    _username = widget.username ?? _me!;
+    return _list.load(
+      _reader(),
+      fresh: fresh,
+      // The server has no order by title: every film is read before they are sorted.
+      minPages: _sort == _Sort.title ? _titlePages : 1,
     );
-    if (!mounted) return;
-    setState(() {
-      _films = switch (result) {
-        Ready(:final data) => Ready(data.films),
-        Hidden() => const Hidden(),
-        Failed(:final error) => Failed(error),
-        Loading() => const Loading(),
-      };
-      if (result case Ready(:final data)) {
-        _hasMore = data.hasMore;
-        _page = data.page;
-        _total = data.total;
-      }
-    });
+  }
+
+  /// Pull to refresh: a failure says why, what is loaded stays.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
 
   Future<void> _loadMore() async {
-    final films = _films;
-    if (films is! Ready<List<ProfileFilmCard>>) return;
-    setState(() => _more = true);
-    try {
-      final next = await AppScope.of(context).api.profile.watchlist(
-        username: _username!,
-        sort: _sort.query,
-        unreleased: _unreleased ? true : null,
-        page: _page + 1,
-      );
-      if (!mounted) return;
-      setState(() {
-        _films = Ready([...films.data, ...next.films]);
-        _hasMore = next.hasMore;
-        _page = next.page;
-      });
-    } on DioException catch (error) {
-      if (mounted) {
-        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
-      }
-    } finally {
-      if (mounted) setState(() => _more = false);
+    final error = await _list.more(_reader());
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
     }
   }
 
-  Future<void> _log(ProfileFilmCard film) async {
-    await context.push(Paths.logFilm, extra: FilmRef.fromProfile(film));
-    if (mounted) await _load();
-  }
+  Future<void> _log(ProfileFilmCard film) =>
+      context.push(Paths.logFilm, extra: FilmRef.fromProfile(film));
 
   Future<void> _remove(ProfileFilmCard film) async {
-    final films = _films;
-    if (films is! Ready<List<ProfileFilmCard>>) return;
-    final api = AppScope.of(context).api;
-    final index = films.data.indexWhere((f) => f.id == film.id);
+    final scope = AppScope.of(context);
+    final api = scope.api;
+    final session = scope.session;
+    final epoch = session.epoch;
     try {
       await api.profile.removeFromWatchlist(filmId: film.id);
     } on DioException catch (error) {
@@ -147,23 +147,29 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
       return;
     }
     if (!mounted) return;
-    setState(() {
-      _films = Ready([...films.data]..removeAt(index));
-      if (_total > 0) _total--;
-    });
+    _list.edit(
+      (films) => films..removeWhere((f) => f.id == film.id),
+      removed: 1,
+    );
     showToast(
       context,
       'Removed from your watchlist',
       actionLabel: 'Undo',
-      onAction: () => unawaited(_undo(api, film)),
+      onAction: () {
+        // The toast outlives a log out: the film is not for the next account's watchlist.
+        if (session.epoch == epoch) unawaited(_undo(api, film));
+      },
     );
   }
 
   Future<void> _undo(SolarisApi api, ProfileFilmCard film) async {
     try {
       await api.profile.addToWatchlist(filmId: film.id);
-    } on DioException {
-      // The film stays off the list; the next read shows the truth.
+    } on DioException catch (error) {
+      if (mounted) {
+        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
+      }
+      return;
     }
     if (mounted) await _load();
   }
@@ -189,19 +195,15 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
       ),
     );
     if (sort == null || sort == _sort || !mounted) return;
-    final reload = sort.query != _sort.query;
+    final reload =
+        sort.query != _sort.query || (sort == _Sort.title && _list.hasMore);
     setState(() => _sort = sort);
-    if (reload) await _reload();
+    if (reload) await _load(fresh: true);
   }
 
   Future<void> _toggleUnreleased() async {
     setState(() => _unreleased = !_unreleased);
-    await _reload();
-  }
-
-  Future<void> _reload() async {
-    setState(() => _films = const Loading());
-    await _load();
+    await _load(fresh: true);
   }
 
   List<ProfileFilmCard> _sorted(List<ProfileFilmCard> films) => switch (_sort) {
@@ -213,7 +215,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final films = _films;
+    final films = _list.items;
     final title = _owner || widget.username == null
         ? 'Watchlist'
         : "${widget.username}'s watchlist";
@@ -232,15 +234,23 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     if (_unreleased) {
       // Films left out here (an answer that ignored the filter) make the total meaningless.
       final total = shown.length < loaded.length
-          ? (_hasMore ? null : shown.length)
-          : knownTotal(_total, shown: shown.length, hasMore: _hasMore);
+          ? (_list.hasMore ? null : shown.length)
+          : knownTotal(
+              _list.total,
+              shown: shown.length,
+              hasMore: _list.hasMore,
+            );
       return '${total ?? '${shown.length}+'} unreleased';
     }
-    final total = knownTotal(_total, shown: loaded.length, hasMore: _hasMore);
+    final total = knownTotal(
+      _list.total,
+      shown: loaded.length,
+      hasMore: _list.hasMore,
+    );
     final films = total == null
         ? '${loaded.length}+ films'
         : countOf(total, 'film');
-    if (_hasMore) return films;
+    if (_list.hasMore) return films;
     final unreleased = loaded.where((f) => comingSoon(f) != null).length;
     return unreleased == 0 ? films : '$films · $unreleased unreleased';
   }
@@ -259,7 +269,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     final count = loaded == null || films == null ? '' : _count(loaded, films);
     return SolarisScaffold(
       id: _id,
-      onRefresh: _load,
+      onRefresh: _refresh,
       appBar: SolarisAppBar(id: _id, title: title),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -335,13 +345,13 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
                   ),
               ],
             ),
-          if (_hasMore && films != null)
+          if (_list.hasMore && films != null)
             Padding(
               padding: const EdgeInsets.only(top: SolarisSpacing.s4),
               child: Button.secondary(
                 id: '$_id.load-more',
                 label: 'Show more films',
-                loading: _more,
+                loading: _list.loadingMore,
                 onPressed: _loadMore,
               ),
             ),
