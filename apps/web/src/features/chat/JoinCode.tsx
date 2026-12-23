@@ -5,7 +5,7 @@ import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
 import { Button, cx, Dialog, Icon, useToast } from '../../design/index.ts';
-import { cleanCode, INVALID_CODE, INVITE_CODE_LENGTH, joinErrorText } from './data.ts';
+import { cleanCode, INVALID_CODE, INVITE_CODE, INVITE_CODE_LENGTH, joinErrorText } from './data.ts';
 import { PickRoom } from './RoomsPage.tsx';
 import { useOverRoom, useRoomsContext } from './roomsContext.ts';
 
@@ -184,7 +184,7 @@ function JoinCode() {
 
 /**
  * The code in the clipboard, when there is one and the browser already lets the page look: it is
- * never asked for permission only to draw this line. Anything that is not a code stays unread.
+ * never asked for permission only to draw this line. Text that cannot be a code is never shown.
  */
 function useClipboardCode(readable: boolean): string | null {
   const [code, setCode] = useState<string | null>(null);
@@ -197,7 +197,7 @@ function useClipboardCode(readable: boolean): string | null {
       });
       if (allowed?.state !== 'granted') return;
       const text = (await navigator.clipboard.readText()).trim();
-      if (live && /^[a-z0-9]{8}$/i.test(text)) setCode(text.toUpperCase());
+      if (live && INVITE_CODE.test(text)) setCode(text.toUpperCase());
     }
     // A browser that does not know this permission throws: then the line names no code.
     look().catch(() => {});
