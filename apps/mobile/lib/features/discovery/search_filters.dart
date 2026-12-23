@@ -94,21 +94,31 @@ Future<SearchFilters?> showSearchFilters(
   BuildContext context, {
   required SearchFilters filters,
   required List<api.GenreDto> genres,
+  Future<List<api.GenreDto>> Function()? loadGenres,
   FilmCount? count,
 }) => showSolarisSheet<SearchFilters>(
   context: context,
-  builder: (_) => _FiltersSheet(filters: filters, genres: genres, count: count),
+  builder: (_) => _FiltersSheet(
+    filters: filters,
+    genres: genres,
+    loadGenres: loadGenres,
+    count: count,
+  ),
 );
 
 class _FiltersSheet extends StatefulWidget {
   const _FiltersSheet({
     required this.filters,
     required this.genres,
+    this.loadGenres,
     this.count,
   });
 
   final SearchFilters filters;
   final List<api.GenreDto> genres;
+
+  /// Reads the genres when the screen has none yet.
+  final Future<List<api.GenreDto>> Function()? loadGenres;
   final FilmCount? count;
 
   @override
@@ -120,7 +130,13 @@ enum _YearMode { single, range }
 class _FiltersSheetState extends State<_FiltersSheet> {
   static const id = ScreenIds.searchFilters;
 
+  /// The genres shown before "Show all genres" (M-SEARCH-01).
+  static const _fewGenres = 8;
+
   late Map<int, String> _genres = {...widget.filters.genres};
+  late List<api.GenreDto> _offered = widget.genres;
+  bool _allGenres = false;
+  bool _genresFailed = false;
   late _YearMode _mode =
       widget.filters.yearFrom != null &&
           widget.filters.yearFrom == widget.filters.yearTo
@@ -144,7 +160,18 @@ class _FiltersSheetState extends State<_FiltersSheet> {
   @override
   void initState() {
     super.initState();
+    if (_offered.isEmpty) unawaited(_loadGenres());
     _recount();
+  }
+
+  Future<void> _loadGenres() async {
+    if (_genresFailed) super.setState(() => _genresFailed = false);
+    final genres = await widget.loadGenres?.call() ?? const [];
+    if (!mounted) return;
+    super.setState(() {
+      _offered = genres;
+      _genresFailed = genres.isEmpty;
+    });
   }
 
   @override
@@ -238,20 +265,38 @@ class _FiltersSheetState extends State<_FiltersSheet> {
             spacing: SolarisSpacing.s2,
             runSpacing: SolarisSpacing.s2,
             children: [
-              for (final genre in widget.genres)
-                SolarisChip(
-                  id: '$id.genre.${genre.id}',
-                  label: genre.name,
-                  selected: _genres.containsKey(genre.id),
-                  onTap: () => setState(() {
-                    _genres = {..._genres};
-                    if (_genres.remove(genre.id) == null) {
-                      _genres[genre.id] = genre.name;
-                    }
-                  }),
-                ),
+              for (final (index, genre) in _offered.indexed)
+                if (_allGenres ||
+                    index < _fewGenres ||
+                    _genres.containsKey(genre.id))
+                  SolarisChip(
+                    id: '$id.genre.${genre.id}',
+                    label: genre.name,
+                    selected: _genres.containsKey(genre.id),
+                    onTap: () => setState(() {
+                      _genres = {..._genres};
+                      if (_genres.remove(genre.id) == null) {
+                        _genres[genre.id] = genre.name;
+                      }
+                    }),
+                  ),
             ],
           ),
+          if (_genresFailed)
+            ErrorState(
+              id: '$id.genres.error',
+              inline: true,
+              onRetry: () => unawaited(_loadGenres()),
+            ),
+          if (!_allGenres && _offered.length > _fewGenres)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextAction(
+                id: '$id.all-genres',
+                label: 'Show all genres',
+                onTap: () => super.setState(() => _allGenres = true),
+              ),
+            ),
           const SizedBox(height: SolarisSpacing.s5),
           const Eyebrow('Release year'),
           const SizedBox(height: SolarisSpacing.s2),

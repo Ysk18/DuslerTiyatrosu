@@ -10,6 +10,7 @@ import 'package:solaris/app/router.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
+import 'package:solaris/design/design.dart';
 import 'package:solaris/api/generated/users/models/privacy_settings.dart';
 import 'package:solaris/features/identity/check_inbox_screen.dart';
 import 'package:solaris/features/identity/privacy_preview_screen.dart';
@@ -268,13 +269,79 @@ void main() {
       await tester.enterText(byId('${ScreenIds.logIn}.password'), 'popcorn');
       await tester.tap(byId('${ScreenIds.logIn}.log-in'));
       await _settle(tester);
-      expect(byId(ScreenIds.home), findsNothing);
       expect(
-        router.routerDelegate.currentConfiguration.uri.path,
+        router.routerDelegate.currentConfiguration.last.matchedLocation,
         Paths.cinema('deniz'),
       );
+      // Over Home, so there is a way back (MCA-032).
+      router.pop();
+      await _settle(tester);
+      expect(byId(ScreenIds.home), findsOneWidget);
     },
   );
+
+  testWidgets('the messages of a session go when it ends', (tester) async {
+    final app = await _signedIn(tester);
+    var undone = 0;
+    showToast(
+      tester.element(byId(ScreenIds.home)),
+      'Removed from your watchlist',
+      actionLabel: 'Undo',
+      onAction: () => undone++,
+    );
+    await _settle(tester);
+    expect(find.text('Undo'), findsOneWidget);
+    await app.session.expire();
+    await _settle(tester);
+    expect(find.text('Undo'), findsNothing);
+    expect(undone, 0);
+  });
+
+  // MCA-032, MCB-042: a shared phone. The address of the first user's screen is private to them.
+  for (final known in [true, false]) {
+    testWidgets(
+      'another account that logs in after an expired session starts at Home '
+      '(${known ? 'the first account is known' : 'the first account was never read'})',
+      (tester) async {
+        final app = await TestApp.pump(
+          tester,
+          handler: (request) {
+            if (request.path == '/api/auth/login') {
+              return json(
+                200,
+                tokenJson(
+                  user: {
+                    ...meJson(username: 'bora', email: 'bora@solaris.test'),
+                    'id': '0193a5d2-0000-7000-8000-0000000000b0',
+                  },
+                ),
+              );
+            }
+            if (!known) return apiError(404, 'not_found');
+            return _api()(request);
+          },
+          stored: storedTokens,
+        );
+        final router = GoRouter.of(tester.element(find.byType(Scaffold).first));
+        router.go(Paths.room('r1'));
+        await _settle(tester);
+        await app.session.expire();
+        await _settle(tester);
+        await tester.enterText(
+          byId('${ScreenIds.logIn}.email'),
+          'bora@solaris.test',
+        );
+        await tester.enterText(byId('${ScreenIds.logIn}.password'), 'popcorn');
+        await tester.tap(byId('${ScreenIds.logIn}.log-in'));
+        await _settle(tester);
+        expect(byId(ScreenIds.home), findsOneWidget);
+        expect(
+          router.routerDelegate.currentConfiguration.last.matchedLocation,
+          Paths.home,
+        );
+      },
+    );
+  }
 
   testWidgets('an expired session lands on Log in', (tester) async {
     final app = await _signedIn(tester);
@@ -489,6 +556,7 @@ void main() {
         ...Paths.public,
         Paths.launch,
         Paths.suspended,
+        Paths.chooseUsername,
         Paths.home,
         '//evil.example/x',
         'https://evil.example/x',
