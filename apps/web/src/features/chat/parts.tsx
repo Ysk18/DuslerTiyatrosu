@@ -11,25 +11,11 @@ import {
   Switch,
   useToast,
 } from '../../design/index.ts';
+import { avatarColour } from '../../design/labels.ts';
 import type { RoomKind, RoomRole } from './data.ts';
 import { roleBadge, roomInitials, setRoomMuted } from './data.ts';
 
-// The room tiles of the design use warm, distinct fills; the tokens give these containers.
-const TILE_FILLS = [
-  'bg-verified-container text-verified-text',
-  'bg-warning-container text-warning-text',
-  'bg-accent-container text-accent-text',
-  'bg-success-container text-success-text',
-  'bg-spoiler-veil text-spoiler-text',
-];
-
-function hash(text: string): number {
-  let value = 0;
-  for (const char of text) value = (value * 31 + char.charCodeAt(0)) >>> 0;
-  return value;
-}
-
-/** A room's tile: its initials on a fill picked from its id, square with soft corners. */
+/** A room's tile: its initials in white on its own colour (WSO-015), square with soft corners. */
 export function RoomTile({
   id,
   name,
@@ -37,20 +23,22 @@ export function RoomTile({
 }: {
   id: string;
   name: string;
-  size?: 's' | 'm' | 'l';
+  size?: 's' | 'm' | 'xl' | 'l';
 }) {
   return (
     <span
       aria-hidden="true"
       className={cx(
-        'grid shrink-0 place-items-center font-semibold',
-        TILE_FILLS[hash(id) % TILE_FILLS.length],
+        'grid shrink-0 place-items-center font-semibold text-accent-on-fill',
         size === 'l'
           ? 'size-18 rounded-l type-display-m'
-          : size === 'm'
-            ? 'size-11 rounded-m type-label-l'
-            : 'size-10 rounded-m type-label-m',
+          : size === 'xl'
+            ? 'size-14 rounded-m type-title-m'
+            : size === 'm'
+              ? 'size-11 rounded-m type-label-l'
+              : 'size-10 rounded-m type-label-m',
       )}
+      style={{ backgroundColor: avatarColour(id) }}
     >
       {size === 'l' ? null : roomInitials(name)}
     </span>
@@ -109,7 +97,7 @@ export function Unread({
       data-testid={testId}
       aria-label={`${count} unread${muted ? ', muted' : ''}`}
       className={cx(
-        'grid h-5 min-w-5 place-items-center rounded-full px-1.5 type-mono-s font-bold normal-case',
+        'grid h-5 min-w-5 place-items-center rounded-full px-1.5 type-label-m font-bold',
         muted ? 'bg-surface-3 text-text-secondary' : 'bg-accent-fill text-accent-on-fill',
       )}
     >
@@ -151,7 +139,14 @@ export function PaneHeader({
   return (
     <div className="flex h-16 shrink-0 items-center gap-2 border-b border-surface-3 px-4">
       {onBack && (
-        <Button variant="ghost" size="s" icon="arrow_back" label="Back" onClick={onBack} />
+        <Button
+          variant="ghost"
+          size="s"
+          icon="arrow_back"
+          label="Back"
+          testId="W-CHAT-07.pane-back"
+          onClick={onBack}
+        />
       )}
       <h2 className="min-w-0 flex-1 truncate type-display-s">{title}</h2>
       {onClose && (
@@ -168,6 +163,8 @@ export function InfoRow({
   meta,
   onClick,
   danger = false,
+  opens = !danger,
+  on,
   testId,
 }: {
   icon: string;
@@ -175,22 +172,29 @@ export function InfoRow({
   meta?: ReactNode;
   onClick: () => void;
   danger?: boolean;
+  /** Opens another page of the pane or of the app: a chevron. */
+  opens?: boolean;
+  /** The row is a switch ("Mute counters"): its state, with `meta` as its word. */
+  on?: boolean;
   testId?: string;
 }) {
   return (
     <button
       type="button"
+      role={on === undefined ? undefined : 'switch'}
+      aria-checked={on}
+      aria-label={on === undefined ? undefined : label}
       data-testid={testId}
       onClick={onClick}
       className={cx(
-        'flex min-h-13 w-full items-center gap-3 border-b border-surface-3 px-4 text-left type-label-l last:border-b-0 hover:bg-surface-2',
+        'flex min-h-13 w-full items-center gap-3 border-b border-surface-1 px-4 text-left type-label-l last:border-b-0 hover:bg-surface-2',
         danger ? 'text-danger-text' : 'text-text-primary',
       )}
     >
       <Icon name={icon} size={20} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
       {meta !== undefined && <span className="type-mono-s text-text-tertiary">{meta}</span>}
-      {!danger && <Icon name="chevron_right" size={20} className="text-text-tertiary" />}
+      {opens && <Icon name="chevron_right" size={20} className="text-text-tertiary" />}
     </button>
   );
 }
@@ -219,14 +223,17 @@ export function RoomGone() {
       data-testid="W-SYSTEM-01"
       className="flex flex-1 flex-col items-center justify-center gap-3 px-6 py-12 text-center"
     >
-      <span aria-hidden="true" className="type-display-xl text-surface-3">
+      <span
+        aria-hidden="true"
+        className="type-display-xl text-[length:calc(var(--text-display-xl)*2)] leading-none text-outline-subtle"
+      >
         404
       </span>
       <h2 className="type-display-m">Nothing here</h2>
       <p className="max-w-80 type-body-m text-text-secondary">
         This page doesn't exist, or it's no longer available.
       </p>
-      <ButtonLink to={paths.chat()} className="mt-1">
+      <ButtonLink to={paths.chat()} variant="outline" size="s" className="mt-1">
         Back to Rooms
       </ButtonLink>
     </div>
@@ -264,20 +271,10 @@ export function DangerButton({
  * "Mute counters" (BG-CHAT-12, frame M-CHAT-07.owner): the room's unread count stays out of
  * every total (the Rooms badge, the tabs); live messages still arrive.
  */
-export function MuteSwitch({
-  roomId,
-  muted,
-  onChanged,
-  testId,
-}: {
-  roomId: string;
-  muted: boolean;
-  onChanged: (muted: boolean) => void;
-  testId: string;
-}) {
+function useMute(roomId: string, onChanged: (muted: boolean) => void) {
   const [busy, setBusy] = useState(false);
   const { show } = useToast();
-  async function change(next: boolean) {
+  return async function change(next: boolean) {
     if (busy) return;
     setBusy(true);
     try {
@@ -289,13 +286,41 @@ export function MuteSwitch({
     } finally {
       setBusy(false);
     }
-  }
+  };
+}
+
+interface MuteProps {
+  roomId: string;
+  muted: boolean;
+  onChanged: (muted: boolean) => void;
+  testId: string;
+}
+
+/** Mute counters as a switch (the cinema pane of a conversation). */
+export function MuteSwitch({ roomId, muted, onChanged, testId }: MuteProps) {
+  const change = useMute(roomId, onChanged);
   return (
     <Switch
       label="Mute counters"
       description="Unread messages here stay out of your totals."
       checked={muted}
       onChange={(next) => void change(next)}
+      testId={testId}
+    />
+  );
+}
+
+/** Mute counters as a row of the Room info list, "OFF" or "ON" at its end (W-CHAT-07). */
+export function MuteRow({ roomId, muted, onChanged, testId }: MuteProps) {
+  const change = useMute(roomId, onChanged);
+  return (
+    <InfoRow
+      icon="notifications_off"
+      label="Mute counters"
+      meta={muted ? 'On' : 'Off'}
+      on={muted}
+      opens={false}
+      onClick={() => void change(!muted)}
       testId={testId}
     />
   );

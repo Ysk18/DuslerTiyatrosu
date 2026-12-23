@@ -1,19 +1,20 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
-import { Button, Dialog, Icon, useToast } from '../../design/index.ts';
-import { cleanCode, INVALID_CODE, INVITE_CODE_LENGTH, joinErrorText } from './data.ts';
+import { Button, cx, Dialog, Icon, useToast } from '../../design/index.ts';
+import { cleanCode, INVALID_CODE, INVITE_CODE, INVITE_CODE_LENGTH, joinErrorText } from './data.ts';
 import { PickRoom } from './RoomsPage.tsx';
-import { useRoomsContext } from './roomsContext.ts';
+import { useOverRoom, useRoomsContext } from './roomsContext.ts';
 
 /** `/rooms/join`: the rooms page with W-CHAT-03 over it. */
 export default function JoinCodeRoute() {
+  const over = useOverRoom();
   return (
     <>
-      <PickRoom />
+      {!over && <PickRoom />}
       <JoinCode />
     </>
   );
@@ -24,7 +25,7 @@ export default function JoinCodeRoute() {
  * ignored), Paste from the clipboard, Join. A removed user's code is "Invalid" too (Q29).
  */
 function JoinCode() {
-  const { reloadRooms } = useRoomsContext();
+  const { reloadRooms, phone } = useRoomsContext();
   const navigate = useNavigate();
   const { show } = useToast();
   const [code, setCode] = useState('');
@@ -33,13 +34,18 @@ function JoinCode() {
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const field = useRef<HTMLInputElement>(null);
   const canPaste = typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.readText);
+  const offered = useClipboardCode(canPaste);
+  const complete = code.length === INVITE_CODE_LENGTH;
 
-  const close = () => navigate(paths.chat());
+  // Over a room: back to it, with its half-written message.
+  const over = useOverRoom();
+  const close = () =>
+    over ? navigate(paths.room(over), { replace: true }) : navigate(paths.chat());
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
     if (busy) return;
-    if (code.length !== INVITE_CODE_LENGTH) {
+    if (!complete) {
       setError('Enter all 8 characters.');
       field.current?.focus();
       return;
@@ -80,18 +86,23 @@ function JoinCode() {
 
   return (
     <Dialog
-      title="Join with a code"
+      title="Join with code"
       onClose={close}
       testId="W-CHAT-03"
       initialFocus={field}
       description="Enter the 8-character code you were given."
       actions={
         <>
-          <Button variant="secondary" onClick={close}>
-            Cancel
-          </Button>
+          {/* On a phone the sheet has only Join; ✕ closes it (W-CHAT-03.phone). */}
+          {!phone && (
+            <Button variant="secondary" onClick={close}>
+              Cancel
+            </Button>
+          )}
           <Button
-            variant="primary"
+            // Off until all eight are in; pressed before that, it says so.
+            variant={complete ? 'primary' : 'secondary'}
+            aria-disabled={!complete || undefined}
             testId="W-CHAT-03.join"
             loading={busy}
             rateLimitedUntil={limitedUntil}
@@ -103,14 +114,30 @@ function JoinCode() {
       }
     >
       <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-3" noValidate>
-        <label htmlFor="invite-code" className="type-label-l text-text-secondary">
-          Invite code
-        </label>
-        <div className="flex items-center gap-2">
+        {/* One field drawn as eight boxes: typing, pasting and reading aloud work as in any
+            other, and only its own letters are hidden. */}
+        <div className="group relative">
+          <span aria-hidden="true" className="grid grid-cols-8 gap-1.5">
+            {Array.from({ length: INVITE_CODE_LENGTH }, (_, index) => (
+              <span
+                key={index}
+                className={cx(
+                  'grid h-13 min-w-0 place-items-center rounded-m border bg-surface-1 font-mono type-title-l font-semibold',
+                  error
+                    ? 'border-danger-text'
+                    : index === Math.min(code.length, INVITE_CODE_LENGTH - 1)
+                      ? 'border-outline-strong group-focus-within:border-accent-text group-focus-within:ring-1 group-focus-within:ring-accent-text'
+                      : 'border-outline-strong',
+                )}
+              >
+                {code[index]}
+              </span>
+            ))}
+          </span>
           <input
             ref={field}
-            id="invite-code"
             data-testid="W-CHAT-03.code"
+            aria-label="Invite code"
             value={code}
             onChange={(event) => {
               setCode(cleanCode(event.target.value));
@@ -120,17 +147,24 @@ function JoinCode() {
             autoCapitalize="characters"
             spellCheck={false}
             inputMode="text"
-            placeholder="XXXXXXXX"
             aria-invalid={error ? true : undefined}
             aria-describedby={error ? 'invite-code-error' : undefined}
-            className="h-14 min-w-0 flex-1 rounded-m border border-outline-subtle bg-surface-1 px-4 text-center font-mono type-title-l tracking-[0.4em] text-text-primary uppercase placeholder:text-text-tertiary focus:border-accent-text focus:outline-none aria-invalid:border-danger-text"
+            className="absolute inset-0 size-full bg-transparent text-transparent caret-transparent outline-none selection:bg-transparent"
           />
-          {canPaste && (
-            <Button variant="ghost" size="s" icon="content_paste" onClick={() => void paste()}>
+        </div>
+        {canPaste && !phone && !complete && (
+          <div className="flex min-h-14 items-center gap-3 rounded-m bg-surface-1 py-2 pr-3 pl-3.5 type-body-m">
+            <Icon name="content_paste" size={22} className="text-text-secondary" />
+            <span className="min-w-0 flex-1">
+              Paste{' '}
+              {offered && <b className="font-mono font-semibold text-text-primary">{offered}</b>}{' '}
+              from your clipboard?
+            </span>
+            <Button variant="secondary" size="s" onClick={() => void paste()}>
               Paste
             </Button>
-          )}
-        </div>
+          </div>
+        )}
         {error && (
           <p
             id="invite-code-error"
@@ -146,4 +180,30 @@ function JoinCode() {
       </form>
     </Dialog>
   );
+}
+
+/**
+ * The code in the clipboard, when there is one and the browser already lets the page look: it is
+ * never asked for permission only to draw this line. Text that cannot be a code is never shown.
+ */
+function useClipboardCode(readable: boolean): string | null {
+  const [code, setCode] = useState<string | null>(null);
+  useEffect(() => {
+    if (!readable) return;
+    let live = true;
+    async function look() {
+      const allowed = await navigator.permissions?.query({
+        name: 'clipboard-read' as PermissionName,
+      });
+      if (allowed?.state !== 'granted') return;
+      const text = (await navigator.clipboard.readText()).trim();
+      if (live && INVITE_CODE.test(text)) setCode(text.toUpperCase());
+    }
+    // A browser that does not know this permission throws: then the line names no code.
+    look().catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [readable]);
+  return code;
 }

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { empty, failure, json, user } from '../../../test/api.ts';
@@ -252,6 +252,93 @@ describe('W-TWINS-02 requests and matches', () => {
     await waitFor(() => expect(api.count('POST /api/notifications/n-1/read')).toBe(1));
   });
 
+  test('after Decline the focus is on the next request, then on the tab (WDI-019)', async () => {
+    const received = [MERT, DENIZ].map((id) => ({
+      user: userCard(id, id === MERT ? 'mert' : 'deniz'),
+      sent_at: new Date().toISOString(),
+    }));
+    socialApi({
+      ...lists,
+      [REQUESTS]: json(requests({ received, sent: [] })),
+      [`POST /api/matches/requests/${MERT}/decline`]: empty(204),
+      [`POST /api/matches/requests/${DENIZ}/decline`]: empty(204),
+      'GET /api/notifications?page=1&unread=true': json({
+        items: [],
+        page: 1,
+        has_more: false,
+        unread: 0,
+      }),
+    });
+    renderApp('/twins?tab=requests', { as: user() });
+
+    const decline = async (name: string) => {
+      const button = await screen.findByRole('button', {
+        name: `Decline match request from ${name}`,
+      });
+      act(() => button.focus());
+      fireEvent.click(button);
+      fireEvent.click(await screen.findByTestId('W-TWINS-02.decline-confirmation.confirm'));
+    };
+    await decline('mert');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Accept match request from deniz' })).toHaveFocus(),
+    );
+    await decline('deniz');
+    await waitFor(() => expect(screen.getByTestId('W-TWINS-02.tab.requests')).toHaveFocus());
+  });
+
+  test('after Accept and closing the matched moment the focus is on the next request (WDI-019)', async () => {
+    const received = [MERT, DENIZ].map((id) => ({
+      user: userCard(id, id === MERT ? 'mert' : 'deniz'),
+      sent_at: new Date().toISOString(),
+    }));
+    socialApi({
+      ...lists,
+      [REQUESTS]: json(requests({ received })),
+      [`POST /api/matches/requests/${MERT}/approve`]: empty(204),
+      'GET /api/notifications?page=1&unread=true': json({
+        items: [],
+        page: 1,
+        has_more: false,
+        unread: 0,
+      }),
+    });
+    renderApp('/twins?tab=requests', { as: user() });
+
+    const accept = await screen.findByRole('button', { name: 'Accept match request from mert' });
+    act(() => accept.focus());
+    fireEvent.click(accept);
+    await screen.findByTestId('W-TWINS-02.matched');
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Accept match request from deniz' })).toHaveFocus(),
+    );
+  });
+
+  test('on a phone a request shows the match, the word Accept and × (WDI-022)', async () => {
+    socialApi(lists);
+    renderApp('/twins?tab=requests', { as: user(), width: 390 });
+
+    const received = await screen.findByTestId('W-TWINS-02.received');
+    expect(within(received).getByRole('img', { name: '79 percent match' })).toBeInTheDocument();
+    expect(within(received).getByTestId('C-RELATION-BUTTON.accept')).toHaveTextContent('Accept');
+    expect(within(received).getByTestId('C-RELATION-BUTTON.decline')).toHaveAccessibleName(
+      'Decline match request from mert',
+    );
+    fireEvent.click(screen.getByTestId('W-TWINS-02.tab.twins'));
+    const card = await screen.findByTestId(`W-TWINS-02.card.${MERT}`);
+    expect(within(card).getByTestId('C-RELATION-BUTTON.accept')).toHaveTextContent('Accept');
+  });
+
+  test('what failed offline loads again when the connection is back (WPR-051)', async () => {
+    socialApi({ ...lists, [TWINS]: [failure(500, 'internal'), json(twinList())] });
+    renderApp('/twins', { as: user() });
+
+    await screen.findByRole('button', { name: 'Try again' });
+    fireEvent(window, new Event('online'));
+    expect((await cards()).length).toBe(3);
+  });
+
   test('sent requests show Request sent with Withdraw', async () => {
     socialApi(lists);
     renderApp('/twins?tab=requests', { as: user() });
@@ -317,6 +404,17 @@ describe('W-TWINS-01 twin detail', () => {
     expect(
       await within(panel).findByRole('button', { name: 'Remove Cure from your watchlist' }),
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test.each([1440, 390])('the tick is beside the name at %i px (WDI-023)', async (width) => {
+    const verified = twinDetail({ user: userCard(DENIZ, 'deniz', true) });
+    socialApi({ ...lists, [`GET /api/matches/twins/${DENIZ}`]: json(verified) });
+    renderApp(`/twins/${DENIZ}`, { as: user(), width });
+
+    const detail = await screen.findByTestId('W-TWINS-01');
+    const name = await within(detail).findByRole('heading', { name: /deniz/ });
+    expect(within(name).getByRole('img', { name: 'Verified' })).toBeInTheDocument();
+    expect(within(detail).getAllByRole('img', { name: 'Verified' })).toHaveLength(1);
   });
 
   test('a twin whose diary is private shows no films', async () => {
