@@ -26,6 +26,10 @@ interface EventTicketProps {
   today?: boolean;
   /** How many more tickets are stacked under this one. */
   stacked?: number;
+  /** The film's poster address, at the card's left edge. */
+  poster?: string | null;
+  /** The seller's page: "Open ticket page" on the day of the event. */
+  ticketUrl?: string | null;
   testId?: string;
 }
 
@@ -53,51 +57,83 @@ function EventTicket({
   state = 'default',
   today = false,
   stacked = 0,
+  poster,
+  ticketUrl,
   testId,
 }: EventTicketProps) {
   const label = [film, today ? 'today' : day, time, venue, state !== 'default' ? state : null]
     .filter(Boolean)
     .join(', ');
+  // "Thu 24 Dec": the stub draws the weekday over a large day number.
+  const [weekday, number] = day.split(' ');
+  const eyebrow = today ? 'Today' : isTomorrow(day) ? 'Tomorrow · Film Event' : 'Film Event';
+  const cancelled = state === 'cancelled';
   return (
-    <Link
-      to={to}
-      aria-label={label}
-      data-testid={testId}
+    <div
       className={cx(
-        'relative flex w-70 shrink-0 overflow-hidden rounded-ticket bg-surface-2 text-text-primary shadow-1 hover:bg-surface-3',
-        today && 'ring-2 ring-accent-text',
-        state === 'cancelled' && 'opacity-60',
+        'relative flex w-full overflow-hidden rounded-ticket text-text-primary',
+        today ? 'border border-accent-fill bg-accent-container' : 'bg-surface-2 hover:bg-surface-3',
+        cancelled && 'opacity-60',
         stacked > 0 && 'shadow-[var(--spacing-1)_var(--spacing-1)_0_0_var(--color-surface-3)]',
       )}
     >
-      <span className="flex min-w-0 flex-1 flex-col gap-1 p-4">
-        <span className="type-mono-s text-accent-text">{today ? 'TODAY' : day}</span>
-        <span className={cx('truncate type-title-m', state === 'cancelled' && 'line-through')}>
-          {film}
+      {/* The whole card opens the event; the ticket page's link lies above it. */}
+      <Link
+        to={to}
+        aria-label={label}
+        data-testid={testId}
+        className="absolute inset-0 rounded-ticket focus-visible:-outline-offset-2"
+      />
+      {poster && (
+        <img src={poster} alt="" className="pointer-events-none w-14 shrink-0 object-cover" />
+      )}
+      <span className="pointer-events-none flex min-w-0 flex-1 flex-col gap-1 px-3.5 py-3">
+        <span
+          className={cx(
+            'type-mono-s',
+            today || isTomorrow(day) ? 'text-accent-text' : 'text-warning-text',
+          )}
+        >
+          {eyebrow}
         </span>
-        <span className="flex items-center gap-1 truncate type-body-m text-text-secondary">
-          <Icon name="location_on" size={16} />
-          {venue}
-        </span>
+        <span className={cx('truncate type-display-s', cancelled && 'line-through')}>{film}</span>
+        <span className="truncate type-label-m font-regular text-text-secondary">{venue}</span>
         {state === 'changed' && <span className="type-label-m text-warning-text">Changed</span>}
+        {cancelled && <span className="type-label-m text-danger-text">Cancelled</span>}
+        {today && ticketUrl && !cancelled && (
+          <a
+            href={ticketUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="pointer-events-auto relative z-10 inline-flex items-center gap-1 self-start type-label-m text-accent-text hover:underline"
+          >
+            Open ticket page <Icon name="open_in_new" size={14} />
+          </a>
+        )}
       </span>
       <span
         aria-hidden="true"
-        className="relative w-px border-l-2 border-dashed border-surface-0"
-      />
-      <span className="flex w-20 flex-col items-center justify-center gap-1 p-3">
-        <Icon name="confirmation_number" size={22} className="text-text-secondary" />
-        <span className="type-title-m">{time}</span>
+        className="pointer-events-none relative flex w-17 shrink-0 flex-col items-center justify-center border-l-2 border-dashed border-outline-subtle"
+      >
+        <span className="absolute -top-2 -left-2.25 size-4 rounded-full bg-surface-0" />
+        <span className="absolute -bottom-2 -left-2.25 size-4 rounded-full bg-surface-0" />
+        <span className="type-mono-s text-text-secondary">{weekday}</span>
+        <span className="type-display-l leading-none">{number}</span>
+        <span className="type-mono-s text-warning-text">{time}</span>
       </span>
-      <span
-        aria-hidden="true"
-        className="absolute top-[-8px] right-[calc(var(--spacing)*20-8px)] size-4 rounded-full bg-surface-0"
-      />
-      <span
-        aria-hidden="true"
-        className="absolute right-[calc(var(--spacing)*20-8px)] bottom-[-8px] size-4 rounded-full bg-surface-0"
-      />
-    </Link>
+    </div>
+  );
+}
+
+/** Whether "Thu 24 Dec" is tomorrow, in the viewer's time zone. */
+function isTomorrow(day: string): boolean {
+  const next = new Date();
+  next.setDate(next.getDate() + 1);
+  const [weekday, number, month] = day.split(' ');
+  return (
+    Number(number) === next.getDate() &&
+    next.toLocaleDateString('en-GB', { weekday: 'short' }) === weekday &&
+    next.toLocaleDateString('en-GB', { month: 'short' }).startsWith(month?.slice(0, 3) ?? '')
   );
 }
 

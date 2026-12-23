@@ -35,6 +35,7 @@ export function Toast({
   testId,
   label,
   children,
+  leading,
   placement = 'bottom',
 }: {
   message?: string;
@@ -45,7 +46,10 @@ export function Toast({
   /** The status region's name ("New notification"). */
   label?: string;
   children?: ReactNode;
-  /** `bottom`: centred at the bottom; `corner`: bottom right (live arrivals on desktop). */
+  /** Instead of the tone's icon: the person's avatar or the kind's icon (a live arrival). */
+  leading?: ReactNode;
+  /** `bottom`: centred at the bottom; `corner`: bottom right (live arrivals on desktop).
+   * In a staff area every toast sits bottom right, results without the ✕ (W-ADMIN-05, W-MOD-02). */
   placement?: 'bottom' | 'corner';
 }) {
   const [paused, setPaused] = useState({ hover: false, focus: false });
@@ -73,12 +77,14 @@ export function Toast({
       onFocus={() => setPaused((now) => ({ ...now, focus: true }))}
       onBlur={() => setPaused((now) => ({ ...now, focus: false }))}
       className={cx(
-        'fixed z-60 flex w-[calc(100vw-var(--spacing)*8)] max-w-100 items-center gap-3 rounded-ticket bg-surface-3 py-2 pr-2 pl-4 text-text-primary shadow-2',
+        'fixed z-60 flex w-[calc(100vw-var(--spacing)*8)] max-w-100 items-center gap-3 rounded-ticket border border-outline-subtle bg-surface-3 py-2 pr-2 pl-4 text-text-primary shadow-2',
         'bottom-[calc(var(--spacing-bottom-nav)+var(--spacing-4)+var(--toast-lift,0px))] laptop-compact:bottom-[calc(var(--spacing-6)+var(--toast-lift,0px))]',
-        placement === 'corner' ? 'right-4' : 'left-1/2 -translate-x-1/2',
+        placement === 'corner'
+          ? 'right-4 laptop-compact:right-6'
+          : 'left-1/2 -translate-x-1/2 in-data-[area=staff]:right-6 in-data-[area=staff]:left-auto in-data-[area=staff]:min-h-14 in-data-[area=staff]:translate-x-0',
       )}
     >
-      <Icon name={icon.name} size={20} filled className={icon.className} />
+      {leading ?? <Icon name={icon.name} size={20} filled className={icon.className} />}
       <div className="min-w-0 flex-1 py-1 type-body-m [overflow-wrap:anywhere]">
         {children ?? message}
       </div>
@@ -100,6 +106,7 @@ export function Toast({
         size="s"
         icon="close"
         label="Dismiss"
+        className={cx(placement === 'bottom' && 'in-data-[area=staff]:hidden')}
         onClick={() => dismiss.current()}
       />
     </div>,

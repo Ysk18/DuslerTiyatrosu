@@ -3,7 +3,16 @@ import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } f
 import { Link } from 'react-router';
 import { api } from '../api/client.ts';
 import { useLive } from '../api/live.ts';
-import { Bell, Button, cx, NotifRow, tmdbImage, Toast } from '../design/index.ts';
+import {
+  Bell,
+  Button,
+  cx,
+  NotifLead,
+  NotifRow,
+  tmdbImage,
+  Toast,
+  useMediaQuery,
+} from '../design/index.ts';
 import {
   KIND_ICONS,
   LATEST,
@@ -69,6 +78,7 @@ export default function ShellBell({
   const [failed, setFailed] = useState(false);
   const [toast, setToast] = useState<{ notification: Notification; key: number } | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
+  const hovers = useMediaQuery('(hover: hover)');
   const button = useRef<HTMLButtonElement>(null);
   const area = useRef<HTMLDivElement>(null);
   const panelId = useId();
@@ -165,24 +175,55 @@ export default function ShellBell({
     );
   };
 
-  const arrival = toast && (
-    <Toast key={toast.key} label="New notification" placement="corner" onDismiss={closeToast}>
-      {linkOf(toast.notification) ? (
-        <Link
-          to={linkOf(toast.notification)!}
-          className="hover:underline"
-          onClick={() => {
-            setToast(null);
-            markRead(toast.notification, () =>
-              setRows((current) => current && withRead(current, toast.notification.id)),
-            );
-          }}
-        >
-          {toast.notification.text}
-        </Link>
+  const arrived = toast?.notification;
+  const target = arrived ? linkOf(arrived) : null;
+  const words =
+    arrived &&
+    textRuns(arrived).map((run, index) =>
+      run.strong ? (
+        <strong key={index} className="font-bold text-text-primary">
+          {run.text}
+        </strong>
       ) : (
-        toast.notification.text
-      )}
+        run.text
+      ),
+    );
+  // W-NOTIF-02.live-arrival: who it is about, the name in bold, and that it waits for a reader.
+  const arrival = toast && arrived && (
+    <Toast
+      key={toast.key}
+      label="New notification"
+      placement="corner"
+      onDismiss={closeToast}
+      leading={
+        <NotifLead
+          poster={tmdbImage(arrived.poster_path, 'w92')}
+          actor={arrived.actor}
+          icon={KIND_ICONS[arrived.kind]}
+        />
+      }
+    >
+      <span className="flex flex-col gap-0.5 text-text-secondary">
+        {target ? (
+          <Link
+            to={target}
+            className="hover:underline"
+            onClick={() => {
+              setToast(null);
+              markRead(arrived, () =>
+                setRows((current) => current && withRead(current, arrived.id)),
+              );
+            }}
+          >
+            {words}
+          </Link>
+        ) : (
+          <span>{words}</span>
+        )}
+        <span className="type-label-m font-regular text-text-tertiary">
+          {hovers ? 'Just now · paused while you hover' : 'Just now'}
+        </span>
+      </span>
     </Toast>
   );
 

@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Button, ButtonLink } from './Button.tsx';
+import { Confirmation } from './Confirmation.tsx';
 import { cx } from './cx.ts';
 
 export type Relation = 'none' | 'sent' | 'received' | 'matched';
 
 /**
  * C-RELATION-BUTTON: the match relation with a user. none → Send request; sent → Request sent
- * (dashed) with Withdraw; received → Accept and Decline; matched → Message. Sizes L (profile
+ * (one dashed button that offers Withdraw); received → Accept and Decline; matched → Message. Sizes L (profile
  * header), M (rows, cards), S (member lists: icon-only, named). Every name includes the user:
  * "Accept match request from deniz". Test ids `C-RELATION-BUTTON.send|withdraw|accept|decline|
  * message|error`. `look="outline"` draws Send request and Message outlined (the twin cards of
@@ -29,6 +30,7 @@ export function RelationButton({
   onDecline,
   look = 'filled',
   stretch = false,
+  askFirst = size === 'l' && look === 'filled',
 }: {
   relation: Relation;
   username: string;
@@ -46,7 +48,13 @@ export function RelationButton({
   onDecline?: () => void;
   look?: 'filled' | 'outline';
   stretch?: boolean;
+  /**
+   * Asks "Withdraw your request?" itself before `onWithdraw`: on by default in the profile header
+   * (size L, filled), whose page withdraws at once; the twins pages ask in their own dialog.
+   */
+  askFirst?: boolean;
 }) {
+  const [asking, setAsking] = useState(false);
   const box = useRef<HTMLSpanElement>(null);
   const pressed = useRef(false);
   // The pressed button is replaced by the next state's: the keyboard goes on from there, unless
@@ -85,7 +93,8 @@ export function RelationButton({
         {text('Send request')}
       </Button>
     );
-  } else if (relation === 'sent' && iconOnly) {
+  } else if (relation === 'sent') {
+    // One dashed button that says the state; pressing it offers Withdraw (W-TWINS-01).
     content = (
       <Button
         {...common}
@@ -93,30 +102,18 @@ export function RelationButton({
         icon="schedule_send"
         testId="C-RELATION-BUTTON.withdraw"
         label={`Request sent to ${username}. Withdraw`}
+        aria-label={iconOnly ? undefined : `Request sent to ${username}. Withdraw`}
+        aria-haspopup={iconOnly ? undefined : 'dialog'}
         loadingLabel="Withdrawing"
-        onClick={onWithdraw}
-        square
-        className="border border-dashed border-outline-strong bg-surface-1 text-text-secondary"
-      />
-    );
-  } else if (relation === 'sent') {
-    content = (
-      <span className={cx('inline-flex items-center gap-2', wide)}>
-        <span className="inline-flex h-10 items-center gap-1.5 rounded-m border border-dashed border-outline-strong px-3 type-label-l text-text-secondary">
-          Request sent
-        </span>
-        <Button
-          {...common}
-          variant="ghost"
-          testId="C-RELATION-BUTTON.withdraw"
-          label={`Withdraw match request to ${username}`}
-          aria-label={`Withdraw match request to ${username}`}
-          loadingLabel="Withdrawing"
-          onClick={onWithdraw}
-        >
-          {text('Withdraw')}
-        </Button>
-      </span>
+        onClick={askFirst ? () => setAsking(true) : onWithdraw}
+        square={iconOnly}
+        className={cx(
+          'border border-dashed border-outline-strong bg-surface-1 text-text-secondary',
+          wide,
+        )}
+      >
+        {text('Request sent')}
+      </Button>
     );
   } else if (relation === 'received') {
     content = (
@@ -187,6 +184,21 @@ export function RelationButton({
       className={cx('inline-flex flex-col gap-1', stretch ? 'w-full items-stretch' : 'items-start')}
     >
       {content}
+      {asking && relation === 'sent' && (
+        <Confirmation
+          testId="C-RELATION-BUTTON.withdraw-confirmation"
+          title="Withdraw your request?"
+          text={`${username} won't be told. You can send a new request any time.`}
+          confirmLabel="Withdraw"
+          cancelLabel="Keep request"
+          onConfirm={() => {
+            setAsking(false);
+            onWithdraw?.();
+          }}
+          onCancel={() => setAsking(false)}
+          confirm={{ testId: 'C-RELATION-BUTTON.withdraw-confirmation.confirm' }}
+        />
+      )}
       {error && (
         <span
           role="alert"

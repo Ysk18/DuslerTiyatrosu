@@ -76,3 +76,37 @@ test('the focus stays where the user moved it meanwhile', async () => {
   rerender(at('sent'));
   expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus();
 });
+
+// WDI-021: one dashed "Request sent" button; pressing it offers Withdraw.
+test('in the profile header a sent request asks before it withdraws', async () => {
+  const onWithdraw = vi.fn();
+  render(
+    <MemoryRouter>
+      <RelationButton relation="sent" username="deniz" size="l" onWithdraw={onWithdraw} />
+    </MemoryRouter>,
+  );
+  expect(screen.getAllByRole('button')).toHaveLength(1);
+  await userEvent.click(screen.getByTestId('C-RELATION-BUTTON.withdraw'));
+  expect(onWithdraw).not.toHaveBeenCalled();
+  expect(screen.getByRole('dialog', { name: 'Withdraw your request?' })).toBeInTheDocument();
+  await userEvent.click(screen.getByTestId('C-RELATION-BUTTON.withdraw-confirmation.confirm'));
+  expect(onWithdraw).toHaveBeenCalledTimes(1);
+});
+
+test('the twins pages ask in their own dialog, so the button does not ask again', async () => {
+  const onWithdraw = vi.fn();
+  render(
+    <MemoryRouter>
+      <RelationButton
+        relation="sent"
+        username="deniz"
+        size="l"
+        look="outline"
+        onWithdraw={onWithdraw}
+      />
+    </MemoryRouter>,
+  );
+  await userEvent.click(screen.getByTestId('C-RELATION-BUTTON.withdraw'));
+  expect(onWithdraw).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
