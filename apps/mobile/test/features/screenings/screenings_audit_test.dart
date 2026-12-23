@@ -293,6 +293,15 @@ void main() {
     expect(stubTime(far), '${month(far)} ${clock(far)}');
   });
 
+  test('MOB-045 a time zone without a name says it is one', () {
+    expect(timeZoneText('+03', const Duration(hours: 3)), 'UTC+3');
+    expect(
+      timeZoneText('-0330', const Duration(hours: -3, minutes: -30)),
+      'UTC-3:30',
+    );
+    expect(timeZoneText('CET', const Duration(hours: 1)), 'CET');
+  });
+
   testWidgets('MOB-035 the winner stands between open curtains, to both edges '
       'of the screen', (tester) async {
     await openAt(tester, Paths.night(nightId), {'GET $nightPath': chosen()});

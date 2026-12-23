@@ -75,8 +75,21 @@ String? runtime(int? minutes) {
 String count(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : (many ?? '${one}s')}';
 
-/// The phone's time zone name for "Your time zone: …".
-String timeZoneName() => DateTime.now().timeZoneName;
+/// The phone's time zone for "Your time zone: …".
+String timeZoneName() {
+  final now = DateTime.now();
+  return timeZoneText(now.timeZoneName, now.timeZoneOffset);
+}
+
+/// [name], or `UTC+3`, `UTC-3:30` when the phone only knows a number for it: Android calls
+/// Istanbul "+03" (MOB-045).
+String timeZoneText(String name, Duration offset) {
+  if (RegExp('[A-Za-z]').hasMatch(name)) return name;
+  final minutes = offset.inMinutes.abs();
+  final rest = minutes % 60;
+  return 'UTC${offset.isNegative ? '-' : '+'}${minutes ~/ 60}'
+      '${rest == 0 ? '' : ':${_two(rest)}'}';
+}
 
 /// A new night's start: two days ahead at 21:00.
 DateTime defaultStart(DateTime now) =>
