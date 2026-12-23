@@ -417,6 +417,22 @@ describe('W-CHAT-03 join with a code', () => {
       expect(dialog).not.toHaveTextContent(/secret/i);
     });
 
+    // Codes have no 0, O, 1 or I (`INVITE_ALPHABET`): this may be a password.
+    test.each(['Passw0rd', 'horizons', 'hunter21'])(
+      '%s is no code and is not shown',
+      async (text) => {
+        const readText = clipboard(text, 'granted');
+        chatApi();
+        renderApp('/rooms/join', { as: me });
+
+        const dialog = await screen.findByTestId('W-CHAT-03');
+        await waitFor(() => expect(readText).toHaveBeenCalled());
+        await act(() => new Promise((done) => setTimeout(done, 20)));
+        expect(dialog).toHaveTextContent('Paste from your clipboard?');
+        expect(dialog).not.toHaveTextContent(new RegExp(text, 'i'));
+      },
+    );
+
     test('is not read before the browser allows it', async () => {
       const readText = clipboard('K7QM2X9P', 'prompt');
       chatApi();

@@ -91,6 +91,8 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
     function onKey(event: KeyboardEvent) {
       const { vote, back, onClose, done } = latest.current;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      // A key held down repeats: one press is one vote.
+      if (event.repeat && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
       if (event.key === 'Escape') onClose();
       else if (event.key === 'Backspace') {
         event.preventDefault();
@@ -374,6 +376,10 @@ function StageButton({
       <button
         type="button"
         onClick={onClick}
+        // Enter held down clicks again and again: one press is one vote.
+        onKeyDown={(event) => {
+          if (event.repeat && event.key === 'Enter') event.preventDefault();
+        }}
         data-testid={yes ? 'W-NIGHT-04.stage.yes' : 'W-NIGHT-04.stage.no'}
         aria-label={yes ? 'Yes' : 'No'}
         className={cx(

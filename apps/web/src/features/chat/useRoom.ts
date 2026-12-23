@@ -3,7 +3,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
-import { useLive } from '../../api/live.ts';
+import { liveStatus, useLive } from '../../api/live.ts';
 import {
   canModerate,
   type ChatFrame,
@@ -29,6 +29,8 @@ export type RoomLoad =
   | { status: 'gone' }
   | { status: 'failed'; retry: () => void }
   | { status: 'ready' };
+
+const NOTHING_MISSED = { count: 0, first: null, back: false };
 
 /**
  * The state of one room or conversation: its details, members, timeline (oldest first) and
@@ -63,6 +65,14 @@ export function useRoom(roomId: string, me: string) {
   const log = useRef<ChatFrame[]>([]);
   /** The newest reread: the answer of an older one is dropped. */
   const rereading = useRef(0);
+  /**
+   * What was read while the connection was away, for "Back online" (UI-178), and whether it is
+   * back since. Kept until a read has answered: coming back to the page may read the messages
+   * before the connection returns, or overtake the read of the reconnect.
+   */
+  const away = useRef<{ count: number; first: string | null; back: boolean }>(NOTHING_MISSED);
+  /** A message came that nobody saw, because the page was hidden: read on the return. */
+  const unseen = useRef(false);
   /** The state as the last render showed it, for answers and frames. */
   const now = useRef({ details, messages, members });
   useEffect(() => {
@@ -71,10 +81,20 @@ export function useRoom(roomId: string, me: string) {
   const base = roomPath(roomId);
 
   const markRead = useCallback(() => {
+    unseen.current = false;
     api(`${base}/read`, { method: 'POST' })
       .then(roomsChanged)
-      .catch(() => {});
+      .catch(() => {
+        // The next return to the page tries again.
+        unseen.current = true;
+      });
   }, [base]);
+
+  /** Something new is in the timeline: read now, or on the return while the page is hidden. */
+  const arrived = useCallback(() => {
+    if (document.visibilityState === 'hidden') unseen.current = true;
+    else markRead();
+  }, [markRead]);
 
   const loadMembers = useCallback(() => {
     api<Member[]>(`${base}/members`)
@@ -104,58 +124,56 @@ export function useRoom(roomId: string, me: string) {
   /**
    * Reads the room, its members and the loaded part of the timeline again. What the server no
    * longer sends goes: after a block neither side keeps the other's messages (SEC-CHAT-08).
-   * After a reconnect what is new is counted for "Back online, {n} new messages" (UI-178); a
-   * first connection that opened while the room loaded is no such return.
+   * What is new since the connection was lost is counted for "Back online, {n} new messages".
    */
-  const reread = useCallback(
-    async (reconnected: boolean) => {
-      const turn = ++rereading.current;
-      const from = log.current.length;
-      const oldest = now.current.messages[0];
-      loadMembers();
-      try {
-        const [room, newest] = await Promise.all([
-          api<RoomDetails>(base),
-          api<Message[]>(`${base}/messages`),
-        ]);
-        const read = [...newest];
-        let more = newest.length >= HISTORY_PAGE;
-        while (more && oldest && compareMessages(read[read.length - 1], oldest) > 0) {
-          const before = encodeURIComponent(read[read.length - 1].id);
-          const page = await api<Message[]>(`${base}/messages?before=${before}`);
-          read.push(...page);
-          more = page.length >= HISTORY_PAGE;
-        }
-        if (turn !== rereading.current || !loaded.current) return;
-        // Not above what was on screen: the reader keeps their place.
-        const kept = oldest
-          ? read.filter((message) => compareMessages(message, oldest) >= 0)
-          : read;
-        const fresh = oldestFirst(kept).filter(
-          (message) => !known.current.has(message.id) && message.author?.id !== me,
-        );
-        for (const message of kept) known.current.add(message.id);
-        const later = log.current.slice(from);
-        setDetails(room);
-        setMessages((current) => {
-          // Older pages that came meanwhile are as new as this answer.
-          const older = oldest
-            ? current.filter((message) => compareMessages(message, oldest) < 0)
-            : [];
-          return later.reduce(applyFrame, mergeMessages(older, kept));
-        });
-        setHasOlder(more || kept.length < read.length);
-        if (fresh.length > 0) {
-          if (reconnected) setCaughtUp({ count: fresh.length, first: fresh[0].id });
-          markRead();
-        }
-      } catch (error) {
-        if (turn !== rereading.current || !loaded.current) return;
-        if (error instanceof ApiError && error.status === 404) lost();
+  const reread = useCallback(async () => {
+    const turn = ++rereading.current;
+    const from = log.current.length;
+    const oldest = now.current.messages[0];
+    loadMembers();
+    try {
+      const [room, newest] = await Promise.all([
+        api<RoomDetails>(base),
+        api<Message[]>(`${base}/messages`),
+      ]);
+      const read = [...newest];
+      let more = newest.length >= HISTORY_PAGE;
+      while (more && oldest && compareMessages(read[read.length - 1], oldest) > 0) {
+        const before = encodeURIComponent(read[read.length - 1].id);
+        const page = await api<Message[]>(`${base}/messages?before=${before}`);
+        read.push(...page);
+        more = page.length >= HISTORY_PAGE;
       }
-    },
-    [base, me, markRead, loadMembers, lost],
-  );
+      if (turn !== rereading.current || !loaded.current) return;
+      // Not above what was on screen: the reader keeps their place.
+      const kept = oldest ? read.filter((message) => compareMessages(message, oldest) >= 0) : read;
+      const fresh = oldestFirst(kept).filter(
+        (message) => !known.current.has(message.id) && message.author?.id !== me,
+      );
+      for (const message of kept) known.current.add(message.id);
+      const later = log.current.slice(from);
+      setDetails(room);
+      setMessages((current) => {
+        // Older pages that came meanwhile are as new as this answer.
+        const older = oldest
+          ? current.filter((message) => compareMessages(message, oldest) < 0)
+          : [];
+        return later.reduce(applyFrame, mergeMessages(older, kept));
+      });
+      setHasOlder(more || kept.length < read.length);
+      const { back } = away.current;
+      if (back || liveStatus() !== 'open') {
+        const count = away.current.count + fresh.length;
+        const first = away.current.first ?? fresh[0]?.id ?? null;
+        if (back && first) setCaughtUp({ count, first });
+        away.current = back ? NOTHING_MISSED : { count, first, back };
+      }
+      if (fresh.length > 0 || unseen.current) arrived();
+    } catch (error) {
+      if (turn !== rereading.current || !loaded.current) return;
+      if (error instanceof ApiError && error.status === 404) lost();
+    }
+  }, [base, me, arrived, loadMembers, lost]);
 
   /** Reads only the details and the members again; a new role also changes what I may read. */
   const refresh = useCallback(() => {
@@ -165,7 +183,7 @@ export function useRoom(roomId: string, me: string) {
       .then((room) => {
         const role = now.current.details?.role;
         setDetails(room);
-        if (role && role !== room.role) void reread(false);
+        if (role && role !== room.role) void reread();
       })
       .catch((error: unknown) => {
         if (loaded.current && error instanceof ApiError && error.status === 404) lost();
@@ -218,6 +236,8 @@ export function useRoom(roomId: string, me: string) {
     loaded.current = false;
     known.current = new Set();
     log.current = [];
+    away.current = NOTHING_MISSED;
+    unseen.current = false;
     rereading.current += 1;
     early.current = { frames: [], resync: false };
     Promise.all([api<RoomDetails>(base), api<Message[]>(`${base}/messages`)])
@@ -237,7 +257,8 @@ export function useRoom(roomId: string, me: string) {
           if (frame.type !== 'chat.message' || !known.current.has(frame.data.id)) apply(frame);
         }
         markRead();
-        if (resync) void reread(false);
+        // A first connection that opened while the room loaded is no return: no banner.
+        if (resync) void reread();
       })
       .catch((error: unknown) => {
         if (!live) return;
@@ -284,23 +305,22 @@ export function useRoom(roomId: string, me: string) {
         return;
       }
       apply(frame);
-      if (
-        frame.type === 'chat.message' &&
-        frame.data.author?.id !== me &&
-        document.visibilityState !== 'hidden'
-      )
-        markRead();
+      if (frame.type === 'chat.message' && frame.data.author?.id !== me) arrived();
     },
     // Frames may have been missed while the connection was closed.
     resync: () => {
-      if (loaded.current) void reread(true);
-      else if (early.current) early.current.resync = true;
+      if (loaded.current) {
+        away.current = { ...away.current, back: true };
+        void reread();
+      } else if (early.current) early.current.resync = true;
     },
   });
 
   // Coming back to the page: what changed without a frame (a block, a new name) shows now.
   useReturnToPage(() => {
-    if (loaded.current && ended === null) void reread(false);
+    if (!loaded.current || ended !== null) return;
+    if (unseen.current) markRead();
+    void reread();
   });
 
   const roles = useMemo(() => {
@@ -343,7 +363,7 @@ export function useRoom(roomId: string, me: string) {
     blocked: (user: string) => {
       const staff = details !== null && canModerate(details.role);
       setMessages((current) => withoutBlocked(current, user, staff));
-      void reread(false);
+      void reread();
     },
     ended,
     setEnded,

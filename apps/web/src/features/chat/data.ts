@@ -193,6 +193,9 @@ export const INVALID_CODE = 'Invalid invite code. Check it with the person who s
 export const COUNTER_FROM = 1800;
 export const INVITE_CODE_LENGTH = 8;
 
+/** What an invite code looks like: never `0`, `O`, `1` or `I` (chat's `INVITE_ALPHABET`). */
+export const INVITE_CODE = /^[A-HJ-NP-Z2-9]{8}$/i;
+
 export type Me = Schemas['Me'];
 export type Invite = Schemas['Invite'];
 export type Member = Schemas['MemberView'];
