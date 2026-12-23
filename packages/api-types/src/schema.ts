@@ -5800,7 +5800,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes */
+      /** @description `rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes */
       429: {
         headers: {
           [name: string]: unknown;

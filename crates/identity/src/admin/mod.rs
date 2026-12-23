@@ -30,8 +30,9 @@ pub use users::{
 };
 pub use views::{Decider, SuspensionOrigin};
 
-/// Role changes per hour per Admin (SEC-ID-18), unchanged ones included.
-const ROLE_CHANGES_PER_HOUR: u32 = 30;
+/// Role changes per hour per Admin (SEC-ID-18), unchanged ones included. Low, because any Admin
+/// may demote the others (SEC-ID-33).
+const ROLE_CHANGES_PER_HOUR: u32 = 10;
 /// Suspensions and lifts together per hour per Admin (SEC-ID-18), refused ones included.
 const SUSPENSIONS_PER_HOUR: u32 = 60;
 
