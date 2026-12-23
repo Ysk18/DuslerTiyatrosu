@@ -21,7 +21,7 @@ export function useFocusAfter(): (find: () => HTMLElement | null | undefined) =>
 /**
  * For "Load more": the last page takes the button away, and the focus goes to the first item it
  * brought. Call the returned function as the button is pressed. Nothing moves while the button
- * stays or when the reader has gone elsewhere meanwhile.
+ * stays or when the reader has gone elsewhere meanwhile. The items are the `li` in `list`.
  */
 export function useFocusNew(
   list: RefObject<HTMLElement | null>,
@@ -35,8 +35,8 @@ export function useFocusNew(
     from.current = null;
     const now = document.activeElement;
     if (hasMore || (now !== null && now !== document.body)) return;
-    const item = list.current?.children[Math.min(start, count - 1)];
-    item?.querySelector<HTMLElement>('a, button')?.focus();
+    const items = list.current?.querySelectorAll('li');
+    items?.[Math.min(start, count - 1)]?.querySelector<HTMLElement>('a, button')?.focus();
   }, [list, count, hasMore]);
   return () => {
     from.current = count;

@@ -1,9 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useSearchParams } from 'react-router';
+import { useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useKept, useKeptPlace } from '../../app/kept.ts';
-import { loginPath } from '../../auth/next.ts';
+import { useGuestPrompt } from '../../auth/useGuestPrompt.tsx';
 import {
   Button,
   Chip,
@@ -22,6 +22,7 @@ import {
 } from '../../design/index.ts';
 import { useFilmStates } from '../profile/filmStates.ts';
 import { calendarDate, failureText, useApi, useMember } from './data.ts';
+import { useFocusNew } from './focus.ts';
 import { Attribution, BackButton } from './parts.tsx';
 import type { Genre } from './search/query.ts';
 
@@ -52,7 +53,7 @@ const upcomingPath = (genre: number | null, page: number) => {
  * W-SOON-01 · Coming soon (FR-06.2–FR-06.6), open to guests: the films released from today,
  * nearest first, grouped by month, as a poster wall or a list. One genre filters (kept in the
  * address); only genres with films are offered. A film without a Turkish date carries "Worldwide
- * date". The bookmark adds the film to the watchlist (a guest goes to Log in). Back shows the
+ * date". The bookmark adds the film to the watchlist (a guest is asked to log in). Back shows the
  * same films at the same place.
  */
 export default function ComingSoonScreen() {
@@ -62,9 +63,18 @@ export default function ComingSoonScreen() {
   const genreParam = params.get('genre');
   const genre = genreParam && /^\d{1,10}$/.test(genreParam) ? Number(genreParam) : null;
   const view: View = params.get('view') === 'list' ? 'list' : 'wall';
+  // For a control that goes away with its press (Try again, Show all genres).
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = () => heading.current?.focus({ preventScroll: true });
   const [genres] = useApi<Genre[]>('/api/releases/upcoming/genres', { keep: true });
   const { reel, loadMore, retry } = useReel(genre);
   const states = useWatchlistStates(member, reel.status === 'ok' ? reel.films : []);
+  const months = useRef<HTMLDivElement>(null);
+  const newFrom = useFocusNew(
+    months,
+    reel.status === 'ok' ? reel.films.length : 0,
+    reel.status === 'ok' && reel.hasMore,
+  );
   useKeptPlace();
 
   function update(next: { genre?: number | null; view?: View }) {
@@ -92,7 +102,11 @@ export default function ComingSoonScreen() {
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           <div className="flex items-center gap-2">
             {(layout === 'phone' || layout === 'tablet') && <BackButton className="-ml-3" />}
-            <h1 className="type-display-m text-text-primary laptop-compact:type-display-l">
+            <h1
+              ref={heading}
+              tabIndex={-1}
+              className="outline-none type-display-m text-text-primary laptop-compact:type-display-l"
+            >
               Coming soon
             </h1>
           </div>
@@ -145,7 +159,10 @@ export default function ComingSoonScreen() {
           <ErrorState
             title="Couldn't load the films"
             text="Check your connection and try again."
-            onRetry={retry}
+            onRetry={() => {
+              focusHeading();
+              retry();
+            }}
           />
         </div>
       )}
@@ -159,7 +176,10 @@ export default function ComingSoonScreen() {
               action={
                 <Button
                   variant="secondary"
-                  onClick={() => update({ genre: null })}
+                  onClick={() => {
+                    focusHeading();
+                    update({ genre: null });
+                  }}
                   testId="W-SOON-01.show-all"
                 >
                   Show all genres
@@ -176,7 +196,7 @@ export default function ComingSoonScreen() {
             />
           )
         ) : (
-          <>
+          <div ref={months} className="flex flex-col gap-6">
             {byMonth(reel.films).map((group) => (
               <Month
                 key={group.key}
@@ -187,8 +207,15 @@ export default function ComingSoonScreen() {
                 states={states}
               />
             ))}
-            <ReelEnd reel={reel} onMore={loadMore} />
-          </>
+            <ReelEnd
+              reel={reel}
+              onMore={loadMore}
+              onPress={() => {
+                newFrom();
+                loadMore();
+              }}
+            />
+          </div>
         ))}
       <Attribution testId="W-SOON-01.attribution" className="pt-2" />
     </div>
@@ -461,7 +488,8 @@ function ListRow({ film, member, states }: { film: Film; member: string | null; 
 
 /**
  * The watchlist bookmark (FR-06.6): `aria-pressed` once the film is on the watchlist, disabled
- * while the change is on its way. A guest goes to Log in and comes back here.
+ * until that is known; a second press while the change is on its way does nothing. A guest is
+ * asked to log in and comes back here.
  */
 function Bookmark({
   film,
@@ -474,8 +502,7 @@ function Bookmark({
   states: States;
   className?: string;
 }) {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const [prompt, askToLogIn] = useGuestPrompt();
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   const known = states.onWatchlist(film.id);
@@ -483,7 +510,7 @@ function Bookmark({
 
   async function toggle() {
     if (!member) {
-      navigate(loginPath(`${location.pathname}${location.search}`));
+      askToLogIn('save films', 'bookmark');
       return;
     }
     if (known === undefined || busy) return;
@@ -511,28 +538,42 @@ function Bookmark({
       ? `Remove ${film.title} from watchlist`
       : `Add ${film.title} to watchlist`;
   return (
-    <button
-      type="button"
-      data-testid={`W-SOON-01.film-${film.id}.watchlist`}
-      aria-label={label}
-      title={label}
-      aria-pressed={member ? on : undefined}
-      disabled={busy || (member !== null && known === undefined)}
-      onClick={() => void toggle()}
-      className={cx(
-        'grid size-11 shrink-0 place-items-center rounded-full shadow-1 disabled:opacity-55',
-        on
-          ? 'bg-accent-fill text-accent-on-fill'
-          : 'bg-surface-0/85 text-text-primary hover:bg-surface-3',
-        className,
-      )}
-    >
-      <Icon name="bookmark" filled={on} size={22} />
-    </button>
+    <>
+      <button
+        type="button"
+        data-testid={`W-SOON-01.film-${film.id}.watchlist`}
+        aria-label={label}
+        title={label}
+        aria-pressed={member ? on : undefined}
+        aria-busy={busy || undefined}
+        disabled={member !== null && known === undefined}
+        onClick={() => void toggle()}
+        className={cx(
+          'grid size-11 shrink-0 place-items-center rounded-full shadow-1 disabled:opacity-55',
+          on
+            ? 'bg-accent-fill text-accent-on-fill'
+            : 'bg-surface-0/85 text-text-primary hover:bg-surface-3',
+          className,
+        )}
+      >
+        <Icon name="bookmark" filled={on} size={22} />
+      </button>
+      {prompt}
+    </>
   );
 }
 
-function ReelEnd({ reel, onMore }: { reel: Extract<Reel, { status: 'ok' }>; onMore: () => void }) {
+function ReelEnd({
+  reel,
+  onMore,
+  onPress,
+}: {
+  reel: Extract<Reel, { status: 'ok' }>;
+  /** The end came into view. */
+  onMore: () => void;
+  /** Load more was pressed. */
+  onPress: () => void;
+}) {
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const element = sentinel.current;
@@ -568,7 +609,7 @@ function ReelEnd({ reel, onMore }: { reel: Extract<Reel, { status: 'ok' }>; onMo
           Couldn't load more. Try again.
         </p>
       )}
-      <Button variant="secondary" loading={reel.more === 'loading'} onClick={onMore}>
+      <Button variant="secondary" loading={reel.more === 'loading'} onClick={onPress}>
         Load more
       </Button>
     </div>

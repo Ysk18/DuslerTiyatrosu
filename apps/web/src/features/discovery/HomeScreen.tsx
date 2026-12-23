@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Link } from 'react-router';
 import { useCurrentUser } from '../../api/session.ts';
 import { paths } from '../../app/paths.ts';
@@ -16,10 +16,13 @@ import {
   Shelf,
   Skeleton,
   TicketCard,
+  tmdbImage,
   useLayout,
   useMediaQuery,
+  useRetryWhenOnline,
   UserChip,
 } from '../../design/index.ts';
+import { type FilmStates, useFilmStates } from '../profile/filmStates.ts';
 import { calendarDate, countryName, type Loaded, useApi } from './data.ts';
 import { QuickActions } from './film/QuickActions.tsx';
 import { NightRow } from './home/Nights.tsx';
@@ -37,12 +40,14 @@ const BLEED = { bleed: true } as const;
 const PLAIN = {} as const;
 const TICKETS_SHOWN = 3;
 const TWINS_SHOWN = 3;
+const SOON_SHOWN = 12;
 
 /**
  * W-HOME-01 · Home, `/` for a signed-in user (FR-10.1, FR-10.4, FR-14.4): the greeting, my
  * tickets, my open Movie Nights, match requests, film twins, For you (or Popular on Solaris with
  * how many ratings make it personal) and Coming soon. From 1280 px tickets, requests and twins
- * sit in a rail on the right. A new account gets three first steps instead of the greeting.
+ * sit in a rail on the right. A new account gets three first steps instead of the greeting. A
+ * block that could not load says so in its place, with Try again.
  */
 export default function HomeScreen() {
   const me = useCurrentUser();
@@ -52,17 +57,24 @@ export default function HomeScreen() {
   useShellOptions(wide ? BLEED : PLAIN);
   const [now] = useState(() => new Date());
 
-  const [rooms] = useApi<Room[]>('/api/rooms/mine');
-  const nights = useHomeNights(
+  const [rooms, retryRooms] = useApi<Room[]>('/api/rooms/mine');
+  const [readNights, retryNights] = useHomeNights(
     rooms.status === 'ok' ? rooms.data : rooms.status === 'loading' ? null : [],
   );
-  const [tickets] = useApi<Ticket[]>('/api/film-events/tickets');
-  const [requests] = useApi<Requests>('/api/matches/requests');
-  const [twins] = useApi<Twins>('/api/matches/twins');
+  // My nights are named by my rooms: without those there is nothing to show either.
+  const nights: HomeNights = rooms.status === 'error' ? { status: 'error' } : readNights;
+  const [tickets, retryTickets] = useApi<Ticket[]>('/api/film-events/tickets');
+  const [requests, retryRequests] = useApi<Requests>('/api/matches/requests');
+  const [twins, retryTwins] = useApi<Twins>('/api/matches/twins');
   const [forYou, retryForYou] = useApi<ForYou>('/api/recommendations/for-you');
-  const [soon] = useApi<Upcoming>('/api/releases/upcoming');
+  const [soon, retrySoon] = useApi<Upcoming>('/api/releases/upcoming');
 
   const name = me?.username ?? '';
+  // One call for the marks of both shelves: my rating, the bookmark and the watched check.
+  const states = useFilmStates(name || null, [
+    ...(forYou.status === 'ok' ? forYou.data.films.map((film) => film.id) : []),
+    ...(soon.status === 'ok' ? soon.data.films.slice(0, SOON_SHOWN).map((film) => film.id) : []),
+  ]);
   const firstTime =
     forYou.status === 'ok' &&
     forYou.data.ratings === 0 &&
@@ -73,24 +85,51 @@ export default function HomeScreen() {
 
   const ticketList = tickets.status === 'ok' ? tickets.data : [];
   const received = requests.status === 'ok' ? requests.data.received : [];
-  const ticketsBlock = ticketList.length > 0 && (
-    <Tickets tickets={ticketList} now={now} titled={wide} />
-  );
-  const requestsBlock = received.length > 0 && <MatchRequestsCard received={received} />;
-  const twinsBlock = twins.status === 'ok' && (
-    <TwinsSection twins={twins.data} ratings={forYou.status === 'ok' ? forYou.data.ratings : 0} />
-  );
+  const ticketsBlock =
+    tickets.status === 'error' ? (
+      <FailedBlock id="tickets" title="Your tickets" onRetry={retryTickets} />
+    ) : (
+      ticketList.length > 0 && <Tickets tickets={ticketList} now={now} titled={wide} />
+    );
+  const requestsBlock =
+    requests.status === 'error' ? (
+      <FailedBlock id="match-requests" title="Match requests" onRetry={retryRequests} />
+    ) : (
+      received.length > 0 && (
+        <TitledRequests titled={wide}>
+          <MatchRequestsCard received={received} />
+        </TitledRequests>
+      )
+    );
+  const twinsBlock =
+    twins.status === 'error' ? (
+      <FailedBlock id="twins" title="Film twins" onRetry={retryTwins} />
+    ) : (
+      twins.status === 'ok' && (
+        <TwinsSection
+          twins={twins.data}
+          ratings={forYou.status === 'ok' ? forYou.data.ratings : 0}
+        />
+      )
+    );
 
   return (
     <div
       data-testid="W-HOME-01"
       className={cx(
         'grid min-w-0',
-        wide && !firstTime && 'min-h-full grid-cols-[minmax(0,1fr)_22rem]',
+        wide &&
+          !firstTime &&
+          'min-h-full grid-cols-[minmax(0,1fr)_22rem] wide:grid-cols-[minmax(0,1fr)_24rem]',
       )}
     >
       <title>Home · Solaris</title>
-      <div className={cx('flex min-w-0 flex-col gap-8', wide && 'px-8 py-6')}>
+      <div
+        className={cx(
+          'flex min-w-0 flex-col gap-8',
+          wide && 'w-full max-w-295 px-8 py-6 wide:px-10',
+        )}
+      >
         {firstTime ? (
           <Welcome name={name} />
         ) : (
@@ -104,7 +143,16 @@ export default function HomeScreen() {
           </div>
         )}
         {!wide && ticketsBlock}
-        {!firstTime && <NightsSection nights={nights} now={now} />}
+        {!firstTime &&
+          (nights.status === 'error' ? (
+            <FailedBlock
+              id="nights"
+              title="Movie Nights"
+              onRetry={rooms.status === 'error' ? retryRooms : retryNights}
+            />
+          ) : (
+            <NightsSection nights={nights} now={now} />
+          ))}
         {!wide && requestsBlock}
         {!wide && !firstTime && twinsBlock}
         <ForYouSection
@@ -112,8 +160,15 @@ export default function HomeScreen() {
           onRetry={retryForYou}
           member={hover ? name : null}
           phone={layout === 'phone'}
+          states={states}
+          // The first steps above already say it, with their own Rate films.
+          hinted={!firstTime}
         />
-        <ComingSoonShelf state={soon} phone={layout === 'phone'} />
+        {soon.status === 'error' ? (
+          <FailedBlock id="coming-soon" title="Coming soon" onRetry={retrySoon} />
+        ) : (
+          <ComingSoonShelf state={soon} phone={layout === 'phone'} states={states} />
+        )}
       </div>
       {wide && !firstTime && (
         <aside
@@ -134,6 +189,35 @@ function SectionTitle({ id, children }: { id: string; children: string }) {
     <h2 id={id} className="type-display-s text-text-primary">
       {children}
     </h2>
+  );
+}
+
+/**
+ * A block that could not load (WDI-009): its title, "Couldn't load this." and Try again. It also
+ * loads by itself once the connection is back (WPR-051).
+ */
+function FailedBlock({ id, title, onRetry }: { id: string; title: string; onRetry: () => void }) {
+  useRetryWhenOnline(true, onRetry);
+  return (
+    <section
+      aria-labelledby={`home-${id}-failed`}
+      data-testid={`W-HOME-01.${id}.error`}
+      className="flex flex-col gap-3"
+    >
+      <SectionTitle id={`home-${id}-failed`}>{title}</SectionTitle>
+      <ErrorState onRetry={onRetry} />
+    </section>
+  );
+}
+
+/** "Match requests" over its card in the rail; the phone frames draw the card alone. */
+function TitledRequests({ titled, children }: { titled: boolean; children: ReactNode }) {
+  if (!titled) return children;
+  return (
+    <div className="flex flex-col gap-3">
+      <SectionTitle id="home-requests">Match requests</SectionTitle>
+      {children}
+    </div>
   );
 }
 
@@ -221,6 +305,11 @@ function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; title
                 venue={ticket.venue_name}
                 to={paths.event(ticket.id)}
                 today={sameDay(start, now)}
+                // The poster and the ticket page belong to the day of the event.
+                poster={
+                  sameDay(start, now) ? tmdbImage(ticket.film.poster_path, 'w154') : undefined
+                }
+                ticketUrl={ticket.ticket_url}
                 state={ticket.cancelled ? 'cancelled' : ticket.changed ? 'changed' : 'default'}
                 stacked={index === shown.length - 1 ? tickets.length - shown.length : 0}
                 testId={`W-HOME-01.ticket.${ticket.id}`}
@@ -242,7 +331,7 @@ function NightsSection({ nights, now }: { nights: HomeNights; now: Date }) {
       </div>
     );
   }
-  if (nights.nights.length === 0) return null;
+  if (nights.status === 'error' || nights.nights.length === 0) return null;
   return (
     <section
       aria-labelledby="home-nights"
@@ -250,7 +339,8 @@ function NightsSection({ nights, now }: { nights: HomeNights; now: Date }) {
       className="flex flex-col gap-3"
     >
       <SectionTitle id="home-nights">Movie Nights</SectionTitle>
-      <ul className="flex flex-col gap-3">
+      {/* Three across from 1600 px (W-HOME-01.1600). */}
+      <ul className="flex flex-col gap-3 wide:grid wide:grid-cols-3">
         {nights.nights.map(({ night, room }) => (
           <NightRow key={night.id} night={night} room={room} now={now} />
         ))}
@@ -372,13 +462,18 @@ function ForYouSection({
   onRetry,
   member,
   phone,
+  states,
+  hinted,
 }: {
   phone: boolean;
+  states: FilmStates;
+  hinted: boolean;
   state: Loaded<ForYou>;
   onRetry: () => void;
   /** Who the poster actions act for; `null` hides them (touch screens). */
   member: string | null;
 }) {
+  useRetryWhenOnline(state.status === 'error', onRetry);
   if (state.status === 'loading') {
     return (
       <Shelf title="For you" loading>
@@ -398,7 +493,7 @@ function ForYouSection({
   const { films, source, ratings_needed: needed, reason } = state.data;
   if (films.length === 0) return null;
   const personal = source === 'personal';
-  const hint = !personal && reason === 'too_few_ratings' && needed > 0 && (
+  const hint = hinted && !personal && reason === 'too_few_ratings' && needed > 0 && (
     <div
       data-testid="W-HOME-01.for-you.hint"
       className="flex flex-wrap items-center gap-3 rounded-l bg-surface-1 px-4 py-3"
@@ -432,17 +527,16 @@ function ForYouSection({
             size="l"
             showTitle
             predicted={personal ? film.predicted_rating : null}
+            watched={Boolean(states.get(film.id)?.watched)}
+            myRating={states.get(film.id)?.rating ?? undefined}
             testId={`W-HOME-01.for-you.${film.id}`}
             quickActions={
               member && (
                 <QuickActions
-                  film={{
-                    id: film.id,
-                    title: film.title,
-                    year: film.release_year,
-                    poster_path: film.poster_path,
-                  }}
+                  film={{ ...film, year: film.release_year }}
                   member={member}
+                  state={states.get(film.id)}
+                  onChange={(change) => states.set(film.id, change)}
                 />
               )
             }
@@ -453,7 +547,15 @@ function ForYouSection({
   );
 }
 
-function ComingSoonShelf({ state, phone }: { state: Loaded<Upcoming>; phone: boolean }) {
+function ComingSoonShelf({
+  state,
+  phone,
+  states,
+}: {
+  state: Loaded<Upcoming>;
+  phone: boolean;
+  states: FilmStates;
+}) {
   if (state.status === 'loading') {
     return (
       <Shelf title="Coming soon" loading>
@@ -471,19 +573,30 @@ function ComingSoonShelf({ state, phone }: { state: Loaded<Upcoming>; phone: boo
       seeAllTo={paths.soon()}
       testId="W-HOME-01.coming-soon"
     >
-      {state.data.films.slice(0, 12).map((film) => {
+      {state.data.films.slice(0, SOON_SHOWN).map((film) => {
         const date = calendarDate(film.release_date);
+        const mine = states.get(film.id)?.on_watchlist === true;
         return (
           <div key={film.id} className="flex shrink-0 flex-col gap-2">
             <span className="self-start rounded-xs border border-dotted border-warning-text px-1.5 py-0.5 type-mono-s text-warning-text">
               {date ? `${date.day} ${date.month}` : 'TBA'}
             </span>
-            <PosterCard
-              film={{ id: film.id, title: film.title, poster_path: film.poster_path }}
-              size="l"
-              showTitle
-              testId={`W-HOME-01.coming-soon.${film.id}`}
-            />
+            <span className="relative">
+              <PosterCard
+                film={{ id: film.id, title: film.title, poster_path: film.poster_path }}
+                size="l"
+                showTitle
+                testId={`W-HOME-01.coming-soon.${film.id}`}
+              />
+              {mine && (
+                <span className="pointer-events-none absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-full bg-surface-0/85 text-accent-text">
+                  <Icon name="bookmark" filled size={16} />
+                </span>
+              )}
+            </span>
+            {mine && (
+              <span className="-mt-1 type-mono-s text-accent-text">From your watchlist</span>
+            )}
           </div>
         );
       })}
