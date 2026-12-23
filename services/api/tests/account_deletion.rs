@@ -77,3 +77,49 @@ async fn deleting_an_owner_over_http_hands_the_room_over(db: PgPool) {
     assert_eq!(membership.role, RoomRole::Owner);
     assert_eq!(state.chat.members(room).await.unwrap(), [baran.id]);
 }
+
+/// #424 review (SR-22, ADR 0020): deleting an account removes its link index rows, except those
+/// of a Movie Night or a Film Event, which stay in their room and stay moderated. A profile's or
+/// a review's row would otherwise keep the user's id and the sites they linked to for good.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn deleting_an_account_keeps_only_the_links_of_nights_and_events(db: PgPool) {
+    let mailer = Arc::new(MemoryMailer::default());
+    let state = AppState::new(db.clone(), testing::test_config(), mailer.clone());
+    let (token, ada) = member(&state, &mailer, "ada").await;
+    let event = uuid::Uuid::now_v7();
+    for (kind, id) in [
+        ("user", ada.id.0),
+        ("review", uuid::Uuid::now_v7()),
+        ("film_event", event),
+    ] {
+        sqlx::query(
+            "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+             VALUES ($1, $2, $3, ARRAY['tickets.example'])",
+        )
+        .bind(kind)
+        .bind(id)
+        .bind(ada.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let response = api::app(state.clone())
+        .oneshot(
+            Request::delete("/api/auth/account")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(json!({ "password": PASSWORD }).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    let left: Vec<(String, uuid::Uuid, Option<uuid::Uuid>)> =
+        sqlx::query_as("SELECT target_kind, target_id, author_id FROM moderation.linked_content")
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(left, vec![("film_event".to_owned(), event, None)]);
+}
