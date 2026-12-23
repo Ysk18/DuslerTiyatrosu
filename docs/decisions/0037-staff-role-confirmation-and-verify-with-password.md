@@ -86,6 +86,11 @@ valid, and a Google auto-link merged the owner into that account without removin
   (frames D1, D7, D8 in `design/web/admin.dc.html`; texts in `design/copy.md`). The acceptance
   scenario types the seeded Admin's password.
 - Mail volume: at most 30 changes an hour per Admin, times the number of Admins plus one.
+- **A starting point for incident alerts** (added 2026-12-23, SR-03, #256). The notice E-06, the
+  role history and the hourly limit already say who changed which role and when, and slow down a
+  run of changes. We see them as a first step: once the project has a proper incident system, the
+  same signals (for example several Admins demoted in a short time, or the limit reached) can open
+  an incident alert there instead of only sending an e-mail. Nothing of that is built today.
 - Verifying costs the user one more step (typing the password they chose minutes ago); a user
   who forgot it uses "Forgot password?", whose reset also verifies the address.
 - A mail scanner or a stranger who opens the link verifies nothing and learns only the username
