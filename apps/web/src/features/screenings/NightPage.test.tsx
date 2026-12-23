@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
@@ -449,6 +450,40 @@ describe('W-NIGHT-04 · voting stage', () => {
       'href',
       `/rooms/${ROOM}`,
     );
+  });
+
+  test('a key held down votes on one film only', async () => {
+    const calls = screeningsApi({
+      [NIGHT_GET]: json(three),
+      [VOTE(closeUp.id)]: empty(204),
+      [VOTE(cure.id)]: empty(204),
+    });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+    const stage = await screen.findByTestId('W-NIGHT-04.stage');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+    await waitFor(() => expect(calls.count(VOTE(closeUp.id))).toBe(1));
+    expect(screen.queryByTestId('W-NIGHT-04.stage.done')).not.toBeInTheDocument();
+    expect(within(stage).getByText('3 OF 3')).toBeInTheDocument();
+    expect(calls.count(VOTE(cure.id))).toBe(0);
+  });
+
+  test('Enter held down on Yes votes on one film only', async () => {
+    const calls = screeningsApi({
+      [NIGHT_GET]: json(three),
+      [VOTE(closeUp.id)]: empty(204),
+      [VOTE(cure.id)]: empty(204),
+    });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+    const stage = await screen.findByTestId('W-NIGHT-04.stage');
+
+    act(() => within(stage).getByTestId('W-NIGHT-04.stage.yes').focus());
+    await userEvent.keyboard('{Enter>3/}');
+    await waitFor(() => expect(calls.count(VOTE(closeUp.id))).toBe(1));
+    expect(screen.queryByTestId('W-NIGHT-04.stage.done')).not.toBeInTheDocument();
+    expect(within(stage).getByText('3 OF 3')).toBeInTheDocument();
+    expect(calls.count(VOTE(cure.id))).toBe(0);
   });
 
   test('a key pressed the moment the stage appears counts', async () => {
