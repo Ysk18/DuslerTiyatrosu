@@ -16,6 +16,7 @@ import '../../safety/report_sheet.dart';
 import '../../safety/safety_menu.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
+import 'night_manage.dart';
 import 'night_screen.dart';
 import 'parts.dart';
 
@@ -245,6 +246,7 @@ class _ResultScreenState extends State<ResultScreen>
             creatorId: night.createdBy?.id,
             voted: night.finishedVoterIds.toSet(),
           ),
+          NightManage(id: _id, page: page),
         ],
       ),
     );
@@ -295,6 +297,7 @@ class _ResultScreenState extends State<ResultScreen>
               ],
             ),
           ),
+          NightManage(id: _id, page: widget.page),
         ],
       ),
     );
@@ -342,6 +345,7 @@ class _ResultScreenState extends State<ResultScreen>
             'Starts ${dayTime(night.startsAt)}',
             style: type.bodyM.copyWith(color: colors.textTertiary),
           ),
+          NightManage(id: _id, page: widget.page),
         ],
       ),
     );

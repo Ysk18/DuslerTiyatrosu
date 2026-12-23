@@ -9,19 +9,21 @@ import '../../app/app_scope.dart';
 import '../../app/paths.dart';
 import '../../design/design.dart';
 import 'data.dart';
+import 'night_manage.dart';
 import 'parts.dart';
 
 /// M-NIGHT-08: a Movie Night in a room's timeline, C-NIGHT-CARD filled from the API's
-/// [api.MovieNight]. The card opens the night; its button is Vote for a participant while the
-/// vote is open, Join for someone else, and "Open" once a film is chosen. [onJoin] joins the
+/// [api.MovieNight]. The card opens the night; its buttons are Vote (Change votes once
+/// every film has one) and Leave for a participant while the vote is open, Join for someone else, and "Open" once a film is chosen. [onJoin] joins the
 /// night (the room calls `PUT /api/movie-nights/{id}/participation` and reloads).
 ///
-/// Test ids: `M-NIGHT-08.<night id>`, its buttons `.vote`, `.join`, `.open`.
+/// Test ids: `M-NIGHT-08.<night id>`, its buttons `.vote`, `.leave`, `.join`, `.open`.
 class MovieNightCard extends StatelessWidget {
   const MovieNightCard({
     super.key,
     required this.night,
     this.onJoin,
+    this.onLeave,
     this.compact = false,
     this.now,
   });
@@ -30,6 +32,9 @@ class MovieNightCard extends StatelessWidget {
 
   /// Joins the night; without it the card calls the API, and the room hears the change live.
   final Future<void> Function()? onJoin;
+
+  /// Leaves the night; without it the card calls the API.
+  final Future<void> Function()? onLeave;
   final bool compact;
 
   /// The time the card is drawn at; tests give one.
@@ -37,6 +42,17 @@ class MovieNightCard extends StatelessWidget {
 
   Future<void> _join(BuildContext context) =>
       _send(context, (s) => s.joinNight(id: night.id));
+
+  Future<void> _leave(BuildContext context, String id) async {
+    final sure = await confirmLeaveNight(
+      context,
+      id: '$id.leave-dialog',
+      night: night,
+    );
+    if (!sure || !context.mounted) return;
+    await (onLeave ??
+        () => _send(context, (s) => s.leaveNight(id: night.id)))();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,14 +75,31 @@ class MovieNightCard extends StatelessWidget {
         ? night.candidates.map((c) => c.film).toList()
         : [winner];
     Widget? primary;
+    Widget? secondary;
     String? disabledReason;
     switch (night.state) {
       case api.NightState.voting when open && participant:
-        primary = Button.primary(
-          id: '$id.vote',
-          label: 'Vote',
-          icon: Symbols.how_to_vote_rounded,
-          onPressed: () => context.push(Paths.nightVote(night.id)),
+        final allVoted =
+            night.candidates.isNotEmpty &&
+            night.candidates.every((c) => c.myVote != null);
+        // Votes are changed in the candidate list (M-NIGHT-08.6-of-7-voted).
+        primary = allVoted
+            ? Button.secondary(
+                id: '$id.vote',
+                label: 'Change votes',
+                icon: Symbols.swipe_rounded,
+                onPressed: () => context.push(Paths.night(night.id)),
+              )
+            : Button.primary(
+                id: '$id.vote',
+                label: 'Vote',
+                icon: Symbols.how_to_vote_rounded,
+                onPressed: () => context.push(Paths.nightVote(night.id)),
+              );
+        secondary = Button.secondary(
+          id: '$id.leave',
+          label: 'Leave',
+          onPressed: () => unawaited(_leave(context, id)),
         );
       case api.NightState.voting when open:
         primary = Button.primary(
@@ -135,6 +168,7 @@ class MovieNightCard extends StatelessWidget {
           .map((film) => tmdbImage(film.posterPath, size: TmdbSize.w342))
           .toList(),
       primaryAction: primary,
+      secondaryAction: secondary,
       changed: night.timeChanged,
       disabledReason: disabledReason,
       note: note == null

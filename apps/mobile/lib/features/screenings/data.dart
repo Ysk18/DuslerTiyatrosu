@@ -122,7 +122,16 @@ String? optionalText(String value) {
 }
 
 /// The fields of the event forms a problem belongs to.
-enum EventField { film, start, venueName, venueAddress, ticket, festival, form }
+enum EventField {
+  film,
+  start,
+  venueName,
+  venueAddress,
+  ticket,
+  festival,
+  note,
+  form,
+}
 
 /// The problems of a Film Event before it is sent (FR-14.1, FR-15.3).
 Map<EventField, String> eventProblems({
@@ -174,6 +183,39 @@ Map<EventField, String> eventProblems({
     return (field: 'link', text: 'Use a secure https:// link.');
   }
   return (field: 'form', text: message);
+}
+
+/// The event field a refused link ([message], a `422`) stands in. The server does not name it, so
+/// it is the only field the refusal can be about, or the form when there are several.
+EventField linkField(
+  String message, {
+  required String ticket,
+  required String festival,
+  required String venueName,
+  required String venueAddress,
+  required String note,
+}) {
+  final link = RegExp(
+    r'https?://|www\.|\.[a-z]{2,}(/|\b)',
+    caseSensitive: false,
+  );
+  // As the server reads one URL: `https://`, without a user part.
+  final secure = RegExp(
+    r'^https://[^@/?#\\\s]+([/?#]\S*)?$',
+    caseSensitive: false,
+  );
+  final insecure = message.contains('https');
+  bool alone(String text) =>
+      text.trim().isNotEmpty && (!insecure || !secure.hasMatch(text.trim()));
+  bool within(String text) => link.hasMatch(text);
+  final fields = [
+    if (alone(ticket)) EventField.ticket,
+    if (alone(festival)) EventField.festival,
+    if (within(venueName)) EventField.venueName,
+    if (within(venueAddress)) EventField.venueAddress,
+    if (within(note)) EventField.note,
+  ];
+  return fields.length == 1 ? fields.single : EventField.form;
 }
 
 /// Whether [error] is the API's `404`: the thing is missing or hidden from me.
