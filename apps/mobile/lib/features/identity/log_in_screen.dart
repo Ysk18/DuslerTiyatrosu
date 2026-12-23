@@ -43,17 +43,11 @@ class _LogInScreenState extends State<LogInScreen>
     with GoogleSignInFlow<LogInScreen> {
   // Prefilled only when the session ended without the user's choice (expired, or logged out of
   // all devices), never after logging out or deleting the account.
-  late final _email = TextEditingController(
-    text: switch (widget.session.ended) {
-      SessionEnd.expired ||
-      SessionEnd.loggedOutEverywhere => widget.session.lastEmail ?? '',
-      _ => '',
-    },
-  );
+  late final TextEditingController _email;
   final _password = TextEditingController();
   final _passwordFocus = FocusNode();
-  late final bool _expired = widget.session.ended == SessionEnd.expired;
-  late _Notice _notice = _expired ? _Notice.sessionExpired : _Notice.none;
+  late final bool _expired;
+  late _Notice _notice;
   bool _busy = false;
   bool _resending = false;
   DateTime? _retryAt;
@@ -63,6 +57,22 @@ class _LogInScreenState extends State<LogInScreen>
   String? _emailError;
   String? _passwordError;
   String _sentTo = '';
+
+  @override
+  void initState() {
+    super.initState();
+    // Said once: a Log in opened later (from Create account) is the plain one, with Back.
+    final ended = widget.session.takeEndToTell();
+    _expired = ended == SessionEnd.expired;
+    _notice = _expired ? _Notice.sessionExpired : _Notice.none;
+    _email = TextEditingController(
+      text: switch (ended) {
+        SessionEnd.expired ||
+        SessionEnd.loggedOutEverywhere => widget.session.lastEmail ?? '',
+        _ => '',
+      },
+    );
+  }
 
   @override
   void dispose() {

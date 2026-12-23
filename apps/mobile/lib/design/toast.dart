@@ -15,6 +15,9 @@ enum ToastPlacement { bottom, top }
 /// C-TOAST: a short result message at the bottom for 6 s, with an optional action (Undo, View,
 /// Retry). Screen readers hear it once (`role="status"`). Never the only place an error is
 /// shown: the screen keeps the error next to what failed too.
+///
+/// Called from a sheet or dialog it appears at the top, over the scrim: at the bottom it would
+/// lie behind the sheet, or over the sheet's own buttons.
 void showToast(
   BuildContext context,
   String text, {
@@ -25,20 +28,31 @@ void showToast(
   Duration duration = const Duration(seconds: 6),
   ToastPlacement placement = ToastPlacement.bottom,
 }) {
-  if (placement == ToastPlacement.top) {
-    _showTopToast(context, text, kind: kind, id: id, duration: duration);
+  if (placement == ToastPlacement.top || ModalRoute.of(context) is PopupRoute) {
+    _showTopToast(
+      context,
+      text,
+      kind: kind,
+      id: id,
+      duration: duration,
+      actionLabel: actionLabel,
+      onAction: onAction,
+    );
     return;
   }
   final messenger = ScaffoldMessenger.maybeOf(context);
   if (messenger == null) return;
   final colors = context.colors;
   final (icon, color) = _look(context, kind);
+  _removeTopToast();
   messenger
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
         key: id == null ? null : ValueKey(id),
         duration: duration,
+        // With an action a SnackBar stays until it is tapped unless told otherwise.
+        persist: false,
         // The action stays on the text's row ('View in diary', RR-078); Material moves it to a
         // second line once it is wider than a quarter of the toast.
         actionOverflowThreshold: 0.6,
@@ -79,8 +93,20 @@ void showToast(
   };
 }
 
+/// Takes every toast away, when the account changes: an Undo must not act for the next one.
+void clearToasts(ScaffoldMessengerState? messenger) {
+  messenger?.clearSnackBars();
+  _removeTopToast();
+}
+
 /// The one top toast on screen; a new one replaces it.
 OverlayEntry? _topToast;
+
+void _removeTopToast() {
+  final entry = _topToast;
+  _topToast = null;
+  if (entry?.mounted ?? false) entry!.remove();
+}
 
 void _showTopToast(
   BuildContext context,
@@ -88,10 +114,12 @@ void _showTopToast(
   required ToastKind kind,
   required String? id,
   required Duration duration,
+  String? actionLabel,
+  VoidCallback? onAction,
 }) {
   final overlay = Overlay.maybeOf(context, rootOverlay: true);
   if (overlay == null) return;
-  _topToast?.remove();
+  _removeTopToast();
   late final OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => _TopToast(
@@ -99,6 +127,8 @@ void _showTopToast(
       text: text,
       kind: kind,
       duration: duration,
+      actionLabel: actionLabel,
+      onAction: onAction,
       onDone: () {
         if (_topToast == entry) _topToast = null;
         if (entry.mounted) entry.remove();
@@ -116,12 +146,16 @@ class _TopToast extends StatefulWidget {
     required this.text,
     required this.kind,
     required this.duration,
+    this.actionLabel,
+    this.onAction,
     required this.onDone,
   });
 
   final String text;
   final ToastKind kind;
   final Duration duration;
+  final String? actionLabel;
+  final VoidCallback? onAction;
   final VoidCallback onDone;
 
   @override
@@ -179,6 +213,17 @@ class _TopToastState extends State<_TopToast> {
                         ),
                       ),
                     ),
+                    if (widget.actionLabel case final label?)
+                      TextButton(
+                        style: TextButton.styleFrom(
+                          foregroundColor: colors.accentText,
+                        ),
+                        onPressed: () {
+                          widget.onDone();
+                          widget.onAction?.call();
+                        },
+                        child: Text(label),
+                      ),
                   ],
                 ),
               ),

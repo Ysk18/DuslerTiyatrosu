@@ -24,26 +24,35 @@ String initialsOf(String name) {
   return letters.take(2).toString().toUpperCase();
 }
 
-/// A round avatar: the photo, or the initials on a colour that stays the same for a name.
+/// A round avatar: the photo, or the initials on a colour that stays the same for a person.
 class Avatar extends StatelessWidget {
   const Avatar({
     super.key,
     required this.name,
+    this.username,
     this.photoUrl,
     this.size = SolarisSize.avatarM,
   });
 
-  /// The display name or username the initials and the colour come from.
+  /// The display name or username the initials come from, and the colour without a [username].
   final String name;
+
+  /// The user the colour belongs to: give it wherever [name] may be a display name, so a person
+  /// has one colour on every screen.
+  final String? username;
   final String? photoUrl;
   final double size;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // A hue per name, at the lightness of the design's avatars (oklch 0.52 0.1 h).
+    // A hue per person, at the lightness of the design's avatars (oklch 0.52 0.1 h).
     final hue =
-        (name.codeUnits.fold<int>(7, (a, c) => (a * 31 + c) & 0xffff)) % 360;
+        ((username ?? name).codeUnits.fold<int>(
+          7,
+          (a, c) => (a * 31 + c) & 0xffff,
+        )) %
+        360;
     final background = HSLColor.fromAHSL(
       1,
       hue.toDouble(),
@@ -197,7 +206,12 @@ class UserChip extends StatelessWidget {
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              Avatar(
+                name: name,
+                username: username,
+                photoUrl: photoUrl,
+                size: avatar,
+              ),
               SizedBox(height: gap),
               text,
               if (percent != null) ...[
@@ -209,7 +223,12 @@ class UserChip extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              Avatar(
+                name: name,
+                username: username,
+                photoUrl: photoUrl,
+                size: avatar,
+              ),
               SizedBox(width: gap),
               Flexible(child: text),
               if (percent != null) ...[
