@@ -6,63 +6,54 @@ export type StatusKind =
   | 'moderator'
   | 'admin'
   | 'verified'
+  | 'not-verified'
   | 'active'
   | 'suspended'
   | 'pending'
+  | 'approved'
+  | 'not-approved'
   | 'block'
   | 'flag';
 
-const KINDS: Record<StatusKind, { icon: string; text: string; className: string }> = {
-  user: { icon: 'person', text: 'User', className: 'bg-surface-2 text-text-secondary' },
-  moderator: {
-    icon: 'shield',
-    text: 'Moderator',
-    className: 'bg-verified-container text-verified-text',
-  },
-  admin: {
-    icon: 'admin_panel_settings',
-    text: 'Admin',
-    className: 'bg-accent-container text-accent-text',
-  },
-  verified: {
-    icon: 'verified',
-    text: 'Verified',
-    className: 'bg-verified-container text-verified-text',
-  },
-  active: {
-    icon: 'check_circle',
-    text: 'Active',
-    className: 'bg-success-container text-success-text',
-  },
-  suspended: {
-    icon: 'block',
-    text: 'Suspended',
-    className: 'bg-danger-container text-danger-text',
-  },
-  pending: {
-    icon: 'schedule',
-    text: 'Pending',
-    className: 'bg-warning-container text-warning-text',
-  },
-  block: {
-    icon: 'do_not_disturb_on',
-    text: 'Block',
-    className: 'bg-danger-container text-danger-text',
-  },
-  flag: { icon: 'flag', text: 'Flag', className: 'bg-warning-container text-warning-text' },
+const BOX = {
+  plain: 'border border-outline-subtle px-2 text-text-secondary',
+  bare: 'text-text-tertiary',
+  success: 'text-success-text',
+  accent: 'border border-accent-text/35 bg-accent-container px-2 text-accent-text',
+  verified: 'border border-verified-text/30 bg-verified-container px-2 text-verified-text',
+  warning: 'border border-warning-text/30 bg-warning-container px-2 text-warning-text',
+  danger: 'border border-danger-text/35 bg-danger-container px-2 text-danger-text',
 };
 
-/** C-STATUS-BADGE (staff): a role, verified, active / suspended, pending, block / flag. Always icon + text. */
+const KINDS: Record<StatusKind, { icon: string; text: string; box: string; filled?: boolean }> = {
+  user: { icon: 'person', text: 'User', box: BOX.plain },
+  moderator: { icon: 'gavel', text: 'Moderator', box: BOX.warning },
+  admin: { icon: 'admin_panel_settings', text: 'Admin', box: BOX.accent },
+  verified: { icon: 'verified', text: 'Verified', box: BOX.verified, filled: true },
+  'not-verified': { icon: 'remove', text: 'Not verified', box: BOX.bare },
+  active: { icon: 'check_circle', text: 'Active', box: BOX.success },
+  suspended: { icon: 'block', text: 'Suspended', box: BOX.danger },
+  pending: { icon: 'schedule', text: 'Pending', box: BOX.warning },
+  approved: { icon: 'verified', text: 'Approved', box: BOX.verified, filled: true },
+  'not-approved': { icon: 'close', text: 'Not approved', box: BOX.plain },
+  block: { icon: 'block', text: 'Block', box: BOX.danger },
+  flag: { icon: 'flag', text: 'Flag', box: BOX.warning },
+};
+
+/**
+ * C-STATUS-BADGE (staff): a role, verified, active / suspended, pending, block / flag. Always
+ * icon + text; an outlined rectangle, except the quiet "Active" and "Not verified".
+ */
 export function StatusBadge({ kind, text }: { kind: StatusKind; text?: string }) {
   const look = KINDS[kind];
   return (
     <span
       className={cx(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 type-label-m whitespace-nowrap',
-        look.className,
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-xs type-label-m whitespace-nowrap',
+        look.box,
       )}
     >
-      <Icon name={look.icon} size={14} filled />
+      <Icon name={look.icon} size={15} filled={look.filled} />
       {text ?? look.text}
     </span>
   );

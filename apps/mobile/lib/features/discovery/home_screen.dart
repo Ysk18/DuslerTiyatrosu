@@ -12,6 +12,7 @@ import '../../app/shell_actions.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import 'common.dart';
 
 /// Without "my Movie Nights" (an empty or failed answer, also the contract placeholder) Home
@@ -629,6 +630,13 @@ class _Nights extends StatelessWidget {
   }
 }
 
+/// The avatar of a user on a match card: their photo, or the initials (#431).
+Widget _photo(api.UserCard user) => ChatAvatar(
+  name: user.username,
+  username: user.username,
+  photoVersion: user.photoVersion,
+);
+
 class _Requests extends StatelessWidget {
   const _Requests({required this.received});
 
@@ -654,7 +662,7 @@ class _Requests extends StatelessWidget {
         ),
         child: Row(
           children: [
-            Avatar(name: received.first.user.username),
+            _photo(received.first.user),
             const SizedBox(width: SolarisSpacing.s3),
             Expanded(
               child: Column(
@@ -741,6 +749,7 @@ class _Twins extends StatelessWidget {
                 ),
                 child: UserChip(
                   username: twin.user.username,
+                  avatar: _photo(twin.user),
                   verified: twin.user.verified,
                   matchPercent: twin.matchPercent,
                 ),

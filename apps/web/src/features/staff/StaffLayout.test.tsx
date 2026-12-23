@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { admin, fakeApi, failure, json, moderator, user } from '../../test/api.ts';
 import { renderApp } from '../../test/render.tsx';
-import { application, STATISTICS, staffShell } from './testing.ts';
+import { application, itemDetail, queueItem, STATISTICS, staffShell } from './testing.ts';
 
 afterEach(() => signOutLocally());
 
@@ -132,5 +132,39 @@ describe('Staff area frame', () => {
     renderApp('/moderation', { as: moderator() });
 
     expect(await screen.findByTestId('W-SYSTEM-01')).toBeInTheDocument();
+  });
+
+  // WST-003: the open items are counted beside Queue on every moderation page.
+  test('the moderation sub-navigation counts the open items', async () => {
+    fakeApi({
+      ...staffShell(),
+      'GET /api/moderation/words?list=tr': json({ list: 'tr', entries: [] }),
+      'GET /api/moderation/queue': json({ items: [queueItem()], next: null, total: 8 }),
+    });
+    renderApp('/moderation/words', { as: moderator(), width: 1440 });
+
+    const nav = await screen.findByTestId('C-STAFF-NAV');
+    expect(await within(nav).findByRole('link', { name: 'Queue, 8 open' })).toHaveAttribute(
+      'href',
+      '/moderation',
+    );
+  });
+
+  test('on the queue the count drops with a decision, without a second request', async () => {
+    const item = queueItem();
+    const api = fakeApi({
+      ...staffShell(),
+      'GET /api/moderation/queue': json({ items: [item], next: null, total: 8 }),
+      [`GET /api/moderation/queue/${item.id}`]: json(itemDetail(item)),
+    });
+    renderApp('/moderation', { as: moderator(), width: 1440 });
+
+    const nav = await screen.findByTestId('C-STAFF-NAV');
+    await within(nav).findByRole('link', { name: 'Queue, 8 open' });
+    expect(api.count('GET /api/moderation/queue')).toBe(1);
+    await userEvent.click(await screen.findByTestId(`W-MOD-01.open-${item.id}`));
+    await userEvent.click(await screen.findByTestId('W-MOD-01.dismiss'));
+
+    expect(await within(nav).findByRole('link', { name: 'Queue, 7 open' })).toBeInTheDocument();
   });
 });

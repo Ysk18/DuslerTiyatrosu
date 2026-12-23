@@ -3441,6 +3441,11 @@ export interface components {
       /** Format: uuid */
       id: string;
       /**
+       * @description The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+       *     without a photo or when their profile is hidden from the caller.
+       */
+      photo_version?: string | null;
+      /**
        * Format: float
        * @description The rating given in that log, in stars; `null` when not rated, or when the caller may
        *     not see the author's diary.
@@ -5296,6 +5301,11 @@ export interface components {
       display_name?: string | null;
       /** Format: uuid */
       id: string;
+      /**
+       * @description The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+       *     without a photo or when their profile is hidden from the caller.
+       */
+      photo_version?: string | null;
       username: string;
       /** @description The blue tick (FR-03.4). */
       verified: boolean;
@@ -5800,7 +5810,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes */
+      /** @description `rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes */
       429: {
         headers: {
           [name: string]: unknown;

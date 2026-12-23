@@ -5,6 +5,7 @@ import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
 
 import '../../support/app.dart';
+import '../../support/photo.dart';
 import 'fixtures.dart';
 
 Map<String, Object?> _home(
@@ -177,6 +178,73 @@ void main() {
     expect(byId('M-HOME-01.welcome'), findsOneWidget);
     expect(find.textContaining('WELCOME TO SOLARIS'), findsOneWidget);
     expect(byId('M-HOME-01.nights'), findsNothing);
+  });
+
+  testWidgets(
+    'the match request card and film twins show photos, else initials (#431)',
+    (tester) async {
+      Map<String, Object?> person(String name, String? version) => {
+        'id': 'u-$name',
+        'username': name,
+        'verified': false,
+        'photo_version': version,
+      };
+      Map<String, Object?> twin(String name, String? version) => {
+        'user': person(name, version),
+        'match_percent': 87,
+        'relation': 'none',
+        'shared_favorites': <Object>[],
+        'shared_favorites_count': 0,
+      };
+      Map<String, Object?> answers(RequestOptions r) => {
+        ..._home(r),
+        'GET /api/matches/requests': {
+          'received': [
+            {'sent_at': '2026-11-13T10:00:00Z', 'user': person('deniz', 'v4')},
+          ],
+          'sent': <Object>[],
+        },
+        'GET /api/matches/twins': {
+          'status': 'ready',
+          'ratings_needed': 0,
+          'twins': [twin('mert', 'v5'), twin('selin', null)],
+        },
+        'GET /api/profiles/deniz/photo': photoAnswer(),
+        'GET /api/profiles/mert/photo': photoAnswer(),
+      };
+      Finder photosIn(String id) =>
+          find.descendant(of: byId(id), matching: find.byType(Image));
+
+      final app = await openAt(tester, Paths.home, answers);
+      expect(photosIn('M-HOME-01.match-requests'), findsOneWidget);
+      expect(
+        app.to('/api/profiles/deniz/photo').first.queryParameters['v'],
+        'v4',
+      );
+      await tester.scrollUntilVisible(
+        find.text('SE'),
+        200,
+        scrollable: vertical,
+      );
+      await tester.pumpAndSettle();
+      expect(photosIn('M-HOME-01.twins'), findsOneWidget);
+      expect(app.to('/api/profiles/selin/photo'), isEmpty);
+    },
+  );
+
+  testWidgets('without a photo the match request card shows the initials', (
+    tester,
+  ) async {
+    await openAt(tester, Paths.home, (r) => _home(r));
+    final card = byId('M-HOME-01.match-requests');
+    expect(
+      find.descendant(of: card, matching: find.byType(Image)),
+      findsNothing,
+    );
+    expect(
+      find.descendant(of: card, matching: find.text('DE')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('Film twins opens from the app bar', (tester) async {

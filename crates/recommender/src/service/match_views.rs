@@ -30,8 +30,8 @@ const DETAIL_FILMS: usize = 20;
 /// Longest received or sent request list.
 const REQUESTS_LEN: i64 = 100;
 /// Longest match list. Keep it at most profile's `MAX_LOOKUP_USERS` (200): the list's display
-/// names come from `display_names`, which answers `Internal` above that, and the whole Matches tab
-/// would fail.
+/// names and photos come from `display_names` and `photo_versions`, which answer `Internal` above
+/// that, and the whole Matches tab would fail.
 const MATCHES_LEN: i64 = 200;
 
 /// A user as every match screen shows them (`C-USER-CHIP`).
@@ -42,6 +42,9 @@ pub struct UserCard {
     /// The user's display name; `null` when unset or when their profile is hidden from the
     /// caller (then show the username).
     pub display_name: Option<String>,
+    /// The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    pub photo_version: Option<String>,
     /// The blue tick (FR-03.4).
     pub verified: bool,
     /// The blue tick's account type; `null` unless `verified`.
@@ -398,9 +401,9 @@ impl RecommenderService {
     }
 }
 
-/// Cards of `ids` for `actor`: username, display name (only where profile shows it to the actor),
-/// blue tick and its account type (BG-SOC-02). An id without an account is missing. Two batch
-/// calls besides the names, bounded by the list sizes.
+/// Cards of `ids` for `actor`: username, display name and photo version (only where profile shows
+/// them to the actor), blue tick and its account type (BG-SOC-02). An id without an account is
+/// missing. Three batch calls besides the names, bounded by the list sizes.
 async fn user_cards(
     people: &People,
     actor: &Actor,
@@ -413,9 +416,12 @@ async fn user_cards(
     // One answer for the tick and its type, so they never disagree (BG-SOC-01).
     let mut types = people.verification.account_types(ids).await?;
     // As profile gives them to the actor (`Scope::Profile`); none without the profile service.
-    let mut display_names = match &people.profile {
-        Some(profile) => profile.display_names(Some(actor), ids).await?,
-        None => HashMap::new(),
+    let (mut display_names, mut photo_versions) = match &people.profile {
+        Some(profile) => (
+            profile.display_names(Some(actor), ids).await?,
+            profile.photo_versions(Some(actor), ids).await?,
+        ),
+        None => (HashMap::new(), HashMap::new()),
     };
     Ok(names
         .into_iter()
@@ -427,6 +433,7 @@ async fn user_cards(
                     id: id.0,
                     username,
                     display_name: display_names.remove(&id),
+                    photo_version: photo_versions.remove(&id),
                     verified: account_type.is_some(),
                     account_type,
                 },
