@@ -67,6 +67,31 @@ async fn blocking_hides_both_ways(db: PgPool) {
     assert!(policy.blocked_with(cem).await.unwrap().is_empty());
 }
 
+/// `blocks_of` is one direction: only the users `user` blocked, never who blocked them, so an
+/// answer built on it cannot tell anyone that they were blocked (SR-16, SEC-WEB-05).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn blocks_of_names_only_the_users_one_blocked(db: PgPool) {
+    let svc = service(&db).await;
+    let (ada, baran, cem) = (
+        testing::user(&db).await,
+        testing::user(&db).await,
+        testing::user(&db).await,
+    );
+    svc.block(&actor(ada), baran).await.unwrap();
+    svc.block(&actor(cem), ada).await.unwrap();
+
+    let policy = svc.policy();
+    assert_eq!(
+        policy.blocks_of(ada).await.unwrap(),
+        [baran].into_iter().collect()
+    );
+    assert!(policy.blocks_of(baran).await.unwrap().is_empty());
+    assert_eq!(
+        policy.blocks_of(cem).await.unwrap(),
+        [ada].into_iter().collect()
+    );
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn blocking_yourself_is_invalid(db: PgPool) {
     let svc = service(&db).await;

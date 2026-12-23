@@ -258,7 +258,8 @@ impl ChatService {
     /// with their unread counters (FR-11.14, FR-11.16) and the newest item `actor` sees
     /// (BG-CHAT-10). A conversation with a user blocked with
     /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
-    /// ([`ChatService::hidden_authors`]).
+    /// ([`ChatService::hidden_authors`]), except a blocked member's in a room `actor` runs
+    /// (SR-16).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
         let blocked: Vec<Uuid> = self
             .identity
@@ -269,7 +270,12 @@ impl ChatService {
             .map(|user| user.0)
             .collect();
         let hidden = self.hidden_authors(actor).await?;
-        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked).await?;
+        let staff_hidden: Vec<Uuid> = hidden
+            .iter()
+            .filter(|user| !blocked.contains(user))
+            .copied()
+            .collect();
+        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked, &staff_hidden).await?;
         let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
         let mut last = store::items(&self.db, &newest)
             .await?
