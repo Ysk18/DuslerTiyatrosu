@@ -138,7 +138,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `blocked_with(viewer)` left out in SQL, keeps the authors `visible_owners(Scope::Reviews)`
   allows, and reads that page's texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
   answers the ten-bucket rating distribution of the average's raters (BG-PROF-17) and each
-  author's display name (`display_names`, the lobby's rule) and tick (BG-PROF-18).
+  author's display name and photo version (`display_names`, `photo_versions`: the lobby's rule)
+  and tick (BG-PROF-18, #431).
 - `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
   watch date and entry, and the lists that hold the film (BG-PROF-08). `film_states(user,
 &[film])` (BG-PROF-09): the same short state for up to 100 films, three bounded queries.
@@ -156,8 +157,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   in 24 hours, Undo trash included, then `RateLimited` (SR-14); `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 - Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
-  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
-  through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (the same cards, and
+  chat's `ChatPhotos` through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
   `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
   service: no reference cycle). All three go through one helper, `cards::visible_cards`
   (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name

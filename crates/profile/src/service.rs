@@ -285,6 +285,9 @@ pub struct FilmReview {
     pub rewatch: Option<bool>,
     /// The author's display name as their lobby shows it to the viewer (BG-PROF-18).
     pub display_name: Option<String>,
+    /// The author's [`Lobby::photo_version`]; `None` without a photo or when the viewer may not
+    /// see their profile (#431).
+    pub photo_version: Option<String>,
     /// The author's blue tick (BG-PROF-18).
     pub verified: bool,
 }
@@ -1947,9 +1950,10 @@ impl ProfileService {
         author_ids.sort_unstable_by_key(|author| author.0);
         author_ids.dedup();
         let names = self.identity.usernames(&author_ids).await?;
-        // The lobby's name rule (Scope::Profile, BG-PROF-19) and the tick; a page has at most
-        // PAGE_SIZE authors, inside the lookup's bound.
+        // The lobby's name and photo rule (Scope::Profile, BG-PROF-19) and the tick; a page has
+        // at most PAGE_SIZE authors, inside the lookups' bound.
         let display_names = self.display_names(viewer, &author_ids).await?;
+        let photo_versions = self.photo_versions(viewer, &author_ids).await?;
         let verified = self.verification.is_verified(&author_ids).await?;
         // The date, rating and rewatch mark are diary data: one more policy call over the
         // page's authors.
@@ -1985,6 +1989,7 @@ impl ProfileService {
                     rating,
                     rewatch,
                     display_name: display_names.get(&author).cloned(),
+                    photo_version: photo_versions.get(&author).cloned(),
                     verified: verified.contains(&author),
                 })
             })
