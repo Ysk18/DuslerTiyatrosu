@@ -315,7 +315,8 @@ impl ScreeningsService {
             EventCancelReason::RoomModerator
         };
         let note = self
-            .cancel_note(actor, by_creator, ContentKind::FilmEvent, id.0, note)
+            // A Film Event is never in a private conversation (E1).
+            .cancel_note(actor, by_creator, false, ContentKind::FilmEvent, id.0, note)
             .await?;
         let name = self.username(actor).await?;
 
@@ -518,7 +519,8 @@ impl ScreeningsService {
                         .get(&RoomId(row.room_id))
                         .and_then(Option::as_ref)
                         .is_some_and(|m| may_manage(actor, row.created_by, m)),
-                can_report: row.created_by.is_some_and(|creator| creator != actor.id.0),
+                // A deleted creator's event stays reportable (SR-22).
+                can_report: row.created_by != Some(actor.id.0),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries

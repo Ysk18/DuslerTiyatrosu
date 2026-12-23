@@ -286,6 +286,71 @@ async fn a_domain_with_more_matches_than_one_run_takes_goes_on_in_the_next_run(d
     }
 }
 
+/// SR-02 (#255): blocking a domain must not copy private messages into the staff queue. A
+/// message in a private conversation found by the scan (its link indexed before this rule) is
+/// left alone and leaves the index; staff get its text only from a member's report.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_scan_leaves_a_private_conversation_alone(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    let text = "meet here https://maps.example/x";
+    let private = w.content(ContentKind::Message, &ada, text);
+    sqlx::query(
+        "INSERT INTO moderation.linked_content (target_kind, target_id, author_id, hosts)
+         VALUES ('message', $1, $2, ARRAY['maps.example'])",
+    )
+    .bind(private.id)
+    .bind(ada.id.0)
+    .execute(&w.db)
+    .await
+    .unwrap();
+    w.source.set_private(private.id);
+    let public = stored(&w, ContentKind::Message, &ada, text).await;
+
+    block(&w.moderation, &deniz, "maps.example").await;
+    assert_eq!(w.moderation.scan_linked_content().await.unwrap(), 1);
+
+    assert!(items_about(&w, &deniz, private).await.is_empty());
+    assert_eq!(items_about(&w, &deniz, public).await.len(), 1);
+}
+
+/// SR-02: a private conversation's text is screened (a blocked word refuses it) but a flag
+/// stores nothing and its links are not indexed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_text_is_refused_when_blocked_but_never_queued_or_indexed(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    w.moderation.set_filter(moderation::Filter::new(
+        [
+            ("supheli", moderation::WordAction::Flag),
+            ("yasakli", moderation::WordAction::Block),
+        ],
+        ["spam.example"],
+    ));
+    let flagged = w.content(ContentKind::Message, &ada, "supheli https://maps.example");
+    w.moderation
+        .screen_private(ada.id, flagged, "supheli https://maps.example")
+        .await
+        .unwrap();
+    assert!(items_about(&w, &deniz, flagged).await.is_empty());
+    assert_eq!(index_rows(&w).await, 0);
+
+    for refused in [
+        "yasakli",
+        "see https://spam.example",
+        "see http://maps.example",
+    ] {
+        let target = w.content(ContentKind::Message, &ada, refused);
+        let result = w.moderation.screen_private(ada.id, target, refused).await;
+        assert!(
+            matches!(result, Err(kernel::AppError::Validation(_))),
+            "{refused}: {result:?}"
+        );
+    }
+}
+
 /// #425 review: a restore puts the content's links back into the index, so a domain blocked
 /// after the restore finds it again.
 #[sqlx::test(migrations = "../../db/migrations")]

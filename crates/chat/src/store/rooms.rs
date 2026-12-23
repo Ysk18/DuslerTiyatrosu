@@ -25,16 +25,32 @@ pub async fn lock_rooms_of(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<
     Ok(())
 }
 
-/// How many open rooms `user` is a member of, private conversations included.
+/// How many open public and private rooms `user` is a member of; private conversations have
+/// their own limit (SR-44, [`conversation_partners`]).
 pub async fn open_room_count(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT count(*)
            FROM chat.members m
            JOIN chat.rooms r ON r.id = m.room_id
-          WHERE m.user_id = $1 AND r.closed_at IS NULL",
+          WHERE m.user_id = $1 AND r.closed_at IS NULL AND r.kind <> 'direct'",
     )
     .bind(user)
     .fetch_one(db)
+    .await
+}
+
+/// The other users of `user`'s open private conversations, for the conversation limit (SR-44):
+/// the caller leaves out those blocked with `user`.
+pub async fn conversation_partners(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT other.user_id
+           FROM chat.members m
+           JOIN chat.rooms r ON r.id = m.room_id AND r.kind = 'direct' AND r.closed_at IS NULL
+           JOIN chat.members other ON other.room_id = r.id AND other.user_id <> m.user_id
+          WHERE m.user_id = $1",
+    )
+    .bind(user)
+    .fetch_all(db)
     .await
 }
 
@@ -80,6 +96,16 @@ pub async fn update_room(
         .bind(room)
         .bind(name)
         .bind(description)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+/// Makes a public room private (SR-41): its new owner has no blue tick, so it leaves Discover and
+/// is joined only with an invite code from now on.
+pub async fn make_private(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<()> {
+    sqlx::query("UPDATE chat.rooms SET kind = 'private' WHERE id = $1 AND kind = 'public'")
+        .bind(room)
         .execute(db)
         .await?;
     Ok(())
@@ -248,12 +274,16 @@ pub async fn my_rooms(
                  LIMIT 1) last ON true
           WHERE m.user_id = $1 AND r.closed_at IS NULL
             AND (other.user_id IS NULL OR other.user_id <> ALL($3))
-          ORDER BY last.created_at DESC NULLS LAST, m.joined_at DESC, r.id",
+          ORDER BY last.created_at DESC NULLS LAST, m.joined_at DESC, r.id
+          LIMIT $5",
     )
     .bind(user)
     .bind(hidden_authors)
     .bind(blocked)
     .bind(staff_hidden)
+    // The rooms and conversations a user can be in (D13, D16); conversations that come back
+    // after an unblock can pass it, and the least recently active are left out.
+    .bind(crate::ROOMS_PER_USER + crate::CONVERSATIONS_PER_USER)
     .fetch_all(db)
     .await
 }

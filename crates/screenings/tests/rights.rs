@@ -146,13 +146,13 @@ async fn a_room_moderator_may_pick_once_the_creator_deleted_their_account(db: Pg
         .items;
     assert!(listed[0].me.can_pick, "the room list says the same");
     assert!(!r.seen_by(&r.cem, &night).await.me.can_pick);
-    // #211 review: moderation answers NotFound for a report with no author, so nobody gets it.
-    assert!(!seen.me.can_report, "no creator to report");
-    assert!(!listed[0].me.can_report);
+    // SR-22 (#275): the night stays moderated after its creator is gone (was #211's "nobody").
+    assert!(seen.me.can_report, "a member still reports it");
+    assert!(listed[0].me.can_report);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn nobody_may_report_an_event_whose_creator_deleted_their_account(db: PgPool) {
+async fn members_still_report_an_event_whose_creator_deleted_their_account(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
     let event = screenings
@@ -180,7 +180,8 @@ async fn nobody_may_report_an_event_whose_creator_deleted_their_account(db: PgPo
 
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
     assert_eq!(seen.created_by, None);
-    assert!(!seen.me.can_report, "no creator to report");
+    // SR-22 (#275): its texts and links stay moderated (was #211's "nobody").
+    assert!(seen.me.can_report, "a member still reports it");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

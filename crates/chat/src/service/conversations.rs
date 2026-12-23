@@ -4,19 +4,24 @@
 use kernel::{Actor, AppError, RoomId, UserId};
 
 use super::ChatService;
-use crate::domain::{self, Membership, OpenedConversation, ROOMS_PER_USER, RoomKind, RoomRole};
+use crate::domain::{
+    self, CONVERSATIONS_PER_USER, Membership, OpenedConversation, RoomKind, RoomRole,
+};
 use crate::store;
 
-/// The answer when either user is at the room limit (design D16): the same for both sides.
-const AT_LIMIT: &str = "A private conversation can't be opened while one of you is in 100 rooms.";
+/// The answer when either user is at the conversation limit (design D16): the same for both
+/// sides.
+const AT_LIMIT: &str =
+    "A private conversation can't be opened while one of you has 200 conversations.";
 
 impl ChatService {
     /// Opens the private conversation of `actor` and `other`: the existing one, or a new one
     /// with both as members. Only between matched users (`recommender::are_matched`); an
     /// unknown, suspended, blocked or unmatched user is `NotFound`, so the answer never tells
-    /// which. A new conversation counts as one of the `ROOMS_PER_USER` rooms of each user:
-    /// `Conflict` when either is at the limit. An existing one opens whatever the count. Both
-    /// users' open sockets follow a new conversation at once.
+    /// which. A new conversation counts as one of the `CONVERSATIONS_PER_USER` conversations of
+    /// each user, not one of their rooms (SR-44); one hidden by a block does not count, so a user
+    /// can always free a place. `Conflict` when either is at the limit. An existing one opens
+    /// whatever the count. Both users' open sockets follow a new conversation at once.
     pub async fn open_conversation(
         &self,
         actor: &Actor,
@@ -40,6 +45,11 @@ impl ChatService {
             return Ok(opened(room, false));
         }
 
+        // Read before the locks: a block that comes meanwhile only frees a place.
+        let blocked = [
+            policy.blocked_with(UserId(low)).await?,
+            policy.blocked_with(UserId(high)).await?,
+        ];
         let mut tx = self.db.begin().await?;
         // Both users' room joins, in the pair's order so two openings cannot deadlock.
         for user in [low, high] {
@@ -49,8 +59,13 @@ impl ChatService {
         if let Some(room) = existing(store::conversation(&mut *tx, low, high).await?)? {
             return Ok(opened(room, false));
         }
-        for user in [low, high] {
-            if store::open_room_count(&mut *tx, user).await? >= ROOMS_PER_USER {
+        for (user, blocked) in [low, high].into_iter().zip(&blocked) {
+            let partners = store::conversation_partners(&mut *tx, user).await?;
+            let open = partners
+                .into_iter()
+                .filter(|partner| !blocked.contains(&UserId(*partner)))
+                .count();
+            if open as i64 >= CONVERSATIONS_PER_USER {
                 return Err(AppError::Conflict(AT_LIMIT.into()));
             }
         }

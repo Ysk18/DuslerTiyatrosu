@@ -30,7 +30,7 @@ types and forward the call, with no rules of their own.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
   (matches, for private conversations) with `chat`, and
   registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
-  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
+  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's and moderation's `AccountDeletion`
   with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as
   moderation's, runs it). It binds `recommender.match_lookup()` into identity
   (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks

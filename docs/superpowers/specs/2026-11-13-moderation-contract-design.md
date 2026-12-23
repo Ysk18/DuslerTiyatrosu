@@ -132,7 +132,10 @@ remove it. Two mechanisms do this:
 1. **Snapshots.** When content is flagged (`screen`), reported (section 7) or linked
    (section 6), moderation stores a copy of the text and the author in its own schema. The queue
    shows that copy, so it still shows what was reported after the author edits or deletes the
-   content.
+   content. A `ContentSnapshot` may have no author (`author: None` with the owner's
+   `author_name` snapshot): content that stays after its author deleted their account (a Movie
+   Night, a Film Event) is still reported, scanned and removed, without a suspension or a notice
+   to the author (SR-22, added 2026-12-21).
 2. **`ContentSource`**: a trait declared in `moderation` and implemented once for each owner
    area:
 
@@ -298,7 +301,7 @@ like `screen`.
 | Step                                                                   | Area                   |
 | ---------------------------------------------------------------------- | ---------------------- |
 | Store a mark and its removal (FR-11.17); who marked, when, which room  | `chat`                 |
-| Same room moderator on the same day counts once; 3 counted in 30 days  | `chat`                 |
+| One room on the same day counts once (SR-43); 3 counted in 30 days     | `chat`                 |
 | Marks made before the user's last closed spoiler item no longer count  | `chat` asks moderation |
 | Open the queue item, or join the open one, with a copy of each message | moderation             |
 | Dismiss or suspend (FR-15.7); never automatic                          | Moderator              |

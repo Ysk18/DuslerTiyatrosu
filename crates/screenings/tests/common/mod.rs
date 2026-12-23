@@ -129,6 +129,8 @@ pub struct World {
     pub identity: IdentityService,
     pub chat: ChatService,
     pub screenings: ScreeningsService,
+    /// The moderation service screenings screens its texts with (SR-02 tests).
+    pub moderation: ModerationService,
     pub clock: FixedClock,
     pub films: Arc<FakeFilms>,
     /// The shared event bus: the tests read the published `ScreeningNotice`s (design J2).
@@ -166,7 +168,7 @@ impl World {
             VerificationService::new(db.clone()),
             catalog::CatalogService::new(db.clone()),
             chat.clone(),
-            moderation,
+            moderation.clone(),
             films.clone(),
         )
         .with_clock(Arc::new(clock.clone()))
@@ -200,6 +202,7 @@ impl World {
             identity,
             chat,
             screenings,
+            moderation,
             clock,
             films,
             bus,
