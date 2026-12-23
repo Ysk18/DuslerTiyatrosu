@@ -17,16 +17,19 @@ export function NotFound() {
     <SystemPage
       testId="W-SYSTEM-01"
       title="Nothing here"
+      glow={false}
       art={
         <span
           aria-hidden="true"
-          className="mb-2 block h-23 w-33 rounded-s border-2 border-outline-strong bg-surface-1/40"
-        />
+          className="type-display-xl text-[length:calc(var(--text-display-xl)*2)] leading-none text-outline-subtle"
+        >
+          404
+        </span>
       }
       actions={
         <Button
-          variant="primary"
-          fullWidth
+          variant="outline"
+          className="self-center"
           testId="W-SYSTEM-01.back-to-lobby"
           onClick={() => (location.key === 'default' ? navigate('/') : navigate(-1))}
         >

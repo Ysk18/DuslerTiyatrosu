@@ -24,13 +24,14 @@ export function GuestPrompt({
       testId="W-SYSTEM-05.guest-prompt"
       title={`Log in to ${action}`}
       onClose={onClose}
+      actionsInRow
       actions={
         <>
           <ButtonLink
             to={loginPath(here)}
             variant="secondary"
             testId="W-SYSTEM-05.guest-prompt.log-in"
-            className="tablet:flex-1"
+            className="flex-1"
           >
             Log in
           </ButtonLink>
@@ -38,7 +39,7 @@ export function GuestPrompt({
             to={withNext('/register', here)}
             variant="primary"
             testId="W-SYSTEM-05.guest-prompt.create-account"
-            className="tablet:flex-1"
+            className="flex-1"
           >
             Create account
           </ButtonLink>
