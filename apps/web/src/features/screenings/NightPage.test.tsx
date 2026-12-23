@@ -451,6 +451,20 @@ describe('W-NIGHT-04 · voting stage', () => {
     );
   });
 
+  test('a key pressed the moment the stage appears counts', async () => {
+    screeningsApi({ [NIGHT_GET]: json(three), [VOTE(closeUp.id)]: empty(204) });
+    // Runs as soon as the stage is in the page, before anything that waits for the paint.
+    const appears = new MutationObserver(() => {
+      if (!screen.queryByTestId('W-NIGHT-04.stage')) return;
+      appears.disconnect();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    appears.observe(document.body, { childList: true, subtree: true });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+
+    expect(await screen.findByText('3 OF 3')).toBeInTheDocument();
+  });
+
   test('Backspace goes back to the last vote; Esc closes the stage', async () => {
     screeningsApi({ [NIGHT_GET]: json(three), [VOTE(closeUp.id)]: empty(204) });
     const router = renderApp(`${PAGE}?vote=1`, { as: user() });

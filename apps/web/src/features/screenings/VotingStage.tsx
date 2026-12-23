@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { paths } from '../../app/paths.ts';
 import {
@@ -82,11 +82,12 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
     setCast(null);
   }
 
-  useEffect(() => {
+  // Before the paint: a key pressed as soon as a film shows must count, and for that film.
+  useLayoutEffect(() => {
     latest.current = { vote, back, onClose, done };
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       const { vote, back, onClose, done } = latest.current;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
