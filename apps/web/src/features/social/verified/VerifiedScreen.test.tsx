@@ -151,11 +151,27 @@ describe('W-VERIFIED-02 form', () => {
     await screen.findByTestId('W-VERIFIED-02');
     fill('We run weekly \u0007screenings and discussions.', 'https://k.org');
     fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
-    expect(await screen.findByTestId('W-VERIFIED-02.error')).toHaveTextContent(
-      "Couldn't send your application",
-    );
+    const error = await screen.findByTestId('W-VERIFIED-02.error');
+    expect(error).toHaveTextContent("Couldn't send your application");
+    expect(error).not.toHaveTextContent(/connection/);
     expect(screen.queryByText(/Tell us a little about the account/)).not.toBeInTheDocument();
     expect(screen.queryByText(sent)).not.toBeInTheDocument();
+  });
+
+  test('a link that is too long is not called a wrong address, nor the connection blamed', async () => {
+    const sent = 'link must be an https address of at most 500 characters';
+    socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    fill('We run weekly screenings and discussions.', `https://k.org/${'a'.repeat(500)}`);
+    expect(screen.queryByText('Looks good')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    const error = await screen.findByTestId('W-VERIFIED-02.error');
+    expect(error).toHaveTextContent("Couldn't send your application");
+    expect(error).toHaveTextContent('Your answers are kept.');
+    expect(error).not.toHaveTextContent(/connection/);
+    expect(screen.queryByText(/Enter a full web address/)).not.toBeInTheDocument();
   });
 
   test('after Send the focus is on the first field to fix (WDI-014)', async () => {

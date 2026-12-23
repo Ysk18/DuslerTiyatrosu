@@ -33,6 +33,7 @@ import {
   LINK_INSECURE,
   LINK_INVALID,
   normalisedLink,
+  linkTooLong,
   refusalOf,
   shownLink,
 } from '../verification.ts';
@@ -321,9 +322,9 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
         // Already pending or verified (another tab): the status says which.
         navigate(VERIFIED, { replace: true, state: SENT });
       } else if (error instanceof ApiError && error.status === 422) {
-        const refusal = refusalOf(error.message);
+        const refusal = refusalOf(error.message, linkOk);
         if (refusal) show(refusal);
-        else setFailed('network');
+        else setFailed('refused');
       } else if (error instanceof ApiError && error.status === 429) {
         setLimited(rateLimitUntil(error));
         setFailed('You’ve sent a lot of applications today. Try again later.');
@@ -333,7 +334,7 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
     }
   }
 
-  const linkFine = linkOk?.startsWith('https://') ?? false;
+  const linkFine = linkOk !== null && linkOk.startsWith('https://') && !linkTooLong(linkOk);
   return (
     <Page testId="W-VERIFIED-02" eyebrow="Verified account" title="Apply for the blue tick">
       {previous && (previous.status === 'rejected' || previous.status === 'revoked') && (
@@ -402,10 +403,12 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
             className="flex items-start gap-3 rounded-m bg-danger-container p-4 text-danger-text"
           >
             <Icon name="error" size={20} className="mt-0.5 shrink-0" />
-            {failed === 'network' ? (
+            {failed === 'network' || failed === 'refused' ? (
               <p className="type-body-m">
                 <strong className="block type-title-s">Couldn&apos;t send your application</strong>
-                Your answers are kept. Check your connection and try again.
+                Your answers are kept.
+                {/* A refusal comes back however often it is sent, so it is not the connection. */}
+                {failed === 'network' && ' Check your connection and try again.'}
               </p>
             ) : (
               <p className="type-body-m">{failed}</p>
