@@ -150,7 +150,14 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
   unread counter leaves out `hidden_authors(actor)`; `ensure_member` answers `NotFound` for a
   private conversation while its two members are blocked with each other; a new message is
   pushed with `push_except`, skipping the members blocked with its author or with the author it
-  quotes. Tests: `tests/blocks.rs`, `tests/replies.rs`.
+  quotes. In a group room the owner and the room moderators are the exception (SR-16,
+  `ChatService::visibility`): they get every member's messages (history, unread counter, and
+  live on `Topic::User` through `push_to_room_staff`) and can reply to them. Only the authors
+  _they_ blocked (`AccessPolicy::blocks_of`, one direction) carry `from_blocked`, which both apps
+  show collapsed ("Message from a blocked user · Show") with the message's actions; a member who
+  blocked them comes unmarked, so nothing tells them they were blocked (SEC-WEB-05). The block
+  confirmation says so (`copy.md`). Suspended users stay hidden. Tests: `tests/blocks.rs`,
+  `tests/replies.rs`.
 - Replies (BG-CHAT-11): `TimelineItem.reply` is the quoted row as stored; only `ReplyView::new`
   decides what a reader sees of it, so every answer with a quote passes the reader's
   `hidden_authors`. A refused reply has one text for every reason: it must not tell that a message

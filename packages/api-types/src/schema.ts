@@ -3897,6 +3897,12 @@ export interface components {
       card?: components['schemas']['RoomCard'] | null;
       /** @description RFC 3339 UTC. */
       created_at: string;
+      /**
+       * @description The reader blocked the author and sees it only because they own or moderate the room
+       *     (SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when
+       *     the author blocked the reader.
+       */
+      from_blocked?: boolean;
       /** Format: uuid */
       id: string;
       kind: components['schemas']['ItemKind'];

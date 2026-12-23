@@ -238,12 +238,16 @@ pub struct MyRoomRow {
 /// (design D7): the other members' visible items after the read mark, or after joining.
 /// `hidden_authors`' messages are not counted as unread, never the newest item and so never move
 /// a room up, and a private conversation with one of `blocked` is left out (FR-11.9, FR-11.12). A
-/// removed message is not the newest item, also for staff: the list is no moderation tool.
+/// removed message is not the newest item, also for staff: the list is no moderation tool. In a
+/// group room `user` owns or moderates, only `staff_hidden` (the suspended authors) are left out
+/// of the counter: a blocked member's messages still need them (SR-16), but never become the
+/// newest item.
 pub async fn my_rooms(
     db: &PgPool,
     user: Uuid,
     hidden_authors: &[Uuid],
     blocked: &[Uuid],
+    staff_hidden: &[Uuid],
 ) -> sqlx::Result<Vec<MyRoomRow>> {
     sqlx::query_as(
         "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role, m.muted,
@@ -251,7 +255,9 @@ pub async fn my_rooms(
                 (SELECT count(*) FROM chat.messages g
                   WHERE g.room_id = r.id
                     AND COALESCE(g.author_id, g.card_author_id) IS DISTINCT FROM m.user_id
-                    AND (g.author_id IS NULL OR g.author_id <> ALL($2))
+                    AND (g.author_id IS NULL OR g.author_id <> ALL($2)
+                         OR (r.kind <> 'direct' AND m.role IN ('owner', 'moderator')
+                             AND g.author_id <> ALL($4)))
                     AND g.deleted_at IS NULL AND g.removed_at IS NULL
                     AND g.created_at > COALESCE(rm.last_read_at, m.joined_at)) AS unread,
                 last.id AS last_item
@@ -269,11 +275,12 @@ pub async fn my_rooms(
           WHERE m.user_id = $1 AND r.closed_at IS NULL
             AND (other.user_id IS NULL OR other.user_id <> ALL($3))
           ORDER BY last.created_at DESC NULLS LAST, m.joined_at DESC, r.id
-          LIMIT $4",
+          LIMIT $5",
     )
     .bind(user)
     .bind(hidden_authors)
     .bind(blocked)
+    .bind(staff_hidden)
     // The rooms and conversations a user can be in (D13, D16); conversations that come back
     // after an unblock can pass it, and the least recently active are left out.
     .bind(crate::ROOMS_PER_USER + crate::CONVERSATIONS_PER_USER)

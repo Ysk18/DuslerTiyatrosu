@@ -334,6 +334,11 @@ pub struct TimelineItem {
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub removed: bool,
+    /// The reader blocked the author and sees the message only because they run the room
+    /// (SR-16): shown collapsed. Never set when the author blocked the reader. Set by `history`
+    /// and the live message, `false` elsewhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_blocked: bool,
 }
 
 impl TimelineItem {
@@ -759,6 +764,7 @@ mod tests {
             },
             reply: None,
             removed: false,
+            from_blocked: false,
         };
         let json = serde_json::to_value(&item).unwrap();
         assert_eq!(json["kind"], "text");
