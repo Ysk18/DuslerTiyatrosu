@@ -8,7 +8,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useLiveStatus } from '../../api/live.ts';
@@ -22,10 +22,10 @@ import {
   Confirmation,
   ContextMenu,
   cx,
+  Dialog,
   EmptyState,
   ErrorState,
   Icon,
-  Menu,
   type MenuEntry,
   Spinner,
   useMediaQuery,
@@ -39,6 +39,7 @@ import { RoomPreview } from './Discover.tsx';
 import { useConversation } from './useConversation.ts';
 import {
   canModerate,
+  clockTime,
   compareMessages,
   dayKey,
   dayLabel,
@@ -67,7 +68,8 @@ const END_TEXT: Record<RoomEnd, string> = {
   closed: 'This room was closed.',
 };
 
-type Dialog =
+type OpenDialog =
+  | { kind: 'new' }
   | { kind: 'delete'; message: Message }
   | { kind: 'report'; message: Message }
   | { kind: 'reportUser'; user: { id: string; username: string } }
@@ -129,6 +131,9 @@ export function RoomView({ roomId }: { roomId: string }) {
   const [paneClosed, setPaneClosed] = useState(false);
   const showPane = direct ? (wide ? !paneClosed : pane !== null) : pane !== null;
 
+  // Only the page that made the room knows when: the room itself does not say (WSO-025).
+  const created = (useLocation().state as { created?: string } | null)?.created ?? null;
+
   // Composer
   const [draft, setDraft] = useState('');
   const [spoiler, setSpoiler] = useState<SpoilerTag | null>(null);
@@ -153,7 +158,7 @@ export function RoomView({ roomId }: { roomId: string }) {
   const infoToggle = useRef<HTMLButtonElement>(null);
   const counter = useRef(0);
 
-  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [menuAt, setMenuAt] = useState<{
     x: number;
     y: number;
@@ -453,10 +458,7 @@ export function RoomView({ roomId }: { roomId: string }) {
           ) : details ? (
             <>
               <Icon name={details.kind === 'public' ? 'public' : 'lock'} size={14} />
-              <span className="truncate">
-                {roomMeta(details)}
-                <span className="max-tablet:hidden"> members</span>
-              </span>
+              <span className="truncate">{roomMeta(details)}</span>
             </>
           ) : null}
         </p>
@@ -476,35 +478,22 @@ export function RoomView({ roomId }: { roomId: string }) {
               <span className="max-wide:sr-only">Nights and events</span>
             </ButtonLink>
           )}
-          <Menu
+          <Button
+            variant="ghost"
+            size="s"
+            icon="add_circle"
             label="New…"
-            button={
-              <>
-                <Icon name="add_circle" size={20} />
-                <span className="max-wide:sr-only">New…</span>
-              </>
-            }
-            buttonClassName="inline-flex h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-2.5 type-label-l text-text-primary hover:bg-surface-2 wide:rounded-m wide:px-3"
             testId="W-CHAT-07.new"
-            align="end"
-            entries={[
-              { kind: 'link', to: paths.newNight(roomId), label: 'Movie Night', icon: 'movie' },
-              ...(direct
-                ? []
-                : [
-                    {
-                      kind: 'link' as const,
-                      to: paths.newEvent(roomId),
-                      label: 'Film Event',
-                      icon: 'local_activity',
-                    },
-                  ]),
-            ]}
+            aria-haspopup="dialog"
+            onClick={() => setDialog({ kind: 'new' })}
           />
           <Button
             variant="ghost"
             size="s"
             icon={direct ? 'account_circle' : 'info'}
+            // Marked while its pane is open (WSO-026).
+            iconFilled={showPane}
+            className={showPane ? 'bg-accent-container' : undefined}
             label={direct ? `About ${name}` : 'Room info'}
             testId="W-CHAT-07.info"
             ref={infoToggle}
@@ -606,9 +595,17 @@ export function RoomView({ roomId }: { roomId: string }) {
               <Spinner />
             </div>
           ) : empty ? (
-            <div className="flex h-full items-center justify-center p-6">
+            <div className="relative flex h-full items-center justify-center p-6">
+              {created && (
+                <p
+                  data-testid="W-CHAT-07.created"
+                  className="absolute inset-x-6 top-2 mx-auto w-fit rounded-full bg-surface-1 px-3 py-1.5 text-center type-label-m font-regular text-text-secondary [overflow-wrap:anywhere]"
+                >
+                  You created {name} · {createdAt(created)}
+                </p>
+              )}
               <EmptyState
-                icon={direct ? 'waving_hand' : 'forum'}
+                icon="waving_hand"
                 title={direct ? `Say hello to ${name}` : 'Say hello'}
                 text={
                   direct
@@ -617,12 +614,7 @@ export function RoomView({ roomId }: { roomId: string }) {
                 }
                 action={
                   !direct && moderator && !ended ? (
-                    <Button
-                      variant="secondary"
-                      size="s"
-                      icon="person_add"
-                      onClick={() => setPane('invites')}
-                    >
+                    <Button variant="outline" size="s" onClick={() => setPane('invites')}>
                       Invite people
                     </Button>
                   ) : undefined
@@ -667,15 +659,10 @@ export function RoomView({ roomId }: { roomId: string }) {
           </div>
         )}
         {ended ? (
-          <div className="flex flex-col items-center gap-3 border-t border-surface-3 px-4 py-4 text-center">
-            <p className="flex items-center gap-2 type-body-l text-text-secondary">
-              <Icon name={ended === 'closed' ? 'door_front' : 'block'} size={20} />
-              {END_TEXT[ended]}
-            </p>
-            <ButtonLink to={paths.chat()} size="s" onClick={reloadRooms}>
-              Back to Rooms
-            </ButtonLink>
-          </div>
+          <p className="mx-3 mb-3 flex items-center gap-3 rounded-m bg-surface-1 px-4 py-3 type-body-m text-text-secondary tablet:mx-5">
+            <Icon name={ended === 'closed' ? 'door_front' : 'person_off'} size={22} />
+            {END_TEXT[ended]}
+          </p>
         ) : (
           ready && (
             <MessageComposer
@@ -746,6 +733,9 @@ export function RoomView({ roomId }: { roomId: string }) {
             />
           )}
         </SidePane>
+      )}
+      {dialog?.kind === 'new' && (
+        <NewDialog roomId={roomId} direct={direct} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'delete' && (
         <Confirmation
@@ -824,6 +814,43 @@ function GoneOrPreview({ roomId, onJoined }: { roomId: string; onJoined: () => v
   if (preview.status === 'failed') return <RoomGone />;
   return (
     <RoomPreview room={preview.data} onClose={() => navigate(paths.chat())} onJoined={onJoined} />
+  );
+}
+
+/** "today 22:10", "Sat 14 Nov 22:10". */
+function createdAt(iso: string): string {
+  const day = dayLabel(iso);
+  return `${/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day} ${clockTime(iso)}`;
+}
+
+/** W-NIGHT-02 · "New": a Movie Night or a Film Event, and what each one is (WSO-041). */
+function NewDialog({
+  roomId,
+  direct,
+  onClose,
+}: {
+  roomId: string;
+  direct: boolean;
+  onClose: () => void;
+}) {
+  return (
+    <Dialog title="New" testId="W-CHAT-07.new-dialog" onClose={onClose}>
+      <div className="flex flex-wrap justify-end gap-2 max-tablet:flex-col">
+        <ButtonLink to={paths.newNight(roomId)} testId="W-CHAT-07.new-night" onClick={onClose}>
+          New Movie Night
+        </ButtonLink>
+        {!direct && (
+          <ButtonLink to={paths.newEvent(roomId)} testId="W-CHAT-07.new-event" onClick={onClose}>
+            New Film Event
+          </ButtonLink>
+        )}
+      </div>
+      <p className="type-body-m text-text-tertiary">
+        {direct
+          ? 'Film Events can be created in rooms.'
+          : 'Movie Night: everyone watches online. Film Event: a real screening.'}
+      </p>
+    </Dialog>
   );
 }
 

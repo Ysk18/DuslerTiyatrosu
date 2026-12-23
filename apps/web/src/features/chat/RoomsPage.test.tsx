@@ -158,9 +158,7 @@ describe('W-CHAT-07 room', () => {
     renderApp('/rooms/r-club', { as: me });
 
     expect(await screen.findByTestId('W-CHAT-07.room-name')).toHaveTextContent('Slow Cinema Club');
-    expect(screen.getByTestId('W-CHAT-07.room-meta')).toHaveTextContent(
-      'Private · 3 / 100 members',
-    );
+    expect(screen.getByTestId('W-CHAT-07.room-meta')).toHaveTextContent(/Private · 3 \/ 100$/);
     const first = await screen.findByTestId('W-CHAT-07.message-m-1');
     expect(first).toHaveTextContent('Who else watched Perfect Days this week?');
     expect(first).toHaveTextContent('22:02');

@@ -2,6 +2,8 @@ import { createContext, useContext } from 'react';
 import { useLocation } from 'react-router';
 import type { Me, MyRoom } from './data.ts';
 
+export type RoomsTab = 'rooms' | 'messages';
+
 /** What the rooms page hands to the pane on its right (a room, Discover, Pick a room). */
 export interface RoomsContext {
   me: Me;
@@ -10,6 +12,8 @@ export interface RoomsContext {
   /** The list's unread counter of a room drops to zero (the open room was read). */
   markListRead: (roomId: string) => void;
   phone: boolean;
+  /** The list's tab, for the pane with nothing chosen. */
+  tab: RoomsTab;
 }
 
 export const RoomsProvider = createContext<RoomsContext | null>(null);

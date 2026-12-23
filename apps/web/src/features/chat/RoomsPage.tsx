@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Outlet, useLocation, useParams } from 'react-router';
 import { useLive } from '../../api/live.ts';
 import { useCurrentUser } from '../../api/session.ts';
+import { paths } from '../../app/paths.ts';
 import { type ShellOptions, useShellOptions } from '../../app/shellOptions.ts';
 import { cx, EmptyState, useLayout, useToastLift } from '../../design/index.ts';
 import { chatFrame, type Me, type MyRoom, useApiData, useReturnToPage } from './data.ts';
@@ -11,6 +12,7 @@ import {
   type OverRoom,
   type RoomsContext,
   RoomsProvider,
+  type RoomsTab,
   useRoomsContext,
 } from './roomsContext.ts';
 
@@ -20,7 +22,12 @@ import {
 // is full screen.
 // The panes fill the window under the shell's banners and bars (RR-013, RR-057).
 const DESKTOP: ShellOptions = { topBar: false, sidebar: 'collapsed', bleed: 'full', fit: true };
-const PHONE_LIST: ShellOptions = { bleed: true };
+// The phone list draws its own bar, "Rooms" and the bell; Discover is a page behind it.
+const PHONE_LIST: ShellOptions = { bleed: true, topBar: false };
+const PHONE_DISCOVER: ShellOptions = {
+  bleed: true,
+  appBar: { title: 'Discover', backTo: paths.chat() },
+};
 const FULL_SCREEN: ShellOptions = { bare: true, fit: true };
 
 /** The list reloads this long after the last frame, but never later than this after the first. */
@@ -41,8 +48,12 @@ export default function RoomsPage() {
   const layout = useLayout();
   const phone = layout === 'phone';
   const discover = pathname === '/rooms/discover';
-  const single = phone && (Boolean(roomId) || discover);
-  useShellOptions(phone ? (roomId ? FULL_SCREEN : PHONE_LIST) : DESKTOP);
+  // On a phone Create a room is a page of its own (W-CHAT-01.phone-web).
+  const creating = phone && !roomId && pathname === paths.newRoom();
+  const single = phone && (Boolean(roomId) || discover || creating);
+  useShellOptions(
+    !phone ? DESKTOP : roomId || creating ? FULL_SCREEN : discover ? PHONE_DISCOVER : PHONE_LIST,
+  );
   // Toasts ("You joined the room") sit above the composer, not over it (RR-059).
   useToastLift(Boolean(roomId));
 
@@ -109,7 +120,14 @@ export default function RoomsPage() {
   useEffect(() => () => clearTimeout(timer.current), []);
   useReturnToPage(reload);
 
-  const context: RoomsContext = { me, rooms, reloadRooms, markListRead, phone };
+  // The tab of the open room; else Rooms, unless I only have conversations (UI-148).
+  const [chosen, setChosen] = useState<RoomsTab | null>(null);
+  const shown = rooms?.find((room) => room.id === roomId) ?? null;
+  const onlyConversations = rooms?.length ? rooms.every((room) => room.kind === 'direct') : false;
+  const tab: RoomsTab =
+    chosen ?? ((shown ? shown.kind === 'direct' : onlyConversations) ? 'messages' : 'rooms');
+
+  const context: RoomsContext = { me, rooms, reloadRooms, markListRead, phone, tab };
 
   return (
     <div
@@ -124,6 +142,8 @@ export default function RoomsPage() {
           onRetry={reload}
           current={roomId ?? null}
           phone={phone}
+          tab={tab}
+          onTab={setChosen}
         />
       )}
       {(!phone || single || pathname !== '/rooms') && (
@@ -141,10 +161,24 @@ export default function RoomsPage() {
   );
 }
 
-/** The pane with no room chosen (W-CHAT-07.pick-a-room). */
+/**
+ * The pane with no room chosen (W-CHAT-07.pick-a-room); in the Messages tab without any
+ * conversation it speaks of those (W-CHAT-07.no-conversations, WSO-024).
+ */
 export function PickRoom() {
-  const { phone } = useRoomsContext();
+  const { phone, tab, rooms } = useRoomsContext();
   if (phone) return null;
+  if (tab === 'messages' && rooms && !rooms.some((room) => room.kind === 'direct')) {
+    return (
+      <div className="flex flex-1 items-center justify-center p-6">
+        <EmptyState
+          icon="chat"
+          title="Nothing here yet"
+          text="Conversations with your matches show up here."
+        />
+      </div>
+    );
+  }
   return (
     <div className="flex flex-1 items-center justify-center p-6">
       <EmptyState icon="forum" title="Pick a room" text="Your rooms will appear on the left." />

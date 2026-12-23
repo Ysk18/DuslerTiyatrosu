@@ -43,15 +43,7 @@ import {
   useApiData,
   validFor,
 } from './data.ts';
-import {
-  DangerButton,
-  InfoRow,
-  MuteSwitch,
-  PaneHeader,
-  RoleTag,
-  RoomTile,
-  RowsLoading,
-} from './parts.tsx';
+import { InfoRow, MuteRow, PaneHeader, RoleTag, RoomTile, RowsLoading } from './parts.tsx';
 import type { RoomEnd } from './useRoom.ts';
 
 export type InfoView = 'info' | 'members' | 'invites' | 'removed';
@@ -204,7 +196,7 @@ function RoomInfo({ room, me, members, onView, onRoomChange, onEnded }: PaneProp
           </Button>
         )}
       </div>
-      <div className="mx-4 overflow-hidden rounded-l border border-surface-3">
+      <div className="mx-4 mb-4 shrink-0 overflow-hidden rounded-l bg-surface-0">
         <InfoRow
           icon="group"
           label="Members"
@@ -230,25 +222,19 @@ function RoomInfo({ room, me, members, onView, onRoomChange, onEnded }: PaneProp
             testId="W-CHAT-07.info-removed"
           />
         )}
-      </div>
-      <div className="mx-4 mt-4 rounded-l border border-surface-3 px-4 py-2">
-        <MuteSwitch
+        <MuteRow
           roomId={room.id}
           muted={room.muted}
           onChanged={(muted) => onRoomChange({ ...room, muted })}
           testId="W-CHAT-07.mute"
         />
-      </div>
-      <div className="mx-4 mt-4 overflow-hidden rounded-l border border-surface-3">
         <InfoRow
           icon="event"
           label="Nights and events"
           onClick={() => navigate(paths.roomPlans(room.id))}
         />
-      </div>
-      <div className="mx-4 my-4 overflow-hidden rounded-l border border-surface-3">
         <InfoRow icon="logout" label="Leave room" danger onClick={() => setLeaving(true)} />
-        <InfoRow icon="flag" label="Report room" onClick={() => setReporting(true)} />
+        <InfoRow icon="flag" label="Report room" opens={false} onClick={() => setReporting(true)} />
       </div>
       {leaving && (
         <Confirmation
@@ -551,6 +537,24 @@ function Members({ room, me, members, setMembers, onView }: PaneProps) {
   );
 }
 
+/** A code in eight boxes, as people read it out; one word for a screen reader (WSO-023). */
+function CodeBoxes({ code }: { code: string }) {
+  return (
+    <span className="flex gap-1">
+      <span className="sr-only">{code}</span>
+      {[...code].map((letter, index) => (
+        <span
+          key={index}
+          aria-hidden="true"
+          className="grid h-10 w-7 place-items-center rounded-s bg-surface-2 font-mono type-title-l font-semibold"
+        >
+          {letter}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 function InviteCodes({ room, onView }: PaneProps) {
   const base = roomPath(room.id);
   const [loaded, reload] = useApiData<Invite[]>(`${base}/invites`);
@@ -621,28 +625,36 @@ function InviteCodes({ room, onView }: PaneProps) {
         ) : !list ? (
           <RowsLoading rows={1} />
         ) : (
-          list.map((invite) => (
+          list.map((invite, index) => (
             <div
               key={invite.code}
               data-testid={`W-CHAT-04.code-${invite.code}`}
-              className="flex flex-col gap-3 rounded-l border border-dashed border-outline-strong bg-surface-0 p-4"
+              className="flex flex-col items-center gap-3 rounded-l bg-surface-0 p-4 text-center"
             >
-              <span className="type-mono-s text-text-tertiary uppercase">Active code</span>
-              <span className="font-mono type-display-s tracking-[0.2em]">{invite.code}</span>
+              <span className="type-mono-s text-success-text uppercase">Active code</span>
+              <CodeBoxes code={invite.code} />
               <span className="type-body-m text-text-secondary">
                 {validFor(invite.expires_at)} · until {longDate(invite.expires_at)}
               </span>
-              <div className="flex gap-2">
-                <Button
-                  variant="secondary"
-                  size="s"
-                  icon="content_copy"
-                  onClick={() => copy(invite.code)}
-                >
-                  Copy
-                </Button>
-                <DangerButton onClick={() => setRevoking(invite)}>Revoke</DangerButton>
-              </div>
+              <Button
+                // One red button on the pane: the first code's.
+                variant={index === 0 ? 'primary' : 'secondary'}
+                size="s"
+                icon="content_copy"
+                fullWidth
+                onClick={() => copy(invite.code)}
+              >
+                Copy
+              </Button>
+              <Button
+                variant="ghost"
+                size="s"
+                icon="link_off"
+                className="text-text-secondary"
+                onClick={() => setRevoking(invite)}
+              >
+                Revoke
+              </Button>
             </div>
           ))
         )}
@@ -652,7 +664,7 @@ function InviteCodes({ room, onView }: PaneProps) {
           </p>
         )}
         <Button
-          variant="primary"
+          variant="outline"
           icon="add"
           loading={busy && !revoking}
           onClick={() => void create()}

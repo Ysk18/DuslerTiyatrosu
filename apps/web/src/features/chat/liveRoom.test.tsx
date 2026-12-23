@@ -327,14 +327,19 @@ describe('a room that changed without a frame', () => {
 
   test('a room I was removed from stays in the list while it is open (WSO-007)', async () => {
     const { rooms } = changing();
-    const receive = await openRoom();
+    const sockets = fakeSockets();
+    const router = renderApp('/rooms/r-club', { as: me, width: 1600 });
+    await screen.findByTestId('W-CHAT-07.composer');
+    await waitFor(() => expect(sockets.all().length).toBe(1));
     rooms.value = [];
-    receive({ type: 'chat.member_left', data: { room: 'r-club', user: me.id } });
+    act(() =>
+      sockets.last().receive({ type: 'chat.member_left', data: { room: 'r-club', user: me.id } }),
+    );
     await screen.findByText(/You were removed from this room/);
     await act(() => new Promise((done) => setTimeout(done, 500)));
 
     expect(screen.getByTestId('W-CHAT-07.room-r-club')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('link', { name: 'Back to Rooms' }));
+    await act(() => router.navigate('/rooms'));
     await waitFor(() =>
       expect(screen.queryByTestId('W-CHAT-07.room-r-club')).not.toBeInTheDocument(),
     );
@@ -472,5 +477,64 @@ describe('the keyboard focus (WSO-033)', () => {
     await waitFor(() => expect(back).toHaveFocus());
     await userEvent.click(back);
     await waitFor(() => expect(screen.getByTestId('W-CHAT-07.info-invites')).toHaveFocus());
+  });
+});
+
+describe('around the room', () => {
+  test('New says what each kind is and opens its form over the room (WSO-041)', async () => {
+    chatApi({ extra: ticket });
+    const router = renderApp('/rooms/r-club', { as: me });
+    await userEvent.type(await screen.findByTestId('W-CHAT-07.composer'), 'half written');
+
+    await userEvent.click(screen.getByTestId('W-CHAT-07.new'));
+    const dialog = await screen.findByRole('dialog', { name: 'New' });
+    expect(dialog).toHaveTextContent(
+      'Movie Night: everyone watches online. Film Event: a real screening.',
+    );
+    await userEvent.click(within(dialog).getByTestId('W-CHAT-07.new-night'));
+    expect(await screen.findByRole('dialog', { name: 'New Movie Night' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/rooms/r-club/movie-nights/new');
+    await userEvent.click(screen.getByTestId('W-NIGHT-03.cancel'));
+    expect(screen.getByTestId('W-CHAT-07.composer')).toHaveValue('half written');
+  });
+
+  test('a private conversation offers only a Movie Night', async () => {
+    chatApi({ room: withDeniz, extra: ticket });
+    renderApp('/rooms/r-deniz', { as: me });
+
+    await userEvent.click(await screen.findByTestId('W-CHAT-07.new'));
+    const dialog = await screen.findByRole('dialog', { name: 'New' });
+    expect(within(dialog).getByTestId('W-CHAT-07.new-night')).toBeInTheDocument();
+    expect(within(dialog).queryByTestId('W-CHAT-07.new-event')).toBeNull();
+  });
+
+  test('the Messages tab without conversations does not speak of rooms (WSO-024)', async () => {
+    chatApi({ rooms: [club], extra: ticket });
+    renderApp('/rooms', { as: me });
+
+    expect(await screen.findByText('Pick a room')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-CHAT-07.tab-messages'));
+    expect(screen.getByText('Conversations with your matches show up here.')).toBeInTheDocument();
+    expect(screen.queryByText('Pick a room')).toBeNull();
+  });
+
+  test('the phone list has one bar, with the bell (WSO-028)', async () => {
+    chatApi({ extra: ticket });
+    renderApp('/rooms', { as: me, width: 360 });
+
+    expect(await screen.findByRole('heading', { name: 'Rooms' })).toBeInTheDocument();
+    expect(screen.getAllByTestId('W-NOTIF-01.bell')).toHaveLength(1);
+    expect(screen.queryByText('Solaris')).toBeNull();
+  });
+
+  test('Mute counters is a row that says OFF or ON (WSO-026)', async () => {
+    chatApi({ extra: { ...ticket, [`PUT ${CLUB}/mute`]: empty(204) } });
+    renderApp('/rooms/r-club', { as: me, width: 1600 });
+
+    await userEvent.click(await screen.findByTestId('W-CHAT-07.info'));
+    const mute = await screen.findByRole('switch', { name: 'Mute counters' });
+    expect(mute).toHaveTextContent('Off');
+    await userEvent.click(mute);
+    await waitFor(() => expect(mute).toHaveTextContent('On'));
   });
 });
