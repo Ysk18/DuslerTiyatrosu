@@ -351,6 +351,7 @@ class _FilmScreenState extends State<FilmScreen>
             state: _state,
             onRate: _rate,
             onWatchlist: _toggleWatchlist,
+            onLogged: () => unawaited(_reloadMine()),
             // Not out anywhere yet: only the watchlist (M-FILM-01.upcoming).
             released: page.upcoming?.released ?? true,
             unknown: _stateFailed,
@@ -805,6 +806,7 @@ class _Actions extends StatefulWidget {
     required this.state,
     required this.onRate,
     required this.onWatchlist,
+    required this.onLogged,
     required this.released,
     required this.unknown,
     required this.username,
@@ -814,6 +816,9 @@ class _Actions extends StatefulWidget {
   final api.FilmStateDto state;
   final ValueChanged<double?> onRate;
   final VoidCallback onWatchlist;
+
+  /// Something was written on the Log screen.
+  final VoidCallback onLogged;
 
   /// Whether the film can be logged and rated.
   final bool released;
@@ -829,11 +834,16 @@ class _Actions extends StatefulWidget {
 class _ActionsState extends State<_Actions> {
   bool _rating = false;
 
-  /// The diary's Log screen (M-DIARY-01) with this film already chosen. The page hears of the
-  /// log when it is shown again (`OnDataChange`, RR-021).
+  /// The diary's Log screen (M-DIARY-01) with this film already chosen. It may be a
+  /// sheet, under which the page stays in view and `OnDataChange` says nothing, so the page
+  /// listens for the log itself (RR-021).
   Future<void> _log() async {
     final film = widget.film;
-    await context.push<bool>(
+    var written = false;
+    final stop = AppScope.of(context).changes?.listen((change) {
+      if (change.concernsFilm(film.id)) written = true;
+    });
+    await context.push<Object?>(
       Paths.logFilm,
       extra: FilmRef(
         id: film.id,
@@ -843,6 +853,8 @@ class _ActionsState extends State<_Actions> {
         director: film.directors.isEmpty ? null : film.directors.first.name,
       ),
     );
+    stop?.call();
+    if (written && mounted) widget.onLogged();
   }
 
   @override
