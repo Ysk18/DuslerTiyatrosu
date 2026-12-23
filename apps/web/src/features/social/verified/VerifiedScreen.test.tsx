@@ -143,6 +143,21 @@ describe('W-VERIFIED-02 form', () => {
     if (sent !== shown) expect(screen.queryByText(sent)).not.toBeInTheDocument();
   });
 
+  test('a refusal without words of its own is the general failure, not a wrong field error', async () => {
+    const sent = 'description must not contain control characters';
+    socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    fill('We run weekly \u0007screenings and discussions.', 'https://k.org');
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    expect(await screen.findByTestId('W-VERIFIED-02.error')).toHaveTextContent(
+      "Couldn't send your application",
+    );
+    expect(screen.queryByText(/Tell us a little about the account/)).not.toBeInTheDocument();
+    expect(screen.queryByText(sent)).not.toBeInTheDocument();
+  });
+
   test('after Send the focus is on the first field to fix (WDI-014)', async () => {
     socialApi({ [ME]: json({ application: null }) });
     renderApp('/settings/verified/apply', { as: user() });
