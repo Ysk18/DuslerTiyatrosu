@@ -156,7 +156,8 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
   live on `Topic::User` through `push_to_room_staff`) and can reply to them. Only the authors
   _they_ blocked (`AccessPolicy::blocks_of`, one direction) carry `from_blocked`, which both apps
   show collapsed ("Message from a blocked user · Show") with the message's actions; a member who
-  blocked them comes unmarked, so nothing tells them they were blocked (SEC-WEB-05). The block
+  blocked them comes unmarked, so nothing tells them they were blocked (SEC-WEB-05). The room
+  list's preview (`my_rooms`) skips the authors they blocked, never a member who blocked them. The block
   confirmation says so (`copy.md`). Suspended users stay hidden. Tests: `tests/blocks.rs`,
   `tests/replies.rs`.
 - Replies (BG-CHAT-11): `TimelineItem.reply` is the quoted row as stored; only `ReplyView::new`
