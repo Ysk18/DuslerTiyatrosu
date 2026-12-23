@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../app/shell_actions.dart';
@@ -13,6 +14,7 @@ import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'common.dart';
+import 'film_states.dart';
 
 /// Without "my Movie Nights" (an empty or failed answer, also the contract placeholder) Home
 /// reads the nights of at most this many rooms.
@@ -20,6 +22,9 @@ const _roomsRead = 10;
 
 /// One open Movie Night with its room's name.
 typedef _Night = ({api.MovieNight night, String room});
+
+/// The parts of Home read on their own: one that fails says so and offers Try again.
+enum _Part { nights, tickets, requests, twins, soon }
 
 /// M-HOME-01 · Home, the Home tab (FR-10.1, FR-10.4, FR-14.4): the greeting, my tickets, my
 /// open Movie Nights, match requests, film twins, For you (or Popular on Solaris with the
@@ -31,15 +36,23 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<HomeScreen> {
+class _HomeScreenState extends State<HomeScreen> with OnReconnect<HomeScreen> {
   static const id = ScreenIds.home;
 
-  final DateTime _now = DateTime.now();
+  /// The moment Home shows: the day, the greeting, "TODAY", whether a vote is still open. Moved
+  /// on every minute, on return and with every read.
+  DateTime _now = discoveryClock();
+  Timer? _minute;
+  AppLifecycleListener? _lifecycle;
+
+  /// What could not be read and has nothing older to show.
+  final _failed = <_Part>{};
+  late final _states = FilmStates((ids) => _api.profile.filmStates(ids: ids))
+    ..addListener(_statesChanged);
   List<api.MyRoomView>? _rooms;
   List<_Night>? _nights;
-  List<api.FilmEvent> _tickets = const [];
-  bool _ticketsLoaded = false;
-  List<api.RequestEntry> _requests = const [];
+  List<api.FilmEvent>? _tickets;
+  List<api.RequestEntry>? _requests;
   api.TwinList? _twins;
   api.RecommendedFilms? _forYou;
   Object? _forYouError;
@@ -62,12 +75,27 @@ class _HomeScreenState extends State<HomeScreen> {
     }
     if (_started) return;
     _started = true;
+    _minute = Timer.periodic(const Duration(minutes: 1), (_) => _tick());
+    _lifecycle = AppLifecycleListener(onResume: () => unawaited(_load()));
     unawaited(_load());
   }
+
+  void _tick() {
+    // Nothing to draw under another screen or tab; Home reads the clock when it is back.
+    if (!_away) _set(() => _now = discoveryClock());
+  }
+
+  void _statesChanged() => _set(() {});
+
+  @override
+  void onReconnect() => unawaited(_load());
 
   @override
   void dispose() {
     _router?.routerDelegate.removeListener(_routeChanged);
+    _minute?.cancel();
+    _lifecycle?.dispose();
+    _states.dispose();
     super.dispose();
   }
 
@@ -90,34 +118,49 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Reads every section; the answer comes when all have answered (pull to refresh waits).
   Future<void> _load() async {
     final client = _api;
+    _set(() => _now = discoveryClock());
     await Future.wait([
       loadMe(AppScope.of(context)).then((_) => _set(() {})),
       _loadForYou(),
-      _loadNights(client),
-      client.screenings
-          .tickets()
-          .then(
-            (tickets) => _set(() {
-              _tickets = tickets
-                  .where((t) => t.cancelled == null || t.startsAt.isAfter(_now))
-                  .toList();
-              _ticketsLoaded = true;
-            }),
-          )
-          .catchError((Object _) => _set(() => _ticketsLoaded = true)),
-      client.matches
-          .matchRequests()
-          .then((requests) => _set(() => _requests = requests.received))
-          .catchError((Object _) {}),
-      client.matches
-          .twinList()
-          .then((twins) => _set(() => _twins = twins))
-          .catchError((Object _) {}),
-      client.catalog
-          .upcoming()
-          .then((soon) => _set(() => _soon = soon))
-          .catchError((Object _) {}),
+      _part(_Part.nights, _nights != null, () => _loadNights(client)),
+      _part(_Part.tickets, _tickets != null, () async {
+        final tickets = await client.screenings.tickets();
+        _set(
+          () => _tickets = tickets
+              .where((t) => t.cancelled == null || t.startsAt.isAfter(_now))
+              .toList(),
+        );
+      }),
+      _part(_Part.requests, _requests != null, () async {
+        final requests = await client.matches.matchRequests();
+        _set(() => _requests = requests.received);
+      }),
+      _part(_Part.twins, _twins != null, () async {
+        final twins = await client.matches.twinList();
+        _set(() => _twins = twins);
+      }),
+      _part(_Part.soon, _soon != null, () async {
+        final soon = await client.catalog.upcoming();
+        _set(() => _soon = soon);
+        await _states.refresh();
+        await _states.want(soon.films.map((film) => film.id));
+      }),
     ]);
+  }
+
+  /// Reads one part. What was read before stays when it fails ([shown]); a part never read says
+  /// that it failed.
+  Future<void> _part(
+    _Part part,
+    bool shown,
+    Future<void> Function() read,
+  ) async {
+    try {
+      await read();
+      _set(() => _failed.remove(part));
+    } on Object {
+      if (!shown) _set(() => _failed.add(part));
+    }
   }
 
   void _set(VoidCallback change) {
@@ -136,12 +179,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _loadNights(api.SolarisApi client) async {
     List<api.MyRoomView> rooms;
+    Object? roomsError;
     try {
       rooms = await client.chat.myRooms();
-    } on Object {
+      _set(() => _rooms = rooms);
+    } on Object catch (error) {
       rooms = const [];
+      roomsError = error;
     }
-    _set(() => _rooms = rooms);
     final names = {
       for (final room in rooms) room.id: room.name ?? room.other?.username,
     };
@@ -166,6 +211,7 @@ class _HomeScreenState extends State<HomeScreen> {
       }
     } on Object {
       // The rooms' own nights below.
+      if (roomsError != null) rethrow;
     }
     final pages = await Future.wait([
       for (final room in rooms.take(_roomsRead))
@@ -190,7 +236,7 @@ class _HomeScreenState extends State<HomeScreen> {
               (n) =>
                   open.contains(n.night.state) &&
                   (n.night.me.participant ||
-                      votingOpenAt(n.night, DateTime.now())),
+                      votingOpenAt(n.night, discoveryClock())),
             )
             .toList()
           ..sort((a, b) {
@@ -206,8 +252,7 @@ class _HomeScreenState extends State<HomeScreen> {
   bool get _firstTime =>
       _forYou?.ratings == 0 &&
       (_rooms?.isEmpty ?? false) &&
-      _ticketsLoaded &&
-      _tickets.isEmpty;
+      (_tickets?.isEmpty ?? false);
 
   @override
   Widget build(BuildContext context) {
@@ -267,17 +312,42 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
           ),
-          if (_tickets.isNotEmpty)
+          if (_tickets case final tickets? when tickets.isNotEmpty)
             Gutter(
-              child: _Tickets(tickets: _tickets, now: _now),
+              child: _Tickets(tickets: tickets, now: _now),
             ),
           if (!first && (_nights?.isNotEmpty ?? false))
             Gutter(
               child: _Nights(nights: _nights!, now: _now),
             ),
-          if (_requests.isNotEmpty)
-            Gutter(child: _Requests(received: _requests)),
+          if (_requests case final requests? when requests.isNotEmpty)
+            Gutter(child: _Requests(received: requests)),
           if (!first && _twins != null) Gutter(child: _Twins(twins: _twins!)),
+          if (_failed.isNotEmpty)
+            Gutter(
+              child: Padding(
+                padding: const EdgeInsets.only(top: SolarisSpacing.s6),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // One missing part is named; several share one Try again.
+                    if (_failed.length == 1)
+                      SectionTitle(switch (_failed.single) {
+                        _Part.nights => 'Movie Nights',
+                        _Part.tickets => 'Your tickets',
+                        _Part.requests => 'Match requests',
+                        _Part.twins => 'Film twins',
+                        _Part.soon => 'Coming soon',
+                      }),
+                    ErrorState(
+                      id: '$id.error',
+                      inline: true,
+                      onRetry: () => unawaited(_load()),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           const SizedBox(height: SolarisSpacing.s6),
           _forYouShelf(),
           if (soon.isNotEmpty) ...[
@@ -285,6 +355,9 @@ class _HomeScreenState extends State<HomeScreen> {
             Shelf(
               id: '$id.coming-soon',
               title: 'Coming soon',
+              subtitle: soon.take(12).every((film) => film.turkishDate)
+                  ? 'Turkish dates'
+                  : null,
               onSeeAll: () => unawaited(context.push(Paths.soon)),
               children: [
                 for (final film in soon.take(12))
@@ -294,6 +367,10 @@ class _HomeScreenState extends State<HomeScreen> {
                     title: film.title,
                     posterUrl: tmdbImage(film.posterPath),
                     caption: true,
+                    onWatchlist: _states[film.id]?.onWatchlist ?? false,
+                    captionDetail: (_states[film.id]?.onWatchlist ?? false)
+                        ? 'FROM YOUR WATCHLIST'
+                        : null,
                     dateTag: switch (calendarDate(film.releaseDate)) {
                       final date? =>
                         '${date.day} ${monthShort(date).toUpperCase()}',
@@ -333,6 +410,7 @@ class _HomeScreenState extends State<HomeScreen> {
         Shelf(
           id: '$id.for-you',
           title: personal ? 'For you' : 'Popular on Solaris',
+          trailingText: personal ? 'Not watched yet' : null,
           children: [
             for (final film in recs.films)
               PosterCard(
@@ -342,6 +420,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 year: film.releaseYear,
                 posterUrl: tmdbImage(film.posterPath),
                 caption: true,
+                overlayLabel: switch (film.predictedRating) {
+                  final predicted? when personal =>
+                    'FOR YOU ${stars(predicted)}★',
+                  _ => null,
+                },
               ),
           ],
         ),
@@ -575,14 +658,22 @@ class _Nights extends StatelessWidget {
     final title = night.title ?? night.winner?.title ?? 'Movie Night';
     final when = '${dayLabel(start)} ${clock(start)}';
     final (state, details, action) = switch (night.state) {
-      api.NightState.voting when !night.me.participant => (
-        NightCardState.joinable,
-        '$room · ${night.participantCount} joined',
-        Button(
-          id: '${ScreenIds.home}.night.${night.id}.join',
-          label: 'Join',
-          onPressed: () => unawaited(context.push(Paths.night(night.id))),
+      api.NightState.voting
+          when !night.me.participant && votingOpenAt(night, now) =>
+        (
+          NightCardState.joinable,
+          '$room · ${night.participantCount} joined',
+          Button(
+            id: '${ScreenIds.home}.night.${night.id}.join',
+            label: 'Join',
+            onPressed: () => unawaited(context.push(Paths.night(night.id))),
+          ),
         ),
+      // The deadline has passed and the server has not closed the vote yet.
+      api.NightState.voting when !votingOpenAt(night, now) => (
+        NightCardState.awaitingPick,
+        '$room · Voting has closed.',
+        null,
       ),
       api.NightState.voting => (
         NightCardState.voting,
@@ -619,14 +710,21 @@ class _Nights extends StatelessWidget {
       state: state,
       title: title,
       details: details,
-      deadline: night.state == api.NightState.voting
-          ? night.votingDeadline.toLocal()
-          : null,
+      eyebrow: night.state != api.NightState.voting
+          ? null
+          : state == NightCardState.voting
+          ? 'Vote now · closes ${_closes(night.votingDeadline.toLocal())}'
+          : 'Movie Night',
       changed: night.timeChanged,
       primaryAction: action,
       compact: true,
     );
   }
+
+  /// "Thu 23:00"; with the date when it is a week away or more.
+  String _closes(DateTime at) => at.difference(now).inDays < 6
+      ? '${weekdayShort(at)} ${clock(at)}'
+      : '${dayLabel(at)} ${clock(at)}';
 }
 
 class _Requests extends StatelessWidget {
@@ -734,17 +832,34 @@ class _Twins extends StatelessWidget {
                 onTap: () => unawaited(context.push(Paths.twins())),
               ),
             ),
-            for (final twin in twins.twins.take(3))
-              Padding(
-                padding: const EdgeInsets.symmetric(
-                  vertical: SolarisSpacing.s1,
-                ),
-                child: UserChip(
-                  username: twin.user.username,
-                  verified: twin.user.verified,
-                  matchPercent: twin.matchPercent,
-                ),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: SolarisSpacing.s3,
               ),
+              decoration: BoxDecoration(
+                color: colors.surface1,
+                borderRadius: BorderRadius.circular(SolarisRadius.l),
+              ),
+              child: Column(
+                children: [
+                  for (final (index, twin) in twins.twins.take(3).indexed) ...[
+                    if (index > 0)
+                      Divider(height: 1, color: colors.outlineSubtle),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        vertical: SolarisSpacing.s2,
+                      ),
+                      child: UserChip(
+                        username: twin.user.username,
+                        verified: twin.user.verified,
+                        matchPercent: twin.matchPercent,
+                        fill: true,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           ],
         ),
       ),

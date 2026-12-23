@@ -5,6 +5,8 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
+import '../../app/data_changes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
@@ -26,7 +28,8 @@ class PersonScreen extends StatefulWidget {
   State<PersonScreen> createState() => _PersonScreenState();
 }
 
-class _PersonScreenState extends State<PersonScreen> {
+class _PersonScreenState extends State<PersonScreen>
+    with OnReconnect<PersonScreen>, OnDataChange<PersonScreen> {
   static const id = ScreenIds.person;
 
   api.PersonPageDto? _person;
@@ -55,6 +58,18 @@ class _PersonScreenState extends State<PersonScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_person == null && _error == null) unawaited(_load());
+  }
+
+  @override
+  void onReconnect() =>
+      unawaited(_person == null ? _load() : _states.refresh());
+
+  /// A film logged or rated on its page, opened from here.
+  @override
+  void onDataChanged(Set<DataChange> changes) {
+    if (changes.any((change) => change.kind == DataKind.film)) {
+      unawaited(_states.refresh());
+    }
   }
 
   Future<void> _load() async {
@@ -183,29 +198,8 @@ class _PersonScreenState extends State<PersonScreen> {
             'No biography yet.',
             style: type.bodyL.copyWith(color: colors.textTertiary),
           )
-        else ...[
-          TestId(
-            '$id.biography',
-            child: Text(
-              bio,
-              maxLines: _bioOpen ? null : 3,
-              overflow: _bioOpen ? null : TextOverflow.ellipsis,
-              style: type.bodyL.copyWith(color: colors.textSecondary),
-            ),
-          ),
-          if (bio.length > 160)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextAction(
-                id: '$id.read-more',
-                label: _bioOpen ? 'Show less' : 'Read more',
-                icon: _bioOpen
-                    ? Symbols.expand_less_rounded
-                    : Symbols.expand_more_rounded,
-                onTap: () => setState(() => _bioOpen = !_bioOpen),
-              ),
-            ),
-        ],
+        else
+          _biography(bio, type.bodyL.copyWith(color: colors.textSecondary)),
         if (seen > 0) ...[
           const SizedBox(height: SolarisSpacing.s4),
           TestId(
@@ -262,6 +256,46 @@ class _PersonScreenState extends State<PersonScreen> {
       ],
     );
   }
+
+  /// Three lines, and Read more when the text needs more at this width and text size.
+  Widget _biography(String bio, TextStyle style) => LayoutBuilder(
+    builder: (context, constraints) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: bio,
+          style: DefaultTextStyle.of(context).style.merge(style),
+        ),
+        maxLines: 3,
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+      )..layout(maxWidth: constraints.maxWidth);
+      final long = painter.didExceedMaxLines;
+      painter.dispose();
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TestId(
+            '$id.biography',
+            child: Text(
+              bio,
+              maxLines: _bioOpen ? null : 3,
+              overflow: _bioOpen ? null : TextOverflow.ellipsis,
+              style: style,
+            ),
+          ),
+          if (long)
+            TextAction(
+              id: '$id.read-more',
+              label: _bioOpen ? 'Show less' : 'Read more',
+              icon: _bioOpen
+                  ? Symbols.expand_less_rounded
+                  : Symbols.expand_more_rounded,
+              onTap: () => setState(() => _bioOpen = !_bioOpen),
+            ),
+        ],
+      );
+    },
+  );
 
   static String _count(int n) => n == 1 ? '1 film' : '$n films';
 
