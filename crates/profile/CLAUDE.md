@@ -82,7 +82,10 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Photos (FR-07.4, SEC-PROF-06): `set_photo(user, bytes)` → the new `photo_version`
   (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
   animated files, with three texts for a wrong type, an unreadable file and an animated
-  one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding). The route takes the body
+  one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding; a JPEG is walked to the
+  EOI that ends the image, between scans too, and cut there; only segments decoders need are
+  kept and a second frame header is refused; a WebP frame must match its VP8X
+  canvas, SR-38). The route takes the body
   unread (SR-13): `check_write_limit`, then `start_photo_upload(user)` → `PhotoUpload` (one of
   `domain::MAX_CONCURRENT_PHOTO_UPLOADS` (4) places, else `RateLimited` at once, then the photo
   limit), then reads at most 5 MB and calls `save_photo(upload, bytes)`; `set_photo` does both
