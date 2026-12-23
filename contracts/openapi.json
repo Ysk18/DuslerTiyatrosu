@@ -3312,6 +3312,54 @@
         ]
       }
     },
+    "/api/moderation/decisions/{id}/restore": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Undoes a removal: the content is shown again and the decision records who restored it\n(SR-19). Admins only.",
+        "operationId": "restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Decision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The decision, now with `restored_at`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: a dismissal, or restored already"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/domains": {
       "get": {
         "tags": ["moderation"],
@@ -6609,6 +6657,9 @@
           },
           "422": {
             "description": "`validation`: one's own message, a card, a deleted message, or one the author already tagged"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [
@@ -6655,6 +6706,9 @@
           },
           "404": {
             "description": "`not_found`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [
@@ -8209,6 +8263,15 @@
                 "type": "null"
               }
             ]
+          },
+          "restored_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Set once an Admin restored the removed content (SR-19); `null` otherwise."
+          },
+          "restored_by_name": {
+            "type": ["string", "null"],
+            "description": "The Admin who restored it, kept after their account is deleted (ADR 0020)."
           },
           "suspended_until": {
             "type": ["string", "null"],
@@ -9979,6 +10042,10 @@
           "created_at": {
             "type": "string",
             "description": "RFC 3339 UTC."
+          },
+          "from_blocked": {
+            "type": "boolean",
+            "description": "The reader blocked the author and sees it only because they own or moderate the room\n(SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when\nthe author blocked the reader."
           },
           "id": {
             "type": "string",

@@ -84,6 +84,17 @@ pub(crate) async fn blocked_with(
     .await
 }
 
+/// Everyone `blocker` blocked (one direction).
+pub(crate) async fn blocks_of(
+    conn: &mut PgConnection,
+    blocker: Uuid,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar("SELECT blocked FROM identity.blocks WHERE blocker = $1")
+        .bind(blocker)
+        .fetch_all(conn)
+        .await
+}
+
 /// One page of the users `blocker` blocked, newest first: `(id, username, blocked at)`.
 /// Fetches `limit` rows from `offset`.
 pub(crate) async fn page_of(

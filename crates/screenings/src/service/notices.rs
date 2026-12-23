@@ -26,7 +26,8 @@ pub(crate) mod kind {
 impl ScreeningsService {
     /// Publishes `kind` about `target` for `recipients`. With an `actor` (a user's change), the
     /// actor and everyone blocked with them are left out (FR-12.5); a job's notice has none.
-    /// Nobody left: nothing is published.
+    /// Whoever no longer sees the room is left out too: a private conversation is hidden from
+    /// both users once a block exists between them (SR-23). Nobody left: nothing is published.
     pub(crate) async fn notify(
         &self,
         kind: &'static str,
@@ -38,7 +39,7 @@ impl ScreeningsService {
         let Some(bus) = &self.events else {
             return;
         };
-        let recipients = match self.recipients(recipients, actor).await {
+        let recipients = match self.recipients(room, recipients, actor).await {
             Ok(recipients) => recipients,
             Err(error) => {
                 tracing::error!(%error, kind, %target, "screening notice not sent");
@@ -58,6 +59,7 @@ impl ScreeningsService {
 
     async fn recipients(
         &self,
+        room: RoomId,
         mut users: Vec<UserId>,
         actor: Option<&Actor>,
     ) -> Result<Vec<UserId>, AppError> {
@@ -66,6 +68,19 @@ impl ScreeningsService {
         if let Some(actor) = actor {
             let blocked = self.identity.policy().blocked_with(actor.id).await?;
             users.retain(|user| *user != actor.id && !blocked.contains(user));
+        }
+        // SR-23: only a private conversation hides a room from a member (a block between its
+        // two users), and it has two members, so a longer list needs no check.
+        if users.len() <= 2 {
+            let mut seeing = Vec::with_capacity(users.len());
+            for user in users {
+                match self.chat.ensure_member(user, room).await {
+                    Ok(_) => seeing.push(user),
+                    Err(AppError::NotFound) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            users = seeing;
         }
         Ok(users)
     }

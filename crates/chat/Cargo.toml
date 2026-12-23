@@ -24,6 +24,8 @@ async-trait.workspace = true
 time.workspace = true
 getrandom.workspace = true
 serde_json.workspace = true
+# `commit_leave` runs a commit and its announcement in a task of their own (SR-47).
+tokio.workspace = true
 
 [features]
 # `chat::testing`: rooms and conversations for other crates' tests, written straight to the

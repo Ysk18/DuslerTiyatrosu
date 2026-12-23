@@ -141,6 +141,7 @@ pub(crate) async fn delete_message(
         (status = 403, description = "`forbidden`: not the owner or a room moderator, or a private conversation"),
         (status = 404, description = "`not_found`"),
         (status = 422, description = "`validation`: one's own message, a card, a deleted message, or one the author already tagged"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"),
     )
 )]
 pub(crate) async fn mark_spoiler(
@@ -168,6 +169,7 @@ pub(crate) async fn mark_spoiler(
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not the owner or a room moderator, or a private conversation"),
         (status = 404, description = "`not_found`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"),
     )
 )]
 pub(crate) async fn unmark_spoiler(

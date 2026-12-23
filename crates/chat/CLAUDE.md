@@ -72,7 +72,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
 - `MessageSource` and `RoomSource`: moderation's `ContentSource` for `Message` and `Room`,
   built with `MessageSource::new(&chat)` and registered in `services/api/src/state.rs`. Their
   `context` (BG-CHAT-16) gives staff the room and up to 10 items before and after a message,
-  deleted and removed ones included; of a private conversation only the message itself. They
+  deleted and removed ones included; of a private conversation only the message itself.
+  `restore` (an Admin's undo, SR-19) clears a message's `removed_at`, and reopens a removed
+  room unless it was closed before the removal. They
   hold the pool, bus and hub, never a `ChatService` (it holds moderation: a reference cycle, dev
   log 2026-11-22).
 - `ChatService::new(db, events, moderation, hub, identity, verification, recommender)`, then
@@ -80,6 +82,9 @@ Use cases (design: `docs/superpowers/specs/2026-11-16-chat-backend-design.md`). 
   `services/api/src/adapters.rs`) and `with_notifications(notification)` (BG-CHAT-14).
 - `rooms_of(user)` (BG-CHAT-15): the open rooms and private conversations the user can open now,
   a blocked conversation left out, at most `ROOMS_PER_USER`; screenings' "mine" lists.
+- `SharedRooms::new(db)` (SR-20): `have_shared(a, b)`, whether two users have a private
+  conversation (in any state) or share a room now; pool-only, for moderation's reporting rule
+  through `services/api` (`MetInChatOrMatches`). Never behind an HTTP answer about a room.
 - `RoomNames::new(db)` (BG-CHAT-17): `room_name(room)`, the name of a room in any state (`None`
   for a private conversation or an unknown room), for notification's subjects. It checks no
   membership, block or suspension and must **never back an HTTP answer**: the publishing area
@@ -143,7 +148,14 @@ The app's long-press sheet has the same two actions (`M-CHAT-10.mark-spoiler`,
   unread counter leaves out `hidden_authors(actor)`; `ensure_member` answers `NotFound` for a
   private conversation while its two members are blocked with each other; a new message is
   pushed with `push_except`, skipping the members blocked with its author or with the author it
-  quotes. Tests: `tests/blocks.rs`, `tests/replies.rs`.
+  quotes. In a group room the owner and the room moderators are the exception (SR-16,
+  `ChatService::visibility`): they get every member's messages (history, unread counter, and
+  live on `Topic::User` through `push_to_room_staff`) and can reply to them. Only the authors
+  _they_ blocked (`AccessPolicy::blocks_of`, one direction) carry `from_blocked`, which both apps
+  show collapsed ("Message from a blocked user · Show") with the message's actions; a member who
+  blocked them comes unmarked, so nothing tells them they were blocked (SEC-WEB-05). The block
+  confirmation says so (`copy.md`). Suspended users stay hidden. Tests: `tests/blocks.rs`,
+  `tests/replies.rs`.
 - Replies (BG-CHAT-11): `TimelineItem.reply` is the quoted row as stored; only `ReplyView::new`
   decides what a reader sees of it, so every answer with a quote passes the reader's
   `hidden_authors`. A refused reply has one text for every reason: it must not tell that a message

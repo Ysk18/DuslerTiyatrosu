@@ -2,8 +2,7 @@
 //! "Flows still to land", #148 row): a suspension given over `POST /api/admin/users/{id}/suspension`
 //! has every F5 effect (the user's requests and socket, their cinema, review and rating), and
 //! lifting it restores them; a role change over `PUT /api/admin/users/{id}/role` moves the staff
-//! tools (the queue, reports of hidden content) and nothing else (staff browse like anyone,
-//! FR-02.4).
+//! tools (the queue) and nothing else (staff browse and report like anyone, FR-02.4, SR-19).
 //!
 //! Self-contained: the helpers of #162 (`tests/common/mod.rs`) are not on this branch. Once
 //! both are on `develop`, the quality owner may move these steps onto `common`.
@@ -405,17 +404,14 @@ async fn a_role_change_over_http_moves_the_staff_tools_and_nothing_else(db: PgPo
 
     app.set_role(&boss, &carl, "moderator").await;
 
-    // From his next request, with the same token: the queue and reports of hidden content
-    // (the tools, spec §25), whose text reaches the queue.
-    let reported = app.report(&carl, "review", &review).await;
-    expect(&reported, StatusCode::NO_CONTENT);
+    // From his next request, with the same token: the queue (the tools). A report stays a
+    // user's act, so content hidden from him while browsing is still not his to report (SR-19).
     let queue = app
         .get("/api/moderation/queue?kind=review", carl.bearer())
         .await;
     expect(&queue, StatusCode::OK);
-    let items = queue.1["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1, "{items:?}");
-    assert_eq!(items[0]["text"], "Quiet and huge.", "{items:?}");
+    let refused = app.report(&carl, "review", &review).await;
+    expect_error(&refused, StatusCode::NOT_FOUND, "not_found");
     // Browsing the site he follows the same rules as before (FR-02.4).
     let hidden = app.get(&format!("/api/lists/{list}"), carl.bearer()).await;
     expect_error(&hidden, StatusCode::NOT_FOUND, "not_found");

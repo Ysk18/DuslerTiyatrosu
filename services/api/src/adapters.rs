@@ -93,6 +93,10 @@ impl ContentSource for ProfileReviewSource {
         self.reviews.remove(id).await
     }
 
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        self.reviews.restore(id).await
+    }
+
     /// The review's film, rating and spoiler mark for the queue panel (BG-STAFF-05); `around`
     /// does not apply to a review.
     async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
@@ -168,6 +172,10 @@ impl ContentSource for ProfileListSource {
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.lists.remove(id).await
     }
+
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        self.lists.restore(id).await
+    }
 }
 
 /// Moderation's `ContentSource` for a user's profile (`ContentKind::User`, K5): display name,
@@ -192,6 +200,10 @@ impl ContentSource for ProfileAboutSource {
 
     async fn remove(&self, id: Uuid) -> Result<(), AppError> {
         self.profiles.remove(id).await
+    }
+
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        self.profiles.restore(id).await
     }
 }
 
@@ -332,5 +344,28 @@ impl NoticeSubjects for NoticeSubjectsAdapter {
                 ..Subject::default()
             },
         })
+    }
+}
+
+/// Moderation's `Encounters` (SR-20) over chat's `SharedRooms` and recommender's `MatchLookup`:
+/// two users met when they share a private conversation or a room, are matched, or one asked
+/// the other for a match. Both lookups hold only the pool, so moderation holding this makes no
+/// reference cycle.
+#[derive(Clone)]
+pub struct MetInChatOrMatches {
+    rooms: chat::SharedRooms,
+    matches: recommender::MatchLookup,
+}
+
+impl MetInChatOrMatches {
+    pub fn new(rooms: chat::SharedRooms, matches: recommender::MatchLookup) -> Self {
+        Self { rooms, matches }
+    }
+}
+
+#[async_trait]
+impl moderation::Encounters for MetInChatOrMatches {
+    async fn have_met(&self, a: kernel::UserId, b: kernel::UserId) -> Result<bool, AppError> {
+        Ok(self.rooms.have_shared(a, b).await? || self.matches.have_met(a, b).await?)
     }
 }

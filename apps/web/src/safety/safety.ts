@@ -19,7 +19,7 @@ export const safetyCopy = {
   sendFailed: "Couldn't send. Try again.",
   chooseReason: 'Choose a reason to send.',
   blockText:
-    "They won't see your cinema or messages, and you won't see theirs. They won't be told. You can unblock them later in Settings → Blocked users.",
+    "They won't see your cinema or messages, and you won't see theirs. In a group room, its owner and room moderators still see your messages there. They won't be told. You can unblock them later in Settings → Blocked users.",
   /**
    * The unblock confirmation without the design's last sentence ("Earlier matches,
    * conversations and match requests won't come back."): decision 6 (spec section 25) brings
