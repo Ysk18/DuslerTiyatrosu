@@ -260,7 +260,7 @@ class FilmEventCard extends StatelessWidget {
       venue: event.venueName,
       weekday: weekday(event.startsAt),
       day: '${local.day}',
-      time: clock(event.startsAt),
+      time: stubTime(event.startsAt),
       posterUrl: tmdbImage(event.film.posterPath, size: TmdbSize.w342),
       going: cancelled
           ? const []

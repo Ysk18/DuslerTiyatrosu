@@ -1,12 +1,15 @@
 import 'dart:async';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/api/generated/solaris_api.dart' as api;
 import 'package:solaris/app/live_updates.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/design/design.dart' show PosterImage;
 import 'package:solaris/features/screenings/cards.dart';
+import 'package:solaris/features/screenings/data.dart';
 import 'package:solaris/features/screenings/event_screen.dart';
 import 'package:solaris/features/screenings/night_screen.dart';
 
@@ -279,5 +282,41 @@ void main() {
         findsOne,
       );
     });
+  });
+
+  test('MOB-034 a time further away than a week has its date', () {
+    final near = DateTime.now().add(const Duration(days: 2));
+    final far = DateTime.now().add(const Duration(days: 30));
+    expect(weekdayTime(near), '${weekday(near)} ${clock(near)}');
+    expect(weekdayTime(far), dayTime(far));
+    expect(stubTime(near), clock(near));
+    expect(stubTime(far), '${month(far)} ${clock(far)}');
+  });
+
+  test('MOB-045 a time zone without a name says it is one', () {
+    expect(timeZoneText('+03', const Duration(hours: 3)), 'UTC+3');
+    expect(
+      timeZoneText('-0330', const Duration(hours: -3, minutes: -30)),
+      'UTC-3:30',
+    );
+    expect(timeZoneText('CET', const Duration(hours: 1)), 'CET');
+  });
+
+  testWidgets('MOB-035 the winner stands between open curtains, to both edges '
+      'of the screen', (tester) async {
+    await openAt(tester, Paths.night(nightId), {'GET $nightPath': chosen()});
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    final cloths = find.descendant(
+      of: byId('M-NIGHT-05.winner'),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            w is CustomPaint &&
+            w.painter.runtimeType.toString() == '_CurtainPainter',
+      ),
+    );
+    expect(cloths, findsExactly(2));
+    expect(tester.getRect(cloths.first).left, 0);
+    expect(tester.getRect(cloths.last).right, width);
+    expect(tester.getSize(find.byType(PosterImage).first).width, 200);
   });
 }

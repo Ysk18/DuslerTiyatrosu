@@ -50,8 +50,17 @@ String month(DateTime date) => _months[date.toLocal().month - 1];
 /// `Fri 20 Nov, 21:00`.
 String dayTime(DateTime date) => '${dayLabel(date)}, ${clock(date)}';
 
-/// `Thu 23:00`: a time within the coming week.
-String weekdayTime(DateTime date) => '${weekday(date)} ${clock(date)}';
+/// `Thu 23:00` for a time within a week from now; further away the weekday alone would name the
+/// wrong day, so it is `Thu 19 Nov, 23:00`.
+String weekdayTime(DateTime date) =>
+    _withinAWeek(date) ? '${weekday(date)} ${clock(date)}' : dayTime(date);
+
+/// Under a ticket's day: `19:30`, or `Nov 19:30` when the day is further away than a week.
+String stubTime(DateTime date) =>
+    _withinAWeek(date) ? clock(date) : '${month(date)} ${clock(date)}';
+
+bool _withinAWeek(DateTime date) =>
+    date.difference(DateTime.now()).abs() < const Duration(days: 6);
 
 /// `2 h 4 min` for a runtime, null when unknown.
 String? runtime(int? minutes) {
@@ -66,8 +75,21 @@ String? runtime(int? minutes) {
 String count(int n, String one, [String? many]) =>
     '$n ${n == 1 ? one : (many ?? '${one}s')}';
 
-/// The phone's time zone name for "Your time zone: …".
-String timeZoneName() => DateTime.now().timeZoneName;
+/// The phone's time zone for "Your time zone: …".
+String timeZoneName() {
+  final now = DateTime.now();
+  return timeZoneText(now.timeZoneName, now.timeZoneOffset);
+}
+
+/// [name], or `UTC+3`, `UTC-3:30` when the phone only knows a number for it: Android calls
+/// Istanbul "+03" (MOB-045).
+String timeZoneText(String name, Duration offset) {
+  if (RegExp('[A-Za-z]').hasMatch(name)) return name;
+  final minutes = offset.inMinutes.abs();
+  final rest = minutes % 60;
+  return 'UTC${offset.isNegative ? '-' : '+'}${minutes ~/ 60}'
+      '${rest == 0 ? '' : ':${_two(rest)}'}';
+}
 
 /// A new night's start: two days ahead at 21:00.
 DateTime defaultStart(DateTime now) =>

@@ -193,4 +193,24 @@ void main() {
     await search('yyyy');
     expect(find.text('Something went wrong.'), findsOne);
   });
+
+  testWidgets('a refusal goes with the text it is about (MOB-031)', (
+    tester,
+  ) async {
+    await openChat(tester, Paths.room('r-club'), {
+      ...roomAnswers(messages: [message('m-1', selin, 'x')]),
+      'POST /api/rooms/r-club/messages': (RequestOptions _) =>
+          apiError(422, 'validation', 'Links must use https.'),
+    });
+    await tester.enterText(
+      byId('M-CHAT-10.composer.field'),
+      'http://x.example',
+    );
+    await tester.pumpAndSettle();
+    await tapOn(tester, byId('M-CHAT-10.composer.send'));
+    expect(byId('M-CHAT-10.refusal'), findsOne);
+    await tester.enterText(byId('M-CHAT-10.composer.field'), '');
+    await tester.pumpAndSettle();
+    expect(byId('M-CHAT-10.refusal'), findsNothing);
+  });
 }
