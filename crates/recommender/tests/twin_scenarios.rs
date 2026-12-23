@@ -343,3 +343,53 @@ fn a_user_with_too_few_ratings_left_has_no_twins_and_is_on_no_list() {
         assert!(twins(&index, who).iter().all(|&(t, _)| t != leaver));
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// A3: more agreement, higher percent (FR-09.1)
+// ---------------------------------------------------------------------------------------------
+
+/// Eleven probes rate the same films as one user: probe `k` agrees on the first `k`·10 % of
+/// them and rates the rest the other way round, so each probe agrees on everything the one
+/// before agreed on, and more. Their percents for that user never go down, and the probe that
+/// agrees on everything is the user's first twin.
+#[test]
+fn the_more_two_users_agree_the_higher_their_percent() {
+    let mut world = World::new();
+    let anchor = world.members(1)[2];
+    let mut films: Vec<(FilmId, f32)> = world.ratings[&anchor]
+        .iter()
+        .map(|(&f, &r)| (f, r))
+        .collect();
+    films.sort_by_key(|&(f, _)| f);
+    let mut rng = Lcg(7);
+    // A fixed shuffle, so the agreeing films are spread over every group.
+    for i in (1..films.len()).rev() {
+        films.swap(i, (rng.next() as usize) % (i + 1));
+    }
+
+    let probes: Vec<UserId> = (0..=10).map(|k| user(2_000 + k)).collect();
+    for (k, &probe) in probes.iter().enumerate() {
+        let agreeing = films.len() * k / 10;
+        let ratings = films
+            .iter()
+            .enumerate()
+            .map(|(i, &(f, r))| (f, if i < agreeing { r } else { half_stars(5.5 - r) }))
+            .collect();
+        world.add(probe, ratings);
+    }
+    let (_, index) = fit(&world.ratings);
+
+    let percents: Vec<f32> = probes
+        .iter()
+        .map(|&p| index.pair_score(anchor, p).unwrap_or(0.0))
+        .collect();
+    assert!(
+        percents.windows(2).all(|w| w[0] <= w[1]),
+        "not rising: {percents:?}"
+    );
+    assert_eq!(
+        percents[0], 0.0,
+        "the probe that disagrees on everything is listed"
+    );
+    assert_eq!(twins(&index, anchor)[0].0, probes[10]);
+}
