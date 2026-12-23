@@ -16,6 +16,13 @@ export function carriedEmail(state: unknown): string | null {
   return typeof email === 'string' && email.trim() ? email.trim() : null;
 }
 
+/** The username W-AUTH-03 just signed up with (`{ username }`), for "Change it", or `null`. */
+export function carriedUsername(state: unknown): string | null {
+  if (typeof state !== 'object' || state === null) return null;
+  const username = (state as { username?: unknown }).username;
+  return typeof username === 'string' && username ? username : null;
+}
+
 /** The state that opens W-AUTH-06: only a first Google sign-in sets it (UI-125). */
 export const FIRST_GOOGLE_SIGN_IN = { firstGoogleSignIn: true } as const;
 

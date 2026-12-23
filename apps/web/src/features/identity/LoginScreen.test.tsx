@@ -185,6 +185,104 @@ describe('W-AUTH-02 · Log in', () => {
     expect(notice).toHaveTextContent('Try again in 42 seconds.');
   });
 
+  test('the limit of one account leaves the other accounts free (WID-003)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/login': [
+        failure(429, 'rate_limited', 'slow down', { 'Retry-After': '780' }),
+        json(tokenResponse('t')),
+      ],
+    });
+    renderApp('/login');
+
+    await fillIn('ada@solaris.test', 'wrong password!');
+    const button = screen.getByTestId('W-AUTH-02.log-in');
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(button).toHaveTextContent(/Try again in/));
+
+    const email = screen.getByTestId('W-AUTH-02.email');
+    await userEvent.clear(email);
+    await userEvent.type(email, 'cem@solaris.test');
+    expect(button).toHaveTextContent('Log in');
+    expect(screen.queryByTestId('W-AUTH-02.banner')).not.toBeInTheDocument();
+
+    // Back to the limited account: it still waits.
+    await userEvent.clear(email);
+    await userEvent.type(email, 'Ada@solaris.test');
+    expect(button).toHaveTextContent(/Try again in/);
+    expect(screen.getByTestId('W-AUTH-02.banner')).toHaveTextContent('Too many attempts');
+    await userEvent.click(button);
+    expect(server.count('POST /api/auth/login')).toBe(1);
+
+    await userEvent.clear(email);
+    await userEvent.type(email, 'cem@solaris.test');
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(getSession().status).toBe('authenticated'));
+  });
+
+  test('a limited resend says how long to wait and keeps the notice (WID-007)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/login': failure(403, 'email_not_verified'),
+      'POST /api/auth/verify-email/resend': failure(429, 'rate_limited', 'x', {
+        'Retry-After': '600',
+      }),
+    });
+    renderApp('/login');
+    await fillIn('ece@solaris.test', 'correct horse battery');
+    await userEvent.click(screen.getByTestId('W-AUTH-02.log-in'));
+    const link = await screen.findByTestId('W-AUTH-02.resend-link');
+    await userEvent.click(link);
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-AUTH-02.resend-link')).toHaveTextContent(
+        /Resend in (10:00|9:5\d)/,
+      ),
+    );
+    expect(screen.getByTestId('W-AUTH-02.banner')).toHaveTextContent('Verify your e-mail first');
+    expect(screen.queryByText(/Couldn't load this/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-AUTH-02.resend-link'));
+    expect(server.count('POST /api/auth/verify-email/resend')).toBe(1);
+  });
+
+  test('Create account, Forgot password and back keep the way back (WID-005)', async () => {
+    fakeApi({ 'POST /api/auth/password/forgot': () => new Response(null, { status: 202 }) });
+    renderApp('/login?next=%2Ffilm%2F27205');
+    const next = '?next=%2Ffilm%2F27205';
+
+    expect(await screen.findByTestId('W-AUTH-02.create-account')).toHaveAttribute(
+      'href',
+      `/register${next}`,
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-02.forgot-password'));
+    expect(await screen.findByTestId('W-AUTH-05.log-in')).toHaveAttribute('href', `/login${next}`);
+    await userEvent.type(screen.getByTestId('W-AUTH-05.email'), 'ada@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-05.send-link'));
+    expect(await screen.findByTestId('W-AUTH-04.back-to-log-in')).toHaveAttribute(
+      'href',
+      `/login${next}`,
+    );
+  });
+
+  test('a next to another site is not handed on (WID-005)', async () => {
+    renderApp('/login?next=%2F%2Fevil.example%2Fphish');
+    expect(await screen.findByTestId('W-AUTH-02.create-account')).toHaveAttribute(
+      'href',
+      '/register',
+    );
+    expect(screen.getByTestId('W-AUTH-02.forgot-password')).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+  });
+
+  test('the Back arrow goes to the page before (WID-006)', async () => {
+    const router = renderApp('/coming-soon', { width: 390 });
+    await router.navigate('/login?next=%2Fcoming-soon');
+
+    await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/coming-soon'));
+  });
+
   test('no connection says so', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
     renderApp('/login');

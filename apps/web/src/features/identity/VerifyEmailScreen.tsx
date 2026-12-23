@@ -17,6 +17,7 @@ type State =
   | { kind: 'form'; account: Account }
   | { kind: 'verified' }
   | { kind: 'expired' }
+  | { kind: 'no-token' }
   | { kind: 'failed' };
 
 const WRONG_PASSWORD = "That password isn't right for this account. Try again.";
@@ -33,7 +34,7 @@ const NO_PASSWORD = 'Enter your password.';
  */
 export default function VerifyEmailScreen() {
   const token = useFragmentValue('token');
-  const [state, setState] = useState<State>(token ? { kind: 'checking' } : { kind: 'expired' });
+  const [state, setState] = useState<State>(token ? { kind: 'checking' } : { kind: 'no-token' });
   const checked = useRef(false);
 
   const check = useCallback(async () => {
@@ -116,7 +117,7 @@ export default function VerifyEmailScreen() {
       </LinkPage>
     );
   }
-  return <ExpiredLink />;
+  return <DeadLink expired={state.kind === 'expired'} />;
 }
 
 /** The account the link is for, the password and Verify (ADR 0037). */
@@ -226,13 +227,18 @@ function VerifyForm({
   );
 }
 
-/** A used or expired link: "Send a new link" asks for the e-mail and sends a new one. */
-function ExpiredLink() {
+/**
+ * A used or expired link, or none (the page was reloaded and the token is kept nowhere, WID-002):
+ * "Send a new link" asks for the e-mail and sends a new one.
+ */
+function DeadLink({ expired }: { expired: boolean }) {
   const navigate = useNavigate();
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
+  const limited = useSecondsUntil(limitedUntil) > 0;
   const input = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -241,7 +247,7 @@ function ExpiredLink() {
 
   async function send(event: FormEvent) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || limited) return;
     const invalid = emailError(email);
     setError(invalid);
     if (invalid) return;
@@ -250,9 +256,13 @@ function ExpiredLink() {
       await api('/api/auth/verify-email/resend', { method: 'POST', body: { email: email.trim() } });
       await navigate(paths.checkInbox(), { state: { email: email.trim() } });
     } catch (failure) {
-      setError(
-        failure instanceof ApiError && failure.status === 0 ? copy.noConnection : copy.failed,
-      );
+      if (failure instanceof ApiError && failure.code === 'rate_limited') {
+        setLimitedUntil(limitEnds(failure.retryAfterSeconds));
+      } else {
+        setError(
+          failure instanceof ApiError && failure.status === 0 ? copy.noConnection : copy.failed,
+        );
+      }
       setBusy(false);
     }
   }
@@ -260,8 +270,8 @@ function ExpiredLink() {
   return (
     <LinkPage
       testId="W-AUTH-07"
-      icon="link_off"
-      title="This link has expired"
+      icon={expired ? 'link_off' : 'link'}
+      title={expired ? 'This link has expired' : 'Open the link again'}
       actions={
         asking ? (
           <form
@@ -288,6 +298,7 @@ function ExpiredLink() {
               testId="W-AUTH-07.send"
               loading={busy}
               loadingLabel="Sending"
+              rateLimitedUntil={limitedUntil}
             >
               Send link
             </Button>
@@ -309,8 +320,9 @@ function ExpiredLink() {
         )
       }
     >
-      This link has expired or was already used. Verification links work once and for 24 hours.
-      Already verified? Log in.
+      {expired
+        ? 'This link has expired or was already used. Verification links work once and for 24 hours. Already verified? Log in.'
+        : 'For your security this page forgets the link when it reloads. Open it again from your e-mail, or ask for a new one. Already verified? Log in.'}
     </LinkPage>
   );
 }

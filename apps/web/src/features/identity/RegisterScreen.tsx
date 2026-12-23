@@ -1,14 +1,21 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { useSession } from '../../api/session.ts';
 import { paths } from '../../app/paths.ts';
 import { GoogleProblemBanner, GoogleSection } from '../../auth/GoogleSignIn.tsx';
 import { useGoogleSignIn, welcomePath } from '../../auth/googleSignIn.ts';
+import { safeNext, withNext } from '../../auth/next.ts';
 import { copy, emailError, passwordError, sentence, usernameError } from '../../auth/rules.ts';
 import { Banner, Button, TextField, useSecondsUntil } from '../../design/index.ts';
-import { carriedEmail, FIRST_GOOGLE_SIGN_IN, limitEnds, usernameFrom } from './authState.ts';
+import {
+  carriedEmail,
+  carriedUsername,
+  FIRST_GOOGLE_SIGN_IN,
+  limitEnds,
+  usernameFrom,
+} from './authState.ts';
 import { strengthView, useUsernameCheck, usernameNotes, usePasswordStrength } from './checks.ts';
 import { AuthLayout, TextLink } from './ui.tsx';
 
@@ -20,15 +27,20 @@ type Name = keyof Errors;
  * was left or the form was sent, and its message clears as soon as the value is fine (UI-058);
  * the server's answer goes under the field it is about (`409`: username taken; `422`: by its
  * message, the password strength otherwise). Then W-AUTH-04 asks to open the e-mail. Google
- * comes first when configured; a first Google sign-up goes on to W-AUTH-06.
+ * comes first when configured; a first Google sign-up goes on to W-AUTH-06. `next` (a same-site
+ * path only) is handed on to every page after this one (WID-005).
  */
 export default function RegisterScreen() {
   const session = useSession();
   const location = useLocation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  // "Change it" on W-AUTH-04: the name of the sign-up that was just made, which still holds it.
+  const heldName = carriedUsername(location.state);
   const [values, setValues] = useState({
     email: carriedEmail(location.state) ?? '',
-    username: '',
+    username: heldName ?? '',
     password: '',
   });
   const [checked, setChecked] = useState<Record<Name, boolean>>({
@@ -67,13 +79,20 @@ export default function RegisterScreen() {
 
   if (session.status === 'authenticated') {
     return google.created ? (
-      <Navigate to={welcomePath('/')} replace state={FIRST_GOOGLE_SIGN_IN} />
+      <Navigate to={welcomePath(next)} replace state={FIRST_GOOGLE_SIGN_IN} />
     ) : (
-      <Navigate to="/" replace />
+      <Navigate to={next} replace />
     );
   }
 
-  const errorOf = (field: Name) =>
+  const errorOf = (field: Name) => {
+    const error = plainErrorOf(field);
+    return error === copy.usernameTaken && name === heldName
+      ? `${error} Your first sign-up holds it for up to 7 days. Pick another for now.`
+      : error;
+  };
+
+  const plainErrorOf = (field: Name) =>
     serverErrors[field] ??
     (checked[field] ? ruleErrors[field] : undefined) ??
     (field === 'username' && usernameCheck.state === 'unavailable'
@@ -112,7 +131,9 @@ export default function RegisterScreen() {
         method: 'POST',
         body: { email: values.email.trim(), username: name, password: values.password },
       });
-      await navigate(paths.checkInbox(), { state: { email: values.email.trim() } });
+      await navigate(withNext(paths.checkInbox(), next), {
+        state: { email: values.email.trim(), username: name },
+      });
     } catch (error) {
       if (!(error instanceof ApiError)) setFailure(copy.failed);
       else if (error.code === 'conflict') setServerErrors({ username: copy.usernameTaken });
@@ -204,7 +225,7 @@ export default function RegisterScreen() {
       </form>
       <p className="text-center type-body-m text-text-secondary">
         Already have an account?{' '}
-        <TextLink to={paths.login()} testId="W-AUTH-03.log-in">
+        <TextLink to={withNext(paths.login(), next)} testId="W-AUTH-03.log-in">
           Log in
         </TextLink>
       </p>

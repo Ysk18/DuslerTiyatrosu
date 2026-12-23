@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation, useNavigate } from 'react-router';
 import { cx, Icon, Logo, useLayout } from '../../design/index.ts';
 import { useDocumentTitle } from './authState.ts';
 
@@ -60,6 +60,29 @@ export function PosterWall({
 }
 
 /**
+ * Back on a phone: the page before (WID-006), or the start page when the visit began here. A link,
+ * so it still says where it leads without a history.
+ */
+function BackArrow() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  return (
+    <Link
+      to="/"
+      aria-label="Back"
+      onClick={(event) => {
+        if (location.key === 'default') return;
+        event.preventDefault();
+        void navigate(-1);
+      }}
+      className="grid size-11 place-items-center rounded-full text-text-primary hover:bg-surface-2"
+    >
+      <Icon name="arrow_back" size={24} />
+    </Link>
+  );
+}
+
+/**
  * The frame of the sign-in pages (W-AUTH-02 … W-AUTH-06), without the app shell: from 1024 px
  * the poster wall fills the left half with the SOLARIS wordmark and tagline, the form sits in a
  * 400 px column on the right; 768–1023 px a poster band over the centred column; phones only
@@ -112,13 +135,7 @@ export function AuthLayout({
           <Logo variant="wordmark" className="absolute top-4 left-6" />
         </div>
         <div className="flex items-center gap-1 px-2 pt-2 tablet:hidden">
-          <Link
-            to="/"
-            aria-label="Back"
-            className="grid size-11 place-items-center rounded-full text-text-primary hover:bg-surface-2"
-          >
-            <Icon name="arrow_back" size={24} />
-          </Link>
+          <BackArrow />
           <Logo variant="wordmark" size="s" />
         </div>
         <section

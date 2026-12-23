@@ -7,16 +7,21 @@ import { getSession, refreshSession, startSessionWith, useSession } from '../../
 import { paths } from '../../app/paths.ts';
 import { GoogleProblemBanner, GoogleSection } from '../../auth/GoogleSignIn.tsx';
 import { useGoogleSignIn, welcomePath } from '../../auth/googleSignIn.ts';
-import { safeNext } from '../../auth/next.ts';
-import { copy, emailError, waitInWords } from '../../auth/rules.ts';
+import { safeNext, withNext } from '../../auth/next.ts';
+import { copy, emailError, formatWait, waitInWords } from '../../auth/rules.ts';
 import { Banner, Button, TextField, useSecondsUntil } from '../../design/index.ts';
 import { carriedEmail, FIRST_GOOGLE_SIGN_IN, limitEnds } from './authState.ts';
 import { AuthLayout, TextButton, TextLink } from './ui.tsx';
 
+/** A login limit: when it ends, and the wait the server named. */
+type Limit = { until: number; seconds: number };
+
+/** Login limits are per account (FR-02.9): the key an e-mail's limit is kept under. */
+const accountKey = (email: string) => email.trim().toLowerCase();
+
 type Problem =
   | { kind: 'wrong' }
   | { kind: 'unverified'; email: string }
-  | { kind: 'limited'; seconds: number }
   | { kind: 'offline' }
   | { kind: 'failed' };
 
@@ -34,8 +39,9 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<Problem | null>(null);
-  const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
-  const [resent, setResent] = useState(false);
+  const [limits, setLimits] = useState<Record<string, Limit>>({});
+  const [googleLimitedUntil, setGoogleLimitedUntil] = useState<number | null>(null);
+  const [resendAt, setResendAt] = useState<number | null>(null);
   // Checked here before sending: an empty form would spend a limited login attempt (RR-007).
   const [missing, setMissing] = useState<{ email: string | null; password: string | null }>({
     email: null,
@@ -44,10 +50,18 @@ export default function LoginScreen() {
   const emailInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const passwordInput = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const next = safeNext(params.get('next'));
-  const limited = useSecondsUntil(limitedUntil) > 0;
+  // Another account's e-mail is free to log in while this one waits (WID-003).
+  const accountLimit = limits[accountKey(email)];
+  const accountLimited = useSecondsUntil(accountLimit?.until ?? null) > 0;
+  const googleLimited = useSecondsUntil(googleLimitedUntil) > 0;
+  const limited = accountLimited || googleLimited;
+  const limitedUntil = limited
+    ? Math.max(accountLimit?.until ?? 0, googleLimitedUntil ?? 0)
+    : null;
+  const resendWait = useSecondsUntil(resendAt);
   const google = useGoogleSignIn({
     onLimited: (seconds) => {
-      setLimitedUntil(limitEnds(seconds));
+      setGoogleLimitedUntil(limitEnds(seconds));
     },
   });
 
@@ -67,7 +81,7 @@ export default function LoginScreen() {
   }
 
   function signInWithGoogle(credential: string) {
-    if (busy || limited) return;
+    if (busy || googleLimited) return;
     setProblem(null);
     void google.signIn(credential);
   }
@@ -87,7 +101,6 @@ export default function LoginScreen() {
     }
     setBusy(true);
     setProblem(null);
-    setResent(false);
     google.clearProblem();
     // A startup refresh still in flight must answer first: arriving after the login, it would
     // replace the new session (and its cookie). If it signed the user in, the page goes on.
@@ -101,9 +114,14 @@ export default function LoginScreen() {
       // The page re-renders as logged in and goes on to `next`.
       startSessionWith(answer);
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'rate_limited') {
+        const seconds = error.retryAfterSeconds ?? 60;
+        const limit = { until: limitEnds(seconds), seconds };
+        setLimits((now) => ({ ...now, [accountKey(email)]: limit }));
+        return;
+      }
       const found = problemFrom(error, email.trim());
       setProblem(found);
-      if (found?.kind === 'limited') setLimitedUntil(limitEnds(found.seconds));
       if (found?.kind === 'wrong') passwordInput.current?.focus();
     } finally {
       setBusy(false);
@@ -111,11 +129,15 @@ export default function LoginScreen() {
   }
 
   async function resend(address: string) {
+    if (resendWait > 0) return;
     try {
       await api('/api/auth/verify-email/resend', { method: 'POST', body: { email: address } });
-      setResent(true);
-      await navigate('/register/check-inbox', { state: { email: address } });
+      await navigate(withNext(paths.checkInbox(), next), { state: { email: address } });
     } catch (error) {
+      if (error instanceof ApiError && error.code === 'rate_limited') {
+        setResendAt(limitEnds(error.retryAfterSeconds));
+        return;
+      }
       setProblem(
         error instanceof ApiError && error.status === 0 ? { kind: 'offline' } : { kind: 'failed' },
       );
@@ -123,6 +145,9 @@ export default function LoginScreen() {
   }
 
   const ended = session.status === 'anonymous' ? session.ended : undefined;
+  // The typed account's own limit comes before what an earlier attempt said.
+  const shown = accountLimited ? null : problem;
+  const quiet = !shown && !accountLimited && !google.problem;
 
   return (
     <AuthLayout testId="W-AUTH-02" eyebrow="Welcome back" title="Log in">
@@ -138,7 +163,7 @@ export default function LoginScreen() {
           Close this tab to return to Solaris.
         </Banner>
       )}
-      {problem?.kind === 'unverified' && (
+      {shown?.kind === 'unverified' && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -148,17 +173,17 @@ export default function LoginScreen() {
           action={
             <TextButton
               testId="W-AUTH-02.resend-link"
-              disabled={resent}
-              onClick={() => void resend(problem.email)}
+              disabled={resendWait > 0}
+              onClick={() => void resend(shown.email)}
             >
-              Resend link
+              {resendWait > 0 ? `Resend in ${formatWait(resendWait)}` : 'Resend link'}
             </TextButton>
           }
         >
-          We sent a link to {problem.email}.
+          We sent a link to {shown.email}.
         </Banner>
       )}
-      {problem?.kind === 'limited' && limited && (
+      {accountLimited && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -166,10 +191,10 @@ export default function LoginScreen() {
           icon="lock_clock"
           title="Too many attempts"
         >
-          Try again in {waitInWords(problem.seconds)}.
+          Try again in {waitInWords(accountLimit?.seconds)}.
         </Banner>
       )}
-      {problem?.kind === 'offline' && (
+      {shown?.kind === 'offline' && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -180,7 +205,7 @@ export default function LoginScreen() {
           {copy.noConnection}
         </Banner>
       )}
-      {problem?.kind === 'failed' && (
+      {shown?.kind === 'failed' && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -191,8 +216,8 @@ export default function LoginScreen() {
           Check your connection and try again.
         </Banner>
       )}
-      <GoogleProblemBanner testId="W-AUTH-02.banner" problem={google.problem} limited={limited} />
-      {!problem && !google.problem && ended === 'other-tab' && (
+      <GoogleProblemBanner testId="W-AUTH-02.banner" problem={google.problem} limited={googleLimited} />
+      {quiet && ended === 'other-tab' && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -203,7 +228,7 @@ export default function LoginScreen() {
           Log in again to continue.
         </Banner>
       )}
-      {!problem && !google.problem && ended === 'elsewhere' && (
+      {quiet && ended === 'elsewhere' && (
         <Banner
           variant="inline"
           testId="W-AUTH-02.banner"
@@ -245,11 +270,11 @@ export default function LoginScreen() {
             setPassword(value);
             if (missing.password && value) setMissing({ ...missing, password: null });
           }}
-          error={missing.password ?? (problem?.kind === 'wrong' ? copy.wrongLogin : null)}
+          error={missing.password ?? (shown?.kind === 'wrong' ? copy.wrongLogin : null)}
         />
         <div className="flex justify-end">
           <TextLink
-            to={paths.forgotPassword()}
+            to={withNext(paths.forgotPassword(), next)}
             state={email.trim() ? { email: email.trim() } : undefined}
             testId="W-AUTH-02.forgot-password"
           >
@@ -270,7 +295,7 @@ export default function LoginScreen() {
       </form>
       <p className="text-center type-body-m text-text-secondary">
         New here?{' '}
-        <TextLink to={paths.register()} testId="W-AUTH-02.create-account">
+        <TextLink to={withNext(paths.register(), next)} testId="W-AUTH-02.create-account">
           Create account
         </TextLink>
       </p>
@@ -282,9 +307,6 @@ function problemFrom(error: unknown, email: string): Problem | null {
   if (!(error instanceof ApiError)) return { kind: 'failed' };
   if (error.code === 'account_suspended') return null; // the suspended screen takes over
   if (error.code === 'email_not_verified') return { kind: 'unverified', email };
-  if (error.code === 'rate_limited') {
-    return { kind: 'limited', seconds: error.retryAfterSeconds ?? 60 };
-  }
   if (error.status === 401) return { kind: 'wrong' };
   if (error.status === 0) return { kind: 'offline' };
   return { kind: 'failed' };

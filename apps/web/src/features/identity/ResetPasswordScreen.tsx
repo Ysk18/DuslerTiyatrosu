@@ -10,20 +10,21 @@ import { limitEnds } from './authState.ts';
 import { strengthView, usePasswordStrength } from './checks.ts';
 import { LinkPage } from './ui.tsx';
 
-type State = 'checking' | 'form' | 'saved' | 'expired';
+type State = 'checking' | 'form' | 'saved' | 'expired' | 'no-token';
 
 /**
  * W-AUTH-08 · `/reset-password#token=…`, opened from the reset e-mail (E-03). The token is read
  * from the fragment and removed from the address at once; it is sent only with the new password.
  * A weak password keeps the link usable, so the user tries again on the same page. Without a
- * token the page says the link expired at once; with one, the link is checked on open without
+ * token (a reload: it is kept nowhere, so nobody finds it later) the page asks to open the mail
+ * link again, which still works (WID-002); with one, the link is checked on open without
  * using it (BG-ID-03, UI-060), so a used or expired link says so before the form. A check that
  * cannot answer shows the form: Save still decides. The strength meter follows the typing
  * (BG-ID-02).
  */
 export default function ResetPasswordScreen() {
   const token = useFragmentValue('token');
-  const [state, setState] = useState<State>(token ? 'checking' : 'expired');
+  const [state, setState] = useState<State>(token ? 'checking' : 'no-token');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,12 +107,13 @@ export default function ResetPasswordScreen() {
       </LinkPage>
     );
   }
-  if (state === 'expired') {
+  if (state === 'expired' || state === 'no-token') {
+    const expired = state === 'expired';
     return (
       <LinkPage
         testId="W-AUTH-08"
-        icon="schedule"
-        title="This link has expired"
+        icon={expired ? 'schedule' : 'link'}
+        title={expired ? 'This link has expired' : 'Open the link again'}
         actions={
           <ButtonLink
             to={paths.forgotPassword()}
@@ -123,7 +125,9 @@ export default function ResetPasswordScreen() {
           </ButtonLink>
         }
       >
-        This link has expired. Ask for a new one. Reset links work for 30 minutes.
+        {expired
+          ? 'This link has expired. Ask for a new one. Reset links work for 30 minutes.'
+          : 'For your security this page forgets the link when it reloads. Open it again from your e-mail, or ask for a new one. Reset links work for 30 minutes.'}
       </LinkPage>
     );
   }
