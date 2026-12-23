@@ -109,6 +109,14 @@ class _VerifiedScreenState extends State<VerifiedScreen> {
   }
 }
 
+/// Opens the form above the current page. A sent application (`true`) reloads this page, which
+/// then shows the status, so Back from it returns to where the user came from (#453).
+Future<void> _openForm(BuildContext context) async {
+  final page = context.findAncestorStateOfType<_VerifiedScreenState>();
+  final sent = await context.push<bool>(Paths.verifiedApply);
+  if (sent == true && (page?.mounted ?? false)) unawaited(page!._load());
+}
+
 class _Section extends StatelessWidget {
   const _Section(this.title);
 
@@ -157,7 +165,7 @@ class _Intro extends StatelessWidget {
         id: '$id.apply',
         label: 'Apply',
         expand: true,
-        onPressed: () => context.push(Paths.verifiedApply),
+        onPressed: () => unawaited(_openForm(context)),
       ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,6 +325,12 @@ class _Form extends StatefulWidget {
 }
 
 class _FormState extends State<_Form> {
+  /// Sent (or already pending): back to the page below, which reloads and shows the status. A
+  /// form with nothing below it is replaced by the status page (#453).
+  void _sent() => context.canPop()
+      ? context.pop(true)
+      : context.pushReplacement(Paths.verifiedStatus);
+
   static const id = ScreenIds.verifiedForm;
 
   late api.AccountType? _type = widget.previous?.accountType;
@@ -369,13 +383,13 @@ class _FormState extends State<_Form> {
           link: link,
         ),
       );
-      if (mounted) context.go(Paths.verifiedStatus);
+      if (mounted) _sent();
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
       setState(() => _sending = false);
       if (failure.status == 409) {
-        context.go(Paths.verifiedStatus);
+        _sent();
       } else if (failure.status == 422) {
         setState(() {
           if (RegExp(
@@ -831,7 +845,7 @@ class _Status extends StatelessWidget {
           id: '$id.apply-again',
           label: 'Apply again',
           expand: true,
-          onPressed: () => context.push(Paths.verifiedApply),
+          onPressed: () => unawaited(_openForm(context)),
         ),
         _ => Button.secondary(
           id: '$id.back',
