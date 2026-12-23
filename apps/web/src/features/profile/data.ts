@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { type Session, useSession } from '../../api/session.ts';
+import { useRetryWhenOnline } from '../../design/index.ts';
 
 export type FilmCard = Schemas['ProfileFilmCard'];
 export type Lobby = Schemas['LobbyDto'];
@@ -90,9 +91,12 @@ export function useMe(): Schemas['Me'] | null {
   return fetched?.session === session ? fetched.me : null;
 }
 
+/** A number as the design writes it: "1,284". */
+export const grouped = (value: number) => value.toLocaleString('en-GB');
+
 /** A count caption: "1 film", "12 films", "20+ films" (RR-040). */
 export function countOf(count: number, hasMore: boolean, one: string, many = `${one}s`): string {
-  return `${count}${hasMore ? '+' : ''} ${count === 1 && !hasMore ? one : many}`;
+  return `${grouped(count)}${hasMore ? '+' : ''} ${count === 1 && !hasMore ? one : many}`;
 }
 
 /**
@@ -108,7 +112,7 @@ export function totalCount(
   many = `${one}s`,
 ): string {
   if (typeof total === 'number' && total > 0 && total >= shown) {
-    return `${total} ${total === 1 ? one : many}`;
+    return `${grouped(total)} ${total === 1 ? one : many}`;
   }
   return countOf(shown, hasMore, one, many);
 }
@@ -219,16 +223,25 @@ export function useResource<T>(path: string | null): [Loaded<T>, () => void] {
   }, [path, key]);
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
-  if (path === null) return [skipped, reload];
-  return [current(result, key, path) ?? loading, reload];
+  const shown = path === null ? skipped : (current(result, key, path) ?? loading);
+  useRetryWhenOnline(shown.status === 'failed', reload);
+  return [shown, reload];
 }
 
 export interface Paged<T, P = unknown> {
   /** `first`: the whole answer for page 1. */
   state: Loaded<{ items: T[]; hasMore: boolean; first: P }>;
   loadingMore: boolean;
+  /** The last `loadMore` failed: the loaded pages stay, and the page says so (WPR-013). */
+  moreFailed: boolean;
   loadMore: () => void;
+  /** Starts again at page 1. */
   reload: () => void;
+  /**
+   * Reads the loaded pages again without going back to page 1: after a change that moves items
+   * between pages. A failure keeps what is shown.
+   */
+  refresh: () => void;
   /** Changes the loaded items in place (an Undo, a removed row). */
   update: (change: (items: T[]) => T[]) => void;
 }
@@ -253,7 +266,10 @@ export function usePaged<P extends { has_more: boolean }, T>(
   const key = `${firstPath}#${attempt}`;
   const [result, setResult] = useState<PagedResult<T, P> | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [failedMore, setFailedMore] = useState<string | null>(null);
   const latest = useRef({ pathFor, itemsOf });
+  // Only the newest `refresh` counts: an older answer may miss the last change.
+  const refreshes = useRef(0);
   useEffect(() => {
     latest.current = { pathFor, itemsOf };
   });
@@ -292,6 +308,7 @@ export function usePaged<P extends { has_more: boolean }, T>(
     if (!latestPage.loaded.data.hasMore || loadingMore) return;
     const next = latestPage.page + 1;
     setLoadingMore(true);
+    setFailedMore(null);
     api<P>(pathOf(next))
       .then((answer) =>
         setResult((previous) =>
@@ -311,11 +328,41 @@ export function usePaged<P extends { has_more: boolean }, T>(
             : previous,
         ),
       )
-      .catch(() => {
-        // The loaded pages stay; the button stays too, so the user can try again.
-      })
+      .catch(() => setFailedMore(key))
       .finally(() => setLoadingMore(false));
   }, [latestPage, key, loadingMore]);
+
+  const refresh = useCallback(() => {
+    const pathOf = latest.current.pathFor;
+    if (!latestPage || latestPage.loaded.status !== 'ready' || !pathOf) return;
+    const pages = latestPage.page;
+    refreshes.current += 1;
+    const mine = refreshes.current;
+    Promise.all(Array.from({ length: pages }, (_, index) => api<P>(pathOf(index + 1))))
+      .then((answers) =>
+        setResult((previous) =>
+          mine === refreshes.current &&
+          previous?.key === key &&
+          previous.page === pages &&
+          previous.loaded.status === 'ready'
+            ? {
+                ...previous,
+                loaded: {
+                  status: 'ready',
+                  data: {
+                    items: answers.flatMap((answer) => latest.current.itemsOf(answer)),
+                    hasMore: answers[pages - 1].has_more,
+                    first: answers[0],
+                  },
+                },
+              }
+            : previous,
+        ),
+      )
+      .catch(() => {
+        // The items shown stay.
+      });
+  }, [latestPage, key]);
 
   const update = useCallback(
     (change: (items: T[]) => T[]) =>
@@ -335,7 +382,16 @@ export function usePaged<P extends { has_more: boolean }, T>(
 
   const reload = useCallback(() => setAttempt((n) => n + 1), []);
   const shown = firstPath === null ? skipped : (current(result, key, firstPath) ?? loading);
-  return { state: shown, loadingMore, loadMore, reload, update };
+  useRetryWhenOnline(shown.status === 'failed', reload);
+  return {
+    state: shown,
+    loadingMore,
+    moreFailed: failedMore === key,
+    loadMore,
+    reload,
+    refresh,
+    update,
+  };
 }
 
 const dayFormat = new Intl.DateTimeFormat('en-GB', {
@@ -400,6 +456,9 @@ export const MONTHS = [
   'December',
 ];
 
+export const sameFilms = (a: FilmCard[], b: FilmCard[]) =>
+  a.length === b.length && a.every((film, index) => film.id === b[index].id);
+
 /** Moves the item at `index` by `step` and returns the new array. */
 export function moved<T>(items: T[], index: number, step: number): T[] {
   const target = index + step;
@@ -418,7 +477,6 @@ export const ratingText = (rating: number) =>
 export const starsLabel = (rating: number) =>
   `${ratingText(rating)} ${rating === 1 ? 'star' : 'stars'}`;
 
-/** A film as `PosterCard` takes it. */
 /** A search result as a profile film card (a picked favorite, a logged or listed film). */
 export const filmCardOf = (film: SearchFilm): FilmCard => ({
   id: film.id,
@@ -429,6 +487,7 @@ export const filmCardOf = (film: SearchFilm): FilmCard => ({
   turkish_date: false,
 });
 
+/** A film as `PosterCard` takes it. */
 export const toPoster = (film: FilmCard | SearchFilm) => ({
   id: film.id,
   title: film.title,

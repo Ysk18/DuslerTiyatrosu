@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, useBlocker, useNavigate } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
@@ -10,6 +10,7 @@ import {
   BlueTick,
   Button,
   Confirmation,
+  cx,
   ErrorState,
   Icon,
   NotFound,
@@ -22,15 +23,18 @@ import { blockedToast } from '../../../safety/safety.ts';
 import {
   endpoints,
   failureText,
+  grouped,
   type FilmCard,
   type Lobby,
   moved,
+  sameFilms,
   sameUser,
   type ShelfSort,
   shownName,
   useMe,
   useResource,
 } from '../data.ts';
+import { useFocusAfter } from '../hooks.ts';
 import FavoritesPicker from './FavoritesPicker.tsx';
 import { Marquee } from './Marquee.tsx';
 import { OwnerPhoto, ProfilePhoto } from './ProfilePhoto.tsx';
@@ -40,6 +44,8 @@ import { VisitorActions } from './VisitorActions.tsx';
 const SHELL = { bleed: true } as const;
 const NAME_LIMIT = 50;
 const BIO_LIMIT = 300;
+
+type Field = 'name' | 'bio';
 
 interface Draft {
   name: string;
@@ -54,11 +60,8 @@ const draftOf = (lobby: Lobby): Draft => ({
   favorites: lobby.favorites,
 });
 
-const sameFilms = (a: FilmCard[], b: FilmCard[]) =>
-  a.length === b.length && a.every((film, index) => film.id === b[index].id);
-
 /** "This bio can't be saved yet: {reason}. Your text is still here, so you can edit it." */
-function refusalText(field: string, reason: string) {
+function refusalText(field: Field, reason: string) {
   const plain = reason.replace(/\.$/, '');
   return `This ${field} can’t be saved yet: ${plain.charAt(0).toLowerCase()}${plain.slice(1)}. Your text is still here, so you can edit it.`;
 }
@@ -71,7 +74,7 @@ function countsLine(lobby: Lobby): string | null {
     [lobby.list_count, 'list'],
   ];
   const shown = parts.flatMap(([count, word]) =>
-    typeof count === 'number' ? [`${count} ${count === 1 ? word : `${word}s`}`] : [],
+    typeof count === 'number' ? [`${grouped(count)} ${count === 1 ? word : `${word}s`}`] : [],
   );
   return shown.length > 0 ? shown.join(' · ') : null;
 }
@@ -145,8 +148,9 @@ function LobbyView({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => draftOf(lobby));
   const [saving, setSaving] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
+  const [refusal, setRefusal] = useState<{ field: Field; reason: string } | null>(null);
+  /** Why the last save failed, or null. */
+  const [saveFailed, setSaveFailed] = useState<string | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [picker, setPicker] = useState<{ replace: number | null; standalone: boolean } | null>(
     null,
@@ -164,6 +168,9 @@ function LobbyView({
   const blocker = useBlocker(dirty && !saving);
   const name = shownName(shown);
   const counts = countsLine(shown);
+  const nameField = useRef<(HTMLInputElement & HTMLTextAreaElement) | null>(null);
+  const editButton = useRef<HTMLButtonElement | null>(null);
+  const focusAfter = useFocusAfter();
 
   async function share() {
     const copied = await copyLink(shown.username);
@@ -177,52 +184,70 @@ function LobbyView({
   function startEditing() {
     setDraft(draftOf(shown));
     setRefusal(null);
-    setSaveFailed(false);
+    setSaveFailed(null);
     setEditing(true);
+    focusAfter(() => nameField.current);
   }
 
   function stopEditing() {
     setEditing(false);
+    focusAfter(() => editButton.current);
     setLeaving(false);
     setRefusal(null);
-    setSaveFailed(false);
+    setSaveFailed(null);
+  }
+
+  /** Saves the name and bio; what is stored shows at once, whatever the favorites do. */
+  async function saveAbout(name: string, bio: string) {
+    // A blank name removes it: the cinema then shows the username (BG-PROF-06, UI-173).
+    const about = { display_name: name.trim() || null, bio: bio.trim() ? bio : null };
+    await api(endpoints.about, { method: 'PUT', body: about });
+    setShown((now) => ({ ...now, ...about, bio: about.bio?.trim() ?? null }));
+  }
+
+  /**
+   * The filter reads name and bio as one text and does not say which it refused. When both
+   * changed, the name is sent once more with the stored bio: refused again, it is the name.
+   */
+  async function refusedField(): Promise<Field> {
+    if (draft.bio === original.bio) return 'name';
+    if (draft.name === original.name) return 'bio';
+    try {
+      await saveAbout(draft.name, original.bio);
+      return 'bio';
+    } catch {
+      return 'name';
+    }
   }
 
   async function save() {
     setSaving(true);
     setRefusal(null);
-    setSaveFailed(false);
+    setSaveFailed(null);
+    let aboutSaved = false;
     try {
       if (aboutChanged) {
-        await api(endpoints.about, {
-          method: 'PUT',
-          // A blank name removes it: the cinema then shows the username (BG-PROF-06, UI-173).
-          body: {
-            display_name: draft.name.trim() || null,
-            bio: draft.bio.trim() ? draft.bio : null,
-          },
-        });
+        await saveAbout(draft.name, draft.bio);
+        aboutSaved = true;
       }
       if (favoritesChanged) {
         await api(endpoints.favorites, {
           method: 'PUT',
           body: { films: draft.favorites.map((film) => film.id) },
         });
+        setShown((now) => ({ ...now, favorites: draft.favorites }));
       }
-      setShown({
-        ...shown,
-        ...(aboutChanged
-          ? { display_name: draft.name.trim() || null, bio: draft.bio.trim() || null }
-          : {}),
-        favorites: draft.favorites,
-      });
-      setEditing(false);
+      stopEditing();
       toast.show({ message: 'Your lobby is saved', tone: 'success' });
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'validation') {
-        setRefusal(error.message);
+      if (!aboutSaved && error instanceof ApiError && error.code === 'validation') {
+        setRefusal({ field: await refusedField(), reason: error.message });
       } else {
-        setSaveFailed(true);
+        setSaveFailed(
+          aboutSaved
+            ? 'Your name and bio are saved. Couldn’t save your favorites.'
+            : 'Couldn’t save. Your changes are still here.',
+        );
       }
     } finally {
       setSaving(false);
@@ -239,7 +264,7 @@ function LobbyView({
     setPickerError(null);
     try {
       await api(endpoints.favorites, { method: 'PUT', body: { films: films.map((f) => f.id) } });
-      setShown({ ...shown, favorites: films });
+      setShown((now) => ({ ...now, favorites: films }));
       setPicker(null);
       toast.show({ message: 'Your lobby is saved', tone: 'success' });
     } catch (error) {
@@ -270,7 +295,6 @@ function LobbyView({
 
   const favorites = editing ? draft.favorites : shown.favorites;
   const emptyLobby = owner && !editing && shown.favorites.length === 0;
-  const bioRefused = refusal !== null && draft.bio.trim() !== '' && draft.bio !== original.bio;
 
   return (
     <div data-testid={screen} className="flex flex-col">
@@ -278,7 +302,12 @@ function LobbyView({
         data-testid={editing ? 'W-PROFILE-05.edit' : undefined}
         className="flex flex-col gap-10 bg-[radial-gradient(ellipse_80%_60%_at_50%_0%,var(--color-accent-container),transparent_75%)] px-4 pt-8 pb-12 laptop-compact:px-8"
       >
-        <header className="flex flex-col items-center gap-6 text-center tablet:flex-row tablet:items-start tablet:text-left">
+        <header
+          className={cx(
+            'flex flex-col items-center gap-6 text-center tablet:flex-row tablet:text-left',
+            !editing && 'tablet:items-start',
+          )}
+        >
           {owner ? (
             <OwnerPhoto
               username={shown.username}
@@ -294,18 +323,31 @@ function LobbyView({
           )}
           {editing ? (
             <div className="flex w-full min-w-0 flex-1 flex-col gap-3 text-left laptop:max-w-xl">
-              <TextField
-                label="Display name"
-                value={draft.name}
-                onChange={(value) => setDraft({ ...draft, name: value })}
-                counterLimit={NAME_LIMIT}
-                alwaysCount
-                placeholder={shown.username}
-                hint={
-                  shown.display_name ? undefined : 'No name yet: your cinema shows your username.'
-                }
-                testId="W-PROFILE-05.edit.name"
-              />
+              <div
+                role={refusal?.field === 'name' ? 'alert' : undefined}
+                // Typed as it will hang over the door.
+                className="[&_input]:font-display [&_input]:text-[length:var(--text-display-m)] [&_input]:font-extrabold [&_input]:uppercase"
+              >
+                <TextField
+                  label="Display name"
+                  value={draft.name}
+                  onChange={(value) => {
+                    setDraft({ ...draft, name: value });
+                    setRefusal(null);
+                  }}
+                  refusal={
+                    refusal?.field === 'name' ? refusalText('name', refusal.reason) : undefined
+                  }
+                  inputRef={nameField}
+                  counterLimit={NAME_LIMIT}
+                  alwaysCount
+                  placeholder={shown.username}
+                  hint={
+                    draft.name.trim() ? undefined : 'No name yet: your cinema shows your username.'
+                  }
+                  testId="W-PROFILE-05.edit.name"
+                />
+              </div>
               <p className="type-body-m text-text-secondary">
                 @{shown.username} ·{' '}
                 <Link
@@ -315,25 +357,24 @@ function LobbyView({
                   Change username in Account settings
                 </Link>
               </p>
-              <TextField
-                label="Bio"
-                multiline
-                rows={3}
-                value={draft.bio}
-                onChange={(value) => {
-                  setDraft({ ...draft, bio: value });
-                  setRefusal(null);
-                }}
-                counterLimit={BIO_LIMIT}
-                alwaysCount
-                testId="W-PROFILE-05.edit.bio"
-              />
-              {refusal && (
-                <p role="alert" className="flex items-start gap-2 type-body-m text-danger-text">
-                  <Icon name="error" size={18} className="mt-0.5 shrink-0" />
-                  {refusalText(bioRefused ? 'bio' : 'name', refusal)}
-                </p>
-              )}
+              <div role={refusal?.field === 'bio' ? 'alert' : undefined}>
+                <TextField
+                  label="Bio"
+                  multiline
+                  rows={3}
+                  value={draft.bio}
+                  onChange={(value) => {
+                    setDraft({ ...draft, bio: value });
+                    setRefusal(null);
+                  }}
+                  refusal={
+                    refusal?.field === 'bio' ? refusalText('bio', refusal.reason) : undefined
+                  }
+                  counterLimit={BIO_LIMIT}
+                  alwaysCount
+                  testId="W-PROFILE-05.edit.bio"
+                />
+              </div>
             </div>
           ) : (
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
@@ -341,20 +382,26 @@ function LobbyView({
                 data-testid={`${screen}.name`}
                 className="flex flex-wrap items-center justify-center gap-3 type-display-xl break-words text-text-primary uppercase [overflow-wrap:anywhere] tablet:justify-start"
               >
-                <span className="min-w-0">{name}</span>
-                {shown.verified && (
-                  <span data-testid={`${screen}.verified`}>
-                    <BlueTick accountType={shown.account_type} />
-                  </span>
-                )}
-                {shown.verified && shown.account_type && (
-                  <span
-                    data-testid={`${screen}.account-type`}
-                    className="type-body-m font-regular text-text-secondary normal-case"
-                  >
-                    · {ACCOUNT_TYPE_NAMES[shown.account_type]}
-                  </span>
-                )}
+                <span className="min-w-0">
+                  {name}
+                  {shown.verified && (
+                    // Joined to the last word of the name, so it never starts a line alone.
+                    <span
+                      data-testid={`${screen}.verified`}
+                      className="ml-3 inline-flex items-center gap-2 align-middle"
+                    >
+                      <BlueTick accountType={shown.account_type} size={28} />
+                      {shown.account_type && (
+                        <span
+                          data-testid={`${screen}.account-type`}
+                          className="type-body-m font-regular whitespace-nowrap text-text-secondary normal-case"
+                        >
+                          · {ACCOUNT_TYPE_NAMES[shown.account_type]}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </span>
               </h1>
               <p
                 data-testid={`${screen}.username`}
@@ -392,6 +439,7 @@ function LobbyView({
               {owner ? (
                 <>
                   <Button
+                    ref={editButton}
                     variant="secondary"
                     icon="edit"
                     testId="W-PROFILE-05.edit-cinema"
@@ -504,21 +552,19 @@ function LobbyView({
         )}
       </div>
 
-      {!editing && (
-        <div className="px-4 pb-12 laptop-compact:px-8">
-          <Shelves
-            username={shown.username}
-            screen={screen}
-            owner={owner}
-            sections={shown.sections}
-            watchedSort={watchedSort}
-            watchedYear={watchedYear}
-            onWatchedSort={setWatchedSort}
-            onWatchedYear={setWatchedYear}
-            onLog={() => navigate(`${paths.cinema(shown.username, 'diary')}&log=1`)}
-          />
-        </div>
-      )}
+      <div className="px-4 pb-12 laptop-compact:px-8">
+        <Shelves
+          username={shown.username}
+          screen={screen}
+          owner={owner}
+          sections={shown.sections}
+          watchedSort={watchedSort}
+          watchedYear={watchedYear}
+          onWatchedSort={setWatchedSort}
+          onWatchedYear={setWatchedYear}
+          onLog={() => navigate(`${paths.cinema(shown.username, 'diary')}&log=1`)}
+        />
+      </div>
 
       {editing && (
         <div className="sticky bottom-(--spacing-bottom-nav) z-10 flex flex-wrap items-center gap-3 border-t border-outline-subtle bg-surface-2 px-4 py-3 laptop-compact:bottom-0 laptop-compact:px-8">
@@ -532,13 +578,15 @@ function LobbyView({
               </>
             ) : refusal ? (
               <>
-                <Icon name="error" size={20} className="text-danger-text" /> Fix the{' '}
-                {bioRefused ? 'bio' : 'name'} to save
+                <Icon name="error" size={20} className="text-danger-text" /> Fix the {refusal.field}{' '}
+                to save
               </>
             ) : saveFailed ? (
-              <span className="text-danger-text">Couldn’t save. Your changes are still here.</span>
+              <span className="text-danger-text">{saveFailed}</span>
             ) : dirty ? (
-              'Unsaved changes'
+              <>
+                <Icon name="edit_note" size={24} className="text-warning-text" /> Unsaved changes
+              </>
             ) : (
               'No changes yet'
             )}
@@ -586,6 +634,7 @@ function LobbyView({
       {picker && (
         <FavoritesPicker
           initial={editing ? draft.favorites : shown.favorites}
+          replacing={picker.replace}
           saving={pickerSaving}
           error={pickerError}
           onClose={() => setPicker(null)}

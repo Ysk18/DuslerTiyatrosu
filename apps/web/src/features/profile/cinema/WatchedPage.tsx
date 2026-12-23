@@ -1,5 +1,4 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState } from 'react';
 import { useParams } from 'react-router';
 import { paths } from '../../../app/paths.ts';
 import {
@@ -18,8 +17,10 @@ import {
   usePaged,
   watchYears,
 } from '../data.ts';
-import { useCinemaName } from '../hooks.ts';
+import { useAddressValue, useCinemaName, useDiaryYears } from '../hooks.ts';
 import { LoadMore, PageHead, PillSelect } from '../parts.tsx';
+
+const SORTS: ShelfSort[] = ['watched', 'rating', 'release'];
 
 type ShelvesPage = Schemas['ShelvesPageDto'];
 
@@ -28,18 +29,20 @@ const GRID =
 
 /**
  * W-PROFILE-04 · the Watched shelf as a grid: every film the user logged, with their current
- * rating, sorted by date watched, rating or release, filtered by the year watched.
+ * rating, sorted by date watched, rating or release, filtered by the year watched. Both are in
+ * the address, so Back from a film finds the shelf as it was (WPR-021).
  */
 export default function WatchedPage() {
   const { username = '' } = useParams();
   const name = useCinemaName(username);
-  const [sort, setSort] = useState<ShelfSort>('watched');
-  const [year, setYear] = useState('');
+  const thisYear = new Date().getFullYear();
+  const [sort, setSort] = useAddressValue<ShelfSort>('sort', SORTS, 'watched');
+  const [year, setYear] = useAddressValue('year', watchYears(thisYear).map(String), '');
+  const years = useDiaryYears(username);
   const shelf = usePaged<ShelvesPage, Schemas['ShelfFilmDto']>(
     (page) => endpoints.shelves(username, page, sort, year),
     (page) => page.films,
   );
-  const thisYear = new Date().getFullYear();
 
   if (name.status === 'hidden' || shelf.state.status === 'hidden') return <NotFound />;
   const owner = name.status === 'ready' ? name.data : username;
@@ -48,7 +51,6 @@ export default function WatchedPage() {
     <div data-testid="W-PROFILE-04" className="flex flex-col gap-6">
       <PageHead
         back={{ to: paths.cinema(username), label: cinemaOf(owner) }}
-        kicker="Shelf"
         title="Watched"
         caption={
           shelf.state.status === 'ready'
@@ -82,7 +84,7 @@ export default function WatchedPage() {
               onChange={setYear}
               options={[
                 { value: '', label: 'Any year' },
-                ...watchYears(thisYear).map((y) => ({
+                ...[...new Set([...years, ...(year ? [Number(year)] : [])])].map((y) => ({
                   value: String(y),
                   label: `Watched in ${y}`,
                 })),
@@ -127,7 +129,11 @@ export default function WatchedPage() {
               ))}
             </ul>
             {shelf.state.data.hasMore && (
-              <LoadMore loading={shelf.loadingMore} onClick={shelf.loadMore} />
+              <LoadMore
+                loading={shelf.loadingMore}
+                failed={shelf.moreFailed}
+                onClick={shelf.loadMore}
+              />
             )}
           </>
         ))}
