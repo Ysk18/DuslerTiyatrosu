@@ -321,7 +321,9 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
         // Already pending or verified (another tab): the status says which.
         navigate(VERIFIED, { replace: true, state: SENT });
       } else if (error instanceof ApiError && error.status === 422) {
-        show(refusalOf(error.message));
+        const refusal = refusalOf(error.message);
+        if (refusal) show(refusal);
+        else setFailed('network');
       } else if (error instanceof ApiError && error.status === 429) {
         setLimited(rateLimitUntil(error));
         setFailed('You’ve sent a lot of applications today. Try again later.');

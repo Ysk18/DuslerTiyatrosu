@@ -258,12 +258,12 @@ describe('W-HOME-01 Home', () => {
       'GET /api/rooms/mine': json([]),
       'GET /api/film-events/tickets': json([]),
       'GET /api/matches/requests': json({ received: [], sent: [] }),
-      'GET /api/matches/twins': json({ status: 'too_few_ratings', ratings_needed: 10, twins: [] }),
+      'GET /api/matches/twins': json({ status: 'too_few_ratings', ratings_needed: 12, twins: [] }),
       'GET /api/recommendations/for-you': json({
         source: 'popular',
         reason: 'too_few_ratings',
         ratings: 0,
-        ratings_needed: 10,
+        ratings_needed: 12,
         films: [
           {
             id: 27205,
@@ -284,13 +284,31 @@ describe('W-HOME-01 Home', () => {
     // How many ratings For you needs (FR-10.4): the shelf has no hint of its own here.
     const rate = within(welcome).getByTestId('W-HOME-01.welcome.rate-films');
     expect(rate).toHaveAttribute('href', '/search');
-    expect(rate.closest('li')).toHaveTextContent('Rate 10 films');
+    expect(rate.closest('li')).toHaveTextContent('Rate 12 films');
     expect(within(welcome).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/u/ada');
     expect(within(welcome).getByRole('link', { name: 'Find rooms' })).toHaveAttribute(
       'href',
       '/rooms/discover',
     );
     expect(screen.queryByTestId('W-HOME-01.nights')).not.toBeInTheDocument();
+  });
+
+  test('the first step says 10 films while the recommender is unavailable', async () => {
+    home({
+      'GET /api/rooms/mine': json([]),
+      'GET /api/film-events/tickets': json([]),
+      'GET /api/recommendations/for-you': json({
+        source: 'popular',
+        reason: 'unavailable',
+        ratings: 0,
+        ratings_needed: 0,
+        films: [],
+      }),
+    });
+    renderApp('/', { as: user() });
+
+    const rate = await screen.findByTestId('W-HOME-01.welcome.rate-films');
+    expect(rate.closest('li')).toHaveTextContent('Rate 10 films');
   });
 
   test('on the day of the event the ticket says today', async () => {

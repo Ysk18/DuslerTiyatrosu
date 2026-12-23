@@ -131,7 +131,10 @@ export default function HomeScreen() {
         )}
       >
         {firstTime ? (
-          <Welcome name={name} />
+          <Welcome
+            name={name}
+            needed={(forYou.status === 'ok' && forYou.data.ratings_needed) || 10}
+          />
         ) : (
           <div className="flex flex-col gap-1">
             <p className="type-mono-s text-text-tertiary">
@@ -221,10 +224,14 @@ function TitledRequests({ titled, children }: { titled: boolean; children: React
   );
 }
 
-function Welcome({ name }: { name: string }) {
+/**
+ * `needed`: how many ratings For you takes, as the server says (FR-10.4). It says 0 while the
+ * recommender is unavailable: the page then shows 10.
+ */
+function Welcome({ name, needed }: { name: string; needed: number }) {
   const steps = [
     {
-      title: 'Rate 10 films',
+      title: `Rate ${needed} ${needed === 1 ? 'film' : 'films'}`,
       text: 'Your ratings find your film twins and pick films for you.',
       action: (
         <ButtonLink

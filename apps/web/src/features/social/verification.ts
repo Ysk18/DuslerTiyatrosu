@@ -84,13 +84,15 @@ export function normalisedLink(text: string): string | null {
 
 /**
  * The server's refusal of the form (422) in the page's words, under the field it is about: its
- * own sentences are for developers (WDI-012).
+ * own sentences are for developers (WDI-012). `null` for a refusal the page has no words for.
  */
-export function refusalOf(message: string): { description?: string; link?: string } {
+export function refusalOf(message: string): { description?: string; link?: string } | null {
   if (/blocked/i.test(message)) return { link: 'This site is blocked' };
   if (/address/i.test(message)) return { link: LINK_INVALID };
   if (/link|url|https/i.test(message)) return { link: LINK_INSECURE };
-  return { description: DESCRIPTION_SHORT };
+  // Only the length: "must not contain control characters" is about something else.
+  if (/^description\b.*\d.*characters/i.test(message)) return { description: DESCRIPTION_SHORT };
+  return null;
 }
 
 /** "kadikoyfilmclub.org" for "https://kadikoyfilmclub.org/": the link as it is shown. */
