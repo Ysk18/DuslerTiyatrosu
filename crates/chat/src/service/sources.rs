@@ -79,10 +79,7 @@ impl ContentSource for MessageSource {
         if viewer.role < Role::Moderator {
             ensure_member(&self.0.db, viewer.id, RoomId(room)).await?;
         }
-        Ok(ContentSnapshot {
-            author: UserId(author),
-            text,
-        })
+        Ok(ContentSnapshot::by(UserId(author), text))
     }
 
     /// The message's room, also when it is closed or removed, and the items around the message,
@@ -173,10 +170,7 @@ impl ContentSource for RoomSource {
             Some(description) => format!("{name}\n{description}"),
             None => name,
         };
-        Ok(ContentSnapshot {
-            author: UserId(owner),
-            text,
-        })
+        Ok(ContentSnapshot::by(UserId(owner), text))
     }
 
     /// The room itself, also when it is closed or removed.

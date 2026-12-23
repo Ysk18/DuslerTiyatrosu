@@ -132,7 +132,10 @@ remove it. Two mechanisms do this:
 1. **Snapshots.** When content is flagged (`screen`), reported (section 7) or linked
    (section 6), moderation stores a copy of the text and the author in its own schema. The queue
    shows that copy, so it still shows what was reported after the author edits or deletes the
-   content.
+   content. A `ContentSnapshot` may have no author (`author: None` with the owner's
+   `author_name` snapshot): content that stays after its author deleted their account (a Movie
+   Night, a Film Event) is still reported, scanned and removed, without a suspension or a notice
+   to the author (SR-22, added 2026-12-21).
 2. **`ContentSource`**: a trait declared in `moderation` and implemented once for each owner
    area:
 

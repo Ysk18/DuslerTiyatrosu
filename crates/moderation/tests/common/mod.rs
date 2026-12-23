@@ -55,13 +55,10 @@ impl FakeSource {
 
     /// Adds or edits an item.
     pub fn put(&self, id: Uuid, author: UserId, text: &str) {
-        self.items.lock().unwrap().insert(
-            id,
-            ContentSnapshot {
-                author,
-                text: text.to_owned(),
-            },
-        );
+        self.items
+            .lock()
+            .unwrap()
+            .insert(id, ContentSnapshot::by(author, text.to_owned()));
     }
 }
 
