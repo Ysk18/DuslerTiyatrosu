@@ -9,6 +9,7 @@ import 'package:solaris/app/app.dart';
 import 'package:solaris/app/app_scope.dart';
 import 'package:solaris/app/app_shell.dart';
 import 'package:solaris/app/connection.dart';
+import 'package:solaris/app/data_changes.dart';
 import 'package:solaris/app/notification_center.dart';
 import 'package:solaris/core/api/api_client.dart';
 import 'package:solaris/core/api/token_refresher.dart';
@@ -64,6 +65,8 @@ class TestApp {
       refresher: ApiTokenRefresher(sessionless),
     )..httpClientAdapter = adapter;
     if (connection != null) dio.interceptors.add(connection.interceptor);
+    final changes = DataChanges();
+    dio.interceptors.add(changes.interceptor);
     final api = SolarisApi(dio);
     final center = notifications
         ? NotificationCenter(session: session, api: api.notification)
@@ -79,6 +82,7 @@ class TestApp {
         api: api,
         google: google,
         connection: connection,
+        changes: changes,
         notifications: center,
         badges: shellBadges,
         child: SolarisApp(session: session),

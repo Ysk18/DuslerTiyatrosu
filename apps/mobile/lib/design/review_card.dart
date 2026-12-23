@@ -131,7 +131,12 @@ class _ReviewCardState extends State<ReviewCard> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Avatar(name: name, photoUrl: widget.photoUrl, size: 28),
+                        Avatar(
+                          name: name,
+                          username: widget.username,
+                          photoUrl: widget.photoUrl,
+                          size: 28,
+                        ),
                         const SizedBox(width: SolarisSpacing.s2),
                         Flexible(
                           child: Text(
