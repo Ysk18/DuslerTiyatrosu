@@ -76,6 +76,8 @@ export const paths = {
   suspension: (id: string) => `/api/admin/users/${encodeURIComponent(id)}/suspension`,
   revokeVerification: (id: string) =>
     `/api/admin/users/${encodeURIComponent(id)}/revoke-verification`,
+  /** A page of the pending applications; the API counts pages from 0. */
+  pendingPage: (page: number) => `/api/admin/verification/applications?page=${page - 1}`,
   pendingApplications: '/api/admin/verification/applications?page=0',
   application: (id: string) => `/api/admin/verification/applications/${encodeURIComponent(id)}`,
   approve: (id: string) => `/api/admin/verification/applications/${encodeURIComponent(id)}/approve`,

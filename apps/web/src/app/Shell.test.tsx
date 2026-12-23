@@ -1,8 +1,9 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getSession, markSuspended, signOutLocally } from '../api/session.ts';
 import { admin, empty, failure, fakeApi, json, moderator, user } from '../test/api.ts';
+import { photo, photoIn, photoUrls } from '../test/photo.ts';
 import { renderApp } from '../test/render.tsx';
 import { STATISTICS, staffShell } from '../features/staff/testing.ts';
 
@@ -177,6 +178,47 @@ describe('a member at 1440', () => {
 
     await userEvent.keyboard('/');
     expect(search).toHaveFocus();
+  });
+
+  // #431 (FR-07.4): `Me` has no photo, so the version comes from my own lobby.
+  test('the account menu shows my photo, also when my profile is private', async () => {
+    const calls = fakeApi({
+      ...health,
+      ...rooms(),
+      'GET /api/profiles/ada': json({ username: 'ada', photo_version: 'v1' }),
+      'GET /api/profiles/ada/photo?v=v1': photo,
+    });
+    photoUrls();
+    renderApp('/search', { as: user() });
+
+    const menu = await screen.findByTestId('W-SYSTEM-05.user-menu');
+    await waitFor(() => expect(photoIn(menu)).toHaveAttribute('src', 'blob:photo'));
+    const [{ init }] = calls.calls('GET /api/profiles/ada/photo?v=v1');
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer t');
+  });
+
+  test('without a photo, or when my lobby cannot be read, the account menu shows my initial', async () => {
+    for (const lobby of [
+      json({ username: 'ada', photo_version: null }),
+      failure(500, 'internal'),
+    ]) {
+      const calls = fakeApi({ ...health, ...rooms(), 'GET /api/profiles/ada': lobby });
+      renderApp('/search', { as: user() });
+
+      const menu = await screen.findByTestId('W-SYSTEM-05.user-menu');
+      await waitFor(() => expect(calls.count('GET /api/profiles/ada')).toBe(1));
+      expect(photoIn(menu)).toBeNull();
+      expect(menu).toHaveTextContent('A');
+      cleanup();
+    }
+  });
+
+  test('a guest asks for no photo', async () => {
+    const calls = fakeApi(health);
+    renderApp('/film/27205');
+
+    await screen.findByTestId('W-SYSTEM-05.header');
+    expect(calls.keys().filter((key) => key.includes('/api/profiles/'))).toEqual([]);
   });
 
   test('/ typed in a text field is just a slash', async () => {

@@ -102,7 +102,8 @@ impl ChatService {
 
     /// The open rooms and private conversations `user` is a member of and can open now: a
     /// conversation hidden by a block is left out (the same answer `ensure_member` gives room by
-    /// room). At most [`crate::ROOMS_PER_USER`] (100), in no particular order (BG-CHAT-15).
+    /// room). At most [`crate::ROOMS_PER_USER`] rooms and [`crate::CONVERSATIONS_PER_USER`]
+    /// conversations, in no particular order (BG-CHAT-15).
     pub async fn rooms_of(&self, user: UserId) -> Result<Vec<RoomId>, AppError> {
         let rooms = store::open_room_ids(&self.db, user.0).await?;
         let blocked = self.identity.policy().blocked_with(user).await?;
@@ -110,7 +111,7 @@ impl ChatService {
             .into_iter()
             .filter(|(_, other)| other.is_none_or(|other| !blocked.contains(&UserId(other))))
             .map(|(room, _)| RoomId(room))
-            .take(crate::ROOMS_PER_USER as usize)
+            .take((crate::ROOMS_PER_USER + crate::CONVERSATIONS_PER_USER) as usize)
             .collect())
     }
 
@@ -454,6 +455,12 @@ impl RoomAccess {
     /// answers with its membership here (SEC-SCR-07, planned).
     pub async fn ensure_member(&self, user: UserId, room: RoomId) -> Result<Membership, AppError> {
         ensure_member(&self.db, user, room).await
+    }
+
+    /// Whether `room` is a private conversation, in any state; `false` for an unknown room
+    /// (SR-02: moderation's scan leaves such content alone). Server-side only.
+    pub async fn is_private_conversation(&self, room: RoomId) -> Result<bool, AppError> {
+        sources::room_is_direct(&self.db, room.0).await
     }
 }
 

@@ -88,11 +88,10 @@ describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
     const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author: moderatedUser() }));
 
     const card = await within(panel).findByTestId('W-MOD-01.author');
-    expect(within(card).getByRole('link', { name: 'mertkaya' })).toHaveAttribute(
+    expect(within(card).getByRole('link', { name: '@mertkaya' })).toHaveAttribute(
       'href',
       '/u/mertkaya',
     );
-    expect(card).not.toHaveTextContent('@mertkaya');
     expect(card).toHaveTextContent('Member since Jun 2025 · no earlier decisions');
     expect(card.querySelector('img')).toBeNull();
   });
@@ -101,9 +100,11 @@ describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
     const author = moderatedUser({ suspensions: 2, suspended_now: true });
     const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }));
 
-    expect(await within(panel).findByTestId('W-MOD-01.author')).toHaveTextContent(
-      '2 earlier suspensions · suspended now',
-    );
+    const card = await within(panel).findByTestId('W-MOD-01.author');
+    expect(card).toHaveTextContent('2 earlier suspensions · suspended now');
+    // WST-018: the API hides a suspended person's cinema from staff too, so no link to it.
+    expect(within(card).queryByRole('link', { name: '@mertkaya' })).not.toBeInTheDocument();
+    expect(within(card).getByRole('link', { name: 'Moderation history' })).toBeInTheDocument();
   });
 
   test('for a Moderator a staff author cannot be suspended, from the card alone', async () => {
@@ -294,5 +295,23 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
     expect(within(panel).queryByTestId('W-MOD-01.author')).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: /Reveal/ }));
     expect(panel).toHaveTextContent('a rude word here');
+  });
+});
+
+describe('W-MOD-01 item panel: a reported profile (WST-063)', () => {
+  test('shows what the person wrote, not the stored field names', async () => {
+    const profile = queueItem({
+      target: { kind: 'user', id: MERT_ID },
+      text: 'Display name: Free Movies HD\nBio: Watch every film\nfor free\nPhoto: (none)',
+    });
+    const { panel } = await openItem(profile, itemDetail(profile));
+
+    expect(panel).toHaveTextContent('Bio and links');
+    expect(panel).toHaveTextContent('Watch every film for free');
+    expect(panel).toHaveTextContent('Display name: Free Movies HD · no photo');
+    expect(panel).not.toHaveTextContent('Bio: ');
+    const row = screen.getByTestId(`W-MOD-01.item-${ITEM_ID}`);
+    expect(row).toHaveTextContent('Watch every film');
+    expect(row).not.toHaveTextContent('Display name');
   });
 });

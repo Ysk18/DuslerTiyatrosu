@@ -227,7 +227,62 @@ pub fn word_key(list: WordList, entry: &str) -> Result<String, AppError> {
             WordList::En => default_lower(word),
         })
         .collect();
+    if too_common_entry(list, entry) {
+        return Err(too_common_refusal());
+    }
     Ok(lowered.join(" "))
+}
+
+/// Whether `entry` would match almost every text (SR-02): one of the forms the filter matches
+/// has only common or very short words. The filter tries the list's lower case and the default
+/// one (`phrase_forms`), so `BIR` on the Turkish list is `bır` and also `bir` (#422 review).
+pub fn too_common_entry(list: WordList, entry: &str) -> bool {
+    let words: Vec<&str> = words_of(entry.trim()).collect();
+    !words.is_empty()
+        && words.iter().all(|word| {
+            let own = match list {
+                WordList::Tr => turkish_lower(word),
+                WordList::En => default_lower(word),
+            };
+            too_common(&own) || lower_case_forms(word).iter().any(|form| too_common(form))
+        })
+}
+
+/// The refusal of an entry that is too common (SR-02).
+pub fn too_common_refusal() -> AppError {
+    AppError::Validation(
+        "This entry is too common: it would match almost every text. Use a longer word or a phrase with one."
+            .into(),
+    )
+}
+
+/// The fewest characters a word needs to stand alone as an entry (SR-02).
+pub const ENTRY_MIN_WORD_CHARS: usize = 3;
+
+/// Words in nearly every Turkish or English text, film talk included, lower case. An entry of
+/// only these (or of words under [`ENTRY_MIN_WORD_CHARS`]) would flag almost every private
+/// message into the queue or refuse almost every text (SR-02, #255).
+const COMMON_WORDS: &[&str] = &[
+    // Turkish
+    "acaba", "ama", "ancak", "artık", "aslında", "bana", "bazı", "belki", "ben", "beni", "benim",
+    "bile", "bir", "biraz", "birçok", "biri", "birkaç", "biz", "bize", "bizi", "bizim", "böyle",
+    "bu", "buna", "bunu", "bunun", "burada", "bütün", "çok", "çünkü", "daha", "değil", "diye",
+    "film", "filmi", "filmin", "gece", "gibi", "göre", "hem", "hep", "hepsi", "her", "hiç", "için",
+    "ile", "ise", "işte", "kadar", "kendi", "kim", "kimse", "mı", "mi", "mu", "mü", "nasıl", "ne",
+    "neden", "nerede", "o", "olan", "olarak", "oldu", "olduğu", "olsun", "on", "ona", "onu",
+    "onun", "orada", "öyle", "sadece", "sana", "sen", "seni", "senin", "siz", "size", "sizi",
+    "şey", "şimdi", "şu", "şunu", "tamam", "tüm", "var", "ve", "veya", "ya", "yani", "yok",
+    "zaten", // English
+    "about", "after", "all", "also", "and", "any", "are", "because", "been", "but", "can", "could",
+    "did", "does", "film", "films", "for", "from", "get", "good", "had", "has", "have", "her",
+    "him", "his", "how", "just", "like", "more", "movie", "movies", "night", "not", "now", "one",
+    "only", "our", "out", "really", "see", "she", "some", "than", "that", "the", "their", "them",
+    "then", "there", "they", "this", "too", "very", "was", "watch", "were", "what", "when",
+    "which", "who", "will", "with", "would", "yes", "you", "your",
+];
+
+fn too_common(word: &str) -> bool {
+    word.chars().count() < ENTRY_MIN_WORD_CHARS || COMMON_WORDS.contains(&word)
 }
 
 /// W3: a blocked domain as staff type it: `example.com` or `*.example.com`, without scheme,
@@ -1313,6 +1368,42 @@ mod tests {
         assert!(word_key(WordList::En, &"a".repeat(61)).is_err());
         assert!(word_key(WordList::En, &"a".repeat(60)).is_ok());
         assert!(word_key(WordList::En, "one two three four").is_ok());
+    }
+
+    #[test]
+    fn an_entry_of_only_common_or_very_short_words_is_refused() {
+        // SR-02 (#255): such an entry would copy almost every private message into the queue
+        // (flag) or refuse almost every text (block).
+        for (list, entry) in [
+            (WordList::Tr, "bir"),
+            (WordList::Tr, "Ve"),
+            (WordList::Tr, "ve bu"),
+            (WordList::Tr, "film"),
+            // #422 review: the filter also tries the default lower case, so `BIR` matches `bir`.
+            (WordList::Tr, "BIR"),
+            (WordList::Tr, "FILM"),
+            (WordList::Tr, "am"),
+            (WordList::En, "the"),
+            (WordList::En, "You"),
+            (WordList::En, "to the"),
+            (WordList::En, "movie"),
+            (WordList::En, "ok"),
+        ] {
+            let refused = word_key(list, entry);
+            assert!(
+                matches!(&refused, Err(AppError::Validation(message)) if message.contains("too common")),
+                "{entry}: {refused:?}"
+            );
+        }
+        for (list, entry) in [
+            (WordList::Tr, "kumar"),
+            (WordList::Tr, "bir kumar sitesi"),
+            (WordList::Tr, "sik"),
+            (WordList::En, "free tickets"),
+            (WordList::En, "casino"),
+        ] {
+            assert!(word_key(list, entry).is_ok(), "{entry}");
+        }
     }
 
     // Blocked domains (W3)

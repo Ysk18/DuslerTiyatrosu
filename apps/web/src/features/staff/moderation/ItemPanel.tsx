@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { type ReactNode, useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { paths as appPaths } from '../../../app/paths.ts';
-import { Banner, Button, cx, Icon, SensitiveVeil, UserLink } from '../../../design/index.ts';
+import { Button, Icon, SensitiveVeil, UserLink } from '../../../design/index.ts';
 import type { Load } from '../load.ts';
 import {
   age,
@@ -10,17 +10,23 @@ import {
   contextTitle,
   counts,
   KIND_LABELS,
+  placeOf,
+  profileParts,
   type QueueItem,
   veilReason,
   when,
 } from '../moderationData.ts';
-import { LoadingRows } from '../parts.tsx';
+import { BlockedButton, LoadingRows, StateBox } from '../parts.tsx';
+import { panelClasses } from '../panelClasses.ts';
 import { staffPaths } from '../staffPaths.ts';
 import { AuthorCard } from './AuthorCard.tsx';
 import { ItemContext } from './ItemContext.tsx';
 import { KindLabel, ReasonTag, TargetLink } from './targets.tsx';
 
 export type Detail = Schemas['QueueItemDetail'];
+
+/** The 44 px buttons at the foot of the panel. */
+const ACT = 'h-11! px-3.5!';
 
 /** Why an action is refused here, or `null` when it is allowed. */
 export interface Guards {
@@ -44,6 +50,7 @@ export default function ItemPanel({
   guards,
   isAdmin,
   closed,
+  gone,
   hasNext,
   focusOnOpen,
   narrow,
@@ -63,6 +70,8 @@ export default function ItemPanel({
   isAdmin: boolean;
   /** The server's sentence when another moderator closed the item first. */
   closed: string | null;
+  /** That moderator removed it: its links would open nothing. */
+  gone: boolean;
   /** Another open item is left for Next item. */
   hasNext: boolean;
   /** The heading takes the focus when the panel opens (after a decision, or on narrow screens). */
@@ -83,9 +92,15 @@ export default function ItemPanel({
     room: item.room ?? context?.room ?? null,
     diary_entry_id: item.diary_entry_id ?? context?.review?.diary_entry_id ?? null,
   };
+  // The API hides removed content, and what a suspended author wrote, from staff too: a link to
+  // it would only open "Nothing here" (WST-018).
+  const hiddenFromStaff =
+    gone ||
+    (!!ready?.author?.suspended_now && ['user', 'review', 'list'].includes(item.target.kind));
+  const profile = profileParts(item);
   const links = (
     <div className="flex flex-wrap gap-x-4 gap-y-1">
-      <TargetLink item={linked} />
+      {!hiddenFromStaff && <TargetLink item={linked} />}
       <Link
         to={staffPaths.contentHistory(item.target)}
         className="type-label-m text-accent-text underline-offset-4 hover:underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
@@ -97,6 +112,11 @@ export default function ItemPanel({
   const own = 'This is about your own content. Another moderator decides.';
   const heading = useRef<HTMLHeadingElement>(null);
   const focusAtFirst = useRef(focusOnOpen);
+  // The notice stands under the item, maybe out of sight: the focus brings it into view.
+  const notice = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (closed !== null) notice.current?.focus();
+  }, [closed]);
   useEffect(() => {
     if (focusAtFirst.current) heading.current?.focus();
   }, []);
@@ -105,11 +125,7 @@ export default function ItemPanel({
     <aside
       data-testid="W-MOD-01.panel"
       aria-label={`${KIND_LABELS[item.target.kind]} by @${item.author_name}`}
-      className={cx(
-        'flex min-w-0 flex-col gap-5 rounded-l border border-outline-subtle bg-surface-1 p-5',
-        !narrow &&
-          'laptop-compact:sticky laptop-compact:top-20 laptop-compact:max-h-[calc(100dvh-6rem)] laptop-compact:self-start laptop-compact:overflow-y-auto',
-      )}
+      className={panelClasses(!narrow)}
     >
       {narrow && (
         <Button variant="ghost" size="s" icon="arrow_back" onClick={onClose} className="self-start">
@@ -118,7 +134,7 @@ export default function ItemPanel({
       )}
       <div className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="type-mono-s text-text-tertiary">
+          <p className="type-mono-s text-text-secondary">
             {position !== null ? `Item ${position} of ${total} · ` : ''}open{' '}
             {age(item.opened_at, now).replace(' ago', '')}
           </p>
@@ -141,14 +157,23 @@ export default function ItemPanel({
       ) : (
         <section className="flex flex-col gap-3 rounded-m border border-outline-subtle bg-surface-0 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <KindLabel kind={item.target.kind} />
+            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+              <KindLabel kind={item.target.kind} />
+              {placeOf(item) && (
+                <span className="type-label-m font-regular text-text-tertiary">
+                  {placeOf(item)}
+                </span>
+              )}
+            </span>
             <span className="type-mono-s text-text-tertiary">Staff view</span>
           </div>
           <div className="type-body-l whitespace-pre-line [overflow-wrap:anywhere] text-text-primary">
             {veil ? (
               <SensitiveVeil key={item.id} reason={veil.replace(/^\w/, (c) => c.toUpperCase())}>
-                {item.text}
+                {profile ? <Profile {...profile} /> : item.text}
               </SensitiveVeil>
+            ) : profile ? (
+              <Profile {...profile} />
             ) : (
               item.text
             )}
@@ -157,8 +182,8 @@ export default function ItemPanel({
         </section>
       )}
 
-      <section className="flex flex-col gap-2">
-        <h3 className="type-mono-s text-text-tertiary">Author</h3>
+      <section className={SECTION}>
+        <h3 className="type-mono-s text-text-secondary">Author</h3>
         <AuthorCard
           user={ready?.author ?? null}
           name={authorUsername(item)}
@@ -170,9 +195,9 @@ export default function ItemPanel({
         />
       </section>
 
-      <section className="flex flex-col gap-2">
+      <section className={SECTION}>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="type-mono-s text-text-tertiary">Reports and flags</h3>
+          <h3 className="type-mono-s text-text-secondary">Reports and flags</h3>
           <span className="type-mono-s text-text-tertiary">{counts(item)} · staff only</span>
         </div>
         {detail.kind === 'loading' ? (
@@ -187,17 +212,24 @@ export default function ItemPanel({
       </section>
 
       {closed ? (
-        <div className="flex flex-col gap-3">
-          <Banner
-            variant="inline"
-            tone="neutral"
-            title="Already closed by another moderator"
-            testId="W-MOD-01.already-closed"
-          >
-            {closed}
-          </Banner>
+        <div className="flex flex-col items-start gap-3">
+          <div className="w-full">
+            <StateBox
+              ref={notice}
+              tone="info"
+              title="Already closed by another moderator"
+              testId="W-MOD-01.already-closed"
+            >
+              {closed}
+            </StateBox>
+          </div>
           {hasNext && (
-            <Button variant="secondary" testId="W-MOD-01.next-item" onClick={onNext}>
+            <Button
+              variant="secondary"
+              testId="W-MOD-01.next-item"
+              className={ACT}
+              onClick={onNext}
+            >
               Next item <Kbd>J</Kbd>
             </Button>
           )}
@@ -209,11 +241,12 @@ export default function ItemPanel({
               {own}
             </p>
           )}
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             <Button
               variant="secondary"
               testId="W-MOD-01.dismiss"
               aria-disabled={guards.own || undefined}
+              className={ACT}
               onClick={() => !guards.own && onDismiss()}
             >
               Dismiss <Kbd>D</Kbd>
@@ -222,23 +255,48 @@ export default function ItemPanel({
               variant="destructive"
               testId="W-MOD-01.remove"
               aria-disabled={guards.own || undefined}
+              className={ACT}
               onClick={() => !guards.own && onRemove()}
             >
               Remove <Kbd>R</Kbd>
             </Button>
+            {guards.suspend && !guards.own ? (
+              <BlockedButton
+                testId="W-MOD-01.suspend-author"
+                reason={guards.suspend}
+                className={ACT}
+              >
+                Suspend author <Kbd>S</Kbd>
+              </BlockedButton>
+            ) : (
+              <Button
+                variant="destructive"
+                testId="W-MOD-01.suspend-author"
+                aria-disabled={guards.own || undefined}
+                className={ACT}
+                onClick={() => !guards.own && onSuspend()}
+              >
+                Suspend author <Kbd>S</Kbd>
+              </Button>
+            )}
           </div>
-          <Button
-            variant="destructive"
-            testId="W-MOD-01.suspend-author"
-            disabledReason={guards.own ? null : guards.suspend}
-            aria-disabled={guards.own || undefined}
-            onClick={() => !guards.own && onSuspend()}
-          >
-            Suspend author <Kbd>S</Kbd>
-          </Button>
         </div>
       )}
     </aside>
+  );
+}
+
+const SECTION = 'flex flex-col gap-2 border-t border-surface-3 pt-3';
+
+/** A reported profile: what the person wrote, not the stored field names (WST-063). */
+function Profile({ name, bio, photo }: NonNullable<ReturnType<typeof profileParts>>) {
+  return (
+    <span className="flex flex-col gap-2">
+      {bio ?? <span className="text-text-tertiary">No bio</span>}
+      <span className="type-body-m text-text-secondary">
+        {name ? `Display name: ${name}` : 'No display name'} · {photo ? 'has a photo' : 'no photo'}
+      </span>
+    </span>
   );
 }
 

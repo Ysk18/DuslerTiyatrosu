@@ -11,15 +11,16 @@
 
 use axum::{
     Json, Router,
-    body::Bytes,
+    body::Body,
     extract::{
         DefaultBodyLimit, Path, Query, State,
-        rejection::{BytesRejection, PathRejection, QueryRejection},
+        rejection::{PathRejection, QueryRejection},
     },
     http::{HeaderMap, StatusCode, header},
     response::IntoResponse,
     routing::{get, put},
 };
+use http_body_util::{BodyExt, LengthLimitError, Limited};
 use kernel::{Actor, AppError, FilmId, JsonBody};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -153,6 +154,8 @@ pub fn router(service: ProfileService) -> Router {
         .route("/profiles/me/watched", get(watched_films))
         .route(
             "/profiles/me/photo",
+            // `set_photo` reads its `Body` itself with this cap (SR-13); the layer keeps the
+            // route's limit for anything that extracts the body.
             put(set_photo)
                 .delete(remove_photo)
                 .layer(DefaultBodyLimit::max(PHOTO_MAX_BYTES)),
@@ -1002,23 +1005,36 @@ pub struct PhotoSaved {
         (status = 200, description = "Saved", body = PhotoSaved),
         (status = 401, description = "`unauthorized`"),
         (status = 422, description = "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"),
-        (status = 429, description = "`rate_limited`: too many writes, or more than 10 photos in an hour"),
+        (status = 429, description = "`rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second)"),
     )
 )]
 pub(crate) async fn set_photo(
     State(service): State<ProfileService>,
     actor: Actor,
-    body: Result<Bytes, BytesRejection>,
+    headers: HeaderMap,
+    // Taken unread (SR-13): the write limit, the photo limit and the upload places are checked
+    // before a byte is buffered, so they bound memory, not only stored photos.
+    body: Body,
 ) -> Result<Json<PhotoSaved>, AppError> {
     service.check_write_limit(actor.id)?;
-    let body = body.map_err(|rejection| {
-        if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            too_large()
-        } else {
-            AppError::Validation("Couldn't read the photo. Try again.".to_owned())
+    let declared = headers
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > PHOTO_MAX_BYTES as u64) {
+        return Err(too_large());
+    }
+    let started = service.start_photo_upload(actor.id)?;
+    let body = match Limited::new(body, PHOTO_MAX_BYTES).collect().await {
+        Ok(collected) => collected.to_bytes(),
+        Err(error) if error.is::<LengthLimitError>() => return Err(too_large()),
+        Err(_) => {
+            return Err(AppError::Validation(
+                "Couldn't read the photo. Try again.".to_owned(),
+            ));
         }
-    })?;
-    let photo_version = service.set_photo(actor.id, &body).await?;
+    };
+    let photo_version = service.save_photo(started, &body).await?;
     Ok(Json(PhotoSaved { photo_version }))
 }
 
@@ -1605,6 +1621,9 @@ pub struct FilmReviewDto {
     username: String,
     /// The author's display name; `null` when unset or their profile is hidden from the caller.
     display_name: Option<String>,
+    /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    photo_version: Option<String>,
     /// The author is verified (blue tick).
     verified: bool,
     text: String,
@@ -1665,6 +1684,7 @@ impl From<FilmReviews> for FilmReviewsDto {
                     author_id: review.author.0,
                     username: review.username,
                     display_name: review.display_name,
+                    photo_version: review.photo_version,
                     verified: review.verified,
                     text: review.text,
                     spoiler: review.spoiler,

@@ -230,6 +230,45 @@ async fn the_owner_sees_a_blocked_members_messages_collapsed(db: PgPool) {
     assert_eq!(authors(&h, &bob, room).await, [bob.id, cem.id]);
 }
 
+/// The author of the newest item `actor`'s room list shows for `room`.
+async fn preview_author(h: &Harness, actor: &Actor, room: RoomId) -> Option<UserId> {
+    let rooms = h.chat.my_rooms(actor).await.unwrap();
+    let listed = rooms.iter().find(|listed| listed.id == room).unwrap();
+    listed.last.as_ref().and_then(|item| item.author)
+}
+
+/// #441 review: the room list shows no text of a member the owner blocked, the same as the room,
+/// which collapses it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_list_previews_no_message_of_a_member_the_owner_blocked(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&bob, &cem]).await;
+    identity::testing::block(&db, ada.id, bob.id).await;
+
+    h.chat.send(&cem, room, text("from cem")).await.unwrap();
+    h.chat.send(&bob, room, text("from bob")).await.unwrap();
+
+    assert_eq!(preview_author(&h, &ada, room).await, Some(cem.id));
+}
+
+/// SR-16, SEC-WEB-05: a member who blocked the owner reaches them unmarked in the room, so the
+/// room list previews that message too. Skipping it would tell the owner they were blocked.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_room_list_previews_a_member_who_blocked_the_owner(db: PgPool) {
+    let h = harness(&db);
+    let (ada, troll, cem) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &ada, &[&troll, &cem]).await;
+    identity::testing::block(&db, troll.id, ada.id).await;
+
+    h.chat.send(&cem, room, text("from cem")).await.unwrap();
+    h.chat.send(&troll, room, text("spam")).await.unwrap();
+
+    assert_eq!(preview_author(&h, &ada, room).await, Some(troll.id));
+    // cem runs nothing, so troll's block hides nothing from cem either way: troll blocked ada.
+    assert_eq!(preview_author(&h, &cem, room).await, Some(troll.id));
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_member_who_blocks_the_room_staff_still_reaches_them_unmarked(db: PgPool) {
     let h = harness(&db);

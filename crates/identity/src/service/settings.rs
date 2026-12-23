@@ -131,17 +131,15 @@ impl IdentityService {
 
     /// The old name is free at once and not redirected (spec §6). A verified account keeps its
     /// name: the blue tick was approved for the account under it, so a rename could carry the
-    /// tick to someone else's name (`Conflict`, nothing changes; SR-34, #287). An Admin revokes
-    /// the tick first if the name must change.
+    /// tick to someone else's name (`Forbidden`, nothing changes; SR-34, #287). `403 forbidden`
+    /// is its own code, apart from a taken name's `409 conflict`, so clients never read the
+    /// message to tell them apart (#407). An Admin revokes the tick first if the name must change.
     pub async fn change_username(&self, actor: &Actor, username: &str) -> Result<Me, AppError> {
         self.inner
             .limits
             .check(Rule::UsernameChangePerUser, &actor.id.to_string())?;
         if crate::verification::is_verified(&self.inner.db, actor.id).await? {
-            return Err(AppError::Conflict(
-                "A verified account keeps its username. Ask an admin if it needs to change."
-                    .to_owned(),
-            ));
+            return Err(AppError::Forbidden);
         }
         let username = parse_username(username)?;
         let taken = || AppError::Conflict("that username is taken".to_owned());

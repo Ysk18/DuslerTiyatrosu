@@ -344,7 +344,7 @@
             "description": "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"
           },
           "429": {
-            "description": "`rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes"
+            "description": "`rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes"
           }
         },
         "security": [
@@ -1482,7 +1482,7 @@
             "description": "`not_found`: no match with this user, or the user is hidden"
           },
           "409": {
-            "description": "`conflict`: either user is in 100 rooms"
+            "description": "`conflict`: either user already has 200 private conversations"
           },
           "422": {
             "description": "`validation`: the caller's own id, or a malformed body"
@@ -4915,7 +4915,7 @@
             "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
           },
           "429": {
-            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+            "description": "`rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second)"
           }
         },
         "security": [
@@ -6305,7 +6305,7 @@
     "/api/rooms/{room}/leave": {
       "post": {
         "tags": ["chat"],
-        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; the last member's leaving closes it. A private conversation cannot be left.",
+        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; a public room only to a verified one, and with none it becomes private (design D18).\nThe last member's leaving closes it. A private conversation cannot be left.",
         "operationId": "leave_room",
         "parameters": [
           {
@@ -7397,6 +7397,9 @@
           },
           "401": {
             "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: a verified account keeps its username (SR-34)"
           },
           "409": {
             "description": "`conflict`: the username is taken"
@@ -9021,6 +9024,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`\nwithout a photo or when their profile is hidden from the caller."
           },
           "rating": {
             "type": ["number", "null"],
@@ -12253,7 +12260,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChatUser",
-                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember). `null` for everyone else, in a private conversation and for a lone owner."
+                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember; of a public room only a verified one, and with none the room becomes private,\ndesign D18). `null` for everyone else, in a private conversation and for a lone owner."
               },
               {
                 "type": "null"
@@ -12812,6 +12819,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`\nwithout a photo or when their profile is hidden from the caller."
           },
           "username": {
             "type": "string"

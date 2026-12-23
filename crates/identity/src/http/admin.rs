@@ -215,7 +215,7 @@ pub(crate) struct ChangeRoleRequest {
         (status = 404, description = "`not_found`: no such (verified) account"),
         (status = 409, description = "`conflict`: a staff role for a suspended user"),
         (status = 422, description = "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"),
-        (status = 429, description = "`rate_limited`, with `Retry-After`: 30 changes an hour, or 5 wrong confirmations in 15 minutes"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes"),
     )
 )]
 pub(crate) async fn change_role(

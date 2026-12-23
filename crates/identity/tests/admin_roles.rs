@@ -294,13 +294,13 @@ async fn users_and_moderators_cannot_change_roles(db: PgPool) {
     assert_eq!(role_of(&db, target).await, "user");
 }
 
-/// 30 role changes per hour per Admin; unchanged ones count too (each still confirmed).
+/// 10 role changes per hour per Admin; unchanged ones count too (each still confirmed).
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn role_changes_are_rate_limited(db: PgPool) {
     let admin = staff(&db, Role::Admin).await;
     let svc = admin_service(&db);
     let user = testing::user(&db).await;
-    for _ in 0..30 {
+    for _ in 0..10 {
         svc.change_role(&admin, user, Role::User, confirmed())
             .await
             .unwrap();
@@ -318,13 +318,13 @@ async fn role_changes_are_rate_limited(db: PgPool) {
         .unwrap();
 }
 
-/// Refused requests count too (SEC-ID-18): trying one's own role 30 times uses the hour.
+/// Refused requests count too (SEC-ID-18): trying one's own role 10 times uses the hour.
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn own_role_refusals_count_towards_the_limit(db: PgPool) {
     let admin = staff(&db, Role::Admin).await;
     let svc = admin_service(&db);
     let user = testing::user(&db).await;
-    for _ in 0..30 {
+    for _ in 0..10 {
         assert!(matches!(
             svc.change_role(&admin, admin.id, Role::User, confirmed())
                 .await,

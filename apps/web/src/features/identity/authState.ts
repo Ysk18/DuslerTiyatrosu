@@ -37,14 +37,14 @@ export function limitEnds(seconds: number | undefined): number {
   return Date.now() + (seconds ?? 60) * 1000;
 }
 
-/** What to say when a username was not saved (`409`: taken; `422`: the server's reason). */
+/**
+ * What to say when a username was not saved: `409` taken, `403` a verified account keeps its
+ * name (its own code, #407), `422` the server's reason.
+ */
 export function usernameFailure(failure: unknown): string {
   if (!(failure instanceof ApiError)) return copy.failed;
-  // `409` is a taken name, or a verified account that keeps its name (SR-34): that one says
-  // so in the API's message.
-  if (failure.code === 'conflict') {
-    return /verified/i.test(failure.message) ? sentence(failure.message) : copy.usernameTaken;
-  }
+  if (failure.code === 'conflict') return copy.usernameTaken;
+  if (failure.code === 'forbidden') return copy.verifiedKeepsUsername;
   if (failure.code === 'validation') return sentence(failure.message);
   return failure.status === 0 ? copy.noConnection : copy.failed;
 }

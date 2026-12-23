@@ -5,7 +5,6 @@ import { useCurrentUser } from '../../api/session.ts';
 import { paths } from '../../app/paths.ts';
 import { useShellOptions } from '../../app/shellOptions.ts';
 import {
-  Avatar,
   ButtonLink,
   cx,
   ErrorState,
@@ -20,6 +19,7 @@ import {
   useLayout,
   useMediaQuery,
   useRetryWhenOnline,
+  UserAvatar,
   UserChip,
 } from '../../design/index.ts';
 import { type FilmStates, useFilmStates } from '../profile/filmStates.ts';
@@ -376,11 +376,7 @@ function MatchRequestsCard({ received }: { received: Requests['received'] }) {
     >
       <span className="flex shrink-0 -space-x-3">
         {received.slice(0, 2).map((entry) => (
-          <Avatar
-            key={entry.user.id}
-            name={entry.user.username}
-            className="ring-2 ring-surface-1"
-          />
+          <UserAvatar key={entry.user.id} user={entry.user} className="ring-2 ring-surface-1" />
         ))}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">

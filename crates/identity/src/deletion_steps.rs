@@ -42,9 +42,10 @@ pub trait AccountDeletionStep: Send + Sync {
 /// nothing in it runs before identity awaits it after the commit; when the deletion rolls
 /// back, it is dropped without running.
 ///
-/// It runs inside the request, after the commit and before the `204`: keep it short and
-/// infallible (publishing to the bus and the hub), and do not wait on the database or the
-/// network in it. A panic or a dropped request would hit a deletion that already happened.
+/// It runs after the commit and before the `204`, in a task of its own, so a dropped request
+/// cannot skip it (SEC-CHAT-14). Keep it short and infallible (publishing to the bus and the
+/// hub), and do not wait on the database or the network in it: the user waits for it, and a
+/// panic would hit a deletion that already happened.
 #[must_use = "return it from the step; identity runs it after the commit"]
 pub struct AfterCommit(Option<Pin<Box<dyn Future<Output = ()> + Send + 'static>>>);
 

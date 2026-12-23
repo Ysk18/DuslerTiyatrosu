@@ -156,6 +156,7 @@ export function Reviews({
               author={{
                 username: item.username,
                 shownName: item.display_name,
+                photo_version: item.photo_version,
                 verified: item.verified,
               }}
               rating={item.rating}

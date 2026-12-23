@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Banner, Confirmation, cx, Icon, NotFound, Switch } from '../../../design/index.ts';
+import { Banner, cx, Icon, NotFound, Switch } from '../../../design/index.ts';
 import { useCrumbs } from '../crumbs.ts';
 import { when } from '../moderationData.ts';
 import { useFlagOnly, useModerationSettings } from '../moderationSettings.ts';
-import { Effects, LoadingRows, StaffError, StaffPage } from '../parts.tsx';
+import { Effects, LoadingRows, StaffConfirmation, StaffError, StaffPage } from '../parts.tsx';
 
 /**
  * W-MOD-08: flag-only mode (FR-15.2). An Admin turns it on after a confirmation and off at
@@ -34,12 +34,15 @@ export default function SettingsPage() {
       ) : !shown ? (
         <LoadingRows rows={2} />
       ) : (
-        <section className="flex max-w-180 flex-col gap-4 rounded-l border border-outline-subtle bg-surface-1 p-5">
+        <section className="flex max-w-180 flex-col gap-4 rounded-m border border-surface-3 bg-surface-1 p-4.5">
           <Switch
             label="Flag-only mode"
             description="When on, nothing is refused. Content with blocked words, blocked domains or insecure links is published and flagged to the queue instead. Use it while the word lists are being reviewed."
             checked={on}
-            disabled={!admin || busy}
+            tone="warning"
+            // The explanation is for Moderators too, so it is not faded (WST-053).
+            readOnly={!admin}
+            disabled={busy}
             testId="W-MOD-08.switch"
             onChange={(next) => {
               if (next) setConfirming(true);
@@ -80,14 +83,12 @@ export default function SettingsPage() {
         </section>
       )}
       {confirming && (
-        <Confirmation
-          titleStyle="plain"
+        <StaffConfirmation
+          eyebrow="Flag-only mode"
           testId="W-MOD-08.turn-on-dialog"
-          cancelTestId="W-MOD-08.turn-on-dialog.cancel"
           title="Turn on flag-only mode?"
           confirmLabel="Turn on"
           busy={busy}
-          confirm={{ testId: 'W-MOD-08.turn-on-dialog.confirm' }}
           onCancel={() => setConfirming(false)}
           onConfirm={() =>
             void set(true).then((done) => {
@@ -115,7 +116,7 @@ export default function SettingsPage() {
               {error}
             </Banner>
           )}
-        </Confirmation>
+        </StaffConfirmation>
       )}
     </StaffPage>
   );
