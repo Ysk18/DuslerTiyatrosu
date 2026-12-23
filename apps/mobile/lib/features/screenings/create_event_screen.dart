@@ -148,8 +148,14 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
             ..._problems,
             switch (problem.field) {
               'start' => EventField.start,
-              'link' when _ticket.text.trim().isNotEmpty => EventField.ticket,
-              'link' => EventField.festival,
+              'link' => linkField(
+                failure.message,
+                ticket: _ticket.text,
+                festival: _festival.text,
+                venueName: _venueName.text,
+                venueAddress: _venueAddress.text,
+                note: _note.text,
+              ),
               _ => EventField.form,
             }: problem.text,
           };
@@ -309,6 +315,7 @@ class _CreateEventScreenState extends State<CreateEventScreen> {
           label: 'Note (optional)',
           hint: 'Q&A after the film, meet at the door at 19:00',
           controller: _note,
+          errorText: _problems[EventField.note],
           kind: TextFieldKind.multiline,
           maxLength: noteMax,
           minLines: 2,

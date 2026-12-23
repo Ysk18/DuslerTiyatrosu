@@ -7,6 +7,7 @@ import 'app/app.dart';
 import 'app/app_scope.dart';
 import 'app/app_shell.dart';
 import 'app/connection.dart';
+import 'app/data_changes.dart';
 import 'app/notification_center.dart';
 import 'core/api/api_client.dart';
 import 'core/api/api_config.dart';
@@ -40,6 +41,9 @@ void main() {
   // The offline banner and the re-sync when the app is back (UI-178).
   final connection = ConnectionMonitor(live: live.state);
   dio.interceptors.add(connection.interceptor);
+  // Tells the screens below what a write changed.
+  final changes = DataChanges();
+  dio.interceptors.add(changes.interceptor);
   WidgetsBinding.instance.addObserver(live);
   final notifications = NotificationCenter(
     session: session,
@@ -53,6 +57,7 @@ void main() {
       live: live,
       notifications: notifications,
       connection: connection,
+      changes: changes,
       badges: ShellBadges(session: session, chat: api.chat, live: live),
       google: PluginGoogleAuth(),
       child: SolarisApp(session: session),

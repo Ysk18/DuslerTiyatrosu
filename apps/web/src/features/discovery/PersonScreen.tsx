@@ -160,7 +160,7 @@ function PersonPage({ person }: { person: Person }) {
         </div>
         {member && seen > 0 && (
           <p data-testid="W-PERSON-01.watched-count" className="type-body-m text-text-secondary">
-            You've watched {seen} of {ids.length}
+            You've watched {seen} of their {ids.length} {ids.length === 1 ? 'film' : 'films'}
           </p>
         )}
         {directed.length === 0 && acted.length === 0 ? (
@@ -175,6 +175,9 @@ function PersonPage({ person }: { person: Person }) {
               states={states}
             />
             <Credits title="Acted in" kind="acted" rows={acted} order={order} states={states} />
+            <p className="type-body-m text-text-tertiary">
+              Some of their films may not be listed yet.
+            </p>
           </>
         )}
         <Attribution testId="W-PERSON-01.attribution" className="pt-4" />

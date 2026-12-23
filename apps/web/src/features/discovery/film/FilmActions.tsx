@@ -11,19 +11,26 @@ import { type DiaryFilm, diaryDialogs } from './diaryPort.tsx';
  * The film page's action row (W-FILM-01.desktop): Log is the one filled button; Rate opens the
  * stars in place; Watchlist toggles with `aria-pressed`; Add to list. A guest's press opens the
  * log-in prompt ("Log in to rate"). Rating and the watchlist call the API here; Log and Add to
- * list are the profile area's dialogs (`diaryPort.tsx`).
+ * list are the profile area's dialogs (`diaryPort.tsx`). A film that is not out yet can only be
+ * saved (W-SEARCH-02.from-coming-soon): Watchlist is then the filled button.
  */
 export function FilmActions({
   film,
   member,
   state,
+  unreleased = false,
   onState,
+  onRated,
   onSaved,
 }: {
   film: DiaryFilm;
   member: string | null;
   state: FilmState | null;
+  /** Not out in any country: no Log and no Rate, which the server refuses. */
+  unreleased?: boolean;
   onState: (state: FilmState) => void;
+  /** My rating was saved or cleared: the film's average has changed. */
+  onRated: () => void;
   onSaved: () => void;
 }) {
   const navigate = useNavigate();
@@ -38,7 +45,10 @@ export function FilmActions({
 
   function open(kind: 'log' | 'addToList') {
     if (!member) {
-      askToLogIn(kind === 'log' ? 'log' : 'save films', kind === 'log' ? 'add_circle' : 'list');
+      askToLogIn(
+        kind === 'log' ? 'log films' : 'save films',
+        kind === 'log' ? 'add_circle' : 'list',
+      );
       return;
     }
     if (diaryDialogs[kind]) setDialog(kind);
@@ -78,6 +88,7 @@ export function FilmActions({
     try {
       if (stars === null) await api(`/api/ratings/${film.id}`, { method: 'DELETE' });
       else await api(`/api/ratings/${film.id}`, { method: 'PUT', body: { stars } });
+      onRated();
     } catch (error) {
       onState(before);
       toast.show({
@@ -92,26 +103,30 @@ export function FilmActions({
   const Dialog = dialog ? diaryDialogs[dialog] : null;
   return (
     <div className="flex flex-col gap-3">
-      <div className="grid grid-cols-2 gap-2 laptop-compact:flex laptop-compact:flex-wrap">
+      <div className="grid grid-cols-2 gap-2 laptop-compact:flex laptop-compact:flex-wrap laptop-compact:[&>button]:flex-auto">
+        {!unreleased && (
+          <>
+            <Button
+              variant="primary"
+              icon="add_circle"
+              testId="W-FILM-01.log-film"
+              onClick={() => open('log')}
+            >
+              Log
+            </Button>
+            <Button
+              variant="secondary"
+              icon="star"
+              testId="W-FILM-01.rate"
+              aria-expanded={member ? rating : undefined}
+              onClick={() => (member ? setRating((now) => !now) : askToLogIn('rate', 'star'))}
+            >
+              {myRating ? `Rated ${formatStars(myRating)}` : 'Rate'}
+            </Button>
+          </>
+        )}
         <Button
-          variant="primary"
-          icon="add_circle"
-          testId="W-FILM-01.log-film"
-          onClick={() => open('log')}
-        >
-          Log
-        </Button>
-        <Button
-          variant="secondary"
-          icon="star"
-          testId="W-FILM-01.rate"
-          aria-expanded={member ? rating : undefined}
-          onClick={() => (member ? setRating((now) => !now) : askToLogIn('rate', 'star'))}
-        >
-          {myRating ? `Rated ${formatStars(myRating)}` : 'Rate'}
-        </Button>
-        <Button
-          variant="secondary"
+          variant={unreleased ? 'primary' : 'secondary'}
           testId="W-FILM-01.watchlist"
           aria-pressed={member ? onWatchlist : undefined}
           loading={busy === 'watchlist'}
@@ -129,7 +144,7 @@ export function FilmActions({
           Add to list
         </Button>
       </div>
-      {member && rating && (
+      {member && rating && !unreleased && (
         <div
           data-testid="W-FILM-01.rating"
           className="flex flex-wrap items-center gap-4 rounded-m border border-outline-subtle bg-surface-1 px-4 py-3"
@@ -140,13 +155,9 @@ export function FilmActions({
             onChange={(stars) => void rate(stars)}
             label="Your rating"
             disabled={!state}
+            clearable
             testId="W-FILM-01.rating.stars"
           />
-          {myRating !== null && (
-            <Button variant="ghost" size="s" onClick={() => void rate(null)}>
-              Clear rating
-            </Button>
-          )}
         </div>
       )}
       {prompt}

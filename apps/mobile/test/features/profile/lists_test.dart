@@ -393,6 +393,37 @@ void main() {
       expect(fieldText(tester, 'M-LISTS-03.title'), 'bad words');
     });
 
+    testWidgets(
+      'a refused change of title and description marks the refused one '
+      '(MCA-020)',
+      (tester) async {
+        final app = await signedIn(
+          tester,
+          safetyApi({
+            'GET /api/lists/l1': (_) => json(200, listDto('l1', 'Rainy day')),
+            'PUT /api/lists/l1': (r) =>
+                TestApp.body(r)['description'] == 'bad words'
+                ? apiError(
+                    422,
+                    'validation',
+                    'This text contains a word that is not allowed.',
+                  )
+                : noContent(),
+          }),
+          at: '/lists/l1/edit',
+        );
+        await type(tester, 'M-LISTS-03.title', 'Rainy days');
+        await type(tester, 'M-LISTS-03.description', 'bad words');
+        await tapId(tester, 'M-LISTS-03.save');
+        expect(
+          find.textContaining("This description can't be saved yet"),
+          findsOneWidget,
+        );
+        expect(find.textContaining("This title can't"), findsNothing);
+        expect(sent(app, 'PUT', '/api/lists/l1'), hasLength(2));
+      },
+    );
+
     Map<String, Answer> editing() => {
       ...search(),
       'GET /api/lists/l1': (_) => json(200, listDto('l1', 'Rainy day')),
@@ -554,11 +585,13 @@ void main() {
           listSummary('l2', 'Turkish new wave', count: 18),
         ]),
       ),
-      'GET /api/lists/l1': (_) => json(200, listDto('l1', 'Rainy day')),
-      'GET /api/lists/l2': (_) => json(
-        200,
-        listDto('l2', 'Turkish new wave', films: [arrival], hasMore: true),
-      ),
+      // The film is far down in l2: only its state says so.
+      'GET /api/profiles/me/films/329865': (_) => json(200, {
+        'lists': ['l2'],
+        'logged': false,
+        'on_watchlist': false,
+        'viewings': 0,
+      }),
       'POST /api/lists/l1/films': add ?? (_) => noContent(),
       'DELETE /api/lists/l2/films/329865': (_) => noContent(),
       'POST /api/lists': (_) => json(201, {'id': 'l3'}),
@@ -637,5 +670,28 @@ void main() {
       expect(find.text('Added to Slow Sundays'), findsOneWidget);
       expect(byId('M-LISTS-01.list-l3'), findsOneWidget);
     });
+
+    testWidgets(
+      'a New list whose film could not be added shows unticked; its tick adds '
+      'the film and makes no second list (MCA-039)',
+      (tester) async {
+        var fails = true;
+        final app = await open(tester, {
+          ...lists(),
+          'POST /api/lists/l3/films': (_) =>
+              fails ? apiError(500, 'internal') : noContent(),
+        });
+        await tapId(tester, 'M-LISTS-01.new-list-open');
+        await type(tester, 'M-LISTS-01.new-list', 'Slow Sundays');
+        await tapId(tester, 'M-LISTS-01.create');
+        expect(ticked(tester, 'M-LISTS-01.list-l3'), isFalse);
+        expect(byId('M-LISTS-01.create'), findsNothing);
+
+        fails = false;
+        await tapId(tester, 'M-LISTS-01.list-l3');
+        expect(ticked(tester, 'M-LISTS-01.list-l3'), isTrue);
+        expect(sent(app, 'POST', '/api/lists'), hasLength(1));
+      },
+    );
   });
 }

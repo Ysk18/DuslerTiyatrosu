@@ -127,7 +127,9 @@ describe('W-PRIVACY-01 · Privacy', () => {
     ).toBeChecked();
     await userEvent.click(screen.getByTestId('W-PRIVACY-01.profile.private'));
 
-    expect(await screen.findByTestId('W-PRIVACY-01.toast')).toHaveTextContent('Saved');
+    expect(await screen.findByTestId('W-PRIVACY-01.toast')).toHaveTextContent(
+      'Privacy settings saved',
+    );
     expect(server.bodies('PATCH /api/users/me/privacy')).toEqual([{ profile: 'private' }]);
     expect(screen.getByText('Only you can see your cinema. Everyone else gets "not found".'));
     // Every looser section is limited by the private profile, and says so (UI-128); the
@@ -160,6 +162,55 @@ describe('W-PRIVACY-01 · Privacy', () => {
       ).toBeChecked(),
     );
     expect(server.count('PATCH /api/users/me/privacy')).toBe(2);
+  });
+
+  test('while a rate limit runs the wait is said and no choice looks saved (WID-016)', async () => {
+    const server = fakeApi({
+      'GET /api/users/me/privacy': json(privacy()),
+      'PATCH /api/users/me/privacy': failure(429, 'rate_limited', 'x', { 'Retry-After': '40' }),
+    });
+    renderApp('/settings/privacy', { as: user() });
+
+    await userEvent.click(await screen.findByTestId('W-PRIVACY-01.reviews.private'));
+
+    const toast = await screen.findByTestId('W-PRIVACY-01.toast');
+    expect(toast).toHaveTextContent(
+      "Couldn't save. Your previous levels are kept. Try again in 40 seconds.",
+    );
+    expect(within(toast).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-PRIVACY-01.limited')).toHaveTextContent('Too many attempts');
+    const lists = screen.getByTestId('W-PRIVACY-01.lists');
+    expect(lists).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId('W-PRIVACY-01.use-ratings-for-twins')).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+
+    await userEvent.click(screen.getByTestId('W-PRIVACY-01.lists.private'));
+
+    expect(within(lists).getByRole('radio', { name: 'Public' })).toBeChecked();
+    expect(server.count('PATCH /api/users/me/privacy')).toBe(1);
+  });
+
+  test('the choices work again when the wait is over (WID-016)', async () => {
+    const server = fakeApi({
+      'GET /api/users/me/privacy': json(privacy()),
+      'PATCH /api/users/me/privacy': [
+        failure(429, 'rate_limited', 'x', { 'Retry-After': '1' }),
+        json(privacy({ lists: 'private' })),
+      ],
+    });
+    renderApp('/settings/privacy', { as: user() });
+    await userEvent.click(await screen.findByTestId('W-PRIVACY-01.lists.private'));
+    await screen.findByTestId('W-PRIVACY-01.limited');
+
+    await vi.waitFor(
+      () => expect(screen.queryByTestId('W-PRIVACY-01.limited')).not.toBeInTheDocument(),
+      { timeout: 3000 },
+    );
+    await userEvent.click(screen.getByTestId('W-PRIVACY-01.lists.private'));
+
+    await vi.waitFor(() => expect(server.count('PATCH /api/users/me/privacy')).toBe(2));
   });
 
   test('the film-twins switch saves and explains what off means', async () => {
@@ -400,6 +451,41 @@ describe('W-SETTINGS-01 · Region', () => {
     await vi.waitFor(() =>
       expect(server.bodies('PATCH /api/users/me/country')).toEqual([{ country: 'FR' }]),
     );
+  });
+
+  test('a failed save says the country is kept and offers Try again (WID-034)', async () => {
+    const server = fakeApi({
+      'PATCH /api/users/me/country': [failure(500, 'internal'), json(user({ country: 'DE' }))],
+    });
+    renderApp('/settings/region', { as: user() });
+    await userEvent.click(await screen.findByTestId('W-SETTINGS-01.country'));
+    await userEvent.click(screen.getByTestId('W-SETTINGS-01.option.de'));
+
+    const toast = await screen.findByTestId('W-SETTINGS-01.toast');
+    expect(toast).toHaveTextContent("Couldn't save. Your previous country is kept.");
+    expect(screen.getByTestId('W-SETTINGS-01.country')).toHaveTextContent('Turkey');
+    await userEvent.click(within(toast).getByRole('button', { name: 'Try again' }));
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-SETTINGS-01.country')).toHaveTextContent('Germany'),
+    );
+    expect(server.count('PATCH /api/users/me/country')).toBe(2);
+  });
+
+  test('the arrow keys keep the active country in view (WID-014)', async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    fakeApi({});
+    renderApp('/settings/region', { as: user() });
+    await userEvent.click(await screen.findByTestId('W-SETTINGS-01.country'));
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+
+    const active = screen.getByTestId('W-SETTINGS-01.search').getAttribute('aria-activedescendant');
+    expect(active).toMatch(/-DE$/);
+    expect(scrolled.at(-1)).toBe(active);
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 
   test('ArrowDown on the closed picker opens it (RR-037)', async () => {

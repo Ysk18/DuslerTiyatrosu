@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { failure, fakeApi, json, user } from '../../../test/api.ts';
 import { renderApp } from '../../../test/render.tsx';
-import { cinemaRoutes, PAST_LIVES, stats } from '../testData.ts';
+import { resizeTo } from '../../../test/screen.ts';
+import { cinemaRoutes, diaryPage, entry, PAST_LIVES, stats } from '../testData.ts';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,7 +31,7 @@ describe('W-STATS-01 year in film', () => {
     expect(await within(page).findByTestId('W-STATS-01.figures')).toHaveTextContent('12');
     expect(within(page).getByTestId('W-STATS-01.figures')).toHaveTextContent('25');
     const months = within(page).getByTestId('W-STATS-01.viewings-per-month');
-    expect(months).toHaveTextContent('Busiest: August, with 5 films.');
+    expect(months).toHaveTextContent('Busiest: August, with 5 viewings.');
     await userEvent.click(within(months).getByRole('button', { name: 'View as table' }));
     expect(within(months).getByRole('table')).toHaveTextContent('August');
     expect(within(page).getByTestId('W-STATS-01.ratings')).toHaveTextContent(
@@ -144,5 +145,121 @@ describe('W-STATS-01 highest rated this year', () => {
     renderApp('/u/deniz?tab=stats');
     expect(await screen.findByTestId('W-STATS-01.figures')).toBeInTheDocument();
     expect(screen.queryByTestId('W-STATS-01.top-rated')).not.toBeInTheDocument();
+  });
+});
+
+describe('W-STATS-01 (UI audit)', () => {
+  const show = async (shown: Parameters<typeof stats>[0], routes = {}, width?: number) => {
+    const api = fakeApi(
+      cinemaRoutes('ada', {
+        ...privacy,
+        [`GET /api/profiles/ada/stats?year=${year}`]: json(stats(shown)),
+        ...routes,
+      }),
+    );
+    renderApp('/u/ada?tab=stats', { as: ada(), width });
+    await screen.findByTestId('W-STATS-01.figures');
+    return api;
+  };
+
+  test('one film in the year: the film instead of the charts, in the singular (WPR-032)', async () => {
+    await show({ films: 1, viewings: 1, minutes_watched: 124 });
+    const figures = screen.getByTestId('W-STATS-01.figures');
+    expect(figures).toHaveTextContent('1Film watched');
+    expect(figures).toHaveTextContent('2 h 4 min');
+    const film = await screen.findByTestId('W-STATS-01.one-film');
+    expect(film).toHaveTextContent(`Your one film of ${year}`);
+    expect(within(film).getByRole('link', { name: 'Arrival' })).toBeInTheDocument();
+    expect(film).toHaveTextContent('Watched Fri 13 Nov');
+    expect(screen.queryByTestId('W-STATS-01.viewings-per-month')).toBeNull();
+    expect(screen.queryByTestId('W-STATS-01.top-genres')).toBeNull();
+  });
+
+  test('one film whose diary is hidden is not named (WPR-032)', async () => {
+    await show(
+      { films: 1, viewings: 1 },
+      { [`GET /api/profiles/ada/diary?page=1&year=${year}`]: failure(404, 'not_found') },
+    );
+    expect(await screen.findByTestId('W-STATS-01.one-film')).toHaveTextContent(
+      /^Charts need a few more films\.$/,
+    );
+  });
+
+  test('the year list starts at the first entry and counts the films (WPR-033)', async () => {
+    const old = `${year - 2}-05-01`;
+    await show(
+      {},
+      {
+        'GET /api/profiles/ada/diary?page=1': json({ ...diaryPage(), has_more: true, total: 3 }),
+        'GET /api/profiles/ada/diary?page=3': json(diaryPage([entry({ watched_on: old })])),
+        [`GET /api/profiles/ada/stats?year=${year - 1}`]: json(stats({ films: 0 })),
+        [`GET /api/profiles/ada/stats?year=${year - 2}`]: json(
+          stats({ year: year - 2, films: 1, viewings: 1 }),
+        ),
+      },
+    );
+    const picker = screen.getByRole('combobox', { name: 'Year' });
+    await userEvent.click(picker);
+    await waitFor(() =>
+      expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+        `${year}12 films`,
+        `${year - 1}–`,
+        `${year - 2}1 film`,
+      ]),
+    );
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByTestId('W-STATS-01.year')).toHaveTextContent(String(year - 2));
+    expect(picker).toHaveFocus();
+  });
+
+  test('one film is written in the singular (WPR-042)', async () => {
+    await show({ genres: [{ name: 'Drama', films: 1 }] });
+    expect(screen.getByTestId('W-STATS-01.top-genres')).toHaveTextContent(/1 film$/);
+    expect(screen.getByTestId('W-STATS-01.viewings-per-month')).toHaveTextContent(
+      'September · 1 viewing1',
+    );
+  });
+
+  test('months count films only without rewatches (WPR-047)', async () => {
+    await show({ films: 14, viewings: 14 });
+    expect(screen.getByRole('heading', { name: 'Films per month' })).toBeInTheDocument();
+    expect(screen.getByText('Busiest: August, with 5 films.')).toBeInTheDocument();
+  });
+
+  const busy = {
+    per_month: Array.from({ length: 12 }, (_, index) => ({ month: index + 1, viewings: 1086 })),
+  };
+  test('large counts are grouped, and short on a phone (WPR-048, WPR-049)', async () => {
+    await show(busy);
+    const months = () => screen.getByTestId('W-STATS-01.viewings-per-month');
+    expect(months()).toHaveTextContent('with 1,086 viewings.');
+    resizeTo(390);
+    await waitFor(() => expect(within(months()).getAllByText('1.1k').length).toBeGreaterThan(0));
+    await userEvent.click(within(months()).getByRole('button', { name: 'View as table' }));
+    expect(within(months()).getByRole('table')).toHaveTextContent('1,086');
+  });
+
+  test('a visitor’s failure names the owner; Try again reads it again (WPR-043)', async () => {
+    fakeApi(
+      cinemaRoutes('deniz', {
+        [`GET /api/profiles/deniz/stats?year=${year}`]: [failure(500, 'internal'), json(stats())],
+      }),
+    );
+    renderApp('/u/deniz?tab=stats', { as: ada() });
+    expect(await screen.findByText('Couldn’t load Deniz Aydın’s year')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('W-STATS-01.figures')).toBeInTheDocument();
+  });
+
+  test('loading says what it does (WPR-052)', async () => {
+    fakeApi(
+      cinemaRoutes('ada', {
+        ...privacy,
+        [`GET /api/profiles/ada/stats?year=${year}`]: () => new Promise<Response>(() => {}),
+      }),
+    );
+    renderApp('/u/ada?tab=stats', { as: ada() });
+    expect(await screen.findByText('Counting your year…')).toBeInTheDocument();
   });
 });

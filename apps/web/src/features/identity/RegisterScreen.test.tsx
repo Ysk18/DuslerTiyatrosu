@@ -56,6 +56,56 @@ describe('W-AUTH-03 · Create account', () => {
     await vi.waitFor(() => expect(screen.getByLabelText('E-mail')).toHaveFocus());
   });
 
+  test('the way back goes on through Check your inbox to Log in (WID-005)', async () => {
+    fakeApi({ 'POST /api/auth/register': accepted });
+    const router = renderApp('/register?next=%2Ffilm%2F27205');
+    const next = '?next=%2Ffilm%2F27205';
+
+    expect(await screen.findByTestId('W-AUTH-03.log-in')).toHaveAttribute('href', `/login${next}`);
+    await fillIn('ece@solaris.test', 'ece', 'correct horse battery');
+    await userEvent.click(screen.getByTestId('W-AUTH-03.create-account'));
+
+    expect(await screen.findByTestId('W-AUTH-04.back-to-log-in')).toHaveAttribute(
+      'href',
+      `/login${next}`,
+    );
+    expect(screen.getByTestId('W-AUTH-04.change-email')).toHaveAttribute(
+      'href',
+      `/register${next}`,
+    );
+    expect(router.state.location.search).toBe(next);
+  });
+
+  test('a next to another site is ignored after signing up (WID-005)', async () => {
+    const router = renderApp('/register?next=https%3A%2F%2Fevil.example', { as: user() });
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+
+  test('Change it keeps what was typed and says why the name is held (WID-008)', async () => {
+    fakeApi({
+      'POST /api/auth/register': [accepted, failure(409, 'conflict', 'username taken')],
+      'GET /api/users/username-available?username=ece_y': json({
+        available: false,
+        reason: 'taken',
+      }),
+    });
+    renderApp('/register');
+    await fillIn('ece@solaris.tst', 'ece_y', 'correct horse battery');
+    await userEvent.click(screen.getByTestId('W-AUTH-03.create-account'));
+    await userEvent.click(await screen.findByTestId('W-AUTH-04.change-email'));
+
+    expect(await screen.findByTestId('W-AUTH-03.email')).toHaveValue('ece@solaris.tst');
+    expect(screen.getByTestId('W-AUTH-03.username')).toHaveValue('ece_y');
+    expect(screen.getByTestId('W-AUTH-03.password')).toHaveValue('');
+    expect(await screen.findByTestId('W-AUTH-03.username-error')).toHaveTextContent(
+      'That username is taken. Your first sign-up holds it for up to 7 days. Pick another for now.',
+    );
+
+    // Any other taken name gets the plain message.
+    await userEvent.type(screen.getByTestId('W-AUTH-03.username'), 'z');
+    expect(screen.queryByText(/first sign-up/)).not.toBeInTheDocument();
+  });
+
   test('a message clears as soon as its field is fine (UI-058)', async () => {
     renderApp('/register');
     await fillIn('', '', 'short');

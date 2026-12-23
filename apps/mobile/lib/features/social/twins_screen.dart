@@ -98,7 +98,9 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
   @override
   void onLiveResync() => unawaited(_load(quiet: true));
 
-  Future<void> _load({bool quiet = false}) async {
+  /// Reads the three lists. [quiet] keeps them on the screen; [asked] (a pull to refresh) also
+  /// says when it failed.
+  Future<void> _load({bool quiet = false, bool asked = false}) async {
     if (!quiet) {
       setState(() {
         _loading = true;
@@ -126,6 +128,16 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
         if (!quiet || _twins == null) _error = error;
         _loading = false;
       });
+      if (asked && _twins != null) {
+        showToast(
+          context,
+          failureText(
+            error,
+            'Something went wrong. Please try again in a moment.',
+          ),
+          kind: ToastKind.error,
+        );
+      }
     }
   }
 
@@ -315,7 +327,10 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
     relation: _relationOf(user.id, fallback),
     name: user.username,
     size: size,
-    quiet: percent != null && percent < lowMatchPercent,
+    // In a row only Accept is red (M-TWINS-02.twins).
+    quiet:
+        size == RelationButtonSize.s ||
+        (percent != null && percent < lowMatchPercent),
     busy: _busy == user.id,
     error: _errors[user.id],
     onSend: () => _send(user),
@@ -351,7 +366,7 @@ class _TwinsScreenState extends State<TwinsScreen> with LiveUpdates {
       scrollable: false,
       padding: EdgeInsets.zero,
       appBar: const SolarisAppBar(title: 'Film twins'),
-      onRefresh: () => _load(quiet: true),
+      onRefresh: () => _load(quiet: true, asked: true),
       body: Column(
         children: [
           SolarisTabs(

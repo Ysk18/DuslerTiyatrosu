@@ -130,12 +130,17 @@ Feature: Edit the diary
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     When I tap on "RATING_4"
-    And I send "${diary.review}" to "REVIEW"
+    And I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
-    When I tap on "EDIT_ENTRY"
+    When I tap on "ENTRY_MORE"
+    And I tap on "EDIT_ENTRY"
     Then I should be on "EditEntryPage" page
     And I verify page for following items
       | DATE    |
@@ -161,6 +166,7 @@ Feature: Edit the diary
     And I tap on "EDIT_REVIEW"
     Then I should be on "ReviewEditorPage" page
     When I tap on "DELETE"
+    And I tap on "DELETE_CONFIRM"
     Then I should be on "DiaryPage" page
     And "REVIEW_TEXT" should not be visible
     When I tap on "ENTRY_MORE"
@@ -187,8 +193,12 @@ Feature: Edit the diary
     Then I should be on "FilmDiaryPage" page
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
-    When I send "${diary.review}" to "REVIEW"
+    When I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
@@ -198,11 +208,11 @@ Feature: Edit the diary
       | THIS_MONTH |
     When I tap on "THIS_MONTH"
     Then I verify page for following items
-      | EDIT_ENTRY |
+      | ENTRY_MORE |
     When I tap on "MONTH"
     And I tap on "ALL_MONTHS"
     Then I verify page for following items
-      | EDIT_ENTRY |
+      | ENTRY_MORE |
     When I tap on "ENTRY_MORE"
     And I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
