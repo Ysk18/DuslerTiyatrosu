@@ -57,6 +57,7 @@ and move the entry to "Drawn" below.
 - W-ADMIN-08, W-ADMIN-03: toasts without Undo for approving or rejecting an application, a suspension and a role change. Decisions are final in the API; a mistake is corrected with the opposite action (revoke the tick, lift the suspension, change the role back).
 - M-FILM-01, W-FILM-01: platform icons open the platform's home page (28).
 - Movie Night result and Film Event detail: remove "Add to calendar" and "Open in maps" (5).
+- M-EVENT-02, W-EVENT-02: the edit form is not drawn. For a room moderator its venue, address, links and note are read-only, under the note in `copy.md` (#440; SR-24, decided by the screenings owner in #423).
 - M-NIGHT-08, W-NIGHT-01: the state list includes `awaiting_pick` (35).
 - M-NIGHT-02, W-NIGHT-03: the start date picker ends 180 days from today; M-EVENT-01, W-EVENT-01: 365 days (37).
 - M-SAFETY-03, W-SAFETY-01: the unblock confirmation says "match requests", not "invitations" (Requirements Specification, #67).

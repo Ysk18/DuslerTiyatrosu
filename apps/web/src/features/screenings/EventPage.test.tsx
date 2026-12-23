@@ -14,7 +14,13 @@ afterEach(() => {
 
 const PAGE = `/film-events/${EVENT}`;
 const base = `/api/film-events/${EVENT}`;
-const going = { going: true, has_ticket: false, can_manage: false, can_report: true };
+const going = {
+  going: true,
+  has_ticket: false,
+  can_manage: false,
+  can_edit_texts: false,
+  can_report: true,
+};
 const ticket = { ...going, has_ticket: true };
 
 describe('W-EVENT-02 · Film Event detail', () => {
@@ -93,7 +99,9 @@ describe('W-EVENT-02 · Film Event detail', () => {
 
   test('the creator edits the event with its current values', async () => {
     const calls = screeningsApi({
-      [EVENT_GET]: json(event({ me: { ...going, can_manage: true, can_report: false } })),
+      [EVENT_GET]: json(
+        event({ me: { ...going, can_manage: true, can_edit_texts: true, can_report: false } }),
+      ),
       [`PATCH ${base}`]: json(event({ venue_name: 'Kadıköy Sineması, Hall 2', changed: true })),
     });
     renderApp(PAGE, { as: user() });
@@ -116,6 +124,50 @@ describe('W-EVENT-02 · Film Event detail', () => {
       festival_url: 'https://festival.example/kairo',
     });
     expect(await screen.findByText('Kadıköy Sineması, Hall 2')).toBeInTheDocument();
+  });
+
+  test('a room moderator sees the texts read-only and still moves the event (#440, SR-24)', async () => {
+    const calls = screeningsApi({
+      [EVENT_GET]: json(event({ me: { ...going, can_manage: true } })),
+      [`PATCH ${base}`]: json(event({ changed: true })),
+    });
+    renderApp(PAGE, { as: user() });
+
+    fireEvent.click(await screen.findByTestId('W-EVENT-02.edit'));
+    const dialog = await screen.findByTestId('W-EVENT-02.edit-dialog');
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.creator-only')).toHaveTextContent(
+      'Only the creator can change the venue, the links and the note.',
+    );
+    for (const field of ['venue-name', 'venue-address', 'ticket-url', 'festival-url', 'note']) {
+      expect(within(dialog).getByTestId(`W-EVENT-02.edit-dialog.${field}`)).toHaveAttribute(
+        'readonly',
+      );
+    }
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.starts')).not.toHaveAttribute(
+      'readonly',
+    );
+    fireEvent.click(within(dialog).getByTestId('W-EVENT-02.edit-dialog.save'));
+    await waitFor(() => expect(calls.count(`PATCH ${base}`)).toBe(1));
+    expect(calls.bodies(`PATCH ${base}`)[0]).toMatchObject({
+      venue_name: 'Kadıköy Sineması, Hall 1',
+      venue_address: 'Caferağa, Bahariye Cd. No: 23, Kadıköy, İstanbul',
+    });
+  });
+
+  test('the creator gets no read-only note', async () => {
+    screeningsApi({
+      [EVENT_GET]: json(
+        event({ me: { ...going, can_manage: true, can_edit_texts: true, can_report: false } }),
+      ),
+    });
+    renderApp(PAGE, { as: user() });
+
+    fireEvent.click(await screen.findByTestId('W-EVENT-02.edit'));
+    const dialog = await screen.findByTestId('W-EVENT-02.edit-dialog');
+    expect(within(dialog).queryByTestId('W-EVENT-02.edit-dialog.creator-only')).toBeNull();
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.venue-name')).not.toHaveAttribute(
+      'readonly',
+    );
   });
 
   test('Cancel event asks first, then the event shows as cancelled without who is going', async () => {

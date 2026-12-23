@@ -68,7 +68,7 @@ const ticket = (overrides: Record<string, unknown> = {}) => ({
   festival_url: null,
   note: null,
   created_by: null,
-  me: { going: true, has_ticket: true, can_manage: false, can_report: true },
+  me: { going: true, has_ticket: true, can_manage: false, can_edit_texts: false, can_report: true },
   ...overrides,
 });
 const twins = json({
