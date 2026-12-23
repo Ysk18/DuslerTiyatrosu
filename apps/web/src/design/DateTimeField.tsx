@@ -82,8 +82,7 @@ export function DateTimeField({
   const messageId = `${id}-message`;
   // What both fields said before one of them became unreadable: the other one still shows it.
   const [kept, setKept] = useState<{ date: Date | null; time: string } | null>(null);
-  const { date, time } =
-    value === '' && kept ? kept : split(dateOnly ? `${value}T00:00` : value);
+  const { date, time } = value === '' && kept ? kept : split(dateOnly ? `${value}T00:00` : value);
   // Only a latest day (the diary): a day typed without its year is one that has passed.
   const past = Boolean(max) && !min;
   const parse = (text: string) =>

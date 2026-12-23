@@ -240,7 +240,7 @@ export function ChatBubble({
           'pointer-events-none absolute -top-4 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
           // A focused message item around the bubble (↑ from the composer) shows it too.
           'in-focus-visible:pointer-events-auto in-focus-visible:opacity-100',
-          mine ? 'left-2' : 'right-2',
+          'right-3',
         )}
       >
         <div className="flex w-fit items-center gap-0.5 rounded-m border border-outline-subtle bg-surface-3 p-0.5 shadow-2">
@@ -297,7 +297,7 @@ export function ChatBubble({
             {time && (
               <time
                 dateTime={time.iso}
-                className="shrink-0 type-mono-s text-text-tertiary normal-case"
+                className="shrink-0 type-label-m font-regular text-text-tertiary"
               >
                 {time.label}
               </time>
