@@ -65,10 +65,10 @@ export function StaffError({
     <div
       role="alert"
       data-testid={testId}
-      className="flex flex-col items-start gap-3 rounded-l border border-outline-subtle bg-surface-1 p-6"
+      className="flex flex-col items-start gap-4 rounded-m border border-outline-subtle bg-surface-1 p-7 tablet:flex-row tablet:items-center"
     >
-      <Icon name="error" size={28} className="text-danger-text" />
-      <div className="flex flex-col gap-1">
+      <Icon name="error" size={32} className="shrink-0 text-danger-text" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
         <p className="type-title-m text-text-primary">{title}</p>
         <p className="type-body-m text-text-secondary">{text}</p>
       </div>
@@ -120,7 +120,9 @@ export function BlockedButton({
 }: Omit<ButtonProps, 'disabledReason' | 'onClick' | 'variant'> & { reason: string }) {
   const id = useId();
   return (
-    <span className="flex max-w-55 flex-col items-start gap-1">
+    <span
+      className={cx('flex flex-col items-start gap-1', button.fullWidth ? 'w-full' : 'max-w-55')}
+    >
       <Button
         {...button}
         aria-disabled
@@ -219,15 +221,6 @@ export function SplitView({
   );
 }
 
-/** The box of a panel in a `SplitView`, or a card of its own on a narrow screen. */
-export const panelClasses = (docked: boolean) =>
-  cx(
-    'flex min-w-0 flex-col gap-3 px-5 py-4.5',
-    docked
-      ? 'sticky top-14 h-[calc(100dvh-3.5rem)] overflow-y-auto'
-      : 'rounded-m border border-surface-3 bg-surface-1',
-  );
-
 /** Rows of grey bars while a card or a list loads. */
 export function LoadingRows({ rows = 4 }: { rows?: number }) {
   return (
@@ -296,6 +289,58 @@ export function FilterMenu<T extends string>({
         onSelect: () => onChange(option),
       }))}
     />
+  );
+}
+
+/**
+ * The last row of a staff table's box (its `footer`): `children` at the left (rows per page),
+ * the range and the arrows at the right. An arrow that leads nowhere is dimmed.
+ */
+export function PagerRow({
+  range,
+  rangeTestId,
+  hasPrevious,
+  hasNext,
+  onPrevious,
+  onNext,
+  children,
+}: {
+  range: string;
+  rangeTestId: string;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+  children?: ReactNode;
+}) {
+  const arrow = 'disabled:text-outline-strong disabled:opacity-100';
+  return (
+    <div className="flex min-h-13 flex-wrap items-center gap-x-2.5 border-t border-surface-3 bg-surface-1 px-3 type-body-m text-text-secondary">
+      {children}
+      <p role="status" data-testid={rangeTestId} className="ml-auto">
+        {range}
+      </p>
+      <div className="flex">
+        <Button
+          variant="ghost"
+          size="s"
+          icon="chevron_left"
+          label="Previous page"
+          disabled={!hasPrevious}
+          onClick={onPrevious}
+          className={arrow}
+        />
+        <Button
+          variant="ghost"
+          size="s"
+          icon="chevron_right"
+          label="Next page"
+          disabled={!hasNext}
+          onClick={onNext}
+          className={arrow}
+        />
+      </div>
+    </div>
   );
 }
 

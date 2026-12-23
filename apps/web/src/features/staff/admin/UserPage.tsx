@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { useCurrentUser } from '../../../api/session.ts';
@@ -31,6 +31,7 @@ import {
 import { useCrumbs } from '../crumbs.ts';
 import { useLoad } from '../load.ts';
 import {
+  BlockedButton,
   Facts,
   LoadingRows,
   SectionTitle,
@@ -56,6 +57,14 @@ export default function UserPage() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const detail = state.kind === 'ready' ? state.data : null;
   const mine = detail?.user.id === me?.id;
+  // The revoke button leaves with the blue tick, so the focus goes to the first action (WST-066).
+  const firstAction = useRef<HTMLButtonElement>(null);
+  const [revoked, setRevoked] = useState(false);
+  const verified = detail?.user.verified;
+  useEffect(() => {
+    if (!revoked || verified !== false) return;
+    if (document.activeElement === document.body) firstAction.current?.focus();
+  }, [revoked, verified]);
   useCrumbs('Users', detail ? `@${detail.user.username}${mine ? ' (you)' : ''}` : '');
 
   if (state.kind === 'not-found') return <NotFound />;
@@ -94,7 +103,7 @@ export default function UserPage() {
           {roleChangedText(user.username, roleChanged)}
         </Banner>
       )}
-      <Header detail={detail} mine={mine} onOpen={setOpen} />
+      <Header detail={detail} mine={mine} onOpen={setOpen} firstAction={firstAction} />
       <History key={`${userId}-${historyVersion}`} user={user} />
 
       {open === 'role' && (
@@ -152,6 +161,7 @@ export default function UserPage() {
           onStale={stale}
           onRevoked={() => {
             close();
+            setRevoked(true);
             toast.show({
               tone: 'success',
               testId: 'W-ADMIN-07.toast',
@@ -165,14 +175,19 @@ export default function UserPage() {
   );
 }
 
+/** The actions' icons and labels stand under each other. */
+const START = 'justify-start! px-3.5!';
+
 function Header({
   detail,
   mine,
   onOpen,
+  firstAction,
 }: {
   detail: Detail;
   mine: boolean;
   onOpen: (open: Open) => void;
+  firstAction: Ref<HTMLButtonElement>;
 }) {
   const { user, suspension, verification } = detail;
   const staff = user.role !== 'user';
@@ -198,7 +213,7 @@ function Header({
   }
 
   return (
-    <div className="flex flex-col gap-5 rounded-l border border-outline-subtle bg-surface-1 p-5 laptop:flex-row laptop:items-start">
+    <div className="flex flex-col gap-5 rounded-m border border-surface-3 bg-surface-1 p-5 laptop:flex-row laptop:items-start">
       <div className="flex min-w-0 flex-1 flex-col gap-4 tablet:flex-row">
         <Avatar name={user.username} size="l" className="shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col gap-3">
@@ -209,55 +224,81 @@ function Header({
             </h1>
             <StatusBadge kind={user.role} text={ROLE_LABELS[user.role]} />
             {user.verified && <StatusBadge kind="verified" />}
-            {user.suspension && <StatusBadge kind="suspended" text={statusLabel(user)} />}
+            <StatusBadge kind={user.suspension ? 'suspended' : 'active'} text={statusLabel(user)} />
           </div>
           <Facts facts={facts} className="laptop:grid-cols-4" />
-          <UserLink
-            username={user.username}
-            target="_blank"
-            rel="noopener"
-            aria-label="View cinema (opens in a new tab)"
-            className="inline-flex w-fit items-center gap-1 type-label-l text-accent-text underline underline-offset-4"
-          >
-            View cinema
-            <Icon name="open_in_new" size={16} />
-          </UserLink>
+          {/* A suspended person's cinema answers 404, also to staff (WST-018). */}
+          {!user.suspension && (
+            <UserLink
+              username={user.username}
+              target="_blank"
+              rel="noopener"
+              aria-label="View cinema (opens in a new tab)"
+              className="inline-flex w-fit items-center gap-1 type-label-l text-accent-text underline underline-offset-4"
+            >
+              View cinema
+              <Icon name="open_in_new" size={16} />
+            </UserLink>
+          )}
         </div>
       </div>
       <div className="flex w-full shrink-0 flex-col gap-2 laptop:w-60">
-        <Button
-          variant="secondary"
-          icon="manage_accounts"
-          fullWidth
-          testId="W-ADMIN-03.change-role"
-          disabledReason={mine ? "You can't change your own role." : null}
-          onClick={() => onOpen('role')}
-        >
-          Change role
-        </Button>
+        {mine ? (
+          <BlockedButton
+            ref={firstAction}
+            icon="manage_accounts"
+            fullWidth
+            testId="W-ADMIN-03.change-role"
+            reason="You can't change your own role."
+            className={START}
+          >
+            Change role
+          </BlockedButton>
+        ) : (
+          <Button
+            ref={firstAction}
+            variant="secondary"
+            icon="manage_accounts"
+            fullWidth
+            testId="W-ADMIN-03.change-role"
+            className={START}
+            onClick={() => onOpen('role')}
+          >
+            Change role
+          </Button>
+        )}
         {suspension ? (
           <Button
             variant="secondary"
             icon="lock_open"
             fullWidth
             testId="W-ADMIN-03.lift-suspension"
+            className={START}
             onClick={() => onOpen('lift')}
           >
             Lift suspension
           </Button>
+        ) : mine || staff ? (
+          <BlockedButton
+            icon="block"
+            fullWidth
+            testId="W-ADMIN-03.suspend"
+            reason={
+              mine
+                ? "You can't suspend yourself."
+                : 'Change their role to User before suspending them.'
+            }
+            className={START}
+          >
+            Suspend
+          </BlockedButton>
         ) : (
           <Button
             variant="destructive"
             icon="block"
             fullWidth
             testId="W-ADMIN-03.suspend"
-            disabledReason={
-              mine
-                ? "You can't suspend yourself."
-                : staff
-                  ? 'Change their role to User before suspending them.'
-                  : null
-            }
+            className={START}
             onClick={() => onOpen('suspend')}
           >
             Suspend
@@ -269,6 +310,7 @@ function Header({
             icon="remove_moderator"
             fullWidth
             testId="W-ADMIN-03.revoke-blue-tick"
+            className={START}
             onClick={() => onOpen('revoke')}
           >
             Revoke blue tick

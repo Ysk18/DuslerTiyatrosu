@@ -16,7 +16,8 @@ import {
   veilReason,
   when,
 } from '../moderationData.ts';
-import { BlockedButton, LoadingRows, panelClasses, StateBox } from '../parts.tsx';
+import { BlockedButton, LoadingRows, StateBox } from '../parts.tsx';
+import { panelClasses } from '../panelClasses.ts';
 import { staffPaths } from '../staffPaths.ts';
 import { AuthorCard } from './AuthorCard.tsx';
 import { ItemContext } from './ItemContext.tsx';
