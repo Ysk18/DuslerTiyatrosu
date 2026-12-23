@@ -366,6 +366,121 @@ describe('a room that changed without a frame', () => {
   });
 });
 
+describe('back after the connection was lost', () => {
+  const missed = text('m-9', deniz, 'missed one', 9);
+  const READ = `POST ${CLUB}/read`;
+
+  async function openLive() {
+    // The shortest wait before a reconnect: 1 s.
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const page = { value: [secret], hold: null as Promise<void> | null };
+    const api = chatApi({
+      extra: {
+        ...ticket,
+        [`GET ${CLUB}/messages`]: async () => {
+          await page.hold;
+          return Response.json(page.value);
+        },
+      },
+    });
+    const sockets = fakeSockets();
+    renderApp('/rooms/r-club', { as: me, width: 1600 });
+    await screen.findByTestId('W-CHAT-07.message-m-1');
+    await waitFor(() => expect(sockets.all().length).toBe(1));
+    act(() => sockets.last().open());
+    await waitFor(() => expect(api.count(`GET ${CLUB}/messages`)).toBe(2));
+    await settle();
+    return { api, page, sockets };
+  }
+  const settle = () => act(() => new Promise((done) => setTimeout(done, 80)));
+  const shown = (state: DocumentVisibilityState) =>
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  const reconnected = (sockets: ReturnType<typeof fakeSockets>) =>
+    waitFor(() => expect(sockets.all().length).toBe(2), { timeout: 3000 });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('the banner counts what the return to the page already read', async () => {
+    const { page, sockets } = await openLive();
+    act(() => sockets.last().serverClose(1006));
+    page.value = [missed, secret];
+    comeBack();
+    await screen.findByTestId('W-CHAT-07.message-m-9');
+    expect(screen.queryByTestId('W-CHAT-07.back-online')).not.toBeInTheDocument();
+
+    await reconnected(sockets);
+    act(() => sockets.last().open());
+    expect(await screen.findByTestId('W-CHAT-07.back-online')).toHaveTextContent(
+      'Back online, 1 new message',
+    );
+  });
+
+  test('the banner shows when the return to the page overtakes the read of the reconnect', async () => {
+    const { api, page, sockets } = await openLive();
+    act(() => sockets.last().serverClose(1006));
+    page.value = [missed, secret];
+    await reconnected(sockets);
+    const before = api.count(`GET ${CLUB}/messages`);
+    let answer = () => {};
+    page.hold = new Promise((done) => (answer = done));
+    act(() => sockets.last().open());
+    // Another read starts before the first has answered.
+    comeBack();
+    await waitFor(() => expect(api.count(`GET ${CLUB}/messages`)).toBe(before + 2));
+    act(() => answer());
+    expect(await screen.findByTestId('W-CHAT-07.back-online')).toHaveTextContent(
+      'Back online, 1 new message',
+    );
+  });
+
+  test('without a lost connection there is no banner', async () => {
+    const { page } = await openLive();
+    page.value = [missed, secret];
+    comeBack();
+    await screen.findByTestId('W-CHAT-07.message-m-9');
+    await settle();
+    expect(screen.queryByTestId('W-CHAT-07.back-online')).not.toBeInTheDocument();
+  });
+
+  test('a message that came live while the tab was hidden is read on return', async () => {
+    const { api, page, sockets } = await openLive();
+    const before = api.count(READ);
+    shown('hidden');
+    page.value = [missed, secret];
+    act(() => sockets.last().receive({ type: 'chat.message', data: missed }));
+    await screen.findByTestId('W-CHAT-07.message-m-9');
+    await settle();
+    expect(api.count(READ)).toBe(before);
+
+    shown('visible');
+    comeBack();
+    await waitFor(() => expect(api.count(READ)).toBe(before + 1));
+    await settle();
+    comeBack();
+    await settle();
+    expect(api.count(READ)).toBe(before + 1);
+  });
+
+  test('messages a hidden tab reads after a reconnect stay unread until the return', async () => {
+    const { api, page, sockets } = await openLive();
+    const before = api.count(READ);
+    shown('hidden');
+    act(() => sockets.last().serverClose(1006));
+    page.value = [missed, secret];
+    await reconnected(sockets);
+    act(() => sockets.last().open());
+    await screen.findByTestId('W-CHAT-07.message-m-9');
+    await settle();
+    expect(api.count(READ)).toBe(before);
+
+    shown('visible');
+    comeBack();
+    await waitFor(() => expect(api.count(READ)).toBe(before + 1));
+  });
+});
+
 describe('scrolled up', () => {
   async function scrolledUp(extra = {}) {
     chatApi({ messages: [secret], extra: { ...ticket, ...extra } });
