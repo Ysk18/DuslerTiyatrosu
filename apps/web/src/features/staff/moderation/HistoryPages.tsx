@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { useCurrentUser } from '../../../api/session.ts';
@@ -85,8 +85,10 @@ export function UserHistoryPage() {
   const name =
     user?.username ??
     (account.kind === 'ready' ? account.data.user.username : (decisions[0]?.author_name ?? null));
-  const title = user?.display_name ? `${user.display_name} · @${user.username}` : name;
-  useCrumbs('Queue', name ? `@${name}` : 'User history');
+  const title = user?.display_name
+    ? `${user.display_name} · @${user.username}`
+    : name && `@${name}`;
+  useCrumbs('Users', name ? `@${name}` : 'User history');
 
   if (first.kind === 'not-found') return <NotFound />;
 
@@ -213,6 +215,70 @@ function openedEntry(history: ItemHistory, again: boolean): TimelineEntry {
   };
 }
 
+type Detail = Schemas['QueueItemDetail'];
+
+/**
+ * One entry per report ("Reported · Zeynep Arslan · Harassment") and per filter flag, each with
+ * its own time (W-MOD-05.content-item). Without the item's detail, or without a report or flag
+ * in it, the one entry of `openedEntry`.
+ */
+function openingEntries(
+  history: ItemHistory,
+  detail: Detail | undefined,
+  again: boolean,
+): { raw: string; entry: TimelineEntry }[] {
+  const opened = [
+    ...(detail?.reports ?? []).map((report) => ({
+      raw: report.created_at,
+      icon: 'flag',
+      tone: 'neutral' as const,
+      title: again ? 'Reported again' : 'Reported',
+      line: `${report.reporter_name} · ${reportLabel(report.reason)}`,
+    })),
+    ...(detail?.flags ?? []).map((flag) => ({
+      raw: flag.created_at,
+      icon: 'filter_alt',
+      tone: 'warning' as const,
+      title: 'Flagged by the content filter',
+      line: flag.reasons.map(filterLabel).join(', '),
+    })),
+  ].sort((a, b) => new Date(a.raw).getTime() - new Date(b.raw).getTime());
+  if (opened.length === 0) {
+    return [{ entry: openedEntry(history, again), raw: history.item.opened_at }];
+  }
+  return opened.map(({ raw, icon, tone, title, line }, index) => ({
+    raw,
+    entry: {
+      key: `o-${history.item.id}-${index}`,
+      at: formatDateTime(raw),
+      icon,
+      tone,
+      title,
+      lines: [line, ...(index === 0 ? [again ? 'Item reopened' : 'Item opened'] : [])],
+      testId:
+        index === 0
+          ? `W-MOD-05.item-${history.item.id}`
+          : `W-MOD-05.item-${history.item.id}-${index}`,
+    },
+  }));
+}
+
+/** The items' details (their reports and flags), each as soon as it is there. */
+function useDetails(histories: ItemHistory[] | null) {
+  const [details, setDetails] = useState<Record<string, Detail>>({});
+  const ids = useMemo(() => histories?.map((history) => history.item.id) ?? [], [histories]);
+  useEffect(() => {
+    const controller = new AbortController();
+    for (const id of ids) {
+      api<Detail>(paths.item(id), { signal: controller.signal })
+        .then((detail) => setDetails((now) => ({ ...now, [id]: detail })))
+        .catch(() => {});
+    }
+    return () => controller.abort();
+  }, [ids]);
+  return details;
+}
+
 /** W-MOD-05: every report, flag and decision about one piece of content (FR-15.8). */
 export function ContentHistoryPage() {
   const { kind = '', contentId = '' } = useParams();
@@ -227,6 +293,7 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
   const toast = useToast();
   const [restoring, setRestoring] = useState(false);
   const histories = state.kind === 'ready' ? state.data : [];
+  const details = useDetails(state.kind === 'ready' ? state.data : null);
   // Oldest first from the API or not, the page shows the newest first.
   const ordered = [...histories].sort(
     (a, b) => new Date(a.item.opened_at).getTime() - new Date(b.item.opened_at).getTime(),
@@ -239,20 +306,21 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
 
   const entries: TimelineEntry[] = ordered
     .flatMap((history, index) => {
-      const list = [openedEntry(history, index > 0)];
+      const list = openingEntries(history, details[history.item.id], index > 0);
       if (history.decision) {
-        list.push(
-          decisionEntry(
+        list.push({
+          raw: history.decision.decided_at,
+          entry: decisionEntry(
             history.decision,
             history.decision.action === 'remove' ? 'Removed' : 'Dismissed',
             ['Item closed'],
             `W-MOD-05.decision-${history.decision.id}`,
           ),
-        );
+        });
       }
-      return list.map((entry) => ({ entry, at: entry.at, raw: rawTime(history, entry) }));
+      return list;
     })
-    .sort((a, b) => b.raw - a.raw)
+    .sort((a, b) => new Date(b.raw).getTime() - new Date(a.raw).getTime())
     .map(({ entry }) => entry);
 
   // The newest removal: content can be restored and removed again.
@@ -344,7 +412,8 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
               )}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-              <TargetLink item={latest} />
+              {/* The API hides removed content from staff too (WST-018). */}
+              {!removed && <TargetLink item={latest} />}
               {latest.author_id && (
                 <Link
                   to={staffPaths.userHistory(latest.author_id)}
@@ -360,11 +429,4 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
       )}
     </StaffPage>
   );
-}
-
-/** The time a content history entry happened, for the newest-first order. */
-function rawTime(history: ItemHistory, entry: TimelineEntry): number {
-  if (entry.key.startsWith('d-') && history.decision)
-    return new Date(history.decision.decided_at).getTime();
-  return new Date(history.item.opened_at).getTime();
 }
