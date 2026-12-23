@@ -95,6 +95,8 @@ function Film({
   const { film, details } = page;
   const [state, setState] = useState<FilmState | null>(null);
   const [stateAttempt, setStateAttempt] = useState(0);
+  const [reviewsVersion, setReviewsVersion] = useState(0);
+  const reloadReviews = () => setReviewsVersion((n) => n + 1);
   const [rating, setRating] = useState<{
     average: number | null;
     count: number;
@@ -158,7 +160,7 @@ function Film({
           <div className="flex min-w-0 flex-col gap-1 pb-1">
             <h1
               data-testid="W-FILM-01.title"
-              className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop-compact:type-display-xl"
+              className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop-compact:text-[length:calc(var(--text-display-xl)*1.67)] laptop-compact:leading-[0.92]"
             >
               {film.title}
             </h1>
@@ -200,8 +202,13 @@ function Film({
             film={diaryFilm}
             member={member}
             state={state}
+            upcoming={film.upcoming}
             onState={setState}
-            onSaved={() => setStateAttempt((n) => n + 1)}
+            onRated={reloadReviews}
+            onSaved={() => {
+              setStateAttempt((n) => n + 1);
+              reloadReviews();
+            }}
           />
           <dl
             data-testid="W-FILM-01.facts"
@@ -259,15 +266,28 @@ function Film({
         </aside>
 
         <div className="flex min-w-0 flex-col gap-10 laptop-compact:col-start-1 laptop-compact:row-start-2">
-          {details && details.cast.length > 0 && (
+          {details && film.directors.length + details.cast.length > 0 && (
             <Shelf title="Cast" testId="W-FILM-01.cast">
+              {film.directors.map((director) => (
+                <CastCard
+                  key={`director-${director.id}`}
+                  testId={`W-FILM-01.cast.director-${director.id}`}
+                  person={{ ...director, character: 'Director', profile_path: null }}
+                />
+              ))}
               {details.cast.map((person) => (
                 <CastCard key={person.id} person={person} />
               ))}
             </Shelf>
           )}
           <AlsoLiked filmId={filmId} />
-          <Reviews filmId={filmId} title={film.title} member={member} onAverage={onAverage} />
+          <Reviews
+            filmId={filmId}
+            title={film.title}
+            member={member}
+            version={reviewsVersion}
+            onAverage={onAverage}
+          />
           <Attribution testId="W-FILM-01.attribution" />
         </div>
       </div>
@@ -287,12 +307,18 @@ function Fact({ term, value }: { term: string; value: string }) {
 }
 
 /** A cast member: photo (or initials), name and character; the whole card opens the person. */
-function CastCard({ person }: { person: Schemas['CastMemberDto'] }) {
+function CastCard({
+  person,
+  testId = `W-FILM-01.cast.${person.id}`,
+}: {
+  person: Schemas['CastMemberDto'];
+  testId?: string;
+}) {
   const photo = tmdbImage(person.profile_path, 'w185');
   return (
     <PersonLink
       id={person.id}
-      testId={`W-FILM-01.cast.${person.id}`}
+      testId={testId}
       className="group flex w-28 shrink-0 flex-col gap-2 rounded-poster"
     >
       <span className="block aspect-poster w-full overflow-hidden rounded-poster bg-surface-2 shadow-1">
