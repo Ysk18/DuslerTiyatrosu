@@ -12949,6 +12949,13 @@ export interface operations {
         };
         content?: never;
       };
+      /** @description `forbidden`: a verified account keeps its username (SR-34) */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       /** @description `conflict`: the username is taken */
       409: {
         headers: {

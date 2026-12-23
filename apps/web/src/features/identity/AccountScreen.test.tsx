@@ -66,14 +66,9 @@ describe('W-ACCOUNT-01 · Account', () => {
     expect(screen.getByTestId('W-ACCOUNT-01.username')).toHaveTextContent('@ada_l');
   });
 
-  test('a verified account is told why it keeps its username (SR-34)', async () => {
-    openAccount(user(), {
-      'PATCH /api/users/me/username': failure(
-        409,
-        'conflict',
-        'A verified account keeps its username. Ask an admin if it needs to change.',
-      ),
-    });
+  test('a verified account is told why it keeps its username (SR-34, #407)', async () => {
+    // Its own code (`403 forbidden`); the screen reads the code, not the message.
+    openAccount(user(), { 'PATCH /api/users/me/username': failure(403, 'forbidden') });
 
     await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.change-username'));
     const field = screen.getByTestId('W-ACCOUNT-01.new-username');
