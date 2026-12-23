@@ -11,6 +11,10 @@ class UserCard {
     /// caller (then show the username).
     this.displayName,
     required this.id,
+
+    /// The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    this.photoVersion,
     required this.username,
 
     /// The blue tick (FR-03.4).
@@ -26,6 +30,7 @@ class UserCard {
         : null,
     displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     id: json["id"] as String,
+    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     username: json["username"] as String,
     verified: json["verified"] as bool,
     additionalProperties: {
@@ -42,12 +47,23 @@ class UserCard {
 
   final String id;
 
+  /// The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+  /// without a photo or when their profile is hidden from the caller.
+  final String? photoVersion;
+
   final String username;
 
   /// The blue tick (FR-03.4).
   final bool verified;
 
-  static const _knownKeys = <String>{"account_type", "display_name", "id", "username", "verified"};
+  static const _knownKeys = <String>{
+    "account_type",
+    "display_name",
+    "id",
+    "photo_version",
+    "username",
+    "verified",
+  };
 
   final Map<String, Object?> additionalProperties;
 
@@ -57,6 +73,7 @@ class UserCard {
     if (this.accountType != null) "account_type": this.accountType?.toJson(),
     if (this.displayName != null) "display_name": this.displayName,
     "id": this.id,
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,
     "verified": this.verified,
   };

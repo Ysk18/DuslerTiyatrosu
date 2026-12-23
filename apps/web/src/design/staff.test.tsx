@@ -1,7 +1,8 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
-import { describe, expect, test } from 'vitest';
-import { Button, DataTable, Dialog, ReasonChip } from './index.ts';
+import { describe, expect, test, vi } from 'vitest';
+import { Button, DataTable, Dialog, ReasonChip, StatusBadge, Switch } from './index.ts';
 import { SidebarLink } from './WebShell.tsx';
 
 describe('C-DATA-TABLE for the staff lists', () => {
@@ -38,6 +39,69 @@ describe('C-DATA-TABLE for the staff lists', () => {
     expect(within(date).queryByRole('button')).not.toBeInTheDocument();
     // A column's classes reach its cells too (hidden on small screens with its header).
     expect(screen.getByText('13 Nov')).toHaveClass('max-tablet:hidden');
+  });
+});
+
+describe('C-DATA-TABLE keys, empty state and footer', () => {
+  const columns = [{ key: 'word', header: 'Word', render: (row: { id: string }) => row.id }];
+  const rows = [{ id: 'one' }, { id: 'two' }];
+  const table = (props: Partial<Parameters<typeof DataTable<{ id: string }>>[0]>) => (
+    <DataTable
+      label="Words"
+      columns={columns}
+      rows={rows}
+      rowKey={(row) => row.id}
+      rowTestId={(row) => row.id}
+      onOpen={() => {}}
+      {...props}
+    />
+  );
+
+  test('the arrows tell the page the row they reached; a page can keep j and k', async () => {
+    const onMove = vi.fn();
+    render(table({ letterKeys: false, onMove }));
+    screen.getByTestId('one').focus();
+    await userEvent.keyboard('j');
+    expect(screen.getByTestId('one')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByTestId('two')).toHaveFocus();
+    expect(onMove).toHaveBeenCalledExactlyOnceWith(rows[1]);
+  });
+
+  test('an empty table keeps its header, with the empty state and the footer inside', () => {
+    render(table({ rows: [], empty: <p>No words</p>, footer: <p>1–0 of 0</p> }));
+    expect(screen.getByRole('columnheader', { name: 'Word' })).toBeInTheDocument();
+    const box = screen.getByRole('table').parentElement!;
+    expect(box).toContainElement(screen.getByText('No words'));
+    expect(box).toContainElement(screen.getByText('1–0 of 0'));
+  });
+});
+
+describe('C-STATUS-BADGE', () => {
+  test('Moderator is the amber gavel; Active has no box', () => {
+    render(
+      <>
+        <StatusBadge kind="moderator" />
+        <StatusBadge kind="active" />
+      </>,
+    );
+    const moderator = screen.getByText('Moderator');
+    expect(moderator).toHaveClass('text-warning-text', 'border', 'rounded-xs');
+    expect(moderator.querySelector('[data-icon="gavel"]')).not.toBeNull();
+    expect(screen.getByText('Active')).not.toHaveClass('border');
+  });
+});
+
+describe('C-SWITCH read-only and warning', () => {
+  test('a read-only switch is not faded and does not change; the warning tone is amber', async () => {
+    const onChange = vi.fn();
+    render(<Switch label="Flag-only mode" checked readOnly tone="warning" onChange={onChange} />);
+    const control = screen.getByRole('switch', { name: 'Flag-only mode' });
+    expect(control).toHaveAttribute('aria-disabled', 'true');
+    expect(control).not.toHaveClass('opacity-55');
+    expect(control.querySelector('.bg-warning-text')).not.toBeNull();
+    await userEvent.click(control);
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

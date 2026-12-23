@@ -8,6 +8,8 @@
   (how wrong role-change confirmations are counted) and
   [0015](0015-rate-limiting-and-client-ip.md) (the password change and account deletion rules);
   the identity auth spec, sections 6.1, 12 and 27
+- **Amended:** 2026-12-23 (SR-03, #256): the role change limit in Decision 6 is 10 an hour per
+  Admin, no longer 30 (`docs/security.md` SEC-ID-18)
 - **Findings:** SR-01 (#254) of the 2026-12 security review; `docs/security.md` SEC-ID-21,
   SEC-68, SEC-ID-05, SEC-ID-03, SEC-ID-18, SEC-ID-24
 
