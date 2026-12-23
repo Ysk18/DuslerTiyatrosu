@@ -35,7 +35,7 @@ export const ACCOUNT_TYPES: {
     value: 'critic',
     label: 'Critic',
     description: 'Critics who publish reviews in print, online or on air.',
-    icon: 'rate_review',
+    icon: 'edit_note',
     testId: 'critic',
   },
 ];
@@ -49,6 +49,16 @@ export const accountTypeLabel = (type: AccountType) =>
  */
 export const DESCRIPTION_MIN = 20;
 export const DESCRIPTION_LIMIT = 500;
+
+/** The form's errors (copy.md, VERIFIED). */
+export const DESCRIPTION_MISSING = 'Tell us a little about the account. This field is required.';
+export const DESCRIPTION_SHORT = `Tell us a little about the account, in at least ${DESCRIPTION_MIN} characters.`;
+export const LINK_INVALID = 'Enter a full web address, like https://example.com';
+export const LINK_INSECURE = 'Use a secure https:// link';
+
+/** Whether the description is shorter than the contract allows (characters, after trimming). */
+export const descriptionTooShort = (description: string) =>
+  [...description.trim()].length < DESCRIPTION_MIN;
 
 /** Whether the description is longer than the contract allows (characters, not UTF-16 units). */
 export const descriptionTooLong = (description: string) =>
@@ -70,6 +80,17 @@ export function normalisedLink(text: string): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The server's refusal of the form (422) in the page's words, under the field it is about: its
+ * own sentences are for developers (WDI-012).
+ */
+export function refusalOf(message: string): { description?: string; link?: string } {
+  if (/blocked/i.test(message)) return { link: 'This site is blocked' };
+  if (/address/i.test(message)) return { link: LINK_INVALID };
+  if (/link|url|https/i.test(message)) return { link: LINK_INSECURE };
+  return { description: DESCRIPTION_SHORT };
 }
 
 /** "kadikoyfilmclub.org" for "https://kadikoyfilmclub.org/": the link as it is shown. */
