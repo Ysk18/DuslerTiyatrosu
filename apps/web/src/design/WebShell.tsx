@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { Link, useMatch, useResolvedPath } from 'react-router';
 import { cx } from './cx.ts';
 import { Icon } from './Icon.tsx';
 import { Logo } from './Logo.tsx';
@@ -146,6 +146,7 @@ export function SidebarLink({
   staff = false,
   newTab = false,
   current,
+  parent = false,
   testId,
   badgeLabel = (count) => `${count} unread`,
 }: {
@@ -161,53 +162,55 @@ export function SidebarLink({
   newTab?: boolean;
   /** Overrides the router's match (Profile is current on the user's own cinema only). */
   current?: boolean;
+  /** Its pages are listed under it: the page's own entry is marked there, not here (W-ADMIN). */
+  parent?: boolean;
   testId?: string;
 }) {
   // Collapsed, the label is only the accessible name and the tooltip (no visually hidden text).
   const name = badge ? `${label}, ${badgeLabel(badge)}` : collapsed ? label : undefined;
+  // Not NavLink: it drops `aria-current` when only `current` says the page belongs here.
+  const { pathname } = useResolvedPath(to);
+  const matched = useMatch({ path: pathname, end }) !== null;
+  const on = !parent && (current ?? matched);
   return (
     <li>
-      <NavLink
+      <Link
         to={to}
-        end={end}
         data-testid={testId}
         title={collapsed ? label : undefined}
         aria-label={name}
-        aria-current={current === undefined ? undefined : current ? 'page' : undefined}
+        aria-current={on ? 'page' : undefined}
         target={newTab ? '_blank' : undefined}
         rel={newTab ? 'noopener' : undefined}
-        className={({ isActive }) =>
-          cx(
-            'relative flex items-center rounded-m transition-colors duration-fast',
-            staff ? 'h-11' : 'h-12',
-            collapsed ? 'w-12 justify-center' : 'gap-3.5 px-3',
-            (current ?? isActive)
-              ? 'bg-surface-3 text-text-primary'
-              : 'text-text-secondary hover:bg-surface-2 hover:text-text-primary',
-          )
-        }
-      >
-        {({ isActive }) => (
-          <>
-            <Icon name={icon} size={staff ? 22 : 24} filled={current ?? isActive} />
-            {!collapsed && <span className="flex-1 truncate type-label-l">{label}</span>}
-            {badge ? (
-              <span
-                aria-hidden="true"
-                className={cx(
-                  'grid h-5 min-w-5 place-items-center rounded-full bg-accent-fill px-1.5 font-mono text-[length:var(--text-mono-s)] leading-none font-semibold text-accent-on-fill',
-                  collapsed && 'absolute top-1 right-1 h-4 min-w-4 px-1',
-                )}
-              >
-                {badge > 99 ? '99+' : badge}
-              </span>
-            ) : null}
-            {newTab && !collapsed && (
-              <Icon name="open_in_new" size={16} className="text-text-tertiary" />
-            )}
-          </>
+        className={cx(
+          'relative flex items-center rounded-m transition-colors duration-fast',
+          staff ? 'h-11' : 'h-12',
+          collapsed ? 'w-12 justify-center' : 'gap-3.5 px-3',
+          on
+            ? 'bg-surface-3 text-text-primary'
+            : cx(
+                parent ? 'text-text-primary' : 'text-text-secondary',
+                'hover:bg-surface-2 hover:text-text-primary',
+              ),
         )}
-      </NavLink>
+      >
+        <Icon name={icon} size={staff ? 22 : 24} filled={on} />
+        {!collapsed && <span className="flex-1 truncate type-label-l">{label}</span>}
+        {badge ? (
+          <span
+            aria-hidden="true"
+            className={cx(
+              'grid h-5 min-w-5 place-items-center rounded-full bg-accent-fill px-1.5 font-mono text-[length:var(--text-mono-s)] leading-none font-semibold text-accent-on-fill',
+              collapsed && 'absolute top-1 right-1 h-4 min-w-4 px-1',
+            )}
+          >
+            {badge > 99 ? '99+' : badge}
+          </span>
+        ) : null}
+        {newTab && !collapsed && (
+          <Icon name="open_in_new" size={16} className="text-text-tertiary" />
+        )}
+      </Link>
     </li>
   );
 }

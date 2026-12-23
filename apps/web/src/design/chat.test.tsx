@@ -51,6 +51,7 @@ describe('C-CHAT-BUBBLE', () => {
     await userEvent.click(veil);
     expect(screen.getByTestId('M-2.text')).toHaveTextContent('He never comes back.');
     expect(screen.getByText(/Spoiler ·/)).toHaveTextContent('Aftersun');
+    expect(screen.getByTestId('M-2.text').parentElement).toHaveFocus();
   });
 
   test('a moderator’s mark without a film reads "Marked as spoiler"', () => {
@@ -70,7 +71,7 @@ describe('C-CHAT-BUBBLE', () => {
     expect(screen.getByText('You deleted this message')).toBeInTheDocument();
   });
 
-  test('actions: the hover bar has every action and a visible More button opens the menu', async () => {
+  test('actions: the hover bar has every action and the More button opens the menu', async () => {
     const mark = vi.fn();
     const onMore = vi.fn();
     const actions: MenuEntry[] = [
@@ -99,6 +100,8 @@ describe('C-CHAT-BUBBLE', () => {
     const more = screen.getByTestId('M-4.more');
     expect(more).toHaveAccessibleName('More actions');
     expect(more).toHaveAttribute('aria-haspopup', 'menu');
+    // WSO-012: with a mouse it is quiet until the row is hovered or focused.
+    expect(more).toHaveClass('text-transparent', 'group-hover:text-text-tertiary');
     await userEvent.click(more);
     expect(onMore).toHaveBeenCalled();
   });
@@ -124,6 +127,7 @@ describe('C-CHAT-BUBBLE', () => {
     expect(screen.queryByRole('button', { name: 'Copy text' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Report message' })).toBeNull();
     const more = screen.getByTestId('M-5.more');
+    expect(more).not.toHaveClass('text-transparent');
     expect(more.parentElement).toBe(screen.getByTestId('M-5'));
     expect(screen.getByTestId('M-5')).not.toHaveClass('[@media(hover:none)]:flex-wrap');
   });

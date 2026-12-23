@@ -447,7 +447,8 @@ export default function DesignPage() {
             />
             <TicketCard
               film="Past Lives"
-              day="Today"
+              day="Fri 20 Nov"
+              ticketUrl="https://example.com/tickets"
               time="21:00"
               venue="Beyoğlu Sineması"
               to="/film-events/e-2"
