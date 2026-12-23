@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useKeptPlace } from '../../app/kept.ts';
 import { useShellOptions } from '../../app/shellOptions.ts';
@@ -22,9 +22,15 @@ import {
   useLayout,
   useMediaQuery,
 } from '../../design/index.ts';
-import { type FilmStates, useFilmStates, watchedLabel } from '../profile/filmStates.ts';
+import {
+  type FilmStateItem,
+  type FilmStates,
+  useFilmStates,
+  watchedLabel,
+} from '../profile/filmStates.ts';
 import { personInitials, useApi, useMember } from './data.ts';
-import { QuickActions } from './film/QuickActions.tsx';
+import { FilmMenu, QuickActions } from './film/QuickActions.tsx';
+import { useFocusNew } from './focus.ts';
 import { roleOf } from './people.ts';
 import { Filters, PersonChip } from './search/Filters.tsx';
 import {
@@ -77,6 +83,10 @@ export default function SearchScreen() {
 
   useKeptPlace();
 
+  // For a control that goes away with its press (a chip, Try again, Clear filters).
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = () => heading.current?.focus({ preventScroll: true });
+
   const go = (next: SearchQuery) => navigate(writeQuery(next), { replace: true });
   const wide = layout === 'wide';
   const desktop = wide || layout === 'compact';
@@ -111,11 +121,11 @@ export default function SearchScreen() {
     />
   );
   const viewToggle = (
-    <div className={phone ? 'w-24' : 'w-52'}>
+    <div className="w-24">
       <Segmented
         label="View"
         hideLabel
-        iconOnly={phone}
+        iconOnly
         size="s"
         options={[
           { value: 'grid', label: 'Grid', icon: 'grid_view' },
@@ -144,7 +154,10 @@ export default function SearchScreen() {
               {filters > 0 && (
                 <button
                   type="button"
-                  onClick={() => go(withoutFilters(query))}
+                  onClick={() => {
+                    focusHeading();
+                    go(withoutFilters(query));
+                  }}
                   className="min-h-11 type-label-l text-accent-text underline underline-offset-2"
                 >
                   Clear all
@@ -165,8 +178,10 @@ export default function SearchScreen() {
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <h1
             id="results-heading"
+            ref={heading}
+            tabIndex={-1}
             className={cx(
-              'min-w-0 type-display-m text-text-primary [overflow-wrap:anywhere] laptop-compact:type-display-l',
+              'min-w-0 outline-none type-display-m text-text-primary [overflow-wrap:anywhere] laptop-compact:type-display-l',
               phone && 'sr-only',
             )}
           >
@@ -197,7 +212,14 @@ export default function SearchScreen() {
                 {filters > 0 ? `Filters · ${filters}` : 'Filters'}
               </Button>
             )}
-            <ActiveChips query={query} genres={genreList ?? []} onChange={go} />
+            <ActiveChips
+              query={query}
+              genres={genreList ?? []}
+              onChange={(next) => {
+                focusHeading();
+                go(next);
+              }}
+            />
             {searching && (
               <div className="ml-auto flex items-center gap-3">
                 {phone && <Counts films={films} people={shownPeople.length} />}
@@ -217,6 +239,7 @@ export default function SearchScreen() {
           />
         ) : (
           <>
+            {query.q && people.status === 'loading' && <PeopleSkeleton />}
             {shownPeople.length > 0 && <PeopleRow people={shownPeople} />}
             <FilmResults
               films={films}
@@ -226,9 +249,15 @@ export default function SearchScreen() {
               phone={phone}
               member={member}
               states={states}
-              onClear={() => go(withoutFilters(query))}
+              onClear={() => {
+                focusHeading();
+                go(withoutFilters(query));
+              }}
               onMore={loadMore}
-              onRetry={retry}
+              onRetry={() => {
+                focusHeading();
+                retry();
+              }}
             />
           </>
         )}
@@ -246,7 +275,9 @@ export default function SearchScreen() {
                 Clear all
               </Button>
               <Button variant="primary" onClick={() => setSheet(false)}>
-                Show films
+                {films.status === 'ok'
+                  ? `Show ${filmTotal(films).text} ${filmTotal(films).one ? 'film' : 'films'}`
+                  : 'Show films'}
               </Button>
             </>
           }
@@ -268,6 +299,7 @@ function PhoneField({
 }) {
   const [text, setText] = useState(query.q);
   const [shown, setShown] = useState(query.q);
+  const field = useRef<HTMLInputElement>(null);
   if (shown !== query.q) {
     setShown(query.q);
     setText(query.q);
@@ -286,6 +318,7 @@ function PhoneField({
         className="pointer-events-none absolute left-3.5 text-text-secondary"
       />
       <input
+        ref={field}
         type="search"
         aria-label="Search films and people"
         placeholder="Search films and people"
@@ -301,7 +334,12 @@ function PhoneField({
         <button
           type="button"
           aria-label="Clear search"
-          onClick={() => setText('')}
+          onClick={() => {
+            // The search goes with its words (WDI-010); chosen filters stay.
+            setText('');
+            field.current?.focus();
+            if (query.q) onSearch({ ...query, q: '' });
+          }}
           className="absolute right-0.5 grid size-11 place-items-center rounded-full text-text-secondary"
         >
           <Icon name="close" size={20} />
@@ -323,6 +361,13 @@ function filmTotal(films: FilmPages & { status: 'ok' }): { text: string; one: bo
 }
 
 function Counts({ films, people }: { films: FilmPages; people: number }) {
+  if (films.status === 'loading') {
+    return (
+      <p data-testid="W-SEARCH-02.count" className="type-mono-s text-text-tertiary">
+        Searching…
+      </p>
+    );
+  }
   if (films.status !== 'ok') return null;
   const count = filmTotal(films);
   return (
@@ -379,6 +424,22 @@ function ActiveChips({
   );
 }
 
+/** The people's places while they load (W-SEARCH-02.loading). */
+function PeopleSkeleton() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+      <p className="type-mono-s text-text-tertiary">People</p>
+      <div className="flex gap-4 overflow-hidden pb-2">
+        {[0, 1, 2, 3].map((n) => (
+          <span key={n} className="flex w-24 shrink-0 justify-center">
+            <Skeleton shape="circle" className="size-20" />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PeopleRow({ people }: { people: Schemas['PersonCardDto'][] }) {
   return (
     <section aria-labelledby="people-heading" className="flex flex-col gap-3">
@@ -398,7 +459,8 @@ function PeopleRow({ people }: { people: Schemas['PersonCardDto'][] }) {
                 {photo ? (
                   <img src={photo} alt="" className="size-20 rounded-full object-cover" />
                 ) : (
-                  <span className="grid size-20 place-items-center rounded-full border border-outline-subtle bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,var(--color-surface-1)_6px_12px)] type-label-l text-text-secondary">
+                  <span className="flex size-20 flex-col items-center justify-center rounded-full border border-outline-subtle bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,var(--color-surface-1)_6px_12px)] type-mono-s text-text-secondary">
+                    <Icon name="person" size={24} className="text-text-tertiary" />
                     {personInitials(person.name)}
                   </span>
                 )}
@@ -445,6 +507,12 @@ function FilmResults({
   );
   // The poster actions show on hover and focus; a touch screen would tap them unseen.
   const hover = !useMediaQuery('(pointer: coarse)');
+  const list = useRef<HTMLUListElement>(null);
+  const newFrom = useFocusNew(
+    list,
+    films.status === 'ok' ? films.films.length : 0,
+    films.status === 'ok' && films.hasMore,
+  );
   if (films.status === 'idle') return null;
   if (films.status === 'loading') {
     return (
@@ -455,9 +523,14 @@ function FilmResults({
         {query.view === 'list' ? (
           [0, 1, 2, 3].map((n) => <Skeleton key={n} shape="row" />)
         ) : (
-          <div className={grid}>
-            {[0, 1, 2, 3, 4, 5].map((n) => (
-              <PosterSkeleton key={n} size="grid" />
+          // Two full rows at every width: the posters after them are cut off.
+          <div className={cx(grid, 'auto-rows-[0] grid-rows-[auto_auto] gap-y-0 overflow-hidden')}>
+            {Array.from({ length: phone ? 6 : 24 }, (_, n) => (
+              <span key={n} className="flex min-h-0 flex-col gap-2 overflow-hidden pb-6">
+                <PosterSkeleton size="grid" />
+                <Skeleton shape="line" className="w-4/5" />
+                <Skeleton shape="line" className="w-2/5" />
+              </span>
             ))}
           </div>
         )}
@@ -508,19 +581,26 @@ function FilmResults({
     }
     return null;
   }
+  const change = (id: number) => (next: Partial<FilmStateItem>) => states.set(id, next);
   return (
     <section aria-labelledby="films-heading" className="flex flex-col gap-3">
       <h2 id="films-heading" className="type-mono-s text-text-tertiary">
         Films
       </h2>
       {query.view === 'list' ? (
-        <ul className="flex flex-col">
+        <ul ref={list} className="flex flex-col">
           {films.films.map((film) => (
-            <FilmRow key={film.id} film={film} watched={watchedLabel(states.get(film.id))} />
+            <FilmRow
+              key={film.id}
+              film={film}
+              member={member}
+              state={states.get(film.id)}
+              onChange={change(film.id)}
+            />
           ))}
         </ul>
       ) : (
-        <ul className={grid}>
+        <ul ref={list} className={grid}>
           {films.films.map((film) => (
             <li key={film.id} className="min-w-0">
               <PosterCard
@@ -533,13 +613,10 @@ function FilmResults({
                 quickActions={
                   hover && (
                     <QuickActions
-                      film={{
-                        id: film.id,
-                        title: film.title,
-                        year: film.release_year,
-                        poster_path: film.poster_path,
-                      }}
+                      film={{ ...film, year: film.release_year }}
                       member={member}
+                      state={states.get(film.id)}
+                      onChange={change(film.id)}
                     />
                   )
                 }
@@ -559,7 +636,14 @@ function FilmResults({
           </p>
         )}
         {films.hasMore && (
-          <Button variant="secondary" loading={films.more === 'loading'} onClick={onMore}>
+          <Button
+            variant="secondary"
+            loading={films.more === 'loading'}
+            onClick={() => {
+              newFrom();
+              onMore();
+            }}
+          >
             Load more
           </Button>
         )}
@@ -570,17 +654,29 @@ function FilmResults({
 
 /**
  * A film in the list view: poster, title and year, the first director (BG-CAT-02, left out when
- * unknown) and genres, and "Watched" / "Watched 2×" (BG-PROF-09); the whole row opens the film.
+ * unknown) and genres, and "Watched" / "Watched 2×" (BG-PROF-09); the row opens the film, its ⋮
+ * holds Log, the watchlist and Rate.
  */
-function FilmRow({ film, watched }: { film: Card; watched: string | null }) {
+function FilmRow({
+  film,
+  member,
+  state,
+  onChange,
+}: {
+  film: Card;
+  member: string | null;
+  state: FilmStateItem | undefined;
+  onChange: (change: Partial<FilmStateItem>) => void;
+}) {
+  const watched = watchedLabel(state);
   const director = film.directors[0]?.name;
   const poster = tmdbImage(film.poster_path, 'w92');
   return (
-    <li className="border-b border-outline-subtle">
+    <li className="flex items-center gap-1 border-b border-outline-subtle">
       <FilmLink
         id={film.id}
         testId={`W-SEARCH-02.film.${film.id}`}
-        className="group flex min-h-24 items-center gap-4 py-3"
+        className="group flex min-h-24 min-w-0 flex-1 items-center gap-4 py-3"
       >
         <span className="block w-14 shrink-0 overflow-hidden rounded-poster bg-surface-2">
           {poster ? (
@@ -615,6 +711,13 @@ function FilmRow({ film, watched }: { film: Card; watched: string | null }) {
           </span>
         )}
       </FilmLink>
+      <FilmMenu
+        film={{ ...film, year: film.release_year }}
+        member={member}
+        state={state}
+        onChange={onChange}
+        testId={`W-SEARCH-02.film.${film.id}.more`}
+      />
     </li>
   );
 }
