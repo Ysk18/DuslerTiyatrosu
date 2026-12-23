@@ -480,3 +480,36 @@ fn a_mixed_movie_night_gets_the_films_nobody_minds_first() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------
+// A5: the same ratings give the same twins (FR-09.2)
+// ---------------------------------------------------------------------------------------------
+
+/// Two refits on the same ratings give the same lists and percents, so a twin list does not
+/// change by itself between two recomputations.
+#[test]
+fn two_refits_on_the_same_ratings_give_the_same_twins() {
+    let world = World::new();
+    let (_, first) = fit(&world.ratings);
+    // The same ratings, inserted in another order.
+    let reordered: HashMap<UserId, Ratings> = world
+        .users()
+        .into_iter()
+        .rev()
+        .map(|u| (u, world.ratings[&u].clone()))
+        .collect();
+    let (_, second) = fit(&reordered);
+
+    for who in world.users() {
+        let (a, b) = (twins(&first, who), twins(&second, who));
+        assert_eq!(
+            a.iter().map(|t| t.0).collect::<Vec<_>>(),
+            b.iter().map(|t| t.0).collect::<Vec<_>>(),
+            "{who:?}"
+        );
+        for ((_, x), (_, y)) in a.iter().zip(&b) {
+            assert!((x - y).abs() < 1e-5, "{who:?}: {x} vs {y}");
+            assert_eq!((x * 100.0).round(), (y * 100.0).round());
+        }
+    }
+}
