@@ -217,6 +217,53 @@ void main() {
       expect(byId('M-DIARY-04.entry-e1.more'), findsOneWidget);
     });
 
+    testWidgets('what the acceptance suite looks for has its own name', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await signedIn(
+        tester,
+        safetyApi({
+          'GET /api/profiles/ece/diary': (_) => json(
+            200,
+            diaryPage([
+              entry(
+                'e1',
+                arrival,
+                watchedOn: '2026-12-16',
+                rewatch: true,
+                review: 'Acceptance check',
+                spoiler: true,
+              ),
+            ]),
+          ),
+        }),
+        at: '/diary',
+      );
+      // Appium finds a node by its exact name or id (tests/acceptance, DiaryPage).
+      expect(find.semantics.byLabel('4 stars'), findsOne);
+      for (final id in ['rewatch', 'spoiler', 'text']) {
+        expect(
+          find.semantics.byPredicate(
+            (n) => n.identifier == 'M-DIARY-04.entry-e1.$id',
+          ),
+          findsOne,
+          reason: id,
+        );
+      }
+      expect(byId('M-DIARY-04.entry-e1.show-spoiler'), findsNothing);
+
+      await tester.tap(find.bySemanticsLabel('More actions: Arrival'));
+      await tester.pumpAndSettle();
+      for (final action in ['Edit entry', 'Edit review', 'Delete entry']) {
+        expect(find.semantics.byLabel('$action: Arrival'), findsOne);
+      }
+      await tester.tap(find.bySemanticsLabel('Edit entry: Arrival'));
+      await tester.pumpAndSettle();
+      expect(byId('M-DIARY-03.save'), findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets('no entry this year is not a first diary (MCA-013)', (
       tester,
     ) async {
