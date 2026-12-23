@@ -1,7 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import type { ReactNode } from 'react';
 import { cx, FilmLink, Icon, RatingStars, SensitiveVeil } from '../../../design/index.ts';
-import type { QueueItem } from '../moderationData.ts';
+import { KIND_ICONS, KIND_LABELS, type QueueItem } from '../moderationData.ts';
 
 type Context = Schemas['ItemContext'];
 type ContextMessage = Schemas['ContextMessage'];
@@ -31,6 +31,11 @@ function span(around: ContextMessage[]): string | null {
     : `${day} · ${time(first)}–${time(last)}`;
 }
 
+/** "Sun 22 Nov 21:00": when a Movie Night or Film Event starts (W-MOD-01 `CTX_NIGHT`). */
+function starts(iso: string): string {
+  return `${dayFormat.format(new Date(iso)).replace(',', '')} ${time(iso)}`;
+}
+
 /** "Wed 11 Nov" from a `YYYY-MM-DD` date, read as that calendar day. */
 function watchedDay(date: string): string {
   const [year, month, day] = date.split('-').map(Number);
@@ -55,8 +60,11 @@ export function ItemContext({
   veil: string | null;
   footer: ReactNode;
 }) {
+  const screening = item.target.kind === 'movie_night' || item.target.kind === 'film_event';
   const header = context.review ? (
     <ReviewHeader review={context.review} />
+  ) : screening && context.room ? (
+    <ScreeningHeader item={item} room={context.room} screening={context.screening ?? null} />
   ) : context.room ? (
     <div className="flex flex-wrap items-start justify-between gap-2">
       <span className="inline-flex min-w-0 items-start gap-1.5 type-body-m [overflow-wrap:anywhere] text-text-secondary">
@@ -124,6 +132,40 @@ export function ItemContext({
       )}
       {footer}
     </section>
+  );
+}
+
+/**
+ * A Movie Night's or Film Event's room and start, and how many take part (#468): "Movie Night in
+ * Slow Cinema Club · Sun 22 Nov 21:00" and "7 participants". A private conversation's night
+ * names only the kind of room: the server sends no time or people for it.
+ */
+function ScreeningHeader({
+  item,
+  room,
+  screening,
+}: {
+  item: QueueItem;
+  room: Schemas['ContextRoomView'];
+  screening: Schemas['ScreeningContext'] | null;
+}) {
+  const kind = item.target.kind;
+  const people = screening
+    ? kind === 'film_event'
+      ? `${screening.participants} going`
+      : `${screening.participants} ${screening.participants === 1 ? 'participant' : 'participants'}`
+    : `${ROOM_KINDS[room.kind]} · staff view`;
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-2">
+      <span className="inline-flex min-w-0 items-start gap-1.5 type-body-m [overflow-wrap:anywhere] text-text-secondary">
+        <Icon name={KIND_ICONS[kind]} size={18} className="mt-0.5 shrink-0" />
+        <span>
+          {KIND_LABELS[kind]} in {room.name ?? 'a private conversation'}
+          {screening ? ` · ${starts(screening.starts_at)}` : ''}
+        </span>
+      </span>
+      <span className="type-mono-s text-text-tertiary">{people}</span>
+    </div>
   );
 }
 

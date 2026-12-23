@@ -28,9 +28,10 @@ pub use domain::{
 };
 pub use domain::{
     ContextMessage, ContextRoomKind, ContextRoomView, ItemContext, ModeratedUser, ReviewContext,
+    ScreeningContext,
 };
 pub use http::{ApiDoc, router};
 pub use service::{
     ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextReview, ContextRoom,
-    Encounters, ModerationService, TextCheck,
+    ContextScreening, Encounters, ModerationService, TextCheck,
 };

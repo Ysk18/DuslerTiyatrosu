@@ -112,6 +112,7 @@ impl ContentSource for ProfileReviewSource {
                 spoiler: facts.spoiler,
                 watched_on: facts.watched_on,
             }),
+            screening: None,
         }))
     }
 }

@@ -858,6 +858,18 @@ pub struct ItemContext {
     pub around: Vec<ContextMessage>,
     /// Reviews.
     pub review: Option<ReviewContext>,
+    /// Movie Nights and Film Events (#468): when it takes place and how many take part. `null` in
+    /// a private conversation, whose room is named only by its kind.
+    pub screening: Option<ScreeningContext>,
+}
+
+/// When a reported Movie Night or Film Event takes place (W-MOD-01, #468).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreeningContext {
+    #[serde(with = "time::serde::rfc3339")]
+    pub starts_at: OffsetDateTime,
+    /// A night's participants, an event's people going.
+    pub participants: i64,
 }
 
 /// The room of a message or room item.
@@ -954,7 +966,7 @@ pub struct QueueItemDetail {
     /// The author now; `null` after the account was deleted (`item.author_name` stays).
     pub author: Option<ModeratedUser>,
     /// What surrounds the content, while the item is open: `null` for closed items and for
-    /// kinds without context (users, lists, nights, events).
+    /// kinds without context (users, lists).
     pub context: Option<ItemContext>,
 }
 

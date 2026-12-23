@@ -3,6 +3,7 @@
 import 'context_message.dart';
 import 'context_room_view.dart';
 import 'review_context.dart';
+import 'screening_context.dart';
 
 /// What surrounds an open item's content (W-MOD-01 panel; BG-STAFF-05).
 class ItemContext {
@@ -11,6 +12,7 @@ class ItemContext {
     required this.around,
     this.review,
     this.room,
+    this.screening,
     this.additionalProperties = const {},
   });
 
@@ -28,6 +30,11 @@ class ItemContext {
               ? null
               : ContextRoomView.fromJson(json["room"] as Map<String, Object?>)
         : null,
+    screening: json.containsKey("screening")
+        ? json["screening"] == null
+              ? null
+              : ScreeningContext.fromJson(json["screening"] as Map<String, Object?>)
+        : null,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -41,7 +48,9 @@ class ItemContext {
 
   final ContextRoomView? room;
 
-  static const _knownKeys = <String>{"around", "review", "room"};
+  final ScreeningContext? screening;
+
+  static const _knownKeys = <String>{"around", "review", "room", "screening"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -51,5 +60,6 @@ class ItemContext {
     "around": this.around.map((item) => item.toJson()).toList(),
     if (this.review != null) "review": this.review?.toJson(),
     if (this.room != null) "room": this.room?.toJson(),
+    if (this.screening != null) "screening": this.screening?.toJson(),
   };
 }

@@ -352,6 +352,20 @@ pub async fn snapshot(db: &PgPool, id: Uuid) -> sqlx::Result<Option<EventSnapsho
     .await
 }
 
+/// An event's room, start and people going for moderation's queue panel (#468), also when it
+/// is removed or cancelled.
+pub async fn context(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, OffsetDateTime, i64)>> {
+    sqlx::query_as(
+        "SELECT e.room_id, e.starts_at,
+                (SELECT count(*) FROM screenings.event_participants p WHERE p.event_id = e.id)
+           FROM screenings.film_events e
+          WHERE e.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// Shows a removed event again (SR-19, an Admin's restore); it stays cancelled. Its room, or
 /// `None` when it was not removed.
 pub async fn restore(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {

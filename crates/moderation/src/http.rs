@@ -19,8 +19,8 @@ use crate::{
     HistoryQuery, ItemContext, ItemHistory, ModeratedUser, ModerationService, ModerationSettings,
     MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag, QueueItem,
     QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource, QueueSpoilerMark, Reason,
-    ReportReason, ReportStatus, ReviewContext, SettingsChange, WordAction, WordChange, WordEntry,
-    WordList, WordListPage, WordListQuery,
+    ReportReason, ReportStatus, ReviewContext, ScreeningContext, SettingsChange, WordAction,
+    WordChange, WordEntry, WordList, WordListPage, WordListQuery,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
@@ -62,6 +62,7 @@ use crate::{
         ContextRoomKind,
         ContextMessage,
         ReviewContext,
+        ScreeningContext,
         QueueReport,
         QueueFlag,
         QueueSpoilerMark,
