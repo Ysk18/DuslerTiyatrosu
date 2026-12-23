@@ -16,11 +16,11 @@ use uuid::Uuid;
 use crate::{
     BlockedDomain, BlockedDomainList, ContentKind, ContentRef, ContextMessage, ContextRoomKind,
     ContextRoomView, Decision, DecisionAction, DecisionEntry, DecisionInput, DecisionPage,
-    HistoryQuery, ItemContext, ItemHistory, ModeratedUser, ModerationService, ModerationSettings,
-    MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag, QueueItem,
-    QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource, QueueSpoilerMark, Reason,
-    ReportReason, ReportStatus, ReviewContext, SettingsChange, WordAction, WordChange, WordEntry,
-    WordList, WordListPage, WordListQuery,
+    FlagMatch, HistoryQuery, ItemContext, ItemHistory, MatchHow, ModeratedUser, ModerationService,
+    ModerationSettings, MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag,
+    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource, QueueSpoilerMark,
+    Reason, ReportReason, ReportStatus, ReviewContext, SettingsChange, WordAction, WordChange,
+    WordEntry, WordList, WordListPage, WordListQuery,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
@@ -64,6 +64,8 @@ use crate::{
         ReviewContext,
         QueueReport,
         QueueFlag,
+        FlagMatch,
+        MatchHow,
         QueueSpoilerMark,
         DecisionInput,
         DecisionAction,

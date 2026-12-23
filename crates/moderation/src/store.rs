@@ -2,6 +2,8 @@
 //! (`scripts/check-schema-boundaries.sh` enforces this in CI).
 
 use sqlx::PgConnection;
+
+use crate::domain::{FlagMatch, WordList};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -80,14 +82,40 @@ pub(crate) async fn insert_flag(
     item_id: Uuid,
     reasons: &[&str],
     text: &str,
+    matches: &[FlagMatch],
 ) -> Result<(), sqlx::Error> {
+    let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO moderation.flags (id, item_id, reasons, text) VALUES ($1, $2, $3, $4)",
     )
-    .bind(Uuid::now_v7())
+    .bind(id)
     .bind(item_id)
     .bind(reasons)
     .bind(text)
+    .execute(&mut *conn)
+    .await?;
+    if matches.is_empty() {
+        return Ok(());
+    }
+    // #467: the entries as they are now, so a later change of the list does not rewrite them.
+    let lists: Vec<Option<&str>> = matches
+        .iter()
+        .map(|m| m.list.map(WordList::as_str))
+        .collect();
+    let entries: Vec<&str> = matches.iter().map(|m| m.entry.as_str()).collect();
+    let hows: Vec<&str> = matches.iter().map(|m| m.how.as_str()).collect();
+    let actions: Vec<&str> = matches.iter().map(|m| m.action.as_str()).collect();
+    sqlx::query(
+        "INSERT INTO moderation.flag_matches (flag_id, position, list, entry, how, action)
+         SELECT $1, (m.n - 1)::smallint, m.list, m.entry, m.how, m.action
+           FROM unnest($2::text[], $3::text[], $4::text[], $5::text[])
+                WITH ORDINALITY AS m(list, entry, how, action, n)",
+    )
+    .bind(id)
+    .bind(&lists)
+    .bind(&entries)
+    .bind(&hows)
+    .bind(&actions)
     .execute(conn)
     .await?;
     Ok(())
@@ -263,6 +291,11 @@ pub(crate) struct FlagRow {
     pub(crate) reasons: Vec<String>,
     pub(crate) text: String,
     pub(crate) created_at: OffsetDateTime,
+    /// The matched entries (#467), one per position; empty for older flags.
+    pub(crate) match_lists: Vec<Option<String>>,
+    pub(crate) match_entries: Vec<String>,
+    pub(crate) match_hows: Vec<String>,
+    pub(crate) match_actions: Vec<String>,
 }
 
 pub(crate) async fn flags_of(
@@ -270,8 +303,20 @@ pub(crate) async fn flags_of(
     item_id: Uuid,
 ) -> Result<Vec<FlagRow>, sqlx::Error> {
     sqlx::query_as(
-        "SELECT reasons, text, created_at
-           FROM moderation.flags WHERE item_id = $1 ORDER BY created_at, id",
+        "SELECT f.reasons, f.text, f.created_at,
+                coalesce(array_agg(m.list ORDER BY m.position)
+                         FILTER (WHERE m.flag_id IS NOT NULL), '{}') AS match_lists,
+                coalesce(array_agg(m.entry ORDER BY m.position)
+                         FILTER (WHERE m.flag_id IS NOT NULL), '{}') AS match_entries,
+                coalesce(array_agg(m.how ORDER BY m.position)
+                         FILTER (WHERE m.flag_id IS NOT NULL), '{}') AS match_hows,
+                coalesce(array_agg(m.action ORDER BY m.position)
+                         FILTER (WHERE m.flag_id IS NOT NULL), '{}') AS match_actions
+           FROM moderation.flags f
+           LEFT JOIN moderation.flag_matches m ON m.flag_id = f.id
+          WHERE f.item_id = $1
+          GROUP BY f.id
+          ORDER BY f.created_at, f.id",
     )
     .bind(item_id)
     .fetch_all(conn)
@@ -738,8 +783,8 @@ const WORD_COLUMNS: &str = "id, list, word, action, added_by, added_by_name, cre
 /// Every entry of every list, for the filter.
 pub(crate) async fn all_words(
     conn: &mut PgConnection,
-) -> Result<Vec<(String, String)>, sqlx::Error> {
-    sqlx::query_as("SELECT word, action FROM moderation.word_entries")
+) -> Result<Vec<(String, String, String)>, sqlx::Error> {
+    sqlx::query_as("SELECT list, word, action FROM moderation.word_entries")
         .fetch_all(conn)
         .await
 }
