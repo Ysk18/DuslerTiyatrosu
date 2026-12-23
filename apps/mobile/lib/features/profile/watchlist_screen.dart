@@ -130,8 +130,14 @@ class _WatchlistScreenState extends State<WatchlistScreen>
     }
   }
 
-  Future<void> _log(ProfileFilmCard film) =>
-      context.push(Paths.logFilm, extra: FilmRef.fromProfile(film));
+  /// The log sheet leaves the watchlist in view, so it reads itself again here.
+  Future<void> _log(ProfileFilmCard film) async {
+    final saved = await context.push<Object?>(
+      Paths.logFilm,
+      extra: FilmRef.fromProfile(film),
+    );
+    if (saved == true && mounted) await _load();
+  }
 
   Future<void> _remove(ProfileFilmCard film) async {
     final scope = AppScope.of(context);
@@ -454,12 +460,14 @@ class _Tile extends StatelessWidget {
         if (owner)
           Row(
             children: [
-              IconAction(
-                id: '$id.log',
-                icon: Symbols.add_circle_rounded,
-                label: 'Log ${film.title}',
-                onPressed: onLog,
-              ),
+              // A film that is not out cannot be logged (FR-08.1).
+              if (soon == null)
+                IconAction(
+                  id: '$id.log',
+                  icon: Symbols.add_circle_rounded,
+                  label: 'Log ${film.title}',
+                  onPressed: onLog,
+                ),
               PopupMenuButton<VoidCallback>(
                 key: ValueKey('$id.menu'),
                 tooltip: 'Options for ${film.title}',
@@ -469,12 +477,13 @@ class _Tile extends StatelessWidget {
                 ),
                 onSelected: (action) => action(),
                 itemBuilder: (menu) => [
-                  item(
-                    'log-film',
-                    Symbols.add_circle_rounded,
-                    'Log film',
-                    onLog,
-                  ),
+                  if (soon == null)
+                    item(
+                      'log-film',
+                      Symbols.add_circle_rounded,
+                      'Log film',
+                      onLog,
+                    ),
                   item(
                     'film-page',
                     Symbols.movie_rounded,

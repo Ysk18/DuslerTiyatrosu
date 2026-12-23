@@ -11,24 +11,42 @@ import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
-import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'diary_parts.dart';
+import 'entry_editor.dart';
 import 'parts.dart';
 import 'refresh.dart';
 
 const _id = ScreenIds.diary;
 
+/// The diaries on the navigation stack, see [showMyDiary].
+final _diaries = <_DiaryScreenState>{};
+
+/// My diary at [year] ("View in diary"): the open one when it is on top, else a new page.
+void showMyDiary(GoRouter router, {required int year}) {
+  for (final diary in _diaries) {
+    if (diary._owner && diary._onTop) {
+      diary._filter(year: year);
+      return;
+    }
+  }
+  unawaited(router.push(Paths.diary(), extra: year));
+}
+
 /// A diary (M-DIARY-04, FR-08.5): entries newest first, grouped by month, filtered by year and
-/// month. My own: Log a film, and per entry a ⋮ menu with Edit, Write or Edit review and Delete.
+/// month. My own: Log a film, and per entry its page and a ⋮ menu
+/// with Edit, Write or Edit review and Delete.
 /// Someone else's (when their privacy allows it): read only.
 class DiaryScreen extends StatefulWidget {
-  const DiaryScreen({super.key, this.username});
+  const DiaryScreen({super.key, this.username, this.year});
 
   /// `null`: my own diary.
   final String? username;
+
+  /// The year it opens at; `null`: this one.
+  final int? year;
 
   @override
   State<DiaryScreen> createState() => _DiaryScreenState();
@@ -45,8 +63,17 @@ class _DiaryScreenState extends State<DiaryScreen>
   });
   bool _started = false;
 
-  /// The diary's own month counts of [_year] (BG-PROF-13), by month; `null` while unknown.
-  Map<int, int>? _monthCounts;
+  /// The diary's own month counts (BG-PROF-13) by year and month, of the years on screen.
+  Map<int, Map<int, int>> _monthCounts = const {};
+
+  /// The year of the first entry, once it was needed; [_noEntries] for a diary without any.
+  int? _firstYear;
+  static const _noEntries = 0;
+
+  /// An empty year is being compared with the whole diary.
+  bool _checking = false;
+
+  bool get _onTop => mounted && (ModalRoute.of(context)?.isCurrent ?? false);
 
   bool get _owner =>
       _me != null && _username != null && sameUser(_me!, _username!);
@@ -56,8 +83,26 @@ class _DiaryScreenState extends State<DiaryScreen>
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    _year = profileClock().year;
+    _year = widget.year ?? profileClock().year;
     unawaited(_load());
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _diaries.add(this);
+    entryRestored.addListener(_reload);
+  }
+
+  @override
+  void dispose() {
+    _diaries.remove(this);
+    entryRestored.removeListener(_reload);
+    super.dispose();
+  }
+
+  void _reload() {
+    if (mounted) unawaited(_load());
   }
 
   @override
@@ -94,9 +139,32 @@ class _DiaryScreenState extends State<DiaryScreen>
       if (widget.username == null) return _list.fail(ApiError.from(error));
     }
     if (!mounted) return null;
-    final username = _username = widget.username ?? _me!;
-    unawaited(_loadMonths(AppScope.of(context).api, username, _year));
-    return _list.load(_reader(), fresh: fresh);
+    _username = widget.username ?? _me!;
+    final error = await _list.load(_reader(), fresh: fresh);
+    if (!mounted) return error;
+    if (_list.items case Ready(:final data)) {
+      if (data.isEmpty) {
+        // Entries may have come or gone since it was asked.
+        _firstYear = null;
+        if (_year != null && _month == null) await _loadFirstYear();
+      } else {
+        unawaited(_loadMonths(data));
+      }
+    }
+    return error;
+  }
+
+  /// Whether the diary has entries at all, and since when. A failed read leaves it unknown.
+  Future<void> _loadFirstYear() async {
+    if (_firstYear != null || _checking) return;
+    setState(() => _checking = true);
+    try {
+      final first = await firstDiaryYear(AppScope.of(context).api, _username!);
+      _firstYear = first ?? _noEntries;
+    } on DioException {
+      // The screen then says only what it knows: nothing in this year.
+    }
+    if (mounted) setState(() => _checking = false);
   }
 
   /// Pull to refresh: a failure says why, what is loaded stays.
@@ -107,33 +175,44 @@ class _DiaryScreenState extends State<DiaryScreen>
     }
   }
 
-  /// The month counts at the diary's level (BG-PROF-13), for the month headings: they count
-  /// the whole month, also entries on pages not loaded yet. All zero may be the contract
-  /// placeholder, so it counts as unknown.
-  Future<void> _loadMonths(SolarisApi api, String username, int? year) async {
-    if (year == null) {
-      if (mounted) setState(() => _monthCounts = null);
-      return;
-    }
-    Map<int, int>? counts;
-    try {
-      final answer = await api.profile.diaryMonths(
-        username: username,
-        year: year,
-      );
-      if (answer.months.any((m) => m.viewings > 0)) {
-        counts = {for (final m in answer.months) m.month: m.viewings};
-      }
-    } on DioException {
-      // The headings count the loaded entries.
-    }
-    if (mounted && _year == year) setState(() => _monthCounts = counts);
+  /// The month counts at the diary's level (BG-PROF-13), for the headings of the years of
+  /// [entries]: they count the whole month, also entries on pages not loaded yet. All zero may be
+  /// the contract placeholder, so it counts as unknown.
+  Future<void> _loadMonths(
+    List<DiaryEntryDto> entries, {
+    bool onlyNew = false,
+  }) async {
+    final profile = AppScope.of(context).api.profile;
+    final username = _username!;
+    final years = {for (final e in entries) parseDay(e.watchedOn).year};
+    if (onlyNew) years.removeAll(_monthCounts.keys);
+    await Future.wait([
+      for (final year in years)
+        () async {
+          final Map<int, int> counts;
+          try {
+            final answer = await profile.diaryMonths(
+              username: username,
+              year: year,
+            );
+            counts = {for (final m in answer.months) m.month: m.viewings};
+          } on DioException {
+            // The headings count the loaded entries.
+            return;
+          }
+          if (!mounted) return;
+          setState(() => _monthCounts = {..._monthCounts, year: counts});
+        }(),
+    ]);
   }
 
   Future<void> _loadMore() async {
     final error = await _list.more(_reader());
-    if (error != null && mounted) {
+    if (!mounted) return;
+    if (error != null) {
       showToast(context, error.message, kind: ToastKind.error);
+    } else if (_list.items case Ready(:final data)) {
+      unawaited(_loadMonths(data, onlyNew: true));
     }
   }
 
@@ -151,7 +230,9 @@ class _DiaryScreenState extends State<DiaryScreen>
   }
 
   Future<void> _pickYear() async {
-    final now = profileClock().year;
+    await _loadFirstYear();
+    if (!mounted) return;
+    final first = _firstYear == _noEntries ? null : _firstYear;
     final year = await showSolarisSheet<int>(
       context: context,
       builder: (sheet) => SolarisBottomSheet(
@@ -160,7 +241,7 @@ class _DiaryScreenState extends State<DiaryScreen>
         content: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            for (final y in [0, for (var y = now; y > now - 15; y--) y])
+            for (final y in [0, ...diaryYears(first)])
               EntryRow(
                 id: '$_id.year-sheet.year-${y == 0 ? 'all' : y}',
                 icon: y == (_year ?? 0)
@@ -185,14 +266,28 @@ class _DiaryScreenState extends State<DiaryScreen>
   Future<void> _open(String path, {Object? extra}) =>
       context.push(path, extra: extra);
 
-  Future<void> _delete(DiaryEntryDto entry) => deleteEntry(
-    context,
-    id: '$_id.delete-dialog',
-    entry: entry,
-    changed: () async {
-      if (mounted) await _load();
-    },
-  );
+  Future<void> _delete(DiaryEntryDto entry) async {
+    final deleted = await deleteEntry(
+      context,
+      id: '$_id.delete-dialog',
+      entry: entry,
+    );
+    if (deleted && mounted) await _load();
+  }
+
+  /// The log sheet and the edit sheet leave the diary in view, so it reads itself again here.
+  Future<void> _log() async {
+    final saved = await context.push<Object?>(Paths.logFilm);
+    if (saved == true && mounted) await _load();
+  }
+
+  Future<void> _edit(DiaryEntryDto entry) async {
+    final edited = await showEntryEditor(
+      context,
+      EntryArgs(entry, username: _username!),
+    );
+    if (edited != null && mounted) await _load();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -222,6 +317,11 @@ class _DiaryScreenState extends State<DiaryScreen>
         );
       case Failed():
         body = ErrorState(id: '$_id.error-state', inline: true, onRetry: _load);
+      // Whether this is an empty year or an empty diary is not known yet.
+      case Ready(:final data) when data.isEmpty && _checking && _month == null:
+        body = const Column(
+          children: [Skeleton.row(), Skeleton.row(), Skeleton.row()],
+        );
       case Ready(:final data) when data.isEmpty:
         body = _empty(owner);
       case Ready(:final data):
@@ -231,17 +331,19 @@ class _DiaryScreenState extends State<DiaryScreen>
       id: _id,
       padding: SolarisScaffold.bleed,
       onRefresh: _refresh,
-      appBar: SolarisAppBar(id: _id, title: title),
-      floatingActionButton: owner
-          ? FloatingActionButton.extended(
-              key: const ValueKey('$_id.log'),
-              backgroundColor: context.colors.accentFill,
-              foregroundColor: context.colors.accentOnFill,
-              onPressed: () => unawaited(_open(Paths.logFilm)),
-              icon: const Icon(Symbols.add_rounded),
-              label: const Text('Log a film'),
-            )
-          : null,
+      appBar: SolarisAppBar(
+        id: _id,
+        title: title,
+        actions: [
+          if (owner)
+            AppBarAction(
+              id: '$_id.log',
+              icon: Symbols.add_circle_rounded,
+              label: 'Log a film',
+              onPressed: () => unawaited(_log()),
+            ),
+        ],
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -305,15 +407,8 @@ class _DiaryScreenState extends State<DiaryScreen>
         onAction: () => _filter(year: _year),
       );
     }
-    if (!owner) {
-      return EmptyState(
-        id: '$_id.empty',
-        icon: Symbols.menu_book_rounded,
-        title: 'No entries yet',
-        text: "${widget.username} hasn't logged any films.",
-      );
-    }
-    if (_year != null && _year != profileClock().year) {
+    // An empty year: only a diary known to have no entry at all is a first one.
+    if (_year != null && _firstYear != _noEntries) {
       return EmptyState(
         id: '$_id.empty',
         icon: Symbols.event_busy_rounded,
@@ -323,21 +418,27 @@ class _DiaryScreenState extends State<DiaryScreen>
         onAction: () => _filter(allYears: true),
       );
     }
+    if (!owner) {
+      return EmptyState(
+        id: '$_id.empty',
+        icon: Symbols.menu_book_rounded,
+        title: 'No entries yet',
+        text: "${widget.username} hasn't logged any films.",
+      );
+    }
     return EmptyState(
       id: '$_id.empty',
       icon: Symbols.movie_rounded,
       title: 'Your first reel',
       text: 'Log a film you saw recently. It only takes a date.',
       actionLabel: 'Log a film',
-      onAction: () => unawaited(_open(Paths.logFilm)),
+      onAction: () => unawaited(_log()),
     );
   }
 
   /// The whole month's entries from the month counts, when they know it.
   int? _monthCount(int year, int month) {
-    final counts = _monthCounts;
-    if (counts == null || year != _year) return null;
-    final n = counts[month];
+    final n = _monthCounts[year]?[month];
     return n == null || n == 0 ? null : n;
   }
 
@@ -396,6 +497,7 @@ class _DiaryScreenState extends State<DiaryScreen>
                   extra: EntryArgs(entry, username: _username!),
                 ),
               ),
+              onEdit: () => unawaited(_edit(entry)),
               onReview: () => unawaited(
                 _open(
                   Paths.review(entry.film.id),
@@ -421,14 +523,15 @@ class _DiaryScreenState extends State<DiaryScreen>
   }
 }
 
-/// One entry as a film frame: the day, the poster, title and year, the stars and the rewatch
-/// mark, and the review below. Mine: tapping it edits it; its ⋮ menu has Edit entry, Write /
-/// Edit review and Delete entry (the acceptance suite finds the last two by their labels).
+/// One entry as a film frame (M-DIARY-04): the strip's holes, the day, the poster, the title with
+/// the stars and the rewatch and review marks under it, and the start of the review. A tap opens
+/// the entry; mine has ⋮ with Edit entry, Write / Edit review and Delete entry.
 class _EntryRow extends StatelessWidget {
   const _EntryRow({
     required this.entry,
     required this.owner,
     required this.onOpen,
+    required this.onEdit,
     required this.onReview,
     required this.onDelete,
   });
@@ -436,8 +539,14 @@ class _EntryRow extends StatelessWidget {
   final DiaryEntryDto entry;
   final bool owner;
   final VoidCallback onOpen;
+  final VoidCallback onEdit;
   final VoidCallback onReview;
   final VoidCallback onDelete;
+
+  static const _strip = 12.0;
+  static const _day = 36.0;
+  static const _poster = 48.0;
+  static const _gap = 10.0;
 
   @override
   Widget build(BuildContext context) {
@@ -461,157 +570,180 @@ class _EntryRow extends StatelessWidget {
               style: type.bodyM.copyWith(color: colors.textSecondary),
             ),
           );
+    Widget mark(String element, IconData icon, String label) => withTestId(
+      '$id.$element',
+      Icon(icon, size: 16, color: colors.textSecondary, semanticLabel: label),
+    );
 
-    return Container(
-      padding: const EdgeInsets.only(left: SolarisSpacing.s4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // The film strip with the day.
-          Container(
-            width: 52,
-            padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s4),
-            decoration: BoxDecoration(
-              border: Border(
-                left: BorderSide(color: colors.surface2, width: 6),
-              ),
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          container: true,
+          button: true,
+          label: '${film.title}, watched ${longDate(day)}',
+          excludeSemantics: true,
+          onTap: onOpen,
+          child: Text.rich(
+            TextSpan(
+              text: film.title,
+              style: type.titleM.copyWith(fontSize: 15),
+              children: [
+                if (year != null)
+                  TextSpan(
+                    text: ' $year',
+                    style: type.bodyM.copyWith(color: colors.textTertiary),
+                  ),
+              ],
             ),
-            child: ExcludeSemantics(
-              child: Column(
-                children: [
-                  Text(
-                    day.day.toString().padLeft(2, '0'),
-                    style: type.displayM.copyWith(fontSize: 26),
-                  ),
-                  Text(
-                    weekdayName(day).toUpperCase(),
-                    style: type.monoS.copyWith(color: colors.textTertiary),
-                  ),
-                ],
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Wrap(
+          spacing: SolarisSpacing.s2,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            if (rating != null)
+              RatingStars(value: rating.toDouble())
+            else
+              Text(
+                'No rating',
+                style: type.labelM.copyWith(color: colors.textTertiary),
+              ),
+            if (entry.rewatch)
+              mark('rewatch', Symbols.replay_rounded, 'Rewatch'),
+            if (review != null)
+              mark('has-review', Symbols.notes_rounded, 'Has review'),
+          ],
+        ),
+        if (review != null && reviewText != null) ...[
+          const SizedBox(height: SolarisSpacing.s1),
+          // A spoiler stays veiled for visitors until they tap Show; the author reads it
+          // open, labelled Spoiler (M-DIARY-03.entry-detail, UI-074).
+          if (!review.spoiler)
+            reviewText
+          else if (owner) ...[
+            SpoilerLabel(id: '$id.spoiler'),
+            const SizedBox(height: SolarisSpacing.s1),
+            reviewText,
+          ] else
+            SpoilerVeil(
+              id: '$id.show-spoiler',
+              filmTitle: film.title,
+              alignStart: true,
+              child: reviewText,
+            ),
+        ],
+      ],
+    );
+
+    return Padding(
+      padding: const EdgeInsets.only(left: SolarisSpacing.s4),
+      child: Stack(
+        children: [
+          Positioned(
+            left: 0,
+            top: 0,
+            bottom: 0,
+            width: _strip,
+            child: CustomPaint(
+              painter: _StripPainter(
+                strip: colors.surface1,
+                hole: colors.outlineSubtle,
               ),
             ),
           ),
-          const SizedBox(width: SolarisSpacing.s2),
-          Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s2),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: colors.surface2)),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Semantics(
-                          button: true,
-                          label: owner
-                              ? 'Edit entry: ${film.title}'
-                              : '${film.title}, watched ${longDate(day)}',
-                          excludeSemantics: true,
-                          onTap: onOpen,
-                          child: InkWell(
-                            onTap: onOpen,
-                            child: Row(
-                              children: [
-                                PosterImage(
-                                  posterUrl: tmdbImage(
-                                    film.posterPath,
-                                    size: TmdbSize.w185,
-                                  ),
-                                  width: 48,
-                                ),
-                                const SizedBox(width: SolarisSpacing.s3),
-                                Expanded(
-                                  child: Text.rich(
-                                    TextSpan(
-                                      text: film.title,
-                                      style: type.titleM.copyWith(fontSize: 15),
-                                      children: [
-                                        if (year != null)
-                                          TextSpan(
-                                            text: ' $year',
-                                            style: type.bodyM.copyWith(
-                                              color: colors.textTertiary,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // UI-071: the row's actions in one ⋮ menu (M-DIARY-04 frames).
-                      if (owner)
-                        _EntryMenu(
-                          id: id,
-                          title: film.title,
-                          hasReview: review != null,
-                          onEdit: onOpen,
-                          onReview: onReview,
-                          onDelete: onDelete,
-                        ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: 48 + SolarisSpacing.s3,
-                    ),
+          Positioned(
+            left: _strip + _day + _poster + 3 * _gap,
+            right: 0,
+            bottom: 0,
+            child: Container(height: 1, color: colors.surface2),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: InkWell(
+                  excludeFromSemantics: true,
+                  onTap: onOpen,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 88),
                     child: Row(
+                      crossAxisAlignment: review == null
+                          ? CrossAxisAlignment.center
+                          : CrossAxisAlignment.start,
                       children: [
-                        if (rating != null)
-                          RatingStars(value: rating.toDouble()),
-                        if (entry.rewatch) ...[
-                          const SizedBox(width: SolarisSpacing.s2),
-                          withTestId(
-                            '$id.rewatch',
-                            Icon(
-                              Symbols.replay_rounded,
-                              size: 16,
-                              color: colors.textSecondary,
-                              semanticLabel: 'Rewatch',
+                        const SizedBox(width: _strip + _gap, height: 88),
+                        SizedBox(
+                          width: _day,
+                          height: 88,
+                          child: ExcludeSemantics(
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    day.day.toString().padLeft(2, '0'),
+                                    style: type.displayM.copyWith(fontSize: 26),
+                                  ),
+                                  Text(
+                                    weekdayName(day).toUpperCase(),
+                                    style: type.monoS.copyWith(
+                                      color: colors.textTertiary,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ],
+                        ),
+                        const SizedBox(width: _gap),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            vertical: SolarisSpacing.s2,
+                          ),
+                          child: ExcludeSemantics(
+                            child: PosterImage(
+                              posterUrl: tmdbImage(
+                                film.posterPath,
+                                size: TmdbSize.w185,
+                              ),
+                              width: _poster,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: _gap),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: SolarisSpacing.s2,
+                            ),
+                            child: details,
+                          ),
+                        ),
                       ],
                     ),
                   ),
-                  if (review != null && reviewText != null)
-                    Padding(
-                      padding: const EdgeInsets.only(
-                        left: 48 + SolarisSpacing.s3,
-                        top: SolarisSpacing.s1,
-                        right: SolarisSpacing.s4,
-                      ),
-                      // A spoiler stays veiled for visitors until they tap Show; the author
-                      // reads it open, labelled Spoiler (M-DIARY-03.entry-detail, UI-074).
-                      child: !review.spoiler
-                          ? reviewText
-                          : owner
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                SpoilerLabel(id: '$id.spoiler'),
-                                const SizedBox(height: SolarisSpacing.s1),
-                                reviewText,
-                              ],
-                            )
-                          : SpoilerVeil(
-                              id: '$id.show-spoiler',
-                              filmTitle: film.title,
-                              alignStart: true,
-                              child: reviewText,
-                            ),
-                    ),
-                ],
+                ),
               ),
-            ),
+              if (owner)
+                Padding(
+                  padding: const EdgeInsets.only(top: SolarisSpacing.s2),
+                  child: EntryMenu(
+                    id: id,
+                    title: film.title,
+                    hasReview: review != null,
+                    onEdit: onEdit,
+                    onReview: onReview,
+                    onDelete: onDelete,
+                  ),
+                )
+              else
+                const SizedBox(width: SolarisSpacing.s4),
+            ],
           ),
         ],
       ),
@@ -619,110 +751,26 @@ class _EntryRow extends StatelessWidget {
   }
 }
 
-/// The ⋮ of my entry (UI-071): Edit entry, Write / Edit review, Delete entry. The review and
-/// delete items carry the film in their labels ("Delete entry: Arrival") for screen readers and
-/// the acceptance suite.
-class _EntryMenu extends StatelessWidget {
-  const _EntryMenu({
-    required this.id,
-    required this.title,
-    required this.hasReview,
-    required this.onEdit,
-    required this.onReview,
-    required this.onDelete,
-  });
+/// The edge of a film strip with its holes.
+class _StripPainter extends CustomPainter {
+  const _StripPainter({required this.strip, required this.hole});
 
-  final String id;
-  final String title;
-  final bool hasReview;
-  final VoidCallback onEdit;
-  final VoidCallback onReview;
-  final VoidCallback onDelete;
+  final Color strip;
+  final Color hole;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final type = context.type;
-    PopupMenuItem<VoidCallback> item(
-      String element,
-      IconData icon,
-      String text,
-      String label,
-      VoidCallback action, {
-      Color? color,
-    }) => PopupMenuItem(
-      value: action,
-      child: TestId(
-        '$id.$element',
-        child: Semantics(
-          label: label,
-          excludeSemantics: true,
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: color ?? colors.textSecondary),
-              const SizedBox(width: SolarisSpacing.s3),
-              Flexible(
-                child: Text(text, style: type.bodyL.copyWith(color: color)),
-              ),
-            ],
-          ),
-        ),
-      ),
+  void paint(Canvas canvas, Size size) {
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(3)),
+      Paint()..color = strip,
     );
-    // A labelled button ("More actions: Arrival") that opens the menu at itself, so screen
-    // readers and the acceptance suite find it by the film.
-    return Builder(
-      builder: (button) => IconAction(
-        id: '$id.more',
-        icon: Symbols.more_vert_rounded,
-        label: 'More actions: $title',
-        onPressed: () async {
-          final box = button.findRenderObject()! as RenderBox;
-          final overlay =
-              Overlay.of(button).context.findRenderObject()! as RenderBox;
-          final position = RelativeRect.fromRect(
-            Rect.fromPoints(
-              box.localToGlobal(Offset.zero, ancestor: overlay),
-              box.localToGlobal(
-                box.size.bottomRight(Offset.zero),
-                ancestor: overlay,
-              ),
-            ),
-            Offset.zero & overlay.size,
-          );
-          final action = await showMenu<VoidCallback>(
-            context: button,
-            position: position,
-            items: [
-              item(
-                'edit',
-                Symbols.edit_rounded,
-                'Edit entry',
-                'Edit entry',
-                onEdit,
-              ),
-              item(
-                'review',
-                hasReview
-                    ? Symbols.edit_note_rounded
-                    : Symbols.rate_review_rounded,
-                hasReview ? 'Edit review' : 'Write review',
-                hasReview ? 'Edit review: $title' : 'Write review: $title',
-                onReview,
-              ),
-              item(
-                'delete',
-                Symbols.delete_rounded,
-                'Delete entry',
-                'Delete entry: $title',
-                onDelete,
-                color: colors.dangerText,
-              ),
-            ],
-          );
-          action?.call();
-        },
-      ),
-    );
+    final paint = Paint()..color = hole;
+    for (var y = 5.0; y + 6 <= size.height; y += 16) {
+      canvas.drawRect(Rect.fromLTWH(size.width / 2 - 3, y, 6, 6), paint);
+    }
   }
+
+  @override
+  bool shouldRepaint(_StripPainter old) =>
+      old.strip != strip || old.hole != hole;
 }
