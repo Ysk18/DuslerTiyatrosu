@@ -108,3 +108,25 @@ test("a text colour given to a button replaces the variant's own", () => {
   expect(retry).toHaveClass('text-accent-text', 'hover:bg-surface-2', 'type-label-l');
   expect(retry).not.toHaveClass('text-text-primary');
 });
+
+// WID-021: a limited and a loading button were the same dimmed red.
+test('a limited button is grey with a timer; a loading one keeps its colour', () => {
+  const { rerender } = render(
+    <Button variant="primary" rateLimitedUntil={Date.now() + 42_000}>
+      Log in
+    </Button>,
+  );
+  const button = screen.getByRole('button');
+  expect(button).toHaveTextContent(/^Try again in 0:4\d$/);
+  expect(button).toHaveClass('bg-surface-2');
+  expect(button).not.toHaveClass('bg-accent-fill');
+  expect(button.querySelector('[data-icon="timer"]')).not.toBeNull();
+
+  rerender(
+    <Button variant="primary" loading loadingLabel="Logging in">
+      Log in
+    </Button>,
+  );
+  expect(button).toHaveClass('bg-accent-fill', 'aria-disabled:not-aria-busy:opacity-55');
+  expect(button).toHaveAttribute('aria-busy', 'true');
+});

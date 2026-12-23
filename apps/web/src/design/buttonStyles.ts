@@ -5,7 +5,7 @@ export type ButtonVariant =
 export type ButtonSize = 'm' | 's';
 
 const BASE =
-  'inline-flex shrink-0 items-center justify-center gap-2 type-label-l whitespace-nowrap select-none transition-colors duration-fast ease-standard aria-disabled:opacity-55';
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap select-none transition-colors duration-fast ease-standard';
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-accent-fill text-accent-on-fill hover:bg-accent-fill/88 active:bg-accent-fill/80',
@@ -20,9 +20,18 @@ const VARIANTS: Record<ButtonVariant, string> = {
 };
 
 export const SIZES: Record<ButtonSize, { text: string; icon: string; glyph: number }> = {
-  m: { text: 'h-12 rounded-m px-5', icon: 'size-12 rounded-full', glyph: 22 },
-  s: { text: 'h-10 rounded-m px-4', icon: 'size-11 rounded-full', glyph: 20 },
+  m: {
+    text: 'h-12 rounded-m px-5 type-body-l font-semibold',
+    icon: 'size-12 rounded-full',
+    glyph: 22,
+  },
+  s: { text: 'h-10 rounded-m px-4 type-label-l', icon: 'size-11 rounded-full', glyph: 20 },
 };
+
+/** Waiting for a rate limit to pass: grey, not a dimmed version of the variant (WID-021). */
+const LIMITED = 'bg-surface-2 text-text-tertiary';
+/** Can't be used now. A loading button keeps its full colour: it is working. */
+const DIMMED = 'aria-disabled:not-aria-busy:opacity-55';
 
 const TEXT_COLOUR = /(^|\s)text-(?:text|accent|danger|warning|success|spoiler)-[\w-]+/;
 
@@ -42,6 +51,7 @@ export function buttonClasses({
   iconOnly = false,
   square = false,
   fullWidth = false,
+  limited = false,
 }: {
   variant?: ButtonVariant;
   size?: ButtonSize;
@@ -49,10 +59,12 @@ export function buttonClasses({
   /** An icon-only button drawn square instead of round (the member lists' relation button). */
   square?: boolean;
   fullWidth?: boolean;
+  /** Counting down a rate limit. */
+  limited?: boolean;
 }): string {
   return cx(
     BASE,
-    VARIANTS[variant],
+    limited ? LIMITED : cx(VARIANTS[variant], DIMMED),
     iconOnly
       ? square
         ? SIZES[size].icon.replace('rounded-full', 'rounded-m')

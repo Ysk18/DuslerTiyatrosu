@@ -20,6 +20,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   size?: ButtonSize;
   /** A Material Symbols name before the label. */
   icon?: string;
+  /** Draws `icon` filled (Send). */
+  iconFilled?: boolean;
   /** A Material Symbols name after the label (`expand_more`, `open_in_new`). */
   iconEnd?: string;
   /** The name of an icon-only button (no children); also its tooltip. */
@@ -48,6 +50,7 @@ export function Button({
   variant = 'secondary',
   size = 'm',
   icon,
+  iconFilled = false,
   iconEnd,
   label,
   children,
@@ -100,9 +103,10 @@ export function Button({
           size,
           iconOnly,
           square,
+          limited,
           fullWidth: fullWidth || Boolean(disabledReason),
         }),
-        className,
+        limited ? className?.replace(/(^|\s)(?:bg|text)-[\w-]+/g, ' ') : className,
       )}
     >
       {loading ? (
@@ -111,10 +115,13 @@ export function Button({
           {loadingLabel ?? children}
         </>
       ) : limited ? (
-        `Try again in ${formatWait(wait)}`
+        <>
+          <Icon name="timer" size={glyph} />
+          {`Try again in ${formatWait(wait)}`}
+        </>
       ) : (
         <>
-          {icon && <Icon name={icon} size={glyph} />}
+          {icon && <Icon name={icon} size={glyph} filled={iconFilled} />}
           {children}
           {iconEnd && <Icon name={iconEnd} size={glyph} />}
         </>
