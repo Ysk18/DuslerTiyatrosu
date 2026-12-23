@@ -81,14 +81,7 @@ describe('W-PROFILE-01 visited cinema', () => {
   test('a twin who is a match shows the match percent and Message', async () => {
     const api = fakeApi(
       cinemaRoutes('deniz', {
-        'GET /api/matches': json({
-          matches: [
-            {
-              matched_at: '2026-11-01T00:00:00Z',
-              user: { id: DENIZ_ID, username: 'deniz', verified: false },
-            },
-          ],
-        }),
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'matched' }),
         [`GET /api/matches/twins/${DENIZ_ID}`]: json({
           user: { id: DENIZ_ID, username: 'deniz', verified: false },
           match_percent: 87,
@@ -112,6 +105,47 @@ describe('W-PROFILE-01 visited cinema', () => {
     expect(api.bodies('POST /api/conversations')[0]).toEqual({ user_id: DENIZ_ID });
   });
 
+  test('the relation comes from its own route, also past the bounded match lists', async () => {
+    // `GET /api/matches` stops at 200 matches: a match beyond it must still show as matched.
+    fakeApi(
+      cinemaRoutes('deniz', {
+        'GET /api/matches': json({ matches: [] }),
+        'GET /api/matches/requests': json({ received: [], sent: [] }),
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'matched' }),
+      }),
+    );
+    renderApp('/u/deniz', { as: ada() });
+    await waitFor(() =>
+      expect(screen.getByTestId('W-PROFILE-01.message')).not.toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
+    );
+    expect(screen.queryByTestId('C-RELATION-BUTTON.send')).not.toBeInTheDocument();
+  });
+
+  test('a received request shows Accept from the relation route', async () => {
+    fakeApi(
+      cinemaRoutes('deniz', {
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'request_received' }),
+      }),
+    );
+    renderApp('/u/deniz', { as: ada() });
+    expect(await screen.findByTestId('C-RELATION-BUTTON.accept')).toBeInTheDocument();
+  });
+
+  test('a sent request shows Request sent and Withdraw from the relation route', async () => {
+    fakeApi(
+      cinemaRoutes('deniz', {
+        [`GET /api/matches/relation/${DENIZ_ID}`]: json({ relation: 'request_sent' }),
+      }),
+    );
+    renderApp('/u/deniz', { as: ada() });
+    expect(await screen.findByTestId('C-RELATION-BUTTON.withdraw')).toBeInTheDocument();
+    expect(screen.getByText('Request sent')).toBeInTheDocument();
+    expect(screen.queryByTestId('C-RELATION-BUTTON.send')).not.toBeInTheDocument();
+  });
+
   test('without a match Message waits with its reason, and Send request sends one', async () => {
     const api = fakeApi(
       cinemaRoutes('deniz', {
@@ -121,6 +155,8 @@ describe('W-PROFILE-01 visited cinema', () => {
     renderApp('/u/deniz', { as: ada() });
     const message = await screen.findByTestId('W-PROFILE-01.message');
     expect(message).toHaveAttribute('aria-disabled', 'true');
+    // The route answered none: the button does not come from the error fallback.
+    await waitFor(() => expect(api.count(`GET /api/matches/relation/${DENIZ_ID}`)).toBe(1));
     expect(screen.getByText('Available after you both approve the match')).toBeInTheDocument();
     await userEvent.click(await screen.findByTestId('C-RELATION-BUTTON.send'));
     await waitFor(() =>

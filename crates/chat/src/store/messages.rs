@@ -260,6 +260,19 @@ pub async fn remove_message(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>>
     .await
 }
 
+/// Shows a removed message again (SR-19, an Admin's restore); its room, or `None` when it was
+/// not removed.
+pub async fn restore_message(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE chat.messages SET removed_at = NULL
+          WHERE id = $1 AND removed_at IS NOT NULL
+          RETURNING room_id",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// Marks `message` as a spoiler by `by` (FR-11.17). `false` when it was marked already.
 pub async fn insert_spoiler_mark(db: &PgPool, message: Uuid, by: Uuid) -> sqlx::Result<bool> {
     let done = sqlx::query(

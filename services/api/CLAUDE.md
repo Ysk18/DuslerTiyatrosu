@@ -44,7 +44,7 @@ types and forward the call, with no rules of their own.
   `ModerationService`), `ModerationFilmScreen` (`catalog::FilmTextScreen` over
   `moderation::TextCheck`, not the service: a reference cycle, `tests/state_drop.rs`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
   `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
-  `ListSource`), and `MetInChatOrMatches` (moderation's `Encounters` over chat's `SharedRooms` and
+  `ListSource`, `restore` included, SR-19), and `MetInChatOrMatches` (moderation's `Encounters` over chat's `SharedRooms` and
   recommender's `MatchLookup`, pool-only, SR-20). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`, plus `/ws` outside it; an unknown `/api` path answers

@@ -78,6 +78,15 @@ pub trait ContentSource: Send + Sync {
     /// Calling it twice, or for an id that no longer exists, is `Ok`.
     async fn remove(&self, id: Uuid) -> Result<(), AppError>;
 
+    /// Shows a removed item again (SR-19; an Admin's [`ModerationService::restore`]). A night or
+    /// an event stays cancelled. Calling it for an item that is not removed is `Ok`.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        let _ = id;
+        Err(AppError::Conflict(
+            "This kind of content cannot be restored.".into(),
+        ))
+    }
+
     /// What a Moderator sees around the item in the queue (W-MOD-01; BG-STAFF-05). Only called by
     /// moderation's staff use cases (role ≥ Moderator checked there); never behind another area's
     /// route. `around`: how many items before and after to include, at most 10. `Ok(None)`: this
@@ -168,6 +177,8 @@ pub struct ModerationService {
     encounters: Arc<RwLock<Option<Arc<dyn Encounters>>>>,
     /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
     pub(crate) report_limit: KeyedLimit,
+    /// SR-19: decisions per staff member; idle keys are forgotten by `jobs::hourly`.
+    pub(crate) decision_limit: KeyedLimit,
     /// Notices after a decision (D8); `services/api` passes the shared bus.
     events: EventBus,
     /// One list change and its reload at a time, so an older reload never replaces a newer one.
@@ -199,6 +210,10 @@ impl ModerationService {
             report_limit: KeyedLimit::new(
                 "moderation_report_per_user",
                 Quota::per_hour(REPORTS_PER_HOUR),
+            ),
+            decision_limit: KeyedLimit::new(
+                "moderation_decide_per_staff",
+                Quota::per_hour(crate::domain::DECISIONS_PER_HOUR),
             ),
             events: EventBus::default(),
             lists: Arc::default(),
@@ -262,14 +277,14 @@ impl ModerationService {
             }
             Verdict::Block(reason) => return Err(blocked(reason)),
         }
-        self.record_links(author, target, text).await
+        self.record_links(Some(author), target, text).await
     }
 
     /// FR-15.4 (linked content design L1): the link hosts of a text that is being stored, so a
     /// domain blocked later finds it. A text without a link costs no query.
     async fn record_links(
         &self,
-        author: UserId,
+        author: Option<UserId>,
         target: ContentRef,
         text: &str,
     ) -> Result<(), AppError> {
@@ -285,7 +300,7 @@ impl ModerationService {
             &mut *self.db.acquire().await?,
             target.kind.as_str(),
             target.id,
-            author.0,
+            author.map(|author| author.0),
             &hosts,
         )
         .await?;
@@ -412,9 +427,15 @@ impl ModerationService {
                 .map_err(blocked)?;
         }
 
+        // SR-19: a report is a user's act, so a staff reporter sees the target as they would
+        // browsing (privacy, blocks, room membership), not with the tools' view.
+        let browsing = Actor {
+            role: Role::User,
+            ..*reporter
+        };
         let snapshot = match self
             .source(input.target.kind)?
-            .snapshot(reporter, input.target.id)
+            .snapshot(&browsing, input.target.id)
             .await
         {
             Ok(snapshot) => snapshot,
@@ -475,6 +496,7 @@ impl ModerationService {
         actor.require(Role::Moderator)?;
         let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
         let filter = store::QueueFilter {
+            viewer: actor.id.0,
             kind: query.kind.map(ContentKind::as_str),
             source: query.source.map(|source| match source {
                 QueueSource::Reports => "reports",
@@ -513,6 +535,8 @@ impl ModerationService {
         let mut conn = self.db.acquire().await?;
         let item = store::find_item(&mut conn, id)
             .await?
+            // SR-18: an item about the caller's own content shows nobody's report to them.
+            .filter(|item| item.author_id != Some(actor.id.0))
             .ok_or(AppError::NotFound)?;
         let reports = store::reports_of(&mut conn, id)
             .await?
@@ -840,14 +864,35 @@ impl ModerationService {
         input: DecisionInput,
     ) -> Result<Decision, AppError> {
         actor.require(Role::Moderator)?;
+        // SR-19: decisions have their own limit; a refused or failed one gives its attempt back.
+        let key = actor.id.to_string();
+        self.decision_limit.check(&key)?;
+        let decided = self.try_decide(actor, item, input).await;
+        if decided.is_err() {
+            self.decision_limit.refund(&key);
+        }
+        decided
+    }
+
+    async fn try_decide(
+        &self,
+        actor: &Actor,
+        item: Uuid,
+        input: DecisionInput,
+    ) -> Result<Decision, AppError> {
         let details = check_decision(&input)?;
-        let row = store::find_item(&mut *self.db.acquire().await?, item)
+        let mut conn = self.db.acquire().await?;
+        let row = store::find_item(&mut conn, item)
             .await?
             .ok_or(AppError::NotFound)?;
-        // D9: an item about the moderator's own content or profile is left to the other staff.
-        if row.author_id == Some(actor.id.0) {
+        // D9: an item about the moderator's own content or profile is left to the other staff,
+        // and so is an item the moderator reported (SR-19: the reporter is not the judge).
+        if row.author_id == Some(actor.id.0)
+            || store::reported_by(&mut conn, item, actor.id.0).await?
+        {
             return Err(AppError::Forbidden);
         }
+        drop(conn);
         // D5: the author is suspended until this end, through identity (design section 4).
         let suspension = match input.suspend_days {
             None => None,
@@ -937,6 +982,70 @@ impl ModerationService {
         decision(stored)
     }
 
+    /// Undoes a removal (SR-19, FR-15.6): the owner area shows the content again
+    /// ([`ContentSource::restore`]) and the decision records who restored it. Admins only.
+    ///
+    /// - `NotFound`: no such decision. `Conflict`: a dismissal, a removal restored already, or
+    ///   one with a newer removal of the same content still in place.
+    pub async fn restore(&self, actor: &Actor, decision_id: Uuid) -> Result<Decision, AppError> {
+        actor.require(Role::Admin)?;
+        let name = self.name_of(actor.id).await?;
+        let mut tx = self.db.begin().await?;
+        let row = store::lock_decision(&mut tx, decision_id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if row.action != DecisionAction::Remove.as_str() {
+            return Err(AppError::Conflict(
+                "This decision removed nothing, so there is nothing to restore.".into(),
+            ));
+        }
+        if row.restored_at.is_some() {
+            return Err(AppError::Conflict(
+                "This content was restored already.".into(),
+            ));
+        }
+        // A profile can be removed, set again and removed again: restoring the older removal
+        // would bring back what the newer one took away (#425 review).
+        if row.newer_removal {
+            return Err(AppError::Conflict(
+                "A newer removal of this content is still in place. Restore that one first.".into(),
+            ));
+        }
+        let kind = ContentKind::parse(&row.kind)
+            .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
+        // The decision row stays locked, so of two Admins only one restores.
+        self.source(kind)?.restore(row.target_id).await?;
+        let restored = store::mark_restored(&mut tx, decision_id, actor.id.0, &name).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, decision = %decision_id, "removal restored");
+        // The removal took the content's links out of the index (L3); put them back, so a
+        // domain blocked later finds it again (#425 review). A failure here is only logged:
+        // the restore itself is done.
+        let system = Actor {
+            id: UserId(Uuid::nil()),
+            role: Role::Admin,
+            session: SessionId(Uuid::nil()),
+        };
+        let target = ContentRef {
+            kind,
+            id: row.target_id,
+        };
+        match self.source(kind)?.snapshot(&system, row.target_id).await {
+            Ok(snapshot) => {
+                if let Err(error) = self
+                    .record_links(snapshot.author, target, &snapshot.text)
+                    .await
+                {
+                    tracing::warn!(%error, decision = %decision_id, "restored links not indexed");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, decision = %decision_id, "restored content not read");
+            }
+        }
+        decision(restored)
+    }
+
     /// The decisions about `user`'s content, newest first, 50 a page (FR-15.8, W-MOD-04).
     /// Moderators and Admins only.
     ///
@@ -949,6 +1058,10 @@ impl ModerationService {
         before: Option<Uuid>,
     ) -> Result<DecisionPage, AppError> {
         actor.require(Role::Moderator)?;
+        // SR-18: the decisions about one's own content are left to the other staff.
+        if user == actor.id {
+            return Err(AppError::NotFound);
+        }
         // BG-STAFF-07: the header's card; no verified account is `NotFound`, as before.
         let card = self
             .moderated_user(actor, user, None)
@@ -993,6 +1106,13 @@ impl ModerationService {
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut conn = self.db.acquire().await?;
         let rows = store::items_of_target(&mut conn, target.kind.as_str(), target.id, page).await?;
+        // SR-18: the history of the caller's own content is left to the other staff.
+        if rows
+            .iter()
+            .any(|row| row.item.author_id == Some(actor.id.0))
+        {
+            return Err(AppError::NotFound);
+        }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.item.id).collect();
         let mut decisions: HashMap<Uuid, DecisionRow> = store::decisions_of(&mut conn, &ids)
             .await?
@@ -1541,5 +1661,7 @@ fn decision(row: DecisionRow) -> Result<Decision, AppError> {
         decided_by: row.decided_by,
         decided_by_name: row.decided_by_name,
         decided_at: row.decided_at,
+        restored_at: row.restored_at,
+        restored_by_name: row.restored_by_name,
     })
 }

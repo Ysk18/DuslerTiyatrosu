@@ -129,6 +129,8 @@ const ITEM_COLUMNS: &str = "
 /// with AND. `source` is `reports`, `filter` or `spoiler_marks`.
 #[derive(Clone, Copy)]
 pub(crate) struct QueueFilter<'a> {
+    /// The staff member reading: items about their own content are left out (SR-18).
+    pub(crate) viewer: Uuid,
     pub(crate) kind: Option<&'a str>,
     pub(crate) source: Option<&'a str>,
     pub(crate) report_reason: Option<&'a str>,
@@ -136,10 +138,11 @@ pub(crate) struct QueueFilter<'a> {
 }
 
 /// The `WHERE` shared by [`open_items`] and [`count_open_items`]: open items matching the
-/// filter bound as `$1` to `$4`. The `EXISTS` use `reports`' `(item_id, reporter_id)` key,
+/// filter bound as `$1` to `$4`, not about the viewer's own content (`$5`, SR-18). The `EXISTS` use `reports`' `(item_id, reporter_id)` key,
 /// `flags_item` and the spoiler marks' key.
 const OPEN_ITEMS_WHERE: &str = "
     i.closed_at IS NULL
+    AND i.author_id IS DISTINCT FROM $5
     AND ($1::text IS NULL OR i.kind = $1)
     AND ($2::text IS NULL
          OR ($2 = 'reports'
@@ -167,16 +170,17 @@ pub(crate) async fn open_items(
         "SELECT {ITEM_COLUMNS}
            FROM moderation.queue_items i
           WHERE {OPEN_ITEMS_WHERE}
-            AND ($5::uuid IS NULL OR (i.opened_at, i.id) >
-                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $5))
+            AND ($6::uuid IS NULL OR (i.opened_at, i.id) >
+                 (SELECT a.opened_at, a.id FROM moderation.queue_items a WHERE a.id = $6))
           ORDER BY i.opened_at, i.id
-          LIMIT $6"
+          LIMIT $7"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(filter.kind)
         .bind(filter.source)
         .bind(filter.report_reason)
         .bind(filter.filter_reason)
+        .bind(filter.viewer)
         .bind(after)
         .bind(limit)
         .fetch_all(conn)
@@ -194,6 +198,7 @@ pub(crate) async fn count_open_items(
         .bind(filter.source)
         .bind(filter.report_reason)
         .bind(filter.filter_reason)
+        .bind(filter.viewer)
         .fetch_one(conn)
         .await
 }
@@ -463,10 +468,80 @@ pub(crate) struct DecisionRow {
     pub(crate) decided_by: Option<Uuid>,
     pub(crate) decided_by_name: String,
     pub(crate) decided_at: OffsetDateTime,
+    pub(crate) restored_at: Option<OffsetDateTime>,
+    pub(crate) restored_by_name: Option<String>,
 }
 
 const DECISION_COLUMNS: &str = "id, item_id, action, reason, details, suspended_until, \
-                                decided_by, decided_by_name, decided_at";
+                                decided_by, decided_by_name, decided_at, restored_at, \
+                                restored_by_name";
+
+/// A decision and its item's target, locked for a restore (SR-19).
+#[derive(sqlx::FromRow)]
+pub(crate) struct RestoreRow {
+    pub(crate) action: String,
+    pub(crate) restored_at: Option<OffsetDateTime>,
+    /// A later removal of the same target is still in place (#425 review).
+    pub(crate) newer_removal: bool,
+    pub(crate) kind: String,
+    pub(crate) target_id: Uuid,
+}
+
+pub(crate) async fn lock_decision(
+    conn: &mut PgConnection,
+    id: Uuid,
+) -> Result<Option<RestoreRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT d.action, d.restored_at, i.kind, i.target_id,
+                EXISTS (SELECT 1 FROM moderation.decisions n
+                          JOIN moderation.queue_items ni ON ni.id = n.item_id
+                         WHERE ni.kind = i.kind AND ni.target_id = i.target_id
+                           AND n.action = 'remove' AND n.restored_at IS NULL
+                           AND (n.decided_at, n.id) > (d.decided_at, d.id)) AS newer_removal
+           FROM moderation.decisions d
+           JOIN moderation.queue_items i ON i.id = d.item_id
+          WHERE d.id = $1
+            FOR UPDATE OF d",
+    )
+    .bind(id)
+    .fetch_optional(conn)
+    .await
+}
+
+/// Marks a removal as restored by `by` (SR-19).
+pub(crate) async fn mark_restored(
+    conn: &mut PgConnection,
+    id: Uuid,
+    by: Uuid,
+    by_name: &str,
+) -> Result<DecisionRow, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "UPDATE moderation.decisions
+            SET restored_at = clock_timestamp(), restored_by = $2, restored_by_name = $3
+          WHERE id = $1
+          RETURNING {DECISION_COLUMNS}"
+    )))
+    .bind(id)
+    .bind(by)
+    .bind(by_name)
+    .fetch_one(conn)
+    .await
+}
+
+/// Whether `user` filed a report on `item` (SR-19: a reporter does not decide).
+pub(crate) async fn reported_by(
+    conn: &mut PgConnection,
+    item: Uuid,
+    user: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM moderation.reports WHERE item_id = $1 AND reporter_id = $2)",
+    )
+    .bind(item)
+    .bind(user)
+    .fetch_one(conn)
+    .await
+}
 
 pub(crate) async fn insert_decision(
     conn: &mut PgConnection,
@@ -524,8 +599,8 @@ pub(crate) async fn decisions_about(
 ) -> Result<Vec<UserDecisionRow>, sqlx::Error> {
     sqlx::query_as(
         "SELECT d.id, d.item_id, d.action, d.reason, d.details, d.suspended_until,
-                d.decided_by, d.decided_by_name, d.decided_at,
-                i.kind, i.target_id, i.author_name, i.text
+                d.decided_by, d.decided_by_name, d.decided_at, d.restored_at,
+                d.restored_by_name, i.kind, i.target_id, i.author_name, i.text
            FROM moderation.decisions d
            JOIN moderation.queue_items i ON i.id = d.item_id
           WHERE i.author_id = $1
@@ -931,7 +1006,7 @@ pub(crate) async fn record_links(
     conn: &mut PgConnection,
     kind: &str,
     id: Uuid,
-    author: Uuid,
+    author: Option<Uuid>,
     hosts: &[String],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
