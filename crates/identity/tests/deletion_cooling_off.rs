@@ -192,3 +192,39 @@ async fn a_google_sign_up_does_not_take_a_deleted_username(db: PgPool) {
     assert_ne!(signed_in.tokens.user.username, "ada");
     assert!(signed_in.tokens.user.username.starts_with("cinema_"));
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_rename_committed_while_the_deletion_waits_is_the_name_held(db: PgPool) {
+    // The deletion reads the user, checks the password, then waits for the row lock. A rename
+    // that commits meanwhile is the name the tombstone holds, not the one read first (#435
+    // review).
+    let (svc, mailer, _) = with_clock(&db).await;
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let mut rename = db.begin().await.unwrap();
+    sqlx::query("UPDATE identity.users SET username = 'lovelace' WHERE username = 'ada'")
+        .execute(&mut *rename)
+        .await
+        .unwrap();
+
+    let deletion = tokio::spawn({
+        let svc = svc.clone();
+        async move { svc.delete_account(&actor, with_password()).await }
+    });
+    wait_for_lock_waiters(&db, 1).await;
+    rename.commit().await.unwrap();
+    deletion.await.unwrap().unwrap();
+
+    assert_eq!(
+        svc.username_available(None, "lovelace", ip(2))
+            .await
+            .unwrap(),
+        taken()
+    );
+    assert!(
+        svc.username_available(None, "ada", ip(2))
+            .await
+            .unwrap()
+            .available
+    );
+}
