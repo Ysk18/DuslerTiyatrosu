@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_symbols_icons/symbols.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/session/google_auth.dart';
@@ -215,6 +216,63 @@ void main() {
         await _tap(tester, row);
         expect(byId(ScreenIds.verifiedIntro), findsOneWidget);
       });
+
+      // #453: the status used to open with `go`, alone, so neither it nor Settings had a way back.
+      testWidgets(
+        'after applying, Back leads from the status to Settings and on to Profile',
+        (tester) async {
+          var sent = false;
+          await _signedIn(
+            tester,
+            api(
+              routes: {
+                'GET /api/verification/me': (_) =>
+                    json(200, {'application': sent ? app('pending') : null}),
+                'POST /api/verification/applications': (_) {
+                  sent = true;
+                  return json(201, app('pending'));
+                },
+                'GET /api/profiles/ece': (_) => json(200, {
+                  'id': '0190e6c0-0000-7000-8000-00000000000e',
+                  'username': 'ece',
+                  'photo_version': null,
+                  'favorites': <Object?>[],
+                  'verified': false,
+                  'sections': {
+                    'diary': true,
+                    'reviews': true,
+                    'lists': true,
+                    'watchlist': true,
+                    'stats': true,
+                  },
+                }),
+              },
+            ),
+            at: Paths.settings,
+          );
+          await _tap(tester, row);
+          await _tap(tester, '${ScreenIds.verifiedIntro}.apply');
+          const form = ScreenIds.verifiedForm;
+          await _tap(tester, '$form.type.film-club');
+          await tester.enterText(
+            byId('$form.description'),
+            'We run weekly screenings in Moda since 2017.',
+          );
+          await tester.enterText(byId('$form.link'), 'modafilmclub.org');
+          await tester.pumpAndSettle();
+          await _tap(tester, '$form.send');
+          expect(byId('${ScreenIds.verifiedStatus}.pending'), findsOneWidget);
+
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded));
+          await tester.pumpAndSettle();
+          expect(byId(_settings), findsOneWidget);
+
+          // Settings was opened alone (`go`): its Back opens Profile instead of doing nothing.
+          await tester.tap(find.byIcon(Symbols.arrow_back_rounded));
+          await tester.pumpAndSettle();
+          expect(byId(ScreenIds.myCinema), findsOneWidget);
+        },
+      );
 
       testWidgets('a failed read leaves the row without a value', (
         tester,
