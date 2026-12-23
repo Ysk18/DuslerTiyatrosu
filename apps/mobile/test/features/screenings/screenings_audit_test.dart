@@ -226,7 +226,8 @@ void main() {
     ) async {
       await openAt(tester, Paths.event(eventId), {
         'GET $eventPath': {
-          ...event(mine: attendance(canManage: true)),
+          // The creator: only they may change the texts (#440, SR-24).
+          ...event(mine: attendance(canManage: true, canEditTexts: true)),
           'festival_url': null,
         },
         'PUT $eventPath': (RequestOptions _) =>
