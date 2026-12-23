@@ -164,7 +164,11 @@ export function Composer({
           loading={sending}
           rateLimitedUntil={rateLimitedUntil}
           aria-disabled={empty || undefined}
-          className="shrink-0"
+          // Nothing to send yet: a quiet solid square, not a dimmed one (W-CHAT-07).
+          className={cx(
+            'shrink-0',
+            empty && 'border-transparent bg-outline-subtle! opacity-100! hover:bg-outline-subtle!',
+          )}
         />
       </form>
       {hint && (

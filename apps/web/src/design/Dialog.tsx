@@ -145,12 +145,12 @@ export function Dialog({
         data-testid={testId}
         data-presentation={sheet ? 'sheet' : 'dialog'}
         className={cx(
-          !sheet && 'm-6',
+          !sheet && 'mx-6 my-3',
           'relative flex w-full flex-col gap-4 overflow-y-auto bg-surface-3 text-text-primary shadow-4',
           sheet
             ? 'max-h-[92dvh] rounded-t-sheet px-5 pt-3 pb-[calc(var(--spacing-5)+env(safe-area-inset-bottom))]'
             : cx(
-                'max-h-[calc(100dvh-var(--spacing-12))] rounded-sheet p-6',
+                'max-h-[calc(100dvh-var(--layer-top,0px)-var(--spacing-6))] rounded-sheet p-6',
                 size === 'l' ? 'max-w-160' : 'max-w-120',
               ),
         )}

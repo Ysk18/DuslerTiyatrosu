@@ -270,7 +270,7 @@ export function ChatBubble({
               label={entry.label}
               testId={entry.testId}
               onClick={entry.onSelect}
-              className={cx('size-10', entry.danger && 'text-danger-text')}
+              className={cx('size-9!', entry.danger && 'text-danger-text')}
             />
           ))}
         </div>

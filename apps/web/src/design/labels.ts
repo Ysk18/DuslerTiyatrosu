@@ -45,20 +45,28 @@ export function posterLabel(
     .join(', ');
 }
 
-/** The first letters of a name, for an avatar without a photo ("ada" → "A"). */
+/**
+ * Two letters for an avatar without a photo, as in the app: the first letters of the first two
+ * words ("Deniz Aydın" → "DA", `reel_talk_99` → "RT"), else the name's first two ("ada" → "AD").
+ */
 export function initials(name: string): string {
-  return (name.replace(/[^\p{L}\p{N}]/gu, '').slice(0, 1) || '?').toUpperCase();
+  const words = name.split(/[\s_]+/).filter((word) => /^\p{L}/u.test(word));
+  const letters =
+    words.length >= 2
+      ? [...words[0]][0] + [...words[1]][0]
+      : [...name.replace(/[^\p{L}\p{N}]/gu, '')].slice(0, 2).join('');
+  return (letters || '?').toUpperCase();
 }
 
 /**
  * A person's own avatar colour (W-CHAT-07, WSO-014), at the lightness and strength of the design's
- * avatars (`oklch(0.52 0.1 h)`): the hue comes from the username, so it is the same on every page
- * and in the app (`apps/mobile/lib/design/user_chip.dart` uses the same sum).
+ * avatars (`oklch(0.52 0.1 h)`): the hue comes from the username, so it is the same on every page.
+ * The step of 137.5° keeps names that differ by one character (`chat01`, `chat02`) far apart.
  */
 export function avatarColour(name: string): string {
   let hue = 7;
   for (let i = 0; i < name.length; i++) hue = (hue * 31 + name.charCodeAt(i)) & 0xffff;
-  return `oklch(0.52 0.1 ${hue % 360})`;
+  return `oklch(0.52 0.1 ${Math.round((hue * 137.508) % 360)})`;
 }
 
 type AccountType = Schemas['AccountType'];

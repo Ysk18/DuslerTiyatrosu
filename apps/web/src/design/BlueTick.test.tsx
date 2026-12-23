@@ -33,5 +33,7 @@ test('inside a link it is not a second stop; the browser tooltip stays', () => {
 // WSO-014: every person had the same dark red circle.
 test('people have their own avatar colour, the same every time', () => {
   expect(avatarColour('chat01')).toBe(avatarColour('chat01'));
-  expect(avatarColour('chat01')).not.toBe(avatarColour('chat12'));
+  const hue = (name: string) => Number(/(\d+)\)$/.exec(avatarColour(name))![1]);
+  const apart = Math.abs(hue('chat01') - hue('chat02'));
+  expect(Math.min(apart, 360 - apart)).toBeGreaterThan(60);
 });
