@@ -94,7 +94,9 @@ async fn a_reply_to_a_card_a_deleted_or_a_removed_message_is_refused(db: PgPool)
 async fn a_reply_to_a_hidden_authors_message_is_refused_like_an_unknown_one(db: PgPool) {
     let h = harness(&db);
     let (ada, bob, troll) = (user(&db).await, user(&db).await, user(&db).await);
-    let room = private_room(&h.chat, &ada, &[&bob, &troll]).await;
+    // cem runs the room: ada is a plain member (the room staff answer what they see, SR-16).
+    let cem = user(&db).await;
+    let room = private_room(&h.chat, &cem, &[&ada, &bob, &troll]).await;
     let bobs = say(&h, &bob, room, "from bob").await;
     let trolls = say(&h, &troll, room, "from the troll").await;
     identity::testing::block(&db, bob.id, ada.id).await;

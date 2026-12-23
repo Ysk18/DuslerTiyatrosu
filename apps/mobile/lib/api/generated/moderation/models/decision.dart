@@ -17,6 +17,12 @@ class Decision {
     required this.id,
     required this.itemId,
     this.reason,
+
+    /// Set once an Admin restored the removed content (SR-19); `null` otherwise.
+    this.restoredAt,
+
+    /// The Admin who restored it, kept after their account is deleted (ADR 0020).
+    this.restoredByName,
     this.suspendedUntil,
     this.additionalProperties = const {},
   });
@@ -33,6 +39,14 @@ class Decision {
         ? json["reason"] == null
               ? null
               : ReportReason.fromJson(json["reason"])
+        : null,
+    restoredAt: json.containsKey("restored_at")
+        ? json["restored_at"] == null
+              ? null
+              : DateTime.parse(json["restored_at"] as String).toUtc()
+        : null,
+    restoredByName: json.containsKey("restored_by_name")
+        ? json["restored_by_name"] as String?
         : null,
     suspendedUntil: json.containsKey("suspended_until")
         ? json["suspended_until"] == null
@@ -63,6 +77,12 @@ class Decision {
 
   final ReportReason? reason;
 
+  /// Set once an Admin restored the removed content (SR-19); `null` otherwise.
+  final DateTime? restoredAt;
+
+  /// The Admin who restored it, kept after their account is deleted (ADR 0020).
+  final String? restoredByName;
+
   final DateTime? suspendedUntil;
 
   static const _knownKeys = <String>{
@@ -74,6 +94,8 @@ class Decision {
     "id",
     "item_id",
     "reason",
+    "restored_at",
+    "restored_by_name",
     "suspended_until",
   };
 
@@ -90,6 +112,8 @@ class Decision {
     "id": this.id,
     "item_id": this.itemId,
     if (this.reason != null) "reason": this.reason?.toJson(),
+    if (this.restoredAt != null) "restored_at": this.restoredAt?.toUtc().toIso8601String(),
+    if (this.restoredByName != null) "restored_by_name": this.restoredByName,
     if (this.suspendedUntil != null)
       "suspended_until": this.suspendedUntil?.toUtc().toIso8601String(),
   };

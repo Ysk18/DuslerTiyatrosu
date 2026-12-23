@@ -163,9 +163,12 @@ pub fn check_page(page: u32) -> Result<(), AppError> {
 }
 
 /// The film page reads at most this many of a film's newest reviews (FR-08.7): every page a
-/// request can ask for, plus one to tell whether more follow. Reviews hidden from the viewer
-/// inside it are skipped, so a viewer reaches the newest 3000 reviews, fewer when some are
-/// hidden. It bounds the read for a film with many reviews.
+/// request can ask for, plus one to tell whether more follow. The window holds one review per
+/// author (their newest) and leaves out suspended authors and those blocked with the viewer,
+/// so one account takes one slot at most (SR-12). Reviews of authors whose reviews are private
+/// to the viewer still take their slot and are skipped, so a viewer reaches the newest 3000
+/// authors' reviews, fewer when some are hidden. It bounds the read for a film with many
+/// reviews.
 pub const REVIEW_WINDOW: i64 = MAX_PAGE as i64 * PAGE_SIZE + 1;
 
 /// Rows to skip before `page` (1-based).
@@ -253,6 +256,21 @@ impl WatchlistSort {
 /// Most watchlist films the release sort and the Unreleased filter look at: every film any
 /// page can show (BG-PROF-05).
 pub const MAX_WATCHLIST_SCAN: i64 = MAX_PAGE as i64 * PAGE_SIZE;
+
+/// Most shelf films the release sort looks at: the most recently watched films, as many as
+/// every page can show (SR-14). An older viewing past it is left out of that sort only.
+pub const MAX_SHELF_SCAN: i64 = MAX_PAGE as i64 * PAGE_SIZE;
+
+/// Most films of one year the statistics read (SR-14, SEC-PROF-09): the most watched, then the
+/// most recently watched. Far above a real year (eight different films a day); past it the
+/// film figures (films, viewings, minutes, ratings, genres, directors) count those films only,
+/// while viewings per month still count every viewing.
+pub const MAX_STATS_FILMS: i64 = 3000;
+
+/// Diary entries a user may log in 24 hours (SR-14, SEC-PROF-03), so a diary, and every read
+/// over it, grows by a bounded amount a day. A real user logging a long watch history by hand
+/// stays far below it.
+pub const MAX_LOGS_PER_DAY: i64 = 200;
 
 /// The watchlist (`films` most recently added first) as the sort and the filter show it
 /// (BG-PROF-05): with `unreleased`, only films whose date is after `today`; with

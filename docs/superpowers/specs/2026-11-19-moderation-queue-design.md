@@ -92,7 +92,9 @@ missing author or reporter is `Internal`: both are logged-in users when this run
   `report_count`, `flag_count`, `opened_at`, `updated_at`.
 - **`QueueItemDetail`:** the item, its reports (`reporter_id`, `reporter_name`, `reason`,
   `comment`, `text`, `created_at`, oldest first) and flags (`reasons`, `text`, `created_at`).
-  Reporters appear only here, on a staff route (SEC-07, FR-02.8).
+  Reporters appear only here, on a staff route (SEC-07, FR-02.8), and never to the staff member
+  the item is about: the queue leaves out items about the caller's own content and the detail
+  answers `404`, open or closed (SR-18, decisions design D9).
 - Filter reasons in JSON: `blocked_word`, `flagged_word`, `insecure_link`, `blocked_domain`.
 - Moderation routes are web only (FR-15.10). The app's generated client still contains them,
   because there is one contract; the app never calls them.

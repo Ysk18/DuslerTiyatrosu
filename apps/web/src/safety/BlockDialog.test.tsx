@@ -21,7 +21,7 @@ test('W-SAFETY-02: asks with the consequences, Block is the destructive confirm'
   expect(dialog).toBe(screen.getByRole('dialog', { name: 'Block @denizfilm?' }));
   expect(
     within(dialog).getByText(
-      "They won't see your cinema or messages, and you won't see theirs. They won't be told. You can unblock them later in Settings → Blocked users.",
+      "They won't see your cinema or messages, and you won't see theirs. In a group room, its owner and room moderators still see your messages there. They won't be told. You can unblock them later in Settings → Blocked users.",
     ),
   ).toBeInTheDocument();
   expect(within(dialog).getByTestId('W-SAFETY-02.cancel')).toHaveTextContent('Cancel');
