@@ -7,13 +7,14 @@ import { paths } from '../../app/paths.ts';
 import { Button, Dialog, Icon, useToast } from '../../design/index.ts';
 import { cleanCode, INVALID_CODE, INVITE_CODE_LENGTH, joinErrorText } from './data.ts';
 import { PickRoom } from './RoomsPage.tsx';
-import { useRoomsContext } from './roomsContext.ts';
+import { useOverRoom, useRoomsContext } from './roomsContext.ts';
 
 /** `/rooms/join`: the rooms page with W-CHAT-03 over it. */
 export default function JoinCodeRoute() {
+  const over = useOverRoom();
   return (
     <>
-      <PickRoom />
+      {!over && <PickRoom />}
       <JoinCode />
     </>
   );
@@ -34,7 +35,10 @@ function JoinCode() {
   const field = useRef<HTMLInputElement>(null);
   const canPaste = typeof navigator !== 'undefined' && Boolean(navigator.clipboard?.readText);
 
-  const close = () => navigate(paths.chat());
+  // Over a room: back to it, with its half-written message.
+  const over = useOverRoom();
+  const close = () =>
+    over ? navigate(paths.room(over), { replace: true }) : navigate(paths.chat());
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();

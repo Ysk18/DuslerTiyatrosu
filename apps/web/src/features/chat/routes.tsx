@@ -4,7 +4,6 @@ import CreateRoomRoute from './CreateRoom.tsx';
 import Discover from './Discover.tsx';
 import JoinCodeRoute from './JoinCode.tsx';
 import RoomsPage, { PickRoom } from './RoomsPage.tsx';
-import RoomRoute from './RoomView.tsx';
 
 /** Chat area (T-11, @tahacali): the rooms page, private conversations, discover, join, create. */
 export const routes: RouteObject[] = [
@@ -19,7 +18,8 @@ export const routes: RouteObject[] = [
           { path: 'discover', element: <Discover /> },
           { path: 'new', element: <CreateRoomRoute /> },
           { path: 'join', element: <JoinCodeRoute /> },
-          { path: ':roomId', element: <RoomRoute /> },
+          // The rooms page draws the room itself, so it stays under Create and Join code.
+          { path: ':roomId', element: null },
         ],
       },
     ],

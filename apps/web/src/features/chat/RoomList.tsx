@@ -20,6 +20,7 @@ import {
   roomName,
 } from './data.ts';
 import { useFilmTitle } from './films.ts';
+import type { OverRoom } from './roomsContext.ts';
 import { KindIcon, RowsLoading, RowTile, Unread } from './parts.tsx';
 
 type Tab = 'rooms' | 'messages';
@@ -45,6 +46,7 @@ export function RoomList({
   phone: boolean;
 }) {
   const { pathname } = useLocation();
+  const over: OverRoom | undefined = current ? { over: current } : undefined;
   const [chosen, setChosen] = useState<Tab | null>(null);
   const [query, setQuery] = useState('');
   const groups = rooms ?? [];
@@ -139,6 +141,7 @@ export function RoomList({
           <div className="grid grid-cols-3 gap-1.5">
             <ButtonLink
               to={paths.newRoom()}
+              state={over}
               size="s"
               glyphSize={16}
               icon="add"
@@ -150,6 +153,7 @@ export function RoomList({
             </ButtonLink>
             <ButtonLink
               to={paths.joinRoom()}
+              state={over}
               size="s"
               glyphSize={16}
               icon="key"

@@ -151,7 +151,14 @@ export function PaneHeader({
   return (
     <div className="flex h-16 shrink-0 items-center gap-2 border-b border-surface-3 px-4">
       {onBack && (
-        <Button variant="ghost" size="s" icon="arrow_back" label="Back" onClick={onBack} />
+        <Button
+          variant="ghost"
+          size="s"
+          icon="arrow_back"
+          label="Back"
+          testId="W-CHAT-07.pane-back"
+          onClick={onBack}
+        />
       )}
       <h2 className="min-w-0 flex-1 truncate type-display-s">{title}</h2>
       {onClose && (

@@ -4,9 +4,15 @@ import { useLive } from '../../api/live.ts';
 import { useCurrentUser } from '../../api/session.ts';
 import { type ShellOptions, useShellOptions } from '../../app/shellOptions.ts';
 import { cx, EmptyState, useLayout, useToastLift } from '../../design/index.ts';
-import { chatFrame, type Me, type MyRoom, useApiData } from './data.ts';
+import { chatFrame, type Me, type MyRoom, useApiData, useReturnToPage } from './data.ts';
 import { RoomList } from './RoomList.tsx';
-import { type RoomsContext, useRoomsContext } from './roomsContext.ts';
+import { RoomView } from './RoomView.tsx';
+import {
+  type OverRoom,
+  type RoomsContext,
+  RoomsProvider,
+  useRoomsContext,
+} from './roomsContext.ts';
 
 // Stable objects (useShellOptions needs them so): the rooms page has no top bar on a laptop
 // (the bell and the account sit at the sidebar's foot), the sidebar stays collapsed and the
@@ -28,8 +34,10 @@ const RELOAD_AT_MOST_MS = 2000;
  */
 export default function RoomsPage() {
   const me = useCurrentUser() as Me;
-  const { roomId } = useParams();
-  const { pathname } = useLocation();
+  const params = useParams();
+  const { pathname, state } = useLocation();
+  // Create and Join code open over the room they were opened from, which stays as it is.
+  const roomId = params.roomId ?? (state as OverRoom | null)?.over;
   const layout = useLayout();
   const phone = layout === 'phone';
   const discover = pathname === '/rooms/discover';
@@ -46,10 +54,21 @@ export default function RoomsPage() {
   /** Other rooms with a message since the last reload: their unread counts show again. */
   const arrived = useRef(new Set<string>());
 
+  // A group room I was removed from stays in the list while its page is open
+  // (W-CHAT-07.removed-while-inside). A conversation that is gone does not: it may be a block.
+  const [open, setOpen] = useState<{ room: MyRoom; place: number } | null>(null);
+  const answered = loaded.status === 'ready' ? loaded.data : null;
+  const place = answered?.findIndex((room) => room.id === roomId) ?? -1;
+  if (answered && place >= 0 && (open?.room !== answered[place] || open.place !== place))
+    setOpen({ room: answered[place], place });
+
   const rooms = useMemo(() => {
-    if (loaded.status !== 'ready') return null;
-    return loaded.data.map((room) => (read.has(room.id) ? { ...room, unread: 0 } : room));
-  }, [loaded, read]);
+    if (!answered) return null;
+    const list = [...answered];
+    if (open && open.room.id === roomId && open.room.kind !== 'direct' && place < 0)
+      list.splice(open.place, 0, open.room);
+    return list.map((room) => (read.has(room.id) ? { ...room, unread: 0 } : room));
+  }, [answered, open, place, roomId, read]);
 
   const reloadRooms = useCallback(() => {
     // The open room stays read.
@@ -88,6 +107,7 @@ export default function RoomsPage() {
     resync: reload,
   });
   useEffect(() => () => clearTimeout(timer.current), []);
+  useReturnToPage(reload);
 
   const context: RoomsContext = { me, rooms, reloadRooms, markListRead, phone };
 
@@ -111,7 +131,10 @@ export default function RoomsPage() {
           aria-label={roomId ? undefined : 'Rooms'}
           className={cx('flex min-w-0 flex-1 flex-col', !phone && 'border-l border-surface-3')}
         >
-          <Outlet context={context} />
+          <RoomsProvider value={context}>
+            {roomId && <RoomView key={roomId} roomId={roomId} />}
+            <Outlet />
+          </RoomsProvider>
         </section>
       )}
     </div>

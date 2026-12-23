@@ -95,6 +95,22 @@ export function useDebounced(run: () => void, ms: number): () => void {
   }, [ms]);
 }
 
+/** Calls the latest `run` when the reader comes back: the tab is shown or the window focused. */
+export function useReturnToPage(run: () => void) {
+  const soon = useDebounced(run, 50);
+  useEffect(() => {
+    const onReturn = () => {
+      if (document.visibilityState !== 'hidden') soon();
+    };
+    window.addEventListener('focus', onReturn);
+    document.addEventListener('visibilitychange', onReturn);
+    return () => {
+      window.removeEventListener('focus', onReturn);
+      document.removeEventListener('visibilitychange', onReturn);
+    };
+  }, [soon]);
+}
+
 /**
  * The API path of a room. The id comes from the address, and React Router decodes `%2F`, so it
  * is encoded to stay one path segment (`/rooms/..%2Fauth%2Fme` must not reach `/api/auth/me`).
@@ -305,6 +321,31 @@ export function refusalReason(message: string): string {
   return message.replace(/\.$/, '').replace(/^./, (c) => c.toLowerCase());
 }
 
+/**
+ * Where a room's refused text (`422`) is shown. The server checks the name and the description
+ * together and does not say which one it refused, so the name is blamed only when it is the only
+ * one it can be (WSO-003): no description, or a refused link that only one of them has.
+ */
+export function refusedRoomText(
+  message: string,
+  name: string,
+  description: string,
+): { field: 'name' | 'description' | null; text: string } {
+  const reason = refusalReason(message);
+  const link = /https?:\/\/|www\.|\.[a-z]{2,}(\/|\b)/i;
+  const aboutLink = /https|site/i.test(message);
+  if (description.trim() === '' || (aboutLink && !link.test(description)))
+    return { field: 'name', text: `This name can't be used: ${reason}.` };
+  if (aboutLink && !link.test(name))
+    return { field: 'description', text: `This description can't be used: ${reason}.` };
+  return { field: null, text: `This name or description can't be used: ${reason}.` };
+}
+
+/** Moves the focus once the page has changed: what had it is gone or was in a closed dialog. */
+export function focusSoon(find: () => HTMLElement | null | undefined) {
+  setTimeout(() => find()?.focus(), 0);
+}
+
 /** The name of a room's role as its badge shows it. */
 export function roleBadge(role: RoomRole): string | null {
   if (role === 'owner') return 'Owner';
@@ -321,6 +362,7 @@ export function roomMeta(room: { kind: RoomKind; members: number }): string {
 
 /** The start of a message as a quote shows it: one line, at most 140 characters (BG-CHAT-11). */
 export function quoteText(message: Message): string {
+  if (message.kind === 'deleted') return 'Message deleted';
   if (message.spoiler || message.spoiler_marked) return 'Spoiler';
   const flat = (message.body ?? '').replace(/\s+/g, ' ').trim();
   return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
@@ -331,15 +373,18 @@ export function oldestFirst(page: Message[]): Message[] {
   return [...page].reverse();
 }
 
+/** The order of the timeline: below zero when `a` is older than `b`. */
+export function compareMessages(a: Message, b: Message): number {
+  return a.created_at === b.created_at
+    ? a.id.localeCompare(b.id)
+    : a.created_at.localeCompare(b.created_at);
+}
+
 /** `existing` with `incoming` added (by id, the newer copy wins), oldest first. */
 export function mergeMessages(existing: Message[], incoming: Message[]): Message[] {
   const byId = new Map(existing.map((message) => [message.id, message]));
   for (const message of incoming) byId.set(message.id, message);
-  return [...byId.values()].sort((a, b) =>
-    a.created_at === b.created_at
-      ? a.id.localeCompare(b.id)
-      : a.created_at.localeCompare(b.created_at),
-  );
+  return [...byId.values()].sort(compareMessages);
 }
 
 /** "SC" for Slow Cinema Club: the first letters of the first two words (the room tiles). */

@@ -7,7 +7,7 @@ import { paths } from '../../app/paths.ts';
 import { Button, cx, Dialog, Icon, TextField } from '../../design/index.ts';
 import {
   errorText,
-  refusalReason,
+  refusedRoomText,
   ROOM_DESCRIPTION_MAX,
   ROOM_NAME_MAX,
   ROOM_NAME_MIN,
@@ -16,15 +16,16 @@ import {
   useApiData,
 } from './data.ts';
 import { PickRoom } from './RoomsPage.tsx';
-import { useRoomsContext } from './roomsContext.ts';
+import { useOverRoom, useRoomsContext } from './roomsContext.ts';
 
 const PUBLIC_NEEDS_TICK = 'Only verified accounts can create public rooms.';
 
 /** `/rooms/new`: the rooms page with W-CHAT-01 over it. */
 export default function CreateRoomRoute() {
+  const over = useOverRoom();
   return (
     <>
-      <PickRoom />
+      {!over && <PickRoom />}
       <CreateRoom />
     </>
   );
@@ -45,13 +46,18 @@ function CreateRoom() {
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<Exclude<RoomKind, 'direct'>>('private');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const descriptionRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const groupId = useId();
 
-  const close = () => navigate(paths.chat());
+  // Over a room: back to it, with its half-written message.
+  const over = useOverRoom();
+  const close = () =>
+    over ? navigate(paths.room(over), { replace: true }) : navigate(paths.chat());
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -69,6 +75,7 @@ function CreateRoom() {
     setBusy(true);
     setError(null);
     setNameError(null);
+    setDescriptionError(null);
     try {
       const room = await api<RoomDetails>('/api/rooms', {
         method: 'POST',
@@ -83,8 +90,14 @@ function CreateRoom() {
     } catch (failure) {
       setBusy(false);
       if (failure instanceof ApiError && failure.status === 422) {
-        setNameError(`This name can't be used: ${refusalReason(failure.message)}.`);
-        nameRef.current?.focus();
+        const refused = refusedRoomText(failure.message, trimmed, description);
+        if (refused.field === 'name') {
+          setNameError(refused.text);
+          nameRef.current?.focus();
+        } else if (refused.field === 'description') {
+          setDescriptionError(refused.text);
+          descriptionRef.current?.focus();
+        } else setError(refused.text);
       } else if (failure instanceof ApiError && failure.status === 403) {
         setError(PUBLIC_NEEDS_TICK);
       } else if (failure instanceof ApiError && failure.status === 429) {
@@ -125,6 +138,7 @@ function CreateRoom() {
           onChange={(value) => {
             setName(value);
             setNameError(null);
+            if (kind === 'private') setError(null);
           }}
           counterLimit={ROOM_NAME_MAX}
           alwaysCount
@@ -137,7 +151,13 @@ function CreateRoom() {
         <TextField
           label="Description · optional"
           value={description}
-          onChange={setDescription}
+          onChange={(value) => {
+            setDescription(value);
+            setDescriptionError(null);
+            if (kind === 'private') setError(null);
+          }}
+          error={descriptionError}
+          inputRef={descriptionRef}
           counterLimit={ROOM_DESCRIPTION_MAX}
           alwaysCount
           multiline

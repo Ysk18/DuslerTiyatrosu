@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { type Dispatch, type SetStateAction, useEffect, useState } from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
@@ -29,7 +29,8 @@ import {
   type Member,
   openConversation,
   photoOf,
-  refusalReason,
+  focusSoon,
+  refusedRoomText,
   ROOM_DESCRIPTION_MAX,
   ROOM_LIMIT,
   ROOM_NAME_MAX,
@@ -62,19 +63,38 @@ interface PaneProps {
   me: Me;
   members: Member[] | null;
   setMembers: Dispatch<SetStateAction<Member[] | null>>;
-  reloadMembers: () => void;
+  /** Reads the room and its members again: joins, roles and names come without a frame. */
+  refresh: () => void;
   onRoomChange: (room: RoomDetails) => void;
   onEnded: (why: RoomEnd) => void;
 }
 
 /** W-CHAT-07's Room info pane and its pages: W-CHAT-05 members and removed users, W-CHAT-04 codes. */
 export function InfoPane(props: PaneProps) {
-  const { view } = props;
+  const { view, refresh } = props;
+  useEffect(() => {
+    refresh();
+  }, [view, refresh]);
+  // The control that changed the page is gone with it: the focus goes to Back, and after Back to
+  // the row that page belongs to (WSO-033).
+  const before = useRef(view);
+  useEffect(() => {
+    const from = before.current;
+    before.current = view;
+    if (from === view) return;
+    focusSoon(() =>
+      view === 'info'
+        ? document.querySelector<HTMLElement>(`[data-testid="W-CHAT-07.info-${from}"]`)
+        : paneBack(),
+    );
+  }, [view]);
   if (view === 'members') return <Members {...props} />;
   if (view === 'invites') return <InviteCodes {...props} />;
   if (view === 'removed') return <Removed {...props} />;
   return <RoomInfo {...props} />;
 }
+
+const paneBack = () => document.querySelector<HTMLElement>('[data-testid="W-CHAT-07.pane-back"]');
 
 type EarlierInvite = Schemas['EarlierInvite'];
 
@@ -263,13 +283,16 @@ function EditRoom({
 }) {
   const [name, setName] = useState(room.name ?? '');
   const [description, setDescription] = useState(room.description ?? '');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{
+    field: 'name' | 'description' | null;
+    text: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function save() {
     const trimmed = name.trim();
     if (trimmed.length < ROOM_NAME_MIN || trimmed.length > ROOM_NAME_MAX) {
-      setError('Names are 3 to 50 characters.');
+      setError({ field: 'name', text: 'Names are 3 to 50 characters.' });
       return;
     }
     setBusy(true);
@@ -283,8 +306,8 @@ function EditRoom({
       setBusy(false);
       setError(
         failure instanceof ApiError && failure.status === 422
-          ? `This name can't be used: ${refusalReason(failure.message)}.`
-          : errorText(failure),
+          ? refusedRoomText(failure.message, trimmed, description)
+          : { field: null, text: errorText(failure) },
       );
     }
   }
@@ -308,18 +331,27 @@ function EditRoom({
           }}
           counterLimit={ROOM_NAME_MAX}
           alwaysCount
-          error={error}
+          error={error?.field === 'name' ? error.text : null}
           testId="W-CHAT-07.edit-name"
         />
         <TextField
           label="Description · optional"
           value={description}
-          onChange={setDescription}
+          onChange={(value) => {
+            setDescription(value);
+            setError(null);
+          }}
+          error={error?.field === 'description' ? error.text : null}
           counterLimit={ROOM_DESCRIPTION_MAX}
           alwaysCount
           multiline
           rows={4}
         />
+        {error && error.field === null && (
+          <p role="alert" className="type-body-m text-danger-text">
+            {error.text}
+          </p>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onCancel}>
             Cancel
@@ -333,7 +365,7 @@ function EditRoom({
   );
 }
 
-function Members({ room, me, members, setMembers, onView, reloadMembers }: PaneProps) {
+function Members({ room, me, members, setMembers, onView }: PaneProps) {
   const navigate = useNavigate();
   const { show } = useToast();
   const [removing, setRemoving] = useState<ChatUser | null>(null);
@@ -345,10 +377,6 @@ function Members({ room, me, members, setMembers, onView, reloadMembers }: PaneP
   const base = roomPath(room.id);
   const owner = room.role === 'owner';
   const name = room.name ?? '';
-
-  useEffect(() => {
-    reloadMembers();
-  }, [reloadMembers]);
 
   async function setRole(user: ChatUser, role: RoomRole) {
     try {
@@ -378,6 +406,7 @@ function Members({ room, me, members, setMembers, onView, reloadMembers }: PaneP
       await api(`${base}/members/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
       setMembers((current) => current?.filter((member) => member.user.id !== user.id) ?? null);
       setRemoving(null);
+      focusSoon(paneBack);
     } catch (error) {
       show({ message: errorText(error), tone: 'error' });
     } finally {
@@ -532,7 +561,7 @@ function InviteCodes({ room, onView }: PaneProps) {
   const { show } = useToast();
   const list = codes ?? (loaded.status === 'ready' ? loaded.data : null);
   // Codes that no longer work (BG-CHAT-08); no answer or none: no section.
-  const [earlier] = useApiData<EarlierInvite[]>(`${base}/earlier-invites`);
+  const [earlier, reloadEarlier] = useApiData<EarlierInvite[]>(`${base}/earlier-invites`);
   const ended = earlier.status === 'ready' ? earlier.data : [];
 
   async function create() {
@@ -553,16 +582,20 @@ function InviteCodes({ room, onView }: PaneProps) {
   }
 
   async function revoke(invite: Invite) {
+    const revoked = () => {
+      setCodes((list ?? []).filter((item) => item.code !== invite.code));
+      setRevoking(null);
+      // It moves to Earlier codes, and its Revoke button is gone.
+      reloadEarlier();
+      focusSoon(paneBack);
+    };
     setBusy(true);
     try {
       await api(`${base}/invites/${encodeURIComponent(invite.code)}`, { method: 'DELETE' });
-      setCodes((list ?? []).filter((item) => item.code !== invite.code));
-      setRevoking(null);
+      revoked();
     } catch (failure) {
-      if (failure instanceof ApiError && failure.status === 404) {
-        setCodes((list ?? []).filter((item) => item.code !== invite.code));
-        setRevoking(null);
-      } else show({ message: errorText(failure), tone: 'error' });
+      if (failure instanceof ApiError && failure.status === 404) revoked();
+      else show({ message: errorText(failure), tone: 'error' });
     } finally {
       setBusy(false);
     }
@@ -670,13 +703,19 @@ function Removed({ room, me, onView }: PaneProps) {
   const [allowed, setAllowed] = useState<Set<string>>(() => new Set());
   const { show } = useToast();
 
+  /** Their row is gone, and the button with it. */
+  const taken = (id: string) => {
+    setAllowed((current) => new Set(current).add(id));
+    focusSoon(paneBack);
+  };
+
   async function allow(user: ChatUser) {
     try {
       await api(`${base}/removals/${encodeURIComponent(user.id)}`, { method: 'DELETE' });
-      setAllowed((current) => new Set(current).add(user.id));
+      taken(user.id);
     } catch (error) {
       if (error instanceof ApiError && error.status === 404) {
-        setAllowed((current) => new Set(current).add(user.id));
+        taken(user.id);
       } else show({ message: errorText(error), tone: 'error' });
     }
   }

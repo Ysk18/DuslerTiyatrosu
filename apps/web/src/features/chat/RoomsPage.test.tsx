@@ -711,7 +711,7 @@ describe('W-CHAT-07 live', () => {
       answer([first]);
 
       await screen.findByTestId('W-CHAT-07.message-m-1');
-      await waitFor(() => expect(api.count(`GET ${CLUB}`)).toBe(2));
+      await waitFor(() => expect(api.count(`GET ${CLUB}`)).toBeGreaterThan(1));
       await waitFor(() =>
         expect(screen.getByTestId('W-CHAT-07.room-meta')).toHaveTextContent('2 / 100'),
       );
@@ -840,8 +840,8 @@ describe('W-CHAT-06 private conversation', () => {
       'href',
       '/film/27205',
     );
-    expect(within(pane).getByRole('button', { name: 'Report deniz' })).toBeInTheDocument();
-    expect(within(pane).getByRole('button', { name: 'Block deniz' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Report @deniz' })).toBeInTheDocument();
+    expect(within(pane).getByRole('button', { name: 'Block @deniz' })).toBeInTheDocument();
   });
 
   // RR-005 / UI-098: Block is in the conversation pane, not on every line of the other person.
@@ -1322,8 +1322,10 @@ describe('W-CHAT-07 replies', () => {
 // BG-CHAT-13 (UI-163; frames W-CHAT-05, M-CHAT-07): when the owner leaves, `chat.member_left`
 // names the new owner, and open pages switch the owner badge without a reload.
 describe('W-CHAT-07 a new owner', () => {
-  const asMember = () => {
+  /** The room and its members, as the server answers before and after deniz left. */
+  const asMember = (after: Schemas['MemberView'][] = []) => {
     const sockets = fakeSockets();
+    const left = { now: false };
     chatApi({
       room: { ...club, role: 'member' },
       roomMembers: [
@@ -1333,16 +1335,27 @@ describe('W-CHAT-07 a new owner', () => {
       ],
       extra: { 'POST /api/auth/ws-ticket': json({ ticket: 't' }) },
     });
-    return sockets;
+    const answer = globalThis.fetch;
+    const mine = after.find((member) => member.user.id === me.id)?.role ?? 'member';
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (left.now && input === CLUB)
+        return Promise.resolve(Response.json(details(club, { role: mine, members: 2 })));
+      if (left.now && input === `${CLUB}/members`) return Promise.resolve(Response.json(after));
+      return answer(input, init);
+    });
+    return { ...sockets, left };
   };
   // The socket opens and the page's catch-up reads are answered before a frame comes.
-  const connected = async (sockets: ReturnType<typeof fakeSockets>) => {
+  const connected = async (sockets: ReturnType<typeof asMember>) => {
     act(() => sockets.last().open());
     await act(() => new Promise((done) => setTimeout(done, 20)));
   };
 
   test('another member becomes the owner: their badge says Owner', async () => {
-    const sockets = asMember();
+    const sockets = asMember([
+      { user: selin, role: 'owner', joined_at: '2026-09-02T10:00:00Z' },
+      { user: ada, role: 'member', joined_at: '2026-09-03T10:00:00Z' },
+    ]);
     renderApp('/rooms/r-club', { as: me, width: 1600 });
     await screen.findByTestId('W-CHAT-07.composer');
     await waitFor(() => expect(sockets.all().length).toBe(1));
@@ -1351,6 +1364,7 @@ describe('W-CHAT-07 a new owner', () => {
     await userEvent.click(screen.getByTestId('W-CHAT-07.info'));
     await userEvent.click(await screen.findByTestId('W-CHAT-07.info-members'));
     expect(await screen.findByTestId('W-CHAT-05.member-u-selin')).toHaveTextContent('Room mod');
+    sockets.left.now = true;
     act(() =>
       sockets.last().receive({
         type: 'chat.member_left',
@@ -1364,12 +1378,16 @@ describe('W-CHAT-07 a new owner', () => {
   });
 
   test('I become the owner: Room info offers the owner’s tools', async () => {
-    const sockets = asMember();
+    const sockets = asMember([
+      { user: ada, role: 'owner', joined_at: '2026-09-03T10:00:00Z' },
+      { user: selin, role: 'moderator', joined_at: '2026-09-02T10:00:00Z' },
+    ]);
     renderApp('/rooms/r-club', { as: me, width: 1600 });
     await screen.findByTestId('W-CHAT-07.composer');
     await waitFor(() => expect(sockets.all().length).toBe(1));
 
     await connected(sockets);
+    sockets.left.now = true;
     act(() =>
       sockets.last().receive({
         type: 'chat.member_left',
