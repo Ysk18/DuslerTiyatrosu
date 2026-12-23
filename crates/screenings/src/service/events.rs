@@ -88,6 +88,10 @@ pub struct MyAttendance {
     /// May change or cancel (E4): the creator or a room moderator, before the start of an
     /// event that is not cancelled.
     pub can_manage: bool,
+    /// May change its venue, address, links and note (SR-24, #440): only its creator, while
+    /// `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+    /// read-only.
+    pub can_edit_texts: bool,
     /// May report it (FR-15.5): anyone but its creator, also once it started or was
     /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
     /// creator deleted their account.
@@ -522,14 +526,16 @@ impl ScreeningsService {
             let entries = going.remove(&row.id).unwrap_or_default();
             let mine = entries.iter().find(|entry| entry.user_id == actor.id.0);
             let open = domain::is_event_open(now, row.starts_at, row.cancelled_at.is_some());
+            let can_manage = open
+                && memberships
+                    .get(&RoomId(row.room_id))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|m| may_manage(actor, row.created_by, m));
             let me = MyAttendance {
                 going: mine.is_some(),
                 has_ticket: mine.is_some_and(|entry| entry.has_ticket),
-                can_manage: open
-                    && memberships
-                        .get(&RoomId(row.room_id))
-                        .and_then(Option::as_ref)
-                        .is_some_and(|m| may_manage(actor, row.created_by, m)),
+                can_manage,
+                can_edit_texts: can_manage && acts_as_creator(actor, row.created_by),
                 // A deleted creator's event stays reportable (SR-22).
                 can_report: row.created_by != Some(actor.id.0),
             };
