@@ -15,7 +15,9 @@ pub(crate) struct Signal<'a> {
     pub(crate) text: &'a str,
 }
 
-/// Joins the target's open item or opens one, and refreshes its copy. Returns the item id.
+/// Joins the target's open item or opens one, and refreshes its copy and its author together, so
+/// the text shown is always under the name of who wrote it (a room's new owner, #423 review).
+/// Returns the item id.
 pub(crate) async fn join_item(
     conn: &mut PgConnection,
     signal: &Signal<'_>,

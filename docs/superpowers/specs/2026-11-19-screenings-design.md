@@ -225,7 +225,9 @@ limit)`, passed to `ScreeningsService::new`. `services/api` passes `RecommendedF
   and started at most 36 hours ago, the 20 soonest by `starts_at` (SEC-SCR-05); the client hides a card after the
   end of the event's day in the user's own time zone (FR-14.4).
 - **E4. Change and cancel (FR-14.6).** The creator or a room moderator (the owner included)
-  changes the time, venue, links or note, or cancels, before `starts_at`. The edit form sends
+  changes the time, or cancels, before `starts_at`; only the creator changes the venue, links or
+  note, since moderation attributes them to the creator (a room moderator's change of them is
+  `Validation`, SR-24, added 2026-12-21). The edit form sends
   every editable field (`FilmEventChange`), so a link is removed by sending none. A started or
   cancelled event is `Conflict` before the fields are checked; otherwise texts and links are
   checked as in E1. The cancel reason is `creator` or `room_moderator`, by who acted.

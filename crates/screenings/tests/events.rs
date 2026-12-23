@@ -574,6 +574,73 @@ async fn the_creator_and_room_moderators_change_an_event_and_others_may_not(db: 
     }
 }
 
+/// SR-24 (#277): an event's texts and links are moderated as its creator's (the reports, the
+/// removal, a suspension), so only the creator changes them; the room's owner and moderators
+/// still move it and cancel it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_the_creator_changes_an_events_texts_and_links(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let input = new_event(r.room);
+    let event = screenings
+        .create_event(&r.bob, input.clone())
+        .await
+        .unwrap();
+    rooms::set_role(&r.world.chat, r.room, r.cem.id, RoomRole::Moderator).await;
+
+    // Ada owns the room and Cem moderates it: they move the event, the texts as they are.
+    for (who, days) in [(&r.ada, 4), (&r.cem, 5)] {
+        let moved = FilmEventChange {
+            starts_at: NOW + Duration::days(days),
+            ..change_of(&input)
+        };
+        let changed = screenings.change_event(who, event.id, moved).await.unwrap();
+        assert_eq!(changed.starts_at, NOW + Duration::days(days));
+    }
+    let rewrites = [
+        FilmEventChange {
+            note: Some("Bob says: bring cash only.".into()),
+            ..change_of(&input)
+        },
+        FilmEventChange {
+            venue_name: "Elsewhere".into(),
+            ..change_of(&input)
+        },
+        FilmEventChange {
+            venue_address: "Another street 1".into(),
+            ..change_of(&input)
+        },
+        FilmEventChange {
+            ticket_url: Some("https://tickets.example/other".into()),
+            ..change_of(&input)
+        },
+        FilmEventChange {
+            festival_url: None,
+            ..change_of(&input)
+        },
+    ];
+    for (who, rewrite) in [&r.ada, &r.cem]
+        .into_iter()
+        .flat_map(|who| rewrites.iter().map(move |rewrite| (who, rewrite)))
+    {
+        let refused = screenings
+            .change_event(who, event.id, rewrite.clone())
+            .await;
+        assert!(
+            matches!(&refused, Err(kernel::AppError::Validation(message)) if message.contains("Only the creator")),
+            "{refused:?}"
+        );
+    }
+    let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
+    assert_eq!(seen.note.as_deref(), Some("Meet at the entrance at 19:30."));
+
+    let changed = screenings
+        .change_event(&r.bob, event.id, rewrites[0].clone())
+        .await
+        .unwrap();
+    assert_eq!(changed.note.as_deref(), Some("Bob says: bring cash only."));
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_change_is_checked_like_a_new_event(db: PgPool) {
     let r = Room::new(db).await;
