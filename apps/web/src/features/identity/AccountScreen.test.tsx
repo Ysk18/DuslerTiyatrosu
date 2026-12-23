@@ -1,11 +1,12 @@
 import type { Schemas } from '@solaris/api-types';
-import { screen, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getSession, signOutLocally } from '../../api/session.ts';
 import { admin, empty, failure, fakeApi, type Handler, json, user } from '../../test/api.ts';
 import { fakeGoogle } from '../../test/google.ts';
 import { renderApp } from '../../test/render.tsx';
+import { resizeTo } from '../../test/screen.ts';
 
 type Me = Schemas['Me'];
 
@@ -20,6 +21,22 @@ function openAccount(me: Me = user(), routes: Record<string, Handler | Handler[]
   const router = renderApp('/settings/account', { as: me });
   return { server, router };
 }
+
+// WID-012, WDI-006: the phone layout was another tree, so the open section was mounted again.
+test('a dialog keeps its text when the window crosses a layout width', async () => {
+  openAccount();
+  await userEvent.click(await screen.findByTestId('W-ACCOUNT-01.change-password'));
+  const dialog = screen.getByTestId('W-ACCOUNT-02');
+  const field = within(dialog).getAllByLabelText(/password/i, { selector: 'input' })[0];
+  await userEvent.type(field, 'half-typed');
+
+  for (const width of [390, 800, 1100]) {
+    act(() => resizeTo(width));
+    expect(screen.getByTestId('W-ACCOUNT-02')).toBeInTheDocument();
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue('half-typed');
+  }
+});
 
 describe('W-ACCOUNT-01 · Account', () => {
   test('shows the sign-in details, sessions and deletion in the settings column', async () => {
