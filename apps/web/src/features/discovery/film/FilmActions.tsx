@@ -18,7 +18,7 @@ export function FilmActions({
   film,
   member,
   state,
-  upcoming = false,
+  unreleased = false,
   onState,
   onRated,
   onSaved,
@@ -26,8 +26,8 @@ export function FilmActions({
   film: DiaryFilm;
   member: string | null;
   state: FilmState | null;
-  /** Not released: no Log and no Rate, which the server refuses. */
-  upcoming?: boolean;
+  /** Not out in any country: no Log and no Rate, which the server refuses. */
+  unreleased?: boolean;
   onState: (state: FilmState) => void;
   /** My rating was saved or cleared: the film's average has changed. */
   onRated: () => void;
@@ -104,7 +104,7 @@ export function FilmActions({
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-2 gap-2 laptop-compact:flex laptop-compact:flex-wrap laptop-compact:[&>button]:flex-auto">
-        {!upcoming && (
+        {!unreleased && (
           <>
             <Button
               variant="primary"
@@ -126,7 +126,7 @@ export function FilmActions({
           </>
         )}
         <Button
-          variant={upcoming ? 'primary' : 'secondary'}
+          variant={unreleased ? 'primary' : 'secondary'}
           testId="W-FILM-01.watchlist"
           aria-pressed={member ? onWatchlist : undefined}
           loading={busy === 'watchlist'}
@@ -144,7 +144,7 @@ export function FilmActions({
           Add to list
         </Button>
       </div>
-      {member && rating && !upcoming && (
+      {member && rating && !unreleased && (
         <div
           data-testid="W-FILM-01.rating"
           className="flex flex-wrap items-center gap-4 rounded-m border border-outline-subtle bg-surface-1 px-4 py-3"

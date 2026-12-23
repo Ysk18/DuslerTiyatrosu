@@ -108,6 +108,9 @@ function Film({
     [],
   );
   const release = film.upcoming ? calendarDate(film.release_date) : null;
+  // `film.upcoming` is only about the date shown, the Turkish one. A film already out in another
+  // country can be logged and rated.
+  const unreleased = page.upcoming?.released === false;
 
   useEffect(() => {
     if (!member) return;
@@ -202,7 +205,7 @@ function Film({
             film={diaryFilm}
             member={member}
             state={state}
-            upcoming={film.upcoming}
+            unreleased={unreleased}
             onState={setState}
             onRated={reloadReviews}
             onSaved={() => {
