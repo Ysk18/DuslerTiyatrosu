@@ -1,74 +1,105 @@
 import type { Schemas } from '@solaris/api-types';
 import { type FormEvent, type ReactNode, useId, useState } from 'react';
-import { Link } from 'react-router';
+import { useNavigate } from 'react-router';
 import { api } from '../../api/client.ts';
-import { Button, cx, Icon, Spinner, TextField, tmdbImage } from '../../design/index.ts';
+import { paths } from '../../app/paths.ts';
+import { Button, cx, Dialog, Spinner, TextField, tmdbImage } from '../../design/index.ts';
 import { messageOf } from './data.ts';
 import { PosterFill } from './parts.tsx';
 
 type FilmCard = Schemas['FilmCardDto'];
 
 /**
- * The create forms' frame (W-NIGHT-03, W-EVENT-01 draw a centred dialog over the room): the
- * room line and title, ✕ back to the room, the fields, then Cancel and the verb.
+ * A create form (W-NIGHT-03, W-EVENT-01, WSO-040): a dialog over its room, a sheet on a phone,
+ * with the room's line over the title, the fields, then Cancel and the verb. Closing it goes
+ * back to the room, which stayed open behind it.
  */
-export function FormPanel({
+export function FormDialog({
   testId,
-  eyebrow,
+  size = 'm',
+  room,
+  roomId,
   title,
-  closeTo,
+  verb,
+  busy,
+  limitedUntil,
   onSubmit,
   children,
-  actions,
 }: {
   testId: string;
-  eyebrow: string;
+  size?: 'm' | 'l';
+  /** "In Slow Cinema Club", "With deniz". */
+  room: string;
+  roomId: string;
   title: string;
-  closeTo: string;
+  /** The button that sends it: "Create Movie Night". */
+  verb: string;
+  busy: boolean;
+  limitedUntil: number | null;
   onSubmit: () => void;
   children: ReactNode;
-  actions: ReactNode;
 }) {
-  const titleId = useId();
+  const formId = useId();
+  const close = useBackToRoom(roomId);
   function submit(event: FormEvent) {
     event.preventDefault();
     onSubmit();
   }
   return (
-    <div className="flex w-full justify-center py-4 tablet:py-10">
-      <form
-        noValidate
-        data-testid={testId}
-        aria-labelledby={titleId}
-        onSubmit={submit}
-        className="flex w-full max-w-140 flex-col gap-5 rounded-sheet border border-outline-subtle bg-surface-2 p-5 tablet:p-7"
-      >
-        <header className="flex items-start justify-between gap-4">
-          <div className="flex min-w-0 flex-col gap-1">
-            <p className="type-mono-s font-semibold text-accent-text [overflow-wrap:anywhere]">
-              {eyebrow}
-            </p>
-            <h1 id={titleId} className="type-display-m text-text-primary">
-              {title}
-            </h1>
-          </div>
-          <Link
-            to={closeTo}
-            aria-label="Close"
-            title="Close"
-            data-testid={`${testId}.close`}
-            className="grid size-10 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-surface-3"
+    <Dialog
+      title={title}
+      eyebrow={room}
+      size={size}
+      testId={testId}
+      onClose={close}
+      actions={
+        <>
+          <Button variant="secondary" testId={`${testId}.cancel`} onClick={close}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            loading={busy}
+            loadingLabel="Creating"
+            rateLimitedUntil={limitedUntil}
+            testId={`${testId}.create`}
           >
-            <Icon name="close" size={22} />
-          </Link>
-        </header>
+            {verb}
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} noValidate onSubmit={submit} className="flex flex-col gap-4">
         {children}
-        <div className="flex flex-wrap justify-end gap-3 border-t border-outline-subtle pt-5">
-          {actions}
-        </div>
       </form>
-    </div>
+    </Dialog>
   );
+}
+
+/** What a create dialog says instead of its form (the room could not be read, a conversation). */
+export function FormNotice({
+  testId,
+  title,
+  roomId,
+  children,
+}: {
+  testId: string;
+  title: string;
+  roomId: string;
+  children: ReactNode;
+}) {
+  return (
+    <Dialog title={title} testId={testId} onClose={useBackToRoom(roomId)}>
+      {children}
+    </Dialog>
+  );
+}
+
+function useBackToRoom(roomId: string) {
+  const navigate = useNavigate();
+  return () => void navigate(paths.room(roomId), { replace: true });
 }
 
 /**

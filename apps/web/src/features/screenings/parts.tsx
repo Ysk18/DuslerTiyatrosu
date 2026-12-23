@@ -181,6 +181,16 @@ export function PosterFill({ src }: { src: string | null }) {
   );
 }
 
+/** The dim red light behind the voting stage and the result (W-NIGHT-04, W-NIGHT-05). */
+export function StageGlow() {
+  return (
+    <span
+      aria-hidden="true"
+      className="pointer-events-none absolute inset-0 bg-radial from-accent-container/60 to-transparent"
+    />
+  );
+}
+
 /** "Back to the room": every night and event page leads back to its room (FR-11.15). */
 export function BackToRoom({ roomId, testId }: { roomId: string; testId: string }) {
   return (

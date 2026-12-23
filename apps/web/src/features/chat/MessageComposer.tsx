@@ -87,6 +87,7 @@ export function MessageComposer({
               <Chip
                 variant="removable"
                 icon="visibility_off"
+                tone="spoiler"
                 label={spoiler.title ? `Spoiler · ${spoiler.title}` : 'Spoiler'}
                 onRemove={() => onSpoiler(null)}
               />
