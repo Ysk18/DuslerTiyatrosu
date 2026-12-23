@@ -344,6 +344,8 @@ class _FormState extends State<_Form> {
       _typeError = _type == null ? 'Choose the kind of account.' : null;
       _descriptionError = _description.text.trim().isEmpty
           ? 'Tell us a little about the account. This field is required.'
+          : descriptionTooShort(_description.text)
+          ? 'Tell us a little about the account, in at least $descriptionMin characters.'
           : descriptionTooLong(_description.text)
           ? 'The description must be $descriptionMin–$descriptionLimit characters.'
           : null;
@@ -498,11 +500,11 @@ class _FormState extends State<_Form> {
             maxLength: descriptionLimit,
             alwaysShowCounter: true,
             errorText: _descriptionError,
-            onChanged: (_) {
-              if (_descriptionError != null) {
-                setState(() => _descriptionError = null);
-              }
-            },
+            helperText: descriptionTooShort(_description.text)
+                ? 'At least $descriptionMin characters.'
+                : null,
+            // Every change: the minimum's hint follows the text, and an error goes once edited.
+            onChanged: (_) => setState(() => _descriptionError = null),
           ),
           const SizedBox(height: SolarisSpacing.s4),
           SolarisTextField(
