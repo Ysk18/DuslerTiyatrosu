@@ -540,7 +540,13 @@ async fn a_flag_names_the_matched_entry_and_keeps_it_after_the_list_changes(db: 
         .screen(ada.id, review(), "You IDIOT, bedava bilet here, idiot!")
         .await
         .unwrap();
-    let item = w.moderation.queue(&deniz, Default::default()).await.unwrap().items[0].id;
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
     let expected = vec![
         FlagMatch {
             list: Some(WordList::En),
@@ -560,7 +566,11 @@ async fn a_flag_names_the_matched_entry_and_keeps_it_after_the_list_changes(db: 
             .matches
             .clone()
     };
-    assert_eq!(matches().await, expected, "each entry once, in the text's order");
+    assert_eq!(
+        matches().await,
+        expected,
+        "each entry once, in the text's order"
+    );
 
     w.moderation
         .change_word(&deniz, idiot.id, WordAction::Block)
@@ -568,7 +578,11 @@ async fn a_flag_names_the_matched_entry_and_keeps_it_after_the_list_changes(db: 
         .unwrap();
     w.moderation.remove_word(&deniz, tickets.id).await.unwrap();
 
-    assert_eq!(matches().await, expected, "the stored match, not the list now");
+    assert_eq!(
+        matches().await,
+        expected,
+        "the stored match, not the list now"
+    );
 }
 
 /// #467: a flag stored before matches were kept names no entry.
@@ -585,7 +599,13 @@ async fn an_older_flag_names_no_entry(db: PgPool) {
         .screen(ada.id, review(), "idiot")
         .await
         .unwrap();
-    let item = w.moderation.queue(&deniz, Default::default()).await.unwrap().items[0].id;
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
     sqlx::query(
         "INSERT INTO moderation.flags (id, item_id, reasons, text)
          VALUES ($1, $2, ARRAY['flagged_word'], 'idiot')",
