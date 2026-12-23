@@ -307,6 +307,32 @@ describe('W-MOD-05 Content decision history', () => {
     expect(screen.queryByTestId('W-MOD-05.restore')).not.toBeInTheDocument();
   });
 
+  // WST-014: the newest removal counts, not the oldest one.
+  test('content removed again after a restore is removed and can be restored', async () => {
+    const again = decision({
+      id: '01900000-0000-7000-8000-0000000000f9',
+      decided_at: '2026-11-22T09:00:00Z',
+    });
+    const second = {
+      ...removed(),
+      item: queueItem({
+        id: '01900000-0000-7000-8000-0000000000c9',
+        opened_at: '2026-11-21T09:00:00Z',
+      }),
+      decision: again,
+    };
+    const api = fakeApi({
+      ...staffShell(),
+      [HISTORY]: json([{ ...removed(), decision: restored }, second]),
+      [`POST /api/moderation/decisions/${again.id}/restore`]: json(again),
+    });
+    renderApp(`/moderation/content/list/${LIST_ID}`, { as: admin() });
+
+    await userEvent.click(await screen.findByTestId('W-MOD-05.restore'));
+
+    expect(api.count(`POST /api/moderation/decisions/${again.id}/restore`)).toBe(1);
+  });
+
   test('a Moderator gets no restore button', async () => {
     fakeApi({ ...staffShell(), [HISTORY]: json([removed()]) });
     renderApp(`/moderation/content/list/${LIST_ID}`, { as: moderator() });

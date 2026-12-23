@@ -255,7 +255,8 @@ function ContentHistory({ kind, contentId }: { kind: ContentKind; contentId: str
     .sort((a, b) => b.raw - a.raw)
     .map(({ entry }) => entry);
 
-  const removal = ordered.find((h) => h.decision?.action === 'remove')?.decision;
+  // The newest removal: content can be restored and removed again.
+  const removal = ordered.filter((h) => h.decision?.action === 'remove').at(-1)?.decision;
   const removed = !!removal && !removal.restored_at;
   const open = ordered.some((h) => !h.decision);
   const veil = latest ? veilReason(latest) : null;
