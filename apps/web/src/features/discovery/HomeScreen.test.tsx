@@ -68,7 +68,7 @@ const ticket = (overrides: Record<string, unknown> = {}) => ({
   festival_url: null,
   note: null,
   created_by: null,
-  me: { going: true, has_ticket: true, can_manage: false, can_report: true },
+  me: { going: true, has_ticket: true, can_manage: false, can_edit_texts: false, can_report: true },
   ...overrides,
 });
 const twins = json({
@@ -166,7 +166,7 @@ describe('W-HOME-01 Home', () => {
     const rows = within(await screen.findByTestId('W-HOME-01.twins')).getAllByRole('listitem');
     await waitFor(() => expect(photoIn(rows[0])).toHaveAttribute('src', 'blob:photo'));
     expect(photoIn(rows[1])).toBeNull();
-    expect(rows[1]).toHaveTextContent('S@selin');
+    expect(rows[1]).toHaveTextContent('SE@selin');
   });
 
   test('greets the member with the date and shows every section', async () => {

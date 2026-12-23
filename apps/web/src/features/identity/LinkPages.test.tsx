@@ -1,16 +1,20 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
-import { failure, fakeApi, json, user } from '../../test/api.ts';
+import { failure, fakeApi, json, tokenResponse, user } from '../../test/api.ts';
+import { fakeGoogle } from '../../test/google.ts';
 import { renderApp } from '../../test/render.tsx';
 import SuspendedScreen from './SuspendedScreen.tsx';
 
 const accepted = () => new Response(null, { status: 202 });
 
-afterEach(() => signOutLocally());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  signOutLocally();
+});
 
 describe('W-AUTH-04 · Check your inbox', () => {
   test('without an e-mail from the page before, it shows the general ticket and no resend', async () => {
@@ -166,6 +170,47 @@ describe('W-AUTH-07 · Verify e-mail', () => {
     expect(server.count('POST /api/auth/verify-email')).toBe(0);
   });
 
+  test('without a token (a reload) it asks to open the mail link again (WID-002)', async () => {
+    renderApp('/verify-email');
+
+    expect(await screen.findByText('Open the link again')).toBeInTheDocument();
+    expect(screen.getByTestId('W-AUTH-07')).not.toHaveTextContent('expired');
+    expect(screen.getByTestId('W-AUTH-07.send-new-link')).toBeInTheDocument();
+  });
+
+  // Pasting a link into the tab that shows the page changes only the fragment: nothing reloads.
+  test('a link pasted into the same tab opens it, and leaves the address', async () => {
+    const server = fakeApi({ 'POST /api/auth/verify-email/check': account() });
+    const router = renderApp('/verify-email');
+    await screen.findByText('Open the link again');
+
+    await act(() => router.navigate('/verify-email#token=pasted'));
+
+    expect(await screen.findByTestId('W-AUTH-07.account')).toHaveTextContent('@ada');
+    expect(server.bodies('POST /api/auth/verify-email/check')).toEqual([{ token: 'pasted' }]);
+    expect(router.state.location.hash).toBe('');
+  });
+
+  test('a limited new link counts down instead of blaming the connection (WID-007)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/verify-email/check': failure(422, 'validation', 'invalid or expired link'),
+      'POST /api/auth/verify-email/resend': failure(429, 'rate_limited', 'x', {
+        'Retry-After': '600',
+      }),
+    });
+    renderApp('/verify-email#token=old');
+    await userEvent.click(await screen.findByTestId('W-AUTH-07.send-new-link'));
+    await userEvent.type(screen.getByTestId('W-AUTH-07.email'), 'ece@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-07.send'));
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-AUTH-07.send')).toHaveTextContent(/Try again in (10:00|9:5\d)/),
+    );
+    expect(screen.queryByTestId('W-AUTH-07.email-error')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-AUTH-07.send'));
+    expect(server.count('POST /api/auth/verify-email/resend')).toBe(1);
+  });
+
   test('no connection can check the same link again', async () => {
     const server = fakeApi({
       'POST /api/auth/verify-email/check': [failure(503, 'unknown'), account()],
@@ -181,14 +226,72 @@ describe('W-AUTH-07 · Verify e-mail', () => {
 });
 
 describe('W-AUTH-08 · Reset password', () => {
-  test('without a link token the page says the link expired at once', async () => {
+  // WID-002: a reload loses the token (it is kept nowhere on purpose); the link still works.
+  test('without a link token the page asks to open the mail link again', async () => {
     renderApp('/reset-password');
 
-    expect(await screen.findByText('This link has expired')).toBeInTheDocument();
+    expect(await screen.findByText('Open the link again')).toBeInTheDocument();
+    expect(screen.getByTestId('W-AUTH-08')).not.toHaveTextContent('expired');
     expect(screen.getByTestId('W-AUTH-08.send-new-reset-link')).toHaveAttribute(
       'href',
       '/forgot-password',
     );
+  });
+
+  test('the token is kept in no storage and not in the address (WID-002)', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    fakeApi({
+      'POST /api/auth/password/reset/check': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password#token=secret-token');
+    await screen.findByTestId('W-AUTH-08.new-password');
+
+    expect(JSON.stringify(router.state.location)).not.toContain('secret-token');
+    expect(JSON.stringify(setItem.mock.calls)).not.toContain('secret-token');
+    setItem.mockRestore();
+  });
+
+  test('a link pasted into the same tab opens it and is kept nowhere either', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const server = fakeApi({
+      'POST /api/auth/password/reset/check': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password');
+    await screen.findByText('Open the link again');
+
+    await act(() => router.navigate('/reset-password#token=secret-token'));
+
+    expect(await screen.findByTestId('W-AUTH-08.new-password')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset/check')).toEqual([
+      { token: 'secret-token' },
+    ]);
+    expect(JSON.stringify(router.state.location)).not.toContain('secret-token');
+    expect(JSON.stringify(setItem.mock.calls)).not.toContain('secret-token');
+    setItem.mockRestore();
+  });
+
+  test('a newer link pasted over an expired one starts anew and saves with its own token', async () => {
+    const server = fakeApi({
+      'POST /api/auth/password/reset/check': [
+        failure(422, 'validation', 'invalid or expired link'),
+        () => new Response(null, { status: 204 }),
+      ],
+      'POST /api/auth/password/reset': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password#token=old');
+    await screen.findByText('This link has expired');
+
+    await act(() => router.navigate('/reset-password#token=new'));
+    await userEvent.type(
+      await screen.findByTestId('W-AUTH-08.new-password'),
+      'a much longer password',
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
+
+    expect(await screen.findByText('Password saved')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset')).toEqual([
+      { token: 'new', new_password: 'a much longer password' },
+    ]);
   });
 
   test('a short password is explained and the link stays usable', async () => {
@@ -278,6 +381,36 @@ describe('W-AUTH-06 · Choose your username', () => {
     await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
   });
 
+  test('"Now open" shows only a name the user can have (WID-037)', async () => {
+    fakeGoogle('google-token');
+    fakeApi({
+      'POST /api/auth/google': json({
+        ...tokenResponse('g', user({ username: 'cinema_4821' })),
+        created: true,
+      }),
+      'GET /api/users/username-available?username=ada': json({ available: false, reason: 'taken' }),
+      'GET /api/users/username-available?username=ada_l': json({ available: true, reason: null }),
+    });
+    renderApp('/login');
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Google' }));
+
+    const field = await screen.findByTestId('W-AUTH-06.username');
+    expect(screen.getByText('Suggested for you · available')).toBeInTheDocument();
+    expect(screen.getByText('Now open')).toBeInTheDocument();
+
+    await userEvent.clear(field);
+    await userEvent.type(field, 'ada');
+    expect(screen.queryByText('Now open')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('W-AUTH-06.username-error')).toHaveTextContent(
+      'That username is taken.',
+    );
+    expect(screen.queryByText('Now open')).not.toBeInTheDocument();
+
+    await userEvent.type(field, '_l');
+    expect(await screen.findByTestId('W-AUTH-06.username-available')).toBeInTheDocument();
+    expect(screen.getByText('Now open')).toBeInTheDocument();
+  });
+
   test('a guest is asked to log in first', async () => {
     const router = renderApp('/welcome/username');
 
@@ -358,8 +491,12 @@ describe('W-AUTH-01 · Landing', () => {
 
     const page = await screen.findByTestId('W-AUTH-01');
     expect(page).toHaveTextContent('Every profile is a small cinema');
-    // RR-035: the hero heading's lines are balanced.
-    expect(screen.getByRole('heading', { level: 1 })).toHaveClass('text-balance');
+    // RR-035: the hero heading's lines are balanced; on a phone its width breaks them as the frame
+    // does (W-AUTH-01.phone), which balancing would undo.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveClass(
+      'max-w-75',
+      'tablet:text-balance',
+    );
     expect(screen.getByTestId('W-AUTH-01.create-account')).toHaveAttribute('href', '/register');
     expect(screen.getByTestId('W-AUTH-01.log-in')).toHaveAttribute('href', '/login');
     // No store badges that do nothing (UI-126), no screenshot placeholders (UI-160).

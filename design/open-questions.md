@@ -43,6 +43,7 @@ Each item: the question, the screen IDs it affects, what the design does now (th
 37. _(Resolved: Date pickers stop where the API stops: a Movie Night starts at most 180 days ahead, a Film Event at most 365 days (FR-13.1, FR-13.10, FR-14.1 through #74). The pickers on [M-NIGHT-02](mobile/night-events.dc.html#M-NIGHT-02), [W-NIGHT-03](web/night-events.dc.html#W-NIGHT-03), [M-EVENT-01](mobile/night-events.dc.html#M-EVENT-01) and [W-EVENT-01](web/night-events.dc.html#W-EVENT-01) offer no later date, so the apps never offer a time the server refuses. (@cigdemahmet27, @itu-itis23-ciftcia22, @eemreyazc, #70))_
 38. _(Resolved: Passkeys: not built in this release ([ADR 0032](../docs/decisions/0032-passkeys-not-built.md); FR-01.16 is a Could). The frames stay as the drawn answer to FR-01.16 and are marked "not built" in `screen-map.md` and `copy.md`: W-AUTH-02's passkey button and `.passkey-not-recognised`, W-ACCOUNT-01's passkey row and `.google-only-no-passkeys`, and W-ACCOUNT-03. The web build leaves them out. (@eemreyazc, 2026-12-08))_
 39. **Phone web shell.** The frames of [W-SYSTEM-05](web/shell.dc.html#W-SYSTEM-05) below 1024 px have no avatar, so three things have no drawn way: (a) a member's Settings and Log out, (b) Film twins and Coming soon while Home has no sections for them, (c) Search for a guest, who has no bottom bar. Built for now: the gear of My cinema (C-APP-BAR, "Profile also settings") opens the avatar menu, which also lists (b) and the staff pages, and a guest has a search icon next to Log in. Whole team.
+40. **"Back to settings" on the verified status.** The pending and approved status pages dock "Back to settings" ([M-VERIFIED-04](mobile/verified.dc.html#M-VERIFIED-04)), but the page also opens from a verification notification, and Back then returns to Notifications (#455). Keep the label, or show "Back" when the page was not opened from Settings? Affects: M-VERIFIED-04. Default: "Back to settings", returning to the screen it came from. **Owner:** @Ysk18.
 
 ## Frame changes still to draw
 
@@ -57,6 +58,7 @@ and move the entry to "Drawn" below.
 - W-ADMIN-08, W-ADMIN-03: toasts without Undo for approving or rejecting an application, a suspension and a role change. Decisions are final in the API; a mistake is corrected with the opposite action (revoke the tick, lift the suspension, change the role back).
 - M-FILM-01, W-FILM-01: platform icons open the platform's home page (28).
 - Movie Night result and Film Event detail: remove "Add to calendar" and "Open in maps" (5).
+- M-EVENT-02, W-EVENT-02: the edit form is not drawn. For a room moderator its venue, address, links and note are read-only, under the note in `copy.md` (#440; SR-24, decided by the screenings owner in #423).
 - M-NIGHT-08, W-NIGHT-01: the state list includes `awaiting_pick` (35).
 - M-NIGHT-02, W-NIGHT-03: the start date picker ends 180 days from today; M-EVENT-01, W-EVENT-01: 365 days (37).
 - M-SAFETY-03, W-SAFETY-01: the unblock confirmation says "match requests", not "invitations" (Requirements Specification, #67).
