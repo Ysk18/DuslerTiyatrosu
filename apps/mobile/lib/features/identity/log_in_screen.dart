@@ -61,7 +61,8 @@ class _LogInScreenState extends State<LogInScreen>
   @override
   void initState() {
     super.initState();
-    final ended = widget.session.ended;
+    // Said once: a Log in opened later (from Create account) is the plain one, with Back.
+    final ended = widget.session.takeEndToTell();
     _expired = ended == SessionEnd.expired;
     _notice = _expired ? _Notice.sessionExpired : _Notice.none;
     _email = TextEditingController(
@@ -71,8 +72,6 @@ class _LogInScreenState extends State<LogInScreen>
         _ => '',
       },
     );
-    // Said once: a Log in opened later (from Create account) is the plain one, with Back.
-    widget.session.clearEnded();
   }
 
   @override

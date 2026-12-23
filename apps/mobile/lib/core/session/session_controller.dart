@@ -59,6 +59,7 @@ class SessionController extends ChangeNotifier {
   SessionStatus _status = SessionStatus.loading;
   Me? _me;
   SessionEnd? _ended;
+  SessionEnd? _endToTell;
   String? _lastEmail;
   String? _lastAccountId;
   bool _choosingUsername = false;
@@ -280,7 +281,7 @@ class SessionController extends ChangeNotifier {
     }
     _me = null;
     _choosingUsername = false;
-    _ended = reason;
+    _ended = _endToTell = reason;
     _set(SessionStatus.signedOut, notify: true);
   }
 
@@ -391,6 +392,14 @@ class SessionController extends ChangeNotifier {
     _me = me;
     unawaited(_rememberEmail(me.email));
     notifyListeners();
+  }
+
+  /// Why the last session ended, for the first Log in after it: that one says so and fills in the
+  /// e-mail. `null` from then on ([ended] stays, for the router).
+  SessionEnd? takeEndToTell() {
+    final reason = _ended == null ? null : _endToTell;
+    _endToTell = null;
+    return reason;
   }
 
   /// Forgets why the last session ended, once a screen has said so.

@@ -556,6 +556,7 @@ void main() {
         ...Paths.public,
         Paths.launch,
         Paths.suspended,
+        Paths.chooseUsername,
         Paths.home,
         '//evil.example/x',
         'https://evil.example/x',

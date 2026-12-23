@@ -75,6 +75,7 @@ String? returnLocation(
   if (Paths.public.contains(path) ||
       path == Paths.launch ||
       path == Paths.suspended ||
+      path == Paths.chooseUsername ||
       path == Paths.home) {
     return null;
   }
@@ -161,7 +162,8 @@ GoRouter buildRouter(SessionController session) {
         // The screen goes over Home, so it has a way back.
         if (back != null && !isTab) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (session.status == SessionStatus.signedIn) {
+            if (root.currentContext != null &&
+                session.status == SessionStatus.signedIn) {
               unawaited(router.push(back));
             }
           });
