@@ -1,9 +1,10 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useId, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
 import { Chip, cx, Icon, Segmented, Skeleton, tmdbImage } from '../../../design/index.ts';
 import { useApi } from '../data.ts';
+import { useFocusAfter } from '../focus.ts';
 import { roleOf, searchActors, searchDirectors, useTypedSearch } from '../people.ts';
-import { type Genre, type SearchQuery, yearProblem } from './query.ts';
+import { FIRST_YEAR, type Genre, lastYear, type SearchQuery, yearProblem } from './query.ts';
 
 const LABEL = 'type-mono-s text-text-tertiary';
 
@@ -108,6 +109,18 @@ function YearFilter({
     setProblem(null);
   }
 
+  /** One year from a range: its first year, else its last; it applies at once (WDI-011). */
+  function changeMode(next: 'single' | 'range') {
+    setMode(next);
+    if (next !== 'single') return;
+    const only = yearOf(draftFrom) ?? yearOf(draftTo);
+    setDraftFrom(only === null ? '' : String(only));
+    if (only === null) return;
+    const wrong = yearProblem(only, only);
+    setProblem(wrong);
+    if (!wrong && (only !== from || only !== to)) onChange(only, only);
+  }
+
   function apply(event?: FormEvent) {
     event?.preventDefault();
     const typedFrom = draftFrom.trim();
@@ -141,9 +154,18 @@ function YearFilter({
           { value: 'range', label: 'Range' },
         ]}
         value={mode}
-        onChange={setMode}
+        onChange={changeMode}
         testId="W-SEARCH-02.year-mode"
       />
+      {mode === 'range' && (
+        <YearSlider
+          from={yearOf(draftFrom)}
+          to={yearOf(draftTo)}
+          onFrom={(year) => setDraftFrom(year === null ? '' : String(year))}
+          onTo={(year) => setDraftTo(year === null ? '' : String(year))}
+          onDone={() => apply()}
+        />
+      )}
       <div className="flex items-center gap-2">
         <input
           type="number"
@@ -190,6 +212,79 @@ function YearFilter({
   );
 }
 
+const THUMB =
+  'pointer-events-none absolute inset-0 m-0 h-full w-full cursor-pointer appearance-none bg-transparent focus-visible:outline-none [&::-moz-range-thumb]:pointer-events-auto [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 [&::-moz-range-thumb]:bg-text-primary focus-visible:[&::-moz-range-thumb]:ring-4 focus-visible:[&::-moz-range-thumb]:ring-accent-text/50 [&::-webkit-slider-thumb]:pointer-events-auto [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-text-primary focus-visible:[&::-webkit-slider-thumb]:ring-4 focus-visible:[&::-webkit-slider-thumb]:ring-accent-text/50';
+
+/**
+ * The range as two thumbs on one track. A thumb at its end of the track means no limit there; a
+ * thumb stops at the other one. The fields follow while it moves; the films when it is let go.
+ */
+function YearSlider({
+  from,
+  to,
+  onFrom,
+  onTo,
+  onDone,
+}: {
+  from: number | null;
+  to: number | null;
+  onFrom: (year: number | null) => void;
+  onTo: (year: number | null) => void;
+  onDone: () => void;
+}) {
+  const min = FIRST_YEAR;
+  const max = lastYear();
+  const within = (year: number) => Math.min(max, Math.max(min, year));
+  const low = within(from ?? min);
+  const high = Math.max(low, within(to ?? max));
+  const place = (year: number) => ((year - min) / (max - min)) * 100;
+  const done = { onPointerUp: onDone, onKeyUp: onDone, onBlur: onDone };
+  return (
+    <div className="relative h-6">
+      <span
+        aria-hidden="true"
+        className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-surface-3"
+      >
+        <span
+          className="absolute inset-y-0 rounded-full bg-accent-text"
+          style={{ left: `${place(low)}%`, right: `${100 - place(high)}%` }}
+        />
+      </span>
+      <input
+        type="range"
+        aria-label="From year"
+        aria-valuetext={from === null ? 'Any year' : undefined}
+        min={min}
+        max={max}
+        value={low}
+        onChange={(event) => {
+          const year = Math.min(Number(event.target.value), high);
+          onFrom(year <= min ? null : year);
+        }}
+        {...done}
+        // Both thumbs at the end of the track: the one that can still move lies on top.
+        className={cx(THUMB, low > (min + max) / 2 && 'z-10')}
+        data-testid="W-SEARCH-02.year-slider-from"
+      />
+      <input
+        type="range"
+        aria-label="To year"
+        aria-valuetext={to === null ? 'Any year' : undefined}
+        min={min}
+        max={max}
+        value={high}
+        onChange={(event) => {
+          const year = Math.max(Number(event.target.value), low);
+          onTo(year >= max ? null : year);
+        }}
+        {...done}
+        className={THUMB}
+        data-testid="W-SEARCH-02.year-slider-to"
+      />
+    </div>
+  );
+}
+
 /** A director or actor: a search field while none is chosen, the chosen person as a chip. */
 function PersonFilter({
   label,
@@ -207,11 +302,22 @@ function PersonFilter({
   const [text, setText] = useState('');
   const people = useTypedSearch(text, label === 'Director' ? searchDirectors : searchActors);
   const listId = useId();
+  const box = useRef<HTMLDivElement>(null);
+  // The field and the chip replace each other: the focus goes to the one that came.
+  const focusAfter = useFocusAfter();
+  const choose = (id: number | null) => {
+    focusAfter(() =>
+      box.current?.querySelector<HTMLElement>(
+        id === null ? 'input' : 'button[aria-label^="Remove"]',
+      ),
+    );
+    onChange(id);
+  };
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={box} className="flex flex-col gap-2">
       <p className={LABEL}>{label}</p>
       {chosen !== null ? (
-        <PersonChip id={chosen} role={label} onRemove={() => onChange(null)} />
+        <PersonChip id={chosen} role={label} onRemove={() => choose(null)} />
       ) : (
         <div className="relative">
           <Icon
@@ -257,7 +363,7 @@ function PersonFilter({
                       type="button"
                       onClick={() => {
                         setText('');
-                        onChange(person.id);
+                        choose(person.id);
                       }}
                       data-testid={`${testId}.option.${person.id}`}
                       className="flex min-h-11 w-full items-center gap-3 px-3 py-1.5 text-left hover:bg-surface-3"

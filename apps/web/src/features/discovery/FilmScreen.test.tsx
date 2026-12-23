@@ -113,7 +113,7 @@ describe('W-FILM-01 film page', () => {
     expect(await screen.findByRole('dialog', { name: 'Log in to rate' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByTestId('W-FILM-01.log-film'));
-    expect(await screen.findByRole('dialog', { name: 'Log in to log' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Log in to log films' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     fireEvent.click(screen.getByTestId('W-FILM-01.watchlist'));
     expect(await screen.findByRole('dialog', { name: 'Log in to save films' })).toBeInTheDocument();
@@ -421,13 +421,16 @@ describe('W-FILM-01 · backend gaps contract', () => {
   });
 
   test('my logs say how often and when, and link to the last entry (BG-PROF-08)', async () => {
-    film({ [STATE]: state({ viewings: 2, last_watched: '2026-11-03', last_entry_id: 'e-9' }) });
+    film({
+      [STATE]: state({ viewings: 2, last_watched: '2026-11-03', last_entry_id: 'e-9' }),
+      'GET /api/diary/e-9': failure(500, 'internal'),
+    });
     renderApp('/film/27205', { as: user() });
 
     expect(await screen.findByTestId('W-FILM-01.my-logs.headline')).toHaveTextContent(
       'You watched this 2 times, last on 3 Nov 2026',
     );
-    expect(screen.getByRole('link', { name: 'Open the last entry' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Open the last entry' })).toHaveAttribute(
       'href',
       '/u/ada?tab=diary&entry=e-9',
     );
@@ -493,5 +496,205 @@ describe('W-FILM-01 · backend gaps contract', () => {
     await waitFor(() => expect(calls.count('GET /api/profiles/deniz/photo?v=v1')).toBe(1));
     expect(photoIn(card)).toBeNull();
     expect(card).toHaveTextContent('DE@deniz');
+  });
+});
+
+describe('W-FILM-01 · the page follows what I do on it', () => {
+  const logged = json({ logged: true, on_watchlist: false, rating: null, viewings: 1, lists: [] });
+
+  test('my rating changes the Solaris rating without a reload (WDI-002)', async () => {
+    film({
+      'PUT /api/ratings/27205': empty(204),
+      [REVIEWS]: [
+        json(reviews([], { average_rating: 4, rating_count: 3 })),
+        json(reviews([], { average_rating: 4.25, rating_count: 4 })),
+      ],
+    });
+    renderApp('/film/27205', { as: user() });
+
+    expect(await screen.findByTestId('W-FILM-01.average')).toHaveTextContent('3 ratings');
+    fireEvent.click(screen.getByTestId('W-FILM-01.rate'));
+    const slider = await screen.findByRole('slider', { name: 'Your rating' });
+    fireEvent.keyDown(slider, { key: '5', code: 'Digit5' });
+    await waitFor(() =>
+      expect(screen.getByTestId('W-FILM-01.average')).toHaveTextContent('4 ratings'),
+    );
+  });
+
+  test('clearing my rating keeps the keyboard on Clear (WDI-020)', async () => {
+    film({
+      [STATE]: json({ logged: true, on_watchlist: false, rating: 4 }),
+      'DELETE /api/ratings/27205': empty(204),
+    });
+    renderApp('/film/27205', { as: user() });
+    fireEvent.click(await screen.findByText('Rated 4'));
+    const clear = await screen.findByRole('button', { name: 'Clear' });
+    clear.focus();
+    fireEvent.click(clear);
+    expect(await screen.findByText('Rate')).toBeInTheDocument();
+    expect(clear).toHaveFocus();
+  });
+
+  test('my new review joins the list without a reload, from the fresh first page (WDI-003)', async () => {
+    film({
+      'POST /api/diary': json({ id: 'entry-1' }, 201),
+      'PUT /api/diary/entry-1/review': empty(204),
+      [REVIEWS]: [
+        json(reviews([review({ id: 'r-1', text: 'First.' })], { has_more: true })),
+        // One review per author, the newest: my old one is gone from the server's list.
+        json(
+          reviews(
+            [
+              review({ id: 'mine', username: 'ada', text: 'A loop.' }),
+              review({ id: 'r-1', text: 'First.' }),
+            ],
+            { has_more: true },
+          ),
+        ),
+      ],
+      'GET /api/films/27205/reviews?page=2': json(
+        reviews([review({ id: 'old', username: 'ada', text: 'My old words.' })], { page: 2 }),
+      ),
+    });
+    renderApp('/film/27205', { as: user() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More reviews' }));
+    await screen.findByText('My old words.');
+    await logWithReview();
+
+    expect(await screen.findByTestId('W-FILM-01.review.mine')).toHaveTextContent('A loop.');
+    expect(screen.queryByText('My old words.')).not.toBeInTheDocument();
+    expect(screen.getAllByText('First.')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'More reviews' })).toBeInTheDocument();
+  });
+
+  test('a page asked for before the fresh first page is not added to it', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = () =>
+        resolve(
+          Response.json(
+            reviews([review({ id: 'old', username: 'ada', text: 'My old words.' })], { page: 2 }),
+          ),
+        );
+    });
+    film({
+      'POST /api/diary': json({ id: 'entry-1' }, 201),
+      'PUT /api/diary/entry-1/review': empty(204),
+      [REVIEWS]: [
+        json(reviews([review({ id: 'r-1', text: 'First.' })], { has_more: true })),
+        json(
+          reviews([review({ id: 'mine', username: 'ada', text: 'A loop.' })], { has_more: true }),
+        ),
+      ],
+      'GET /api/films/27205/reviews?page=2': () => held,
+    });
+    renderApp('/film/27205', { as: user() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More reviews' }));
+    await logWithReview();
+    await screen.findByTestId('W-FILM-01.review.mine');
+    await act(async () => {
+      answer();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText('My old words.')).not.toBeInTheDocument();
+  });
+
+  async function logWithReview() {
+    fireEvent.click(screen.getByTestId('W-FILM-01.log-film'));
+    fireEvent.click(await screen.findByTestId('W-DIARY-01.add-review'));
+    const editor = await screen.findByTestId('W-DIARY-02');
+    fireEvent.change(within(editor).getByTestId('W-DIARY-02.text'), {
+      target: { value: 'A loop.' },
+    });
+    fireEvent.click(within(editor).getByTestId('W-DIARY-02.save'));
+  }
+
+  const ahead = (released: boolean) => ({
+    ...inception({ upcoming: true, release_date: '2027-12-25', turkish_date: true }),
+    upcoming: { release_date: '2027-12-25', turkish_date: true, released },
+  });
+
+  test('an unreleased film offers only Watchlist and Add to list (WDI-029)', async () => {
+    film({ [FILM]: json(ahead(false)) });
+    renderApp('/film/27205', { as: user() });
+    expect(await screen.findByTestId('W-FILM-01.watchlist')).toBeInTheDocument();
+    expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
+  });
+
+  // The server takes both as soon as the film is out in any country (`check_released`).
+  test('a film out abroad but not yet in Turkey can be logged and rated', async () => {
+    film({ [FILM]: json(ahead(true)) });
+    renderApp('/film/27205', { as: user() });
+    expect(await screen.findByTestId('W-FILM-01.log-film')).toBeInTheDocument();
+    expect(screen.getByTestId('W-FILM-01.rate')).toBeInTheDocument();
+    expect(screen.getByTestId('W-FILM-01.release')).toHaveTextContent('Releases in Turkey on');
+  });
+
+  test('my last entry is a row with its date and the rating of that time (WDI-030)', async () => {
+    film({
+      [STATE]: json({
+        logged: true,
+        on_watchlist: false,
+        rating: 4,
+        viewings: 2,
+        last_watched: '2026-11-03',
+        last_entry_id: 'e-9',
+        lists: [],
+      }),
+      'GET /api/diary/e-9': json({
+        owner_id: 'u-ada',
+        username: 'ada',
+        entry: {
+          id: 'e-9',
+          film: { id: 27205, title: 'Inception', release_year: 2010, poster_path: null },
+          rating: 4.5,
+          rewatch: true,
+          watched_on: '2026-11-03',
+          review: null,
+        },
+      }),
+    });
+    renderApp('/film/27205', { as: user() });
+
+    const row = await screen.findByRole('link', { name: /^Tue 3 Nov 2026 ?4\.5 stars$/ });
+    expect(row).toHaveAttribute('href', '/u/ada?tab=diary&entry=e-9');
+    expect(screen.getByRole('link', { name: 'Open your diary' })).toHaveAttribute(
+      'href',
+      '/u/ada?tab=diary',
+    );
+  });
+
+  test('the count stands beside "Newest first" once every review is here (WDI-031)', async () => {
+    film({ [REVIEWS]: json(reviews([review({ id: 'r-1' })])) });
+    renderApp('/film/27205');
+    expect(await screen.findByText('Newest first · 1')).toBeInTheDocument();
+  });
+
+  test('the directors open the cast (WDI-031)', async () => {
+    film({ [STATE]: logged });
+    renderApp('/film/27205');
+    const cast = await screen.findByTestId('W-FILM-01.cast');
+    const people = within(cast).getAllByRole('link');
+    expect(people[0]).toHaveTextContent('Christopher NolanDirector');
+    expect(people[1]).toHaveTextContent('Leonardo DiCaprio');
+  });
+
+  test('blocking an author from a review says so as a success (WID-013)', async () => {
+    film({
+      [REVIEWS]: json(reviews([review({ id: 'r-1' })])),
+      'PUT /api/users/me/blocks/u-deniz': empty(204),
+    });
+    renderApp('/film/27205', { as: user() });
+    fireEvent.click(await screen.findByTestId('W-FILM-01.review.r-1.more'));
+    fireEvent.click(await screen.findByTestId('W-FILM-01.review.r-1.more.block'));
+    fireEvent.click(await screen.findByTestId('W-SAFETY-02.block'));
+    await waitFor(() => expect(screen.queryByTestId('W-FILM-01.review.r-1')).toBeNull());
+    const toast = await screen.findByText(/@deniz/);
+    expect(toast.closest('[role="status"]')!.querySelector('.text-success-text')).not.toBeNull();
   });
 });

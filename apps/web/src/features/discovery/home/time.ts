@@ -9,6 +9,17 @@ export function dayLabel(date: Date): string {
 /** `Sat` */
 export const weekday = (date: Date) => WEEKDAYS[date.getDay()];
 
+/**
+ * The day of a moment to come as people say it: `Fri` within the next six days, `Fri 22 Jan`
+ * further away (or past), where the weekday alone would read as this week (WDI-008).
+ */
+export function dayWithin(date: Date, now: Date): string {
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const days = Math.round((day.getTime() - today.getTime()) / 86_400_000);
+  return days >= 0 && days < 7 ? weekday(date) : dayLabel(date);
+}
+
 /** `21:00` in the viewer's time zone. */
 export function clock(date: Date): string {
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;

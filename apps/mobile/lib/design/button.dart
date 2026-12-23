@@ -51,6 +51,7 @@ class Button extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.dense = false,
+    this.selected = false,
   });
 
   const Button.primary({
@@ -67,6 +68,7 @@ class Button extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.dense = false,
+    this.selected = false,
   }) : variant = ButtonVariant.primary;
 
   const Button.secondary({
@@ -83,6 +85,7 @@ class Button extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.dense = false,
+    this.selected = false,
   }) : variant = ButtonVariant.secondary;
 
   const Button.ghost({
@@ -99,6 +102,7 @@ class Button extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.dense = false,
+    this.selected = false,
   }) : variant = ButtonVariant.ghost;
 
   const Button.destructive({
@@ -115,6 +119,7 @@ class Button extends StatefulWidget {
     this.autofocus = false,
     this.semanticLabel,
     this.dense = false,
+    this.selected = false,
   }) : variant = ButtonVariant.destructive;
 
   /// The test id (`M-AUTH-04.log-in`).
@@ -147,12 +152,16 @@ class Button extends StatefulWidget {
   /// Watchlist, RR-075): the labels and icons stay whole at 360 dp.
   final bool dense;
 
+  /// A secondary button whose state is on ("On watchlist"): label and filled icon in `accent.text`.
+  final bool selected;
+
   @override
   State<Button> createState() => _ButtonState();
 }
 
 class _ButtonState extends State<Button> {
   Timer? _timer;
+  AppLifecycleListener? _lifecycle;
   Duration _wait = Duration.zero;
   bool _focused = false;
 
@@ -187,6 +196,12 @@ class _ButtonState extends State<Button> {
       _wait = Duration.zero;
       return;
     }
+    // The timer stands still while the phone sleeps: read the clock again on return.
+    _lifecycle ??= AppLifecycleListener(
+      onResume: () {
+        if (mounted && _waiting) setState(_startWait);
+      },
+    );
     // Rounded up, so "0:00" is never shown while it still refuses.
     _wait = Duration(seconds: (_wait.inMilliseconds / 1000).ceil());
     final announce = 'Too many attempts. Try again in ${formatWait(_wait)}';
@@ -215,6 +230,7 @@ class _ButtonState extends State<Button> {
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle?.dispose();
     FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     super.dispose();
   }
@@ -246,6 +262,12 @@ class _ButtonState extends State<Button> {
         colors.accentOnFill,
         null,
         0.0,
+      ),
+      ButtonVariant.secondary when widget.selected => (
+        colors.surface2,
+        colors.accentText,
+        colors.outlineSubtle,
+        1.0,
       ),
       ButtonVariant.secondary => (
         colors.surface2,
@@ -283,7 +305,12 @@ class _ButtonState extends State<Button> {
       text = widget.label;
       leading = widget.icon == null
           ? null
-          : Icon(widget.icon, size: 20, color: foreground);
+          : Icon(
+              widget.icon,
+              size: 20,
+              fill: widget.selected ? 1 : 0,
+              color: foreground,
+            );
     }
 
     final radius = BorderRadius.circular(SolarisRadius.m);

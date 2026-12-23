@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
@@ -360,6 +361,61 @@ describe('W-NIGHT-04 · Movie Night detail', () => {
   });
 });
 
+describe('W-NIGHT-04 · after a change', () => {
+  test('"Couldn\'t reach Solaris" goes once the night is read again (WSO-045)', async () => {
+    const sockets = fakeSockets();
+    screeningsApi({
+      'POST /api/auth/ws-ticket': json({ ticket: 't', expires_in: 30 }),
+      [NIGHT_GET]: json(night()),
+      [VOTE(perfectDays.id)]: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    renderApp(PAGE, { as: user() });
+
+    const no = `W-NIGHT-04.candidate-${perfectDays.id}.no`;
+    fireEvent.click(await screen.findByTestId(no));
+    expect(await screen.findByTestId('W-NIGHT-04.error-line')).toHaveTextContent(
+      "Couldn't reach Solaris",
+    );
+    // The vote was not stored, so it is not shown as mine.
+    expect(screen.getByTestId(no)).toHaveAttribute('aria-pressed', 'false');
+
+    await vi.waitFor(() => expect(sockets.all().length).toBeGreaterThan(0));
+    act(() => sockets.last().open());
+    act(() => sockets.last().receive({ type: 'screenings.night_updated', data: { id: NIGHT } }));
+    await waitFor(() => expect(screen.queryByTestId('W-NIGHT-04.error-line')).toBeNull());
+  });
+
+  test('why a vote was refused stays after the night is read again', async () => {
+    screeningsApi({
+      [NIGHT_GET]: json(night()),
+      [VOTE(perfectDays.id)]: failure(409, 'conflict', 'Voting has closed.'),
+    });
+    renderApp(PAGE, { as: user() });
+
+    fireEvent.click(await screen.findByTestId(`W-NIGHT-04.candidate-${perfectDays.id}.no`));
+    expect(await screen.findByTestId('W-NIGHT-04.error-line')).toHaveTextContent(
+      'Voting has closed.',
+    );
+    await act(() => new Promise((done) => setTimeout(done, 50)));
+    expect(screen.getByTestId('W-NIGHT-04.error-line')).toBeInTheDocument();
+  });
+
+  test('who cancelled it and the note are said once (WSO-038)', async () => {
+    const cancelled = night({
+      state: 'cancelled',
+      cancelled: 'creator',
+      cancelled_by: deniz,
+      cancel_note: 'Half of us are sick',
+    });
+    screeningsApi({ [NIGHT_GET]: json(cancelled) });
+    renderApp(PAGE, { as: user() });
+
+    const root = await screen.findByTestId('W-NIGHT-04');
+    expect(within(root).getAllByText(/Half of us are sick/)).toHaveLength(1);
+    expect(within(root).getAllByText(/Cancelled by deniz/)).toHaveLength(1);
+  });
+});
+
 describe('W-NIGHT-04 · voting stage', () => {
   const three = night({
     candidates: [
@@ -394,6 +450,54 @@ describe('W-NIGHT-04 · voting stage', () => {
       'href',
       `/rooms/${ROOM}`,
     );
+  });
+
+  test('a key held down votes on one film only', async () => {
+    const calls = screeningsApi({
+      [NIGHT_GET]: json(three),
+      [VOTE(closeUp.id)]: empty(204),
+      [VOTE(cure.id)]: empty(204),
+    });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+    const stage = await screen.findByTestId('W-NIGHT-04.stage');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowRight', repeat: true });
+    await waitFor(() => expect(calls.count(VOTE(closeUp.id))).toBe(1));
+    expect(screen.queryByTestId('W-NIGHT-04.stage.done')).not.toBeInTheDocument();
+    expect(within(stage).getByText('3 OF 3')).toBeInTheDocument();
+    expect(calls.count(VOTE(cure.id))).toBe(0);
+  });
+
+  test('Enter held down on Yes votes on one film only', async () => {
+    const calls = screeningsApi({
+      [NIGHT_GET]: json(three),
+      [VOTE(closeUp.id)]: empty(204),
+      [VOTE(cure.id)]: empty(204),
+    });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+    const stage = await screen.findByTestId('W-NIGHT-04.stage');
+
+    act(() => within(stage).getByTestId('W-NIGHT-04.stage.yes').focus());
+    await userEvent.keyboard('{Enter>3/}');
+    await waitFor(() => expect(calls.count(VOTE(closeUp.id))).toBe(1));
+    expect(screen.queryByTestId('W-NIGHT-04.stage.done')).not.toBeInTheDocument();
+    expect(within(stage).getByText('3 OF 3')).toBeInTheDocument();
+    expect(calls.count(VOTE(cure.id))).toBe(0);
+  });
+
+  test('a key pressed the moment the stage appears counts', async () => {
+    screeningsApi({ [NIGHT_GET]: json(three), [VOTE(closeUp.id)]: empty(204) });
+    // Runs as soon as the stage is in the page, before anything that waits for the paint.
+    const appears = new MutationObserver(() => {
+      if (!screen.queryByTestId('W-NIGHT-04.stage')) return;
+      appears.disconnect();
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }));
+    });
+    appears.observe(document.body, { childList: true, subtree: true });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+
+    expect(await screen.findByText('3 OF 3')).toBeInTheDocument();
   });
 
   test('Backspace goes back to the last vote; Esc closes the stage', async () => {
@@ -478,6 +582,61 @@ describe('W-NIGHT-04 · voting stage', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Review my votes' }));
     expect(await screen.findByText('1 OF 2')).toBeInTheDocument();
+  });
+
+  test('on a phone it opens at its top, full screen and without key hints (WSO-030)', async () => {
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    screeningsApi({ [NIGHT_GET]: json(three) });
+    renderApp(`${PAGE}?vote=1`, { as: user(), width: 360 });
+
+    const stage = await screen.findByTestId('W-NIGHT-04.stage');
+    await waitFor(() => expect(stage).toHaveFocus());
+    const taken = focus.mock.contexts.indexOf(stage);
+    expect(focus.mock.calls[taken]).toEqual([{ preventScroll: true }]);
+    focus.mockRestore();
+    expect(within(stage).queryByText(/Backspace/)).toBeNull();
+    expect(stage.querySelector('kbd')).toBeNull();
+    // Nothing of the shell takes the room the counter and Close need.
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(within(stage).getByTestId('W-NIGHT-04.stage.close')).toBeInTheDocument();
+  });
+
+  test('closing it gives the focus back to the Vote button that opened it (WSO-032)', async () => {
+    screeningsApi({ [NIGHT_GET]: json(three) });
+    renderApp(PAGE, { as: user() });
+
+    for (const opener of ['W-NIGHT-04.vote', 'W-NIGHT-04.vote-stage']) {
+      const vote = await screen.findByTestId(opener);
+      vote.focus();
+      fireEvent.click(vote);
+      await screen.findByTestId('W-NIGHT-04.stage');
+      fireEvent.keyDown(window, { key: 'Escape' });
+      await waitFor(() => expect(screen.getByTestId(opener)).toHaveFocus());
+    }
+  });
+
+  test('opened from the room, closing it moves the focus to Vote (WSO-032)', async () => {
+    screeningsApi({ [NIGHT_GET]: json(three) });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+
+    await screen.findByTestId('W-NIGHT-04.stage');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.getByTestId('W-NIGHT-04.vote')).toHaveFocus());
+  });
+
+  test('a vote stamps the film as it goes, once (WSO-031)', async () => {
+    screeningsApi({ [NIGHT_GET]: json(three), [VOTE(closeUp.id)]: empty(204) });
+    renderApp(`${PAGE}?vote=1`, { as: user() });
+
+    await screen.findByTestId('W-NIGHT-04.stage');
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    const cast = await screen.findByTestId('W-NIGHT-04.stage.cast');
+    expect(cast).toHaveTextContent('YES');
+    expect(cast).toHaveTextContent('Close-Up');
+    // It is only a sign: the next film is already there to vote on.
+    expect(cast).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByTestId('W-NIGHT-04.stage.card')).toHaveAccessibleName(/^Cure/);
+    await waitFor(() => expect(screen.queryByTestId('W-NIGHT-04.stage.cast')).toBeNull());
   });
 
   test('someone not taking part never gets the stage', async () => {
