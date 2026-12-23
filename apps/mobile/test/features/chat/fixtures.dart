@@ -160,7 +160,7 @@ Map<String, Object?> roomAnswers({
     'GET $base': details(open),
     'GET $base/messages': messages.reversed.toList(),
     'GET $base/members': roomMembers ?? members,
-    'POST $base/read': noContent(),
+    'POST $base/read': (RequestOptions _) => noContent(),
     ...extra,
   };
 }

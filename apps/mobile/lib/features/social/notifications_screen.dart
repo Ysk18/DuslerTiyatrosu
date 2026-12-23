@@ -39,6 +39,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
   int _unread = 0;
   Object? _error;
   bool _started = false;
+  bool _opening = false;
   VoidCallback? _shown;
   NotificationCenter? _center;
 
@@ -106,7 +107,9 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _reload({bool quiet = false}) async {
+  /// Reads the first page. [quiet] keeps the list on the screen; [asked] (a pull to refresh)
+  /// also says when it failed.
+  Future<void> _reload({bool quiet = false, bool asked = false}) async {
     if (!quiet) {
       setState(() {
         _loading = true;
@@ -123,6 +126,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         _page = 1;
         _more = first.hasMore;
         _unread = first.unread;
+        _error = null;
         _loading = false;
       });
     } on Object catch (error) {
@@ -131,6 +135,16 @@ class _NotificationsScreenState extends State<NotificationsScreen>
         if (!quiet || _items.isEmpty) _error = error;
         _loading = false;
       });
+      if (asked && _items.isNotEmpty) {
+        showToast(
+          context,
+          failureText(
+            error,
+            "Couldn't load your notifications. Check your connection and try again.",
+          ),
+          kind: ToastKind.error,
+        );
+      }
     }
   }
 
@@ -159,24 +173,40 @@ class _NotificationsScreenState extends State<NotificationsScreen>
     }
   }
 
-  Future<void> _open(api.NotificationView notification) async {
-    final target = targetOf(notification);
+  /// Marks [notification] read; false when it is gone.
+  Future<bool> _markRead(api.NotificationView notification) async {
+    if (notification.read) return true;
     final center = _center;
-    var there = true;
-    if (!notification.read) {
-      if (center != null) {
-        there = await center.markRead(notification);
-      } else {
-        try {
-          await _api.notification.markRead(id: notification.id);
-        } on Object catch (error) {
-          there = !isNotFound(error);
-        }
-      }
+    if (center != null) return center.markRead(notification);
+    try {
+      await _api.notification.markRead(id: notification.id);
+      return true;
+    } on Object catch (error) {
+      return !isNotFound(error);
     }
+  }
+
+  /// Opens the target at once and only once, also when the network is slow.
+  Future<void> _open(api.NotificationView notification) async {
+    if (_opening || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    _opening = true;
+    final marked = _markRead(notification);
+    unawaited(
+      marked.then((read) {
+        if (!mounted) return;
+        setState(() {
+          if (read) {
+            _markLocally(notification.id);
+          } else {
+            _items.removeWhere((item) => item.id == notification.id);
+          }
+        });
+      }),
+    );
+    final there = await canOpen(marked);
+    _opening = false;
     if (!mounted) return;
     if (!there) {
-      setState(() => _items.removeWhere((item) => item.id == notification.id));
       showToast(
         context,
         "This isn't available any more.",
@@ -184,7 +214,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       );
       return;
     }
-    setState(() => _markLocally(notification.id));
+    final target = targetOf(notification);
     if (target != null) unawaited(context.push(target));
   }
 
@@ -219,7 +249,7 @@ class _NotificationsScreenState extends State<NotificationsScreen>
       id: id,
       scrollable: false,
       padding: EdgeInsets.zero,
-      onRefresh: () => _reload(quiet: true),
+      onRefresh: () => _reload(quiet: true, asked: true),
       appBar: SolarisAppBar(
         title: 'Notifications',
         actions: [
