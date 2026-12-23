@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../design/design.dart';
@@ -80,7 +80,7 @@ class _ChangeUsernameScreenState extends State<ChangeUsernameScreen> {
       );
       scope.session.updateMe(me);
       // The account screen says "Username saved." (UI-058).
-      if (mounted) context.pop(true);
+      if (mounted) leaveTo(context, Paths.account, result: true);
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
@@ -121,6 +121,7 @@ class _ChangeUsernameScreenState extends State<ChangeUsernameScreen> {
     ({List<FieldNote> notes, Widget? trailing}) status,
   ) => AuthForm(
     id: _id,
+    onBack: () => leaveTo(context, Paths.account),
     eyebrow: 'ACCOUNT',
     title: 'Change username',
     sub: 'Your old @ becomes free for others to take.',

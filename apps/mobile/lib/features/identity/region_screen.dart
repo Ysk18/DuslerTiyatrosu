@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../design/design.dart';
@@ -92,6 +93,7 @@ class _RegionScreenState extends State<RegionScreen> {
         id: _id,
         title: 'Region',
         leading: AppBarLeading.back,
+        onBack: () => leaveTo(context, Paths.settings),
       ),
       body: ListenableBuilder(
         listenable: session,

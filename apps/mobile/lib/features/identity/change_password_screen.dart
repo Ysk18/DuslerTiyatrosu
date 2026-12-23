@@ -1,10 +1,10 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../core/api/auth_interceptor.dart';
@@ -78,7 +78,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
         ),
       );
       TextInput.finishAutofillContext();
-      if (mounted) context.pop(true);
+      if (mounted) leaveTo(context, Paths.account, result: true);
     } on DioException catch (error) {
       if (!mounted) return;
       // The session ended before the call: the router shows Log in or the suspended screen.
@@ -116,6 +116,7 @@ class _ChangePasswordScreenState extends State<ChangePasswordScreen> {
     ({int? score, String? label, List<FieldNote> notes})? meter,
   ) => AuthForm(
     id: _id,
+    onBack: () => leaveTo(context, Paths.account),
     eyebrow: 'ACCOUNT',
     title: 'Change password',
     sub: 'Changing it logs you out on every other device.',

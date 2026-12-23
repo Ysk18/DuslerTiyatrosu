@@ -200,6 +200,7 @@ class _AccountScreenState extends State<AccountScreen> {
             id: _id,
             title: 'Account & security',
             leading: AppBarLeading.back,
+            onBack: () => leaveTo(context, Paths.settings),
           ),
           scrollable: me != null,
           body: me != null

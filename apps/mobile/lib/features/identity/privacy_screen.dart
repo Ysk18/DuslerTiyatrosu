@@ -180,6 +180,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
         id: _id,
         title: 'Privacy',
         leading: AppBarLeading.back,
+        onBack: () => leaveTo(context, Paths.settings),
         trailing: _pending.isNotEmpty ? const _Saving() : null,
       ),
       scrollable: false,
