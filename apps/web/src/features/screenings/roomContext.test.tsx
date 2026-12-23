@@ -13,16 +13,14 @@ afterEach(() => {
 // BG-CHAT-06: W-NIGHT-03 names the other person from `GET /api/rooms/{id}` (`other`) instead
 // of the extra members call; the members call stays the fallback while `other` is absent.
 describe('W-NIGHT-03 · the other person of a private conversation', () => {
-  test('the room’s `other` names them, without asking for the members', async () => {
+  test('the room’s `other` names them, without asking for the members again', async () => {
     const api = screeningsApi({
       [ROOM_GET]: json(room({ kind: 'direct', name: null, other: deniz })),
     });
     renderApp(`/rooms/${ROOM}/movie-nights/new`, { as: user() });
 
     expect(await screen.findByText('With deniz')).toBeInTheDocument();
-    expect(
-      screen.getByText('Only you and deniz can see and join this Movie Night.'),
-    ).toBeInTheDocument();
-    expect(api.count(`GET /api/rooms/${ROOM}/members`)).toBe(0);
+    // Once, by the room behind the dialog; not again by the form.
+    expect(api.count(`GET /api/rooms/${ROOM}/members`)).toBe(1);
   });
 });

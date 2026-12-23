@@ -1,19 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { paths } from '../../app/paths.ts';
-import { useShellOptions } from '../../app/shellOptions.ts';
-import {
-  Button,
-  ButtonLink,
-  DateTimeField,
-  ErrorState,
-  NotFound,
-  Skeleton,
-  TextField,
-} from '../../design/index.ts';
+import { DateTimeField, ErrorState, TextField } from '../../design/index.ts';
 import {
   formProblem,
+  MAX_CANDIDATES,
   messageOf,
   type Night,
   NIGHT_DAYS,
@@ -22,30 +14,29 @@ import {
   TITLE_MAX,
   useRoomContext,
 } from './data.ts';
-import { FormPanel } from './forms.tsx';
+import { FormDialog, FormNotice } from './forms.tsx';
 import { fromLocalInput, horizonEnd, optional, toLocalInput } from './format.ts';
 import { FormError } from './parts.tsx';
 import { defaultDeadline, defaultStart, nightTimeProblems } from './rules.ts';
 
 /**
  * W-NIGHT-03 · Create Movie Night (FR-13.1): an optional title, the start and the voting
- * deadline (the evening before at 23:00 until moved), in the room's words. The room is read
- * first: one I cannot see is not found (UI-144). Create opens the new night.
+ * deadline (the evening before at 23:00 until moved), in a dialog over the room (WSO-040). A room
+ * I cannot see is not found, by the page behind it (UI-144). Create opens the new night.
  */
 export default function CreateNightPage() {
   const { roomId = '' } = useParams();
   const [context, retry] = useRoomContext(roomId);
-  const shell = useMemo(
-    () => ({ appBar: { title: 'New Movie Night', backTo: paths.room(roomId) } }),
-    [roomId],
-  );
-  useShellOptions(shell);
 
-  if (context.kind === 'missing') return <NotFound />;
+  // The room behind says it is not found; the form waits for the room's name and kind.
+  if (context.kind === 'missing' || context.kind === 'loading') return null;
   if (context.kind === 'failed') {
-    return <ErrorState variant="page" onRetry={retry} testId="W-NIGHT-03.error" />;
+    return (
+      <FormNotice testId="W-NIGHT-03.error" title="New Movie Night" roomId={roomId}>
+        <ErrorState onRetry={retry} />
+      </FormNotice>
+    );
   }
-  if (context.kind === 'loading') return <FormSkeleton />;
   return <NightForm key={roomId} roomId={roomId} context={context.data} />;
 }
 
@@ -87,7 +78,7 @@ function NightForm({ roomId, context }: { roomId: string; context: RoomContext }
           voting_deadline: fromLocalInput(deadline),
         },
       });
-      void navigate(paths.night(night.id));
+      void navigate(paths.night(night.id), { replace: true });
     } catch (failure) {
       const until = retryAt(failure);
       if (until) setLimited(until);
@@ -106,46 +97,28 @@ function NightForm({ roomId, context }: { roomId: string; context: RoomContext }
   }
 
   return (
-    <FormPanel
+    <FormDialog
       testId="W-NIGHT-03"
-      eyebrow={context.label}
+      room={context.label}
+      roomId={roomId}
       title="New Movie Night"
-      closeTo={paths.room(roomId)}
+      verb="Create Movie Night"
+      busy={busy}
+      limitedUntil={limited}
       onSubmit={() => void create()}
-      actions={
-        <>
-          <ButtonLink to={paths.room(roomId)} variant="ghost" testId="W-NIGHT-03.cancel">
-            Cancel
-          </ButtonLink>
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            loadingLabel="Creating"
-            rateLimitedUntil={limited}
-            testId="W-NIGHT-03.create"
-          >
-            Create
-          </Button>
-        </>
-      }
     >
-      <p className="type-body-m text-text-secondary">
-        {context.direct && context.other
-          ? `Only you and ${context.other} can see and join this Movie Night.`
-          : 'Everyone in the room can join, suggest films and vote until the deadline.'}
-      </p>
       <TextField
-        label="Title (optional)"
+        label="Title · optional"
         placeholder="Movie Night"
         value={title}
         onChange={setTitle}
         counterLimit={TITLE_MAX}
+        alwaysCount
         testId="W-NIGHT-03.title"
       />
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <DateTimeField
-          label="Starts"
+          label="Film starts"
           value={starts}
           onChange={changeStart}
           min={new Date()}
@@ -168,18 +141,12 @@ function NightForm({ roomId, context }: { roomId: string; context: RoomContext }
           testId="W-NIGHT-03.deadline"
         />
       </div>
-      <FormError message={problems.form ?? null} testId="W-NIGHT-03.form-error" />
-    </FormPanel>
-  );
-}
-
-export function FormSkeleton() {
-  return (
-    <div className="flex justify-center py-10" aria-busy="true">
-      <p role="status" className="sr-only">
-        Loading…
+      <p className="type-body-m text-text-tertiary">
+        We&apos;ll suggest up to 5 films for this group. When someone joins or leaves, suggestions
+        nobody has voted on are refreshed; voted ones and added films stay. Up to {MAX_CANDIDATES}{' '}
+        in total.
       </p>
-      <Skeleton className="h-112 w-full max-w-140 rounded-sheet" />
-    </div>
+      <FormError message={problems.form ?? null} testId="W-NIGHT-03.form-error" />
+    </FormDialog>
   );
 }

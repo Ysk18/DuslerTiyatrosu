@@ -112,6 +112,14 @@ String relationError(Object error, String username) {
   };
 }
 
+/// How long a tapped notification waits for "it is gone" before its target opens.
+const openWait = Duration(milliseconds: 300);
+
+/// Whether the target of a tapped notification can open: false only when [marked] answers in
+/// time that it is gone. On a slow network the target opens and says so itself.
+Future<bool> canOpen(Future<bool> marked) =>
+    marked.timeout(openWait, onTimeout: () => true);
+
 /// Where a notification is acted on (UI-031: every kind with a target opens it), or `null` when
 /// nothing is left to open (a removal, a reviewed report).
 String? targetOf(api.NotificationView notification) {

@@ -228,6 +228,51 @@ String refusalText(ApiError error) {
   return "This message can't be sent: ${refusalReason(error.message)}. Your text is still here.";
 }
 
+/// The room name's length, as the server checks it.
+const roomNameLimit = 50;
+
+/// Where a room's refused text (`422`) is shown. The server checks the name and the description
+/// together and does not say which one it refused, so the name is blamed only when it is the
+/// only one it can be: no description, a refused link that only one of them has, or a message
+/// about its length.
+({bool name, bool description, String text}) refusedRoomText(
+  ApiError error, {
+  required String name,
+  required String description,
+}) {
+  final reason = refusalReason(error.message);
+  final link = RegExp(
+    r'https?://|www\.|\.[a-z]{2,}(/|\b)',
+    caseSensitive: false,
+  );
+  final aboutLink = RegExp(
+    'https|site',
+    caseSensitive: false,
+  ).hasMatch(error.message);
+  if (description.isEmpty ||
+      error.message.contains('room name') ||
+      (aboutLink && !link.hasMatch(description))) {
+    return (
+      name: true,
+      description: false,
+      text: "This name can't be used: $reason.",
+    );
+  }
+  if (error.message.contains('room description') ||
+      (aboutLink && !link.hasMatch(name))) {
+    return (
+      name: false,
+      description: true,
+      text: "This description can't be used: $reason.",
+    );
+  }
+  return (
+    name: false,
+    description: false,
+    text: "This name or description can't be used: $reason.",
+  );
+}
+
 /// "Something went wrong" texts for the chat calls, by status.
 String errorText(ApiError error) {
   if (error.isNetwork) return "You're offline. Try again when you're back.";

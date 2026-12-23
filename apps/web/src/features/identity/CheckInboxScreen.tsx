@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { useLocation } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
+import { safeNext, withNext } from '../../auth/next.ts';
 import { copy, formatWait } from '../../auth/rules.ts';
 import { Banner, Button, ButtonLink, TicketCard, useCountdown } from '../../design/index.ts';
-import { carriedEmail } from './authState.ts';
+import { carriedEmail, carriedUsername } from './authState.ts';
 import { AuthLayout, LiveStatus, TextButton, TextLink } from './ui.tsx';
 
 /** How long the resend waits after a link was sent (the server limits sends too). */
@@ -19,7 +20,11 @@ export const RESEND_COOLDOWN_SECONDS = 60;
  */
 export default function CheckInboxScreen({ variant }: { variant: 'signup' | 'reset' }) {
   const location = useLocation();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
+  const logIn = withNext(paths.login(), next);
   const email = carriedEmail(location.state);
+  const username = carriedUsername(location.state) ?? undefined;
   const [wait, startWait] = useCountdown(email ? RESEND_COOLDOWN_SECONDS : 0);
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -91,12 +96,7 @@ export default function CheckInboxScreen({ variant }: { variant: 'signup' | 'res
       {sent && <LiveStatus>We sent a new link.</LiveStatus>}
       {reset ? (
         <>
-          <ButtonLink
-            to={paths.login()}
-            variant="secondary"
-            fullWidth
-            testId="W-AUTH-04.back-to-log-in"
-          >
+          <ButtonLink to={logIn} variant="secondary" fullWidth testId="W-AUTH-04.back-to-log-in">
             Back to log in
           </ButtonLink>
           {email && (
@@ -129,8 +129,8 @@ export default function CheckInboxScreen({ variant }: { variant: 'signup' | 'res
           <p className="text-center type-body-m text-text-secondary">
             Wrong e-mail?{' '}
             <TextLink
-              to={paths.register()}
-              state={email ? { email } : undefined}
+              to={withNext(paths.register(), next)}
+              state={email ? { email, username } : undefined}
               testId="W-AUTH-04.change-email"
             >
               Change it
@@ -139,7 +139,7 @@ export default function CheckInboxScreen({ variant }: { variant: 'signup' | 'res
           <p className="text-center type-body-m text-text-secondary">
             Already verified?{' '}
             <TextLink
-              to={paths.login()}
+              to={logIn}
               state={email ? { email } : undefined}
               testId="W-AUTH-04.back-to-log-in"
             >

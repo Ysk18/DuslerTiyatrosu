@@ -130,10 +130,151 @@ void main() {
         expect(byId('M-PROFILE-02.edit-save'), findsOneWidget);
         expect(find.text('TAP A FRAME'), findsOneWidget);
         await tapId(tester, 'M-PROFILE-02.edit-save');
-        expect(find.text('Your lobby is saved'), findsOneWidget);
+        // Nothing changed, nothing was sent, nothing is said (MCA-027).
+        expect(find.text('Your lobby is saved'), findsNothing);
         expect(byId('M-PROFILE-02.edit-save'), findsNothing);
       },
     );
+
+    group('edit mode is a draft (MCA-027, MOB-024)', () {
+      Future<TestApp> editing(WidgetTester tester, {Answer? about}) async {
+        phone(tester);
+        final app = await signedIn(
+          tester,
+          safetyApi({
+            ...cinemaRoutes(),
+            'PUT /api/profiles/me/about':
+                about ??
+                (_) => json(200, {'display_name': 'Ece Y', 'bio': null}),
+            'PUT /api/profiles/me/favorites': (_) => noContent(),
+          }),
+          at: '/profile',
+        );
+        await tapId(tester, 'M-PROFILE-02.edit-cinema');
+        return app;
+      }
+
+      Future<void> write(WidgetTester tester, String field, String text) =>
+          tester.enterText(
+            find.descendant(
+              of: byId('M-PROFILE-04.$field'),
+              matching: find.byType(EditableText),
+            ),
+            text,
+          );
+
+      Future<void> changeBio(WidgetTester tester, String text) async {
+        await tapId(tester, 'M-PROFILE-02.edit-about');
+        await write(tester, 'bio', text);
+        await tapId(tester, 'M-PROFILE-04.save');
+      }
+
+      testWidgets('Cancel asks, and Discard sends nothing', (tester) async {
+        final app = await editing(tester);
+        await changeBio(tester, 'New bio');
+        expect(findText('New bio'), findsOneWidget);
+        await tapId(tester, 'M-PROFILE-02.edit-favorites');
+        await tapId(tester, 'M-PROFILE-05.favorite-27205.more');
+        await tapId(tester, 'M-PROFILE-05.favorite-27205.remove');
+        await tapId(tester, 'M-PROFILE-05.save');
+
+        await tapId(tester, 'M-PROFILE-02.edit-cancel');
+        expect(
+          findText('You changed your favorites and bio. Leave without saving?'),
+          findsOneWidget,
+        );
+        await tapId(tester, 'M-PROFILE-02.edit-discard.cancel');
+        expect(byId('M-PROFILE-02.edit-save'), findsOneWidget);
+
+        // The system's Back asks the same.
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        await tapId(tester, 'M-PROFILE-02.edit-discard.confirm');
+        expect(byId('M-PROFILE-02'), findsOneWidget);
+        expect(byId('M-PROFILE-02.edit-save'), findsNothing);
+        expect(findText('Slow cinema and loud musicals.'), findsOneWidget);
+        expect(sent(app, 'PUT', '/api/profiles/me/about'), isEmpty);
+        expect(sent(app, 'PUT', '/api/profiles/me/favorites'), isEmpty);
+      });
+
+      testWidgets('Save sends the changes, then says so', (tester) async {
+        final app = await editing(tester);
+        await changeBio(tester, 'New bio');
+        expect(sent(app, 'PUT', '/api/profiles/me/about'), isEmpty);
+        await tapId(tester, 'M-PROFILE-02.edit-save');
+        expect(
+          TestApp.body(
+            sent(app, 'PUT', '/api/profiles/me/about').single,
+          )['bio'],
+          'New bio',
+        );
+        expect(sent(app, 'PUT', '/api/profiles/me/favorites'), isEmpty);
+        expect(find.text('Your lobby is saved'), findsOneWidget);
+        expect(byId('M-PROFILE-02.edit-save'), findsNothing);
+      });
+
+      testWidgets('a refused bio opens again with its reason', (tester) async {
+        await editing(
+          tester,
+          about: (_) =>
+              apiError(422, 'validation', 'This text links to a blocked site.'),
+        );
+        await changeBio(tester, 'see evil.example');
+        await tapId(tester, 'M-PROFILE-02.edit-save');
+        expect(find.text('Your lobby is saved'), findsNothing);
+        expect(fieldText(tester, 'M-PROFILE-04.bio'), 'see evil.example');
+        expect(
+          find.textContaining("This bio can't be saved yet"),
+          findsOneWidget,
+        );
+      });
+    });
+
+    testWidgets('my cinema can be shared (MOB-022)', (tester) async {
+      phone(tester);
+      await signedIn(tester, safetyApi(cinemaRoutes()), at: '/profile');
+      expect(byId('M-PROFILE-02.share'), findsOneWidget);
+      expect(onScreen(tester, byId('M-PROFILE-02.share')), isTrue);
+    });
+
+    testWidgets('the Watched shelf loads its further pages (MCA-042)', (
+      tester,
+    ) async {
+      phone(tester);
+      await signedIn(
+        tester,
+        safetyApi(
+          cinemaRoutes(
+            shelves: (r) => json(
+              200,
+              '${r.queryParameters['page']}' == '2'
+                  ? {
+                      ...shelvesPage([aftersun]),
+                      'page': 2,
+                      'total': 3,
+                    }
+                  : {
+                      ...shelvesPage([arrival, interstellar]),
+                      'has_more': true,
+                      'total': 3,
+                    },
+            ),
+          ),
+        ),
+        at: '/profile',
+      );
+      final more = byId('M-PROFILE-02.watched-more');
+      await tester.dragUntilVisible(
+        more,
+        find.byType(CustomScrollView).first,
+        const Offset(0, -200),
+      );
+      await tester.ensureVisible(more);
+      await tester.pumpAndSettle();
+      await tester.tap(more);
+      await tester.pumpAndSettle();
+      expect(more, findsNothing);
+    });
 
     testWidgets('without a bio the owner sees where it goes', (tester) async {
       phone(tester);
@@ -1059,6 +1200,40 @@ void main() {
       expect(byId('M-PROFILE-04'), findsOneWidget);
     });
 
+    testWidgets(
+      'a refused change of name and bio marks the refused one (MCA-020)',
+      (tester) async {
+        await editor(
+          tester,
+          save: (r) => TestApp.body(r)['display_name'] == 'evil.example'
+              ? apiError(
+                  422,
+                  'validation',
+                  'This text links to a blocked site.',
+                )
+              : json(200, {'display_name': 'Ece Y', 'bio': null}),
+        );
+        for (final (field, text) in [
+          ('name', 'evil.example'),
+          ('bio', 'A new bio'),
+        ]) {
+          await tester.enterText(
+            find.descendant(
+              of: byId('M-PROFILE-04.$field'),
+              matching: find.byType(EditableText),
+            ),
+            text,
+          );
+        }
+        await tapId(tester, 'M-PROFILE-04.save');
+        expect(
+          find.textContaining("This name can't be saved yet"),
+          findsOneWidget,
+        );
+        expect(find.textContaining("This bio can't"), findsNothing);
+      },
+    );
+
     testWidgets('closing with changes asks first; Keep editing stays', (
       tester,
     ) async {
@@ -1120,6 +1295,7 @@ void main() {
         await tapId(tester, 'M-PROFILE-05.add-sheet.result-965150');
 
         expect(byId('M-PROFILE-05.favorite-965150'), findsOneWidget);
+        await tapId(tester, 'M-PROFILE-05.favorite-965150.more');
         await tapId(tester, 'M-PROFILE-05.favorite-965150.up');
         await tapId(tester, 'M-PROFILE-05.save');
         expect(
@@ -1136,11 +1312,39 @@ void main() {
     ) async {
       await signedIn(tester, safetyApi(routes()), at: '/profile/favorites');
       expect(byId('M-PROFILE-05.add'), findsNothing);
+      await tapId(tester, 'M-PROFILE-05.favorite-27205.more');
       await tapId(tester, 'M-PROFILE-05.favorite-27205.remove');
       await tapId(tester, 'M-PROFILE-05.add');
       await search(tester, 'aft');
       await tapId(tester, 'M-PROFILE-05.add-sheet.result-965150');
       expect(byId('M-PROFILE-05.favorite-965150'), findsOneWidget);
+    });
+
+    testWidgets('a long press drags a favorite to another place (MCA-047)', (
+      tester,
+    ) async {
+      final app = await signedIn(
+        tester,
+        safetyApi(routes(favorites: [arrival, aftersun])),
+        at: '/profile/favorites',
+      );
+      final gesture = await tester.startGesture(
+        tester.getCenter(byId('M-PROFILE-05.favorite-965150')),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      await gesture.moveTo(
+        tester.getCenter(byId('M-PROFILE-05.favorite-329865')),
+      );
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await tapId(tester, 'M-PROFILE-05.save');
+      expect(
+        TestApp.body(sent(app, 'PUT', '/api/profiles/me/favorites').single),
+        {
+          'films': [965150, 329865],
+        },
+      );
     });
 
     testWidgets('the diary suggestions swap into a full set', (tester) async {

@@ -3,10 +3,13 @@ import { useEffect, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
 import { Button, cx, Dialog, Icon, TextField, useToast } from '../../../design/index.ts';
-import { endpoints, type FilmCard, failureText, type ListSummary } from '../data.ts';
+import { countOf, endpoints, type FilmCard, failureText, type ListSummary } from '../data.ts';
 import { Thumb } from '../parts.tsx';
 
 const ID = 'W-LISTS-01';
+
+/** Enough for 3,000 lists; a stop for an answer that always says there is more. */
+const MAX_PAGES = 100;
 
 type Membership = Record<string, boolean | undefined>;
 
@@ -30,6 +33,8 @@ export default function AddToListDialog({
 }) {
   const toast = useToast();
   const [lists, setLists] = useState<ListSummary[] | null | 'failed'>(null);
+  // Some of my lists could not be read: the ones shown are not all.
+  const [incomplete, setIncomplete] = useState(false);
   const [member, setMember] = useState<Membership>({});
   // The lists holding the film, from the film state; `null` until it answered.
   const [holding, setHolding] = useState<Set<string> | null>(null);
@@ -41,11 +46,26 @@ export default function AddToListDialog({
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
-    api<Schemas['ListsPageDto']>(endpoints.lists(username, 1), { signal })
-      .then((page) => setLists(page.lists))
-      .catch(() => {
-        if (!signal.aborted) setLists('failed');
-      });
+    // Every page: any of my lists can take the film (WPR-011).
+    async function readLists() {
+      for (let page = 1; page <= MAX_PAGES; page += 1) {
+        const answer = await api<Schemas['ListsPageDto']>(endpoints.lists(username, page), {
+          signal,
+        });
+        if (signal.aborted) return;
+        setLists((now) => {
+          const known = Array.isArray(now) ? now : [];
+          const ids = new Set(known.map((list) => list.id));
+          return [...known, ...answer.lists.filter((list) => !ids.has(list.id))];
+        });
+        if (!answer.has_more) return;
+      }
+    }
+    readLists().catch(() => {
+      if (signal.aborted) return;
+      setLists((now) => (Array.isArray(now) ? now : 'failed'));
+      setIncomplete(true);
+    });
     api<Schemas['FilmStateDto']>(endpoints.filmState(film.id), { signal })
       .then((state) => setHolding(new Set(state.lists)))
       .catch(() => {
@@ -67,6 +87,15 @@ export default function AddToListDialog({
         await api(endpoints.listFilm(list.id, film.id), { method: 'DELETE' });
       }
       setMember({ ...member, [list.id]: adding });
+      setLists((now) =>
+        Array.isArray(now)
+          ? now.map((item) =>
+              item.id === list.id
+                ? { ...item, film_count: Math.max(0, item.film_count + (adding ? 1 : -1)) }
+                : item,
+            )
+          : now,
+      );
       toast.show({
         message: `${adding ? 'Added to' : 'Removed from'} ${list.title}`,
         tone: 'success',
@@ -170,8 +199,8 @@ export default function AddToListDialog({
                   </span>
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="type-title-m [overflow-wrap:anywhere]">{list.title}</span>
-                    <span className="type-mono-s text-text-tertiary">
-                      {list.film_count} {list.film_count === 1 ? 'FILM' : 'FILMS'}
+                    <span className="type-mono-s text-text-tertiary uppercase">
+                      {countOf(list.film_count, false, 'film')}
                     </span>
                   </span>
                 </label>
@@ -182,6 +211,11 @@ export default function AddToListDialog({
             <li className="type-body-m text-text-secondary">You have no lists yet.</li>
           )}
         </ul>
+      )}
+      {Array.isArray(lists) && incomplete && (
+        <p role="alert" className="type-body-m text-danger-text">
+          Couldn’t load all your lists. Close and try again.
+        </p>
       )}
       {creating ? (
         <div className="flex items-end gap-2">

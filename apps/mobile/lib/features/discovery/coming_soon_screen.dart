@@ -5,12 +5,14 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
+import '../../app/data_changes.dart';
 import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'common.dart';
-import 'film_states.dart' show filmStatesBatch;
+import 'film_states.dart';
 
 /// M-SOON-01 · Coming Soon (FR-06.2): future releases nearest first, grouped by month, with a
 /// genre filter; each film has its date (or a WORLDWIDE DATE tag when Turkey has none yet) and a
@@ -22,24 +24,52 @@ class ComingSoonScreen extends StatefulWidget {
   State<ComingSoonScreen> createState() => _ComingSoonScreenState();
 }
 
-class _ComingSoonScreenState extends State<ComingSoonScreen> {
+class _ComingSoonScreenState extends State<ComingSoonScreen>
+    with OnReconnect<ComingSoonScreen>, OnDataChange<ComingSoonScreen> {
   static const id = ScreenIds.comingSoon;
 
+  /// The genres with a film coming (UI-118).
   List<api.GenreDto> _genres = const [];
-
-  /// The genres of every upcoming film, when the whole list was read ([_scanGenres]); `null`
-  /// while unknown, and then every genre is offered.
-  Set<String>? _upcomingGenres;
   int? _genre;
   final List<api.UpcomingFilmDto> _films = [];
   int _page = 0;
   bool _hasMore = false;
   bool _loading = true;
   bool _loadingMore = false;
+
+  /// The next page failed: only the button asks again, not every scroll.
+  bool _moreFailed = false;
   Object? _error;
-  final Map<int, bool> _onWatchlist = {};
+  late final _states = FilmStates((ids) => _api.profile.filmStates(ids: ids))
+    ..addListener(_statesChanged);
   final Set<int> _busy = {};
   int _generation = 0;
+
+  void _statesChanged() => setState(() {});
+
+  @override
+  void dispose() {
+    _states.dispose();
+    super.dispose();
+  }
+
+  @override
+  void onReconnect() {
+    if (_genres.isEmpty) unawaited(_loadGenres());
+    if (_films.isEmpty) {
+      unawaited(_reload());
+    } else {
+      unawaited(_states.refresh());
+    }
+  }
+
+  /// A bookmark or a log on another screen (a film page opened from here).
+  @override
+  void onDataChanged(Set<DataChange> changes) {
+    if (changes.any((change) => change.kind == DataKind.film)) {
+      unawaited(_states.refresh());
+    }
+  }
 
   @override
   void didChangeDependencies() {
@@ -51,7 +81,6 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
             .then((_) => mounted ? setState(() {}) : null),
       );
       unawaited(_loadGenres());
-      unawaited(_scanGenres());
       unawaited(_reload());
     }
   }
@@ -59,36 +88,17 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
   api.SolarisApi get _api => AppScope.of(context).api;
 
   Future<void> _loadGenres() async {
+    List<api.GenreDto> genres;
     try {
-      final genres = await _api.catalog.genres();
-      if (mounted) setState(() => _genres = genres);
+      genres = await _api.catalog.upcomingGenres();
     } on Object {
-      // Without genres only "All" shows.
-    }
-  }
-
-  /// The most pages [_scanGenres] reads (20 films each).
-  static const _scanPages = 5;
-
-  /// Reads the unfiltered list (up to [_scanPages] pages) for the genres that have films, so the
-  /// genre row hides empty genres (UI-118). The API has no counts per genre; a longer list keeps
-  /// every genre.
-  Future<void> _scanGenres() async {
-    final found = <String>{};
-    try {
-      for (var page = 1; page <= _scanPages; page++) {
-        final next = await _api.catalog.upcoming(page: page);
-        for (final film in next.films) {
-          found.addAll(film.genres);
-        }
-        if (!next.hasMore) {
-          if (mounted) setState(() => _upcomingGenres = found);
-          return;
-        }
+      try {
+        genres = await _api.catalog.genres();
+      } on Object {
+        return; // Without genres only "All" shows.
       }
-    } on Object {
-      // Every genre stays offered.
     }
+    if (mounted) setState(() => _genres = genres);
   }
 
   Future<void> _reload() async {
@@ -98,6 +108,8 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
       _page = 0;
       _hasMore = false;
       _loading = true;
+      _loadingMore = false;
+      _moreFailed = false;
       _error = null;
     });
     await _fetch(generation);
@@ -114,11 +126,12 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
         _loading = false;
         _loadingMore = false;
       });
-      unawaited(_loadStates(next.films));
+      unawaited(_states.want(next.films.map((film) => film.id)));
     } on Object catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
         if (_films.isEmpty) _error = error;
+        _moreFailed = _films.isNotEmpty;
         _loading = false;
         _loadingMore = false;
       });
@@ -132,47 +145,20 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
     }
   }
 
-  /// The bookmarks of a page from one `GET /api/profiles/me/films?ids=` (BG-PROF-09, UI-049)
-  /// instead of one call per film. A bookmark changed meanwhile keeps its new state.
-  Future<void> _loadStates(List<api.UpcomingFilmDto> films) async {
-    final ids = [
-      for (final film in films)
-        if (!_onWatchlist.containsKey(film.id)) film.id,
-    ];
-    for (var start = 0; start < ids.length; start += filmStatesBatch) {
-      final batch = ids.sublist(
-        start,
-        (start + filmStatesBatch).clamp(0, ids.length),
-      );
-      try {
-        final answer = await _api.profile.filmStates(ids: batch.join(','));
-        if (!mounted) return;
-        setState(() {
-          for (final item in answer.films) {
-            if (!_busy.contains(item.filmId)) {
-              _onWatchlist.putIfAbsent(item.filmId, () => item.onWatchlist);
-            }
-          }
-        });
-      } on Object {
-        // The bookmarks show as not saved.
-      }
-    }
-  }
-
   void _more() {
     if (!_hasMore || _loadingMore || _loading) return;
-    setState(() => _loadingMore = true);
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
     unawaited(_fetch(_generation));
   }
 
   Future<void> _toggle(api.UpcomingFilmDto film) async {
     if (_busy.contains(film.id)) return;
-    final adding = !(_onWatchlist[film.id] ?? false);
-    setState(() {
-      _busy.add(film.id);
-      _onWatchlist[film.id] = adding;
-    });
+    final adding = !(_states[film.id]?.onWatchlist ?? false);
+    _busy.add(film.id);
+    _states.setOnWatchlist(film.id, adding);
     try {
       if (adding) {
         await _api.profile.addToWatchlist(filmId: film.id);
@@ -183,13 +169,19 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
         showToast(
           context,
           adding
-              ? 'Added ${film.title} to your watchlist'
-              : 'Removed ${film.title} from your watchlist',
+              ? "Added to your watchlist. We'll remind you on release day."
+              : 'Removed from your watchlist.',
+          actionLabel: adding ? 'Undo' : null,
+          onAction: adding
+              ? () {
+                  if (mounted) unawaited(_toggle(film));
+                }
+              : null,
         );
       }
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _onWatchlist[film.id] = !adding);
+      _states.setOnWatchlist(film.id, !adding);
       showToast(
         context,
         failureText(error, "Couldn't change your watchlist. Try again."),
@@ -211,18 +203,18 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final country = countryName(AppScope.of(context).session.me?.country);
     return SolarisScaffold(
       id: id,
       scrollable: false,
       padding: EdgeInsets.zero,
-      appBar: SolarisAppBar(
+      // The dates are Turkish ones for everyone (FR-06.2), whatever my country is.
+      appBar: const SolarisAppBar(
         title: 'Coming soon',
-        subtitle: 'Release dates for $country',
+        subtitle: 'Release dates for Turkey',
       ),
       body: NotificationListener<ScrollNotification>(
         onNotification: (note) {
-          if (note.metrics.extentAfter < 400) _more();
+          if (note.metrics.extentAfter < 400 && !_moreFailed) _more();
           return false;
         },
         child: CustomScrollView(
@@ -251,11 +243,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
           selected: _genre == null,
           onTap: () => _pick(null),
         ),
-        for (final genre in _genres.where(
-          (genre) =>
-              genre.id == _genre ||
-              (_upcomingGenres?.contains(genre.name) ?? true),
-        )) ...[
+        for (final genre in _genres) ...[
           const SizedBox(width: SolarisSpacing.s2),
           SolarisChip(
             id: '$id.genre-${genre.id}',
@@ -349,7 +337,11 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
     return [
       for (final MapEntry(key: month, value: films) in months.entries) ...[
         SliverToBoxAdapter(
-          child: _MonthHeader(month: month, count: films.length),
+          child: _MonthHeader(
+            month: month,
+            // The last month may go on on the next page: no count until it is whole.
+            count: _hasMore && month == months.keys.last ? null : films.length,
+          ),
         ),
         SliverPadding(
           padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4),
@@ -374,7 +366,7 @@ class _ComingSoonScreenState extends State<ComingSoonScreen> {
                 delegate: SliverChildBuilderDelegate(
                   (context, index) => _WallCard(
                     film: films[index],
-                    onWatchlist: _onWatchlist[films[index].id] ?? false,
+                    onWatchlist: _states[films[index].id]?.onWatchlist,
                     busy: _busy.contains(films[index].id),
                     onToggle: () => unawaited(_toggle(films[index])),
                   ),
@@ -427,7 +419,9 @@ class _MonthHeader extends StatelessWidget {
   const _MonthHeader({required this.month, required this.count});
 
   final String month;
-  final int count;
+
+  /// `null` while more films of the month may follow.
+  final int? count;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -463,7 +457,8 @@ class _MonthHeader extends StatelessWidget {
                   ),
                 ),
               ),
-              Eyebrow(count == 1 ? '1 film' : '$count films'),
+              if (count case final count?)
+                Eyebrow(count == 1 ? '1 film' : '$count films'),
             ],
           ),
         ),
@@ -481,7 +476,9 @@ class _WallCard extends StatelessWidget {
   });
 
   final api.UpcomingFilmDto film;
-  final bool onWatchlist;
+
+  /// `null` while unknown: the bookmark then says neither saved nor not saved, and waits.
+  final bool? onWatchlist;
   final bool busy;
   final VoidCallback onToggle;
 
@@ -490,6 +487,7 @@ class _WallCard extends StatelessWidget {
     final colors = context.colors;
     final type = context.type;
     final date = calendarDate(film.releaseDate);
+    final saved = onWatchlist ?? false;
     const id = ScreenIds.comingSoon;
     return TestId(
       '$id.film-${film.id}',
@@ -519,21 +517,23 @@ class _WallCard extends StatelessWidget {
                   '$id.film-${film.id}.watchlist',
                   child: Semantics(
                     button: true,
-                    toggled: onWatchlist,
-                    label: onWatchlist
+                    toggled: saved,
+                    label: saved
                         ? 'Remove ${film.title} from watchlist'
                         : 'Add ${film.title} to watchlist',
                     excludeSemantics: true,
                     child: IconButton(
-                      onPressed: busy ? null : onToggle,
+                      onPressed: busy || onWatchlist == null ? null : onToggle,
                       style: IconButton.styleFrom(
                         backgroundColor: colors.scrimDefault,
                         minimumSize: const Size.square(SolarisSize.touchMin),
                       ),
                       icon: Icon(
                         Symbols.bookmark_rounded,
-                        fill: onWatchlist ? 1 : 0,
-                        color: onWatchlist
+                        fill: saved ? 1 : 0,
+                        color: onWatchlist == null
+                            ? colors.textTertiary
+                            : saved
                             ? colors.accentText
                             : colors.textPrimary,
                       ),

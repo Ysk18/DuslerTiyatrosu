@@ -40,12 +40,23 @@ public class FavoritesPage {
     public static final Locator INTERSTELLAR = Locator.testId("M-PROFILE-05.favorite-157336")
             .web(Locator.css("[aria-label=\"Remove favorite: Interstellar\"]"));
 
+    /**
+     * Mobile only: ⋯ under the film ("Options for Inception"), which holds Move left, Move right,
+     * Replace and Remove; the web shows its buttons on the film.
+     */
+    public static final Locator INCEPTION_MORE = Locator.testId("M-PROFILE-05.favorite-27205.more");
+
+    public static final Locator INTERSTELLAR_MORE = Locator.testId("M-PROFILE-05.favorite-157336.more");
+
+    /** "Move left"; in the app inside {@link #INTERSTELLAR_MORE}. */
     public static final Locator INTERSTELLAR_UP = Locator.testId("M-PROFILE-05.favorite-157336.up")
             .web(Locator.css("[aria-label=\"Move left: Interstellar\"]"));
 
+    /** In the app inside {@link #INCEPTION_MORE}. */
     public static final Locator INCEPTION_REMOVE = Locator.testId("M-PROFILE-05.favorite-27205.remove")
             .web(Locator.css("[aria-label=\"Remove favorite: Inception\"]"));
 
+    /** In the app inside {@link #INTERSTELLAR_MORE}. */
     public static final Locator INTERSTELLAR_REMOVE = Locator.testId("M-PROFILE-05.favorite-157336.remove")
             .web(Locator.css("[aria-label=\"Remove favorite: Interstellar\"]"));
 }

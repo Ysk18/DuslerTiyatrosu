@@ -1,8 +1,9 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
+import { safeNext, withNext } from '../../auth/next.ts';
 import { copy, emailError } from '../../auth/rules.ts';
 import { Banner, Button, TextField, useSecondsUntil } from '../../design/index.ts';
 import { carriedEmail, limitEnds } from './authState.ts';
@@ -15,6 +16,8 @@ import { AuthLayout, TextLink } from './ui.tsx';
 export default function ForgotPasswordScreen() {
   const location = useLocation();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const next = safeNext(params.get('next'));
   const [email, setEmail] = useState(() => carriedEmail(location.state) ?? '');
   const [error, setError] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -40,7 +43,7 @@ export default function ForgotPasswordScreen() {
     setBusy(true);
     try {
       await api('/api/auth/password/forgot', { method: 'POST', body: { email: email.trim() } });
-      await navigate(paths.resetSent(), { state: { email: email.trim() } });
+      await navigate(withNext(paths.resetSent(), next), { state: { email: email.trim() } });
     } catch (failure) {
       if (failure instanceof ApiError && failure.code === 'rate_limited') {
         setLimitedUntil(limitEnds(failure.retryAfterSeconds));
@@ -103,7 +106,7 @@ export default function ForgotPasswordScreen() {
       <p className="text-center type-body-m text-text-secondary">
         Remembered it?{' '}
         <TextLink
-          to={paths.login()}
+          to={withNext(paths.login(), next)}
           state={email.trim() ? { email: email.trim() } : undefined}
           testId="W-AUTH-05.log-in"
         >

@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../api/client.ts';
 import { paths } from '../../app/paths.ts';
@@ -119,7 +119,10 @@ export function NightTimelineCard({
           : night.state === 'ended'
             ? [eyebrowDate(night.starts_at, false), `${night.participant_count} watched`]
             : night.state === 'cancelled'
-              ? [nightCancelText(night)]
+              ? // The night's own page says it in its banner (WSO-038).
+                showDetails
+                ? [nightCancelText(night)]
+                : []
               : // "7 going · 5 yes votes" once the server says how it won (BG-SCR-04).
                 [going, winnerWords(night)?.card ?? null].filter((fact) => fact !== null);
 
@@ -132,6 +135,7 @@ export function NightTimelineCard({
           ? { to: night.ends_at, prefix: null }
           : null;
   const left = countdownTo ? timeLeft(countdownTo.to, now) : null;
+  const toldAbove = night.state === 'cancelled' && !showDetails;
 
   return (
     <article
@@ -139,7 +143,7 @@ export function NightTimelineCard({
       aria-label={`${title}, Movie Night, ${stateWords(night, open)}`}
       className={cx(
         'w-full overflow-hidden rounded-ticket border bg-surface-1',
-        showDetails && 'max-w-110',
+        showDetails && (inRoom ? 'max-w-140' : 'max-w-110'),
         live ? 'border-accent-fill' : 'border-outline-subtle',
       )}
     >
@@ -198,7 +202,7 @@ export function NightTimelineCard({
           />
         )}
       </div>
-      <div className="flex flex-col gap-3 px-4 pt-3 pb-4">
+      <div className={cx('flex flex-col gap-3 px-4 pt-3 pb-4', toldAbove && 'hidden')}>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <p className="flex min-w-0 items-center gap-2 type-body-m text-text-secondary">
             <AvatarStack users={night.participants} />
@@ -221,7 +225,7 @@ export function NightTimelineCard({
             </span>
           )}
         </div>
-        {night.state === 'cancelled' && (
+        {night.state === 'cancelled' && !toldAbove && (
           <CancelNote item={night} testId={`${testId}.cancel-note`} />
         )}
         {!compact && (
@@ -454,6 +458,9 @@ export function EventTimelineCard({
     }
   }
 
+  const startedId = useId();
+  // The event's own page says who cancelled it, and why, in its banner (WSO-038).
+  const toldAbove = cancelled && hero;
   const goingLine = cancelled
     ? eventCancelText(event)
     : past
@@ -528,14 +535,20 @@ export function EventTimelineCard({
           </span>
         </p>
         {started && (
-          <p className="type-body-m text-text-secondary" data-testid={`${testId}.started`}>
+          <p
+            id={startedId}
+            className="type-body-m text-text-secondary"
+            data-testid={`${testId}.started`}
+          >
             This event has started.
           </p>
         )}
-        <p className="type-label-m text-text-tertiary" data-testid={`${testId}.going-line`}>
-          {goingLine}
-        </p>
-        {cancelled && <CancelNote item={event} testId={`${testId}.cancel-note`} />}
+        {!toldAbove && (
+          <p className="type-label-m text-text-tertiary" data-testid={`${testId}.going-line`}>
+            {goingLine}
+          </p>
+        )}
+        {cancelled && !toldAbove && <CancelNote item={event} testId={`${testId}.cancel-note`} />}
         <div className="mt-1 flex flex-wrap items-start gap-2">
           {open && !going && (
             <Button
@@ -551,15 +564,17 @@ export function EventTimelineCard({
           )}
           {open && going && (
             <Button
-              variant="secondary"
+              // Marked: the green of "You're going" instead of a button's own colours (WSO-035).
+              variant={ticket ? 'ghost' : 'secondary'}
               size="s"
               icon={ticket ? 'check_box' : 'confirmation_number'}
+              iconFilled={ticket}
               aria-pressed={ticket}
               loading={busy === 'ticket'}
               testId={`${actionsId}.ticket`}
               className={cx(
                 ticket &&
-                  'border-success-text/60 bg-success-container text-success-text hover:bg-success-container',
+                  'border border-success-text bg-success-container text-success-text hover:bg-success-container! hover:brightness-110',
               )}
               onClick={() => void act('ticket')}
             >
@@ -593,7 +608,9 @@ export function EventTimelineCard({
             <Button
               variant="secondary"
               size="s"
-              disabledReason="This event has started."
+              // Its reason is the line above (WSO-036).
+              aria-disabled
+              aria-describedby={startedId}
               testId={`${actionsId}.going`}
             >
               I'm going

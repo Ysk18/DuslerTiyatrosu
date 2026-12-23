@@ -134,8 +134,9 @@ describe('W-PERSON-01 · backend gaps contract', () => {
     renderApp('/person/525', { as: user() });
 
     expect(await screen.findByTestId('W-PERSON-01.watched-count')).toHaveTextContent(
-      "You've watched 1 of 2",
+      "You've watched 1 of their 2 films",
     );
+    expect(screen.getByText('Some of their films may not be listed yet.')).toBeInTheDocument();
     expect(screen.getByTestId('W-PERSON-01.directed.157336.watched')).toHaveTextContent(
       'Watched 2×',
     );

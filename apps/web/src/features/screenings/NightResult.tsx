@@ -66,7 +66,7 @@ function PickFilm({ night, onPicked }: { night: Night; onPicked: () => void }) {
     <section aria-labelledby="pick-title" className="flex flex-col gap-4">
       <div className="flex flex-col gap-1">
         <MonoLine>NO YES VOTES</MonoLine>
-        <h1 id="pick-title" className="type-display-l text-text-primary">
+        <h1 id="pick-title" className="type-display-xl text-text-primary">
           Pick the film
         </h1>
         <p className="type-body-m text-text-secondary">
@@ -198,7 +198,7 @@ function WaitingForPick({ night }: { night: Night }) {
   return (
     <section className="flex flex-col gap-2" aria-live="polite">
       <MonoLine>VOTING CLOSED</MonoLine>
-      <h1 className="type-display-l text-text-primary">Waiting for {name} to pick the film</h1>
+      <h1 className="type-display-xl text-text-primary">Waiting for {name} to pick the film</h1>
       <p className="type-body-m text-text-secondary">Nobody said yes. {name} picks the film.</p>
     </section>
   );
@@ -230,18 +230,28 @@ function Winner({ night, film }: { night: Night; film: Schemas['ScreeningFilm'] 
   return (
     <section
       aria-labelledby="winner-title"
-      className="flex flex-col items-center gap-8 tablet:flex-row tablet:items-center tablet:gap-12"
+      className="flex flex-col items-center gap-4 tablet:flex-row tablet:items-center tablet:gap-9"
     >
-      <div className="relative w-56 shrink-0 tablet:w-66">
+      <div className="relative w-39 shrink-0 tablet:w-66">
         <FilmPoster
           film={film}
           size="w500"
           className={cx(
             'w-full rounded-ticket border-2 aspect-poster',
-            ended ? 'border-outline-strong opacity-80' : 'border-warning-text',
+            ended
+              ? 'border-outline-strong opacity-80'
+              : live
+                ? 'border-accent-fill shadow-[0_0_80px_color-mix(in_srgb,var(--color-accent-fill)_35%,transparent)]'
+                : 'border-warning-text shadow-[0_0_80px_color-mix(in_srgb,var(--color-warning-text)_25%,transparent)]',
           )}
         />
-        <span className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-warning-text px-3 py-1 type-mono-s font-bold whitespace-nowrap text-surface-0">
+        <span
+          className={cx(
+            'absolute -top-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 type-mono-s font-bold whitespace-nowrap',
+            // Red while it plays, as on the night's card (WSO-043).
+            live ? 'bg-accent-fill text-accent-on-fill' : 'bg-warning-text text-surface-0',
+          )}
+        >
           {live ? 'NOW PLAYING' : ended ? 'WATCHED' : "TONIGHT'S FILM"}
         </span>
       </div>
@@ -249,7 +259,7 @@ function Winner({ night, film }: { night: Night; film: Schemas['ScreeningFilm'] 
         <div className="flex flex-col items-center gap-1.5 tablet:items-start">
           <h1
             id="winner-title"
-            className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop:type-display-xl"
+            className="type-display-xl text-text-primary [overflow-wrap:anywhere] laptop-compact:text-[length:calc(var(--text-display-xl)*1.5)] laptop-compact:leading-[0.92]"
           >
             <FilmLink id={film.id} testId="W-NIGHT-05.winner" className="hover:underline">
               {film.title}

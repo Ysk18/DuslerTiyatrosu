@@ -158,4 +158,22 @@ describe('W-SEARCH-01 top bar search', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByTestId('W-SEARCH-01.dropdown')).not.toBeInTheDocument();
   });
+
+  test('a results page opened from its address has its words in the field (WDI-001)', async () => {
+    search({ 'GET /api/films?q=incep&page=1': json({ films: [], page: 1, has_more: false }) });
+    renderApp('/search?q=incep', { as: user() });
+    expect(await field()).toHaveValue('incep');
+  });
+
+  test('removing a recent search by keyboard goes back to the field (WDI-020)', async () => {
+    localStorage.setItem('solaris.search.recent', JSON.stringify(['nolan']));
+    search();
+    renderApp('/coming-soon', { as: user() });
+    fireEvent.focus(await field());
+    const remove = await screen.findByRole('button', { name: 'Remove nolan from recent searches' });
+    remove.focus();
+    fireEvent.click(remove);
+    expect(await field()).toHaveFocus();
+    expect(remove).not.toBeInTheDocument();
+  });
 });

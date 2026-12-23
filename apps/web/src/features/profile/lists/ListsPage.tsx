@@ -1,14 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
-import { Link } from 'react-router';
 import { paths } from '../../../app/paths.ts';
-import {
-  ButtonLink,
-  EmptyState,
-  ErrorState,
-  Icon,
-  NotFound,
-  Skeleton,
-} from '../../../design/index.ts';
+import { ButtonLink, EmptyState, ErrorState, NotFound, Skeleton } from '../../../design/index.ts';
 import {
   cinemaOf,
   totalCount,
@@ -20,6 +12,7 @@ import {
 } from '../data.ts';
 import { useCinemaName } from '../hooks.ts';
 import { ListCard, LoadMore, PageHead } from '../parts.tsx';
+import { useShelfShell } from '../shelfShell.tsx';
 
 const GRID =
   'grid grid-cols-1 gap-4 phone:grid-cols-2 laptop-compact:grid-cols-3 laptop:grid-cols-4';
@@ -34,19 +27,18 @@ export default function ListsPage({ username }: { username: string }) {
     (page) => page.lists,
   );
 
-  if (name.status === 'hidden' || lists.state.status === 'hidden') return <NotFound />;
   const shownName = name.status === 'ready' ? name.data : username;
-  const newList = (
-    <ButtonLink to={paths.newList()} variant="primary" icon="add" testId="W-LISTS-02.new-list">
-      New list
-    </ButtonLink>
-  );
+  const { titled } = useShelfShell({ title: 'Lists', username });
+
+  if (name.status === 'hidden' || lists.state.status === 'hidden') return <NotFound />;
 
   return (
-    <div id="panel-lists" data-testid="W-LISTS-02" className="flex flex-col gap-6">
+    <div id="panel-lists" data-testid="W-LISTS-02" className="flex flex-col gap-4">
       <PageHead
-        back={{ to: paths.cinema(username), label: cinemaOf(shownName) }}
-        kicker="Shelf"
+        back={
+          owner || titled ? undefined : { to: paths.cinema(username), label: cinemaOf(shownName) }
+        }
+        hideTitle={titled}
         title="Lists"
         caption={
           lists.state.status === 'ready' && lists.state.data.items.length > 0
@@ -57,6 +49,19 @@ export default function ListsPage({ username }: { username: string }) {
                 'list',
               )
             : null
+        }
+        actions={
+          owner && (
+            <ButtonLink
+              to={paths.newList()}
+              variant="primary"
+              size="s"
+              icon="add"
+              testId="W-LISTS-02.new-list"
+            >
+              New list
+            </ButtonLink>
+          )
         }
       />
       {lists.state.status === 'loading' && (
@@ -79,10 +84,9 @@ export default function ListsPage({ username }: { username: string }) {
           title="No lists yet"
           text={
             owner
-              ? 'Make lists for any mood, theme or friend.'
+              ? 'Group films by mood, theme or friend. A film can be in as many lists as you like.'
               : `${shownName} hasn’t made a list yet.`
           }
-          action={owner ? newList : undefined}
         />
       )}
       {lists.state.status === 'ready' && lists.state.data.items.length > 0 && (
@@ -91,19 +95,13 @@ export default function ListsPage({ username }: { username: string }) {
             {lists.state.data.items.map((list) => (
               <ListCard key={list.id} list={list} />
             ))}
-            {owner && (
-              <Link
-                to={paths.newList()}
-                data-testid="W-LISTS-02.new-list"
-                className="flex min-h-40 flex-col items-center justify-center gap-2 rounded-l border border-dashed border-outline-strong type-label-l text-text-secondary hover:bg-surface-1 hover:text-text-primary"
-              >
-                <Icon name="add" size={28} />
-                New list
-              </Link>
-            )}
           </div>
           {lists.state.data.hasMore && (
-            <LoadMore loading={lists.loadingMore} onClick={lists.loadMore} />
+            <LoadMore
+              loading={lists.loadingMore}
+              failed={lists.moreFailed}
+              onClick={lists.loadMore}
+            />
           )}
         </>
       )}

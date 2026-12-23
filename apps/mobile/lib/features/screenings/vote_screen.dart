@@ -33,7 +33,9 @@ class VoteScreen extends StatefulWidget {
 
 class _VoteScreenState extends State<VoteScreen> {
   final Map<int, bool> _votes = {};
-  late int _index;
+
+  /// The film on the card, whatever its place in the list; null once every film has my vote.
+  int? _film;
   bool _sending = false;
 
   List<api.Candidate> get _candidates => widget.page.night.candidates;
@@ -41,16 +43,34 @@ class _VoteScreenState extends State<VoteScreen> {
   @override
   void initState() {
     super.initState();
-    final first = _candidates.indexWhere((c) => c.myVote == null);
-    _index = first == -1 ? _candidates.length : first;
+    _readVotes();
+    _film = _next(-1);
+  }
+
+  /// A join or a leave replaces the suggestions nobody voted on: the film on the card stays
+  /// while it is a candidate, and a new film gets its turn.
+  @override
+  void didUpdateWidget(VoteScreen old) {
+    super.didUpdateWidget(old);
+    _readVotes();
+    if (_index < 0) _film = _next(-1);
+  }
+
+  /// The place of the film on the card, -1 when it is no candidate or all are voted.
+  int get _index => _candidates.indexWhere((c) => c.film.id == _film);
+
+  void _readVotes() {
+    final films = {for (final c in _candidates) c.film.id};
+    _votes.removeWhere((film, _) => !films.contains(film));
     for (final c in _candidates) {
       if (c.myVote != null) _votes[c.film.id] = c.myVote!;
     }
   }
 
   Future<void> _vote(bool yes) async {
-    if (_index >= _candidates.length) return;
-    final candidate = _candidates[_index];
+    final index = _index;
+    if (index < 0) return;
+    final candidate = _candidates[index];
     setState(() => _sending = true);
     try {
       await AppScope.of(context).api.screenings.vote(
@@ -62,9 +82,10 @@ class _VoteScreenState extends State<VoteScreen> {
       setState(() {
         _votes[candidate.film.id] = yes;
         _sending = false;
-        _index = _next(_index);
+        // Another film may stand on the card since: it keeps its turn.
+        if (_film == candidate.film.id) _film = _next(index);
       });
-      if (_index >= _candidates.length) unawaited(widget.page.onChanged());
+      if (_film == null) unawaited(widget.page.onChanged());
     } on DioException catch (error) {
       if (!mounted) return;
       setState(() => _sending = false);
@@ -79,15 +100,19 @@ class _VoteScreenState extends State<VoteScreen> {
     }
   }
 
-  /// The next film without my vote after [from], or the end.
-  int _next(int from) {
+  /// The next film without my vote after the place [from], or null.
+  int? _next(int from) {
     for (var i = from + 1; i < _candidates.length; i++) {
-      if (!_votes.containsKey(_candidates[i].film.id)) return i;
+      if (!_votes.containsKey(_candidates[i].film.id)) {
+        return _candidates[i].film.id;
+      }
     }
     for (var i = 0; i < from; i++) {
-      if (!_votes.containsKey(_candidates[i].film.id)) return i;
+      if (!_votes.containsKey(_candidates[i].film.id)) {
+        return _candidates[i].film.id;
+      }
     }
-    return _candidates.length;
+    return null;
   }
 
   @override
@@ -96,7 +121,8 @@ class _VoteScreenState extends State<VoteScreen> {
     final type = context.type;
     final page = widget.page;
     final night = page.night;
-    final done = _index >= _candidates.length;
+    final index = _index;
+    final done = index < 0;
     // The night's title, the room under it (M-NIGHT-04, RR-085).
     final roomLine = [page.subtitle, weekdayTime(night.startsAt)].join(' · ');
     return SolarisScaffold(
@@ -124,7 +150,7 @@ class _VoteScreenState extends State<VoteScreen> {
                   child: Text(
                     done
                         ? 'ALL ${_candidates.length} VOTED'
-                        : 'CANDIDATE ${_index + 1} OF ${_candidates.length}',
+                        : 'CANDIDATE ${index + 1} OF ${_candidates.length}',
                     style: type.monoS.copyWith(
                       color: colors.textSecondary,
                       fontWeight: FontWeight.w600,
@@ -145,7 +171,7 @@ class _VoteScreenState extends State<VoteScreen> {
                             shape: BoxShape.circle,
                             color: _votes.containsKey(_candidates[i].film.id)
                                 ? colors.accentText
-                                : i == _index
+                                : i == index
                                 ? colors.textPrimary
                                 : colors.outlineStrong,
                           ),

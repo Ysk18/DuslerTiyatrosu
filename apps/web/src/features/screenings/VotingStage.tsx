@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { motion } from 'motion/react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api } from '../../api/client.ts';
 import { paths } from '../../app/paths.ts';
 import {
@@ -7,7 +8,9 @@ import {
   cx,
   Icon,
   tmdbImage,
+  useLayout,
   useMediaQuery,
+  useReducedMotion,
   UserLink,
   useToast,
 } from '../../design/index.ts';
@@ -20,7 +23,7 @@ import {
   sourceOf,
 } from './data.ts';
 import { runtime, weekdayTime } from './format.ts';
-import { PosterFill } from './parts.tsx';
+import { PosterFill, StageGlow } from './parts.tsx';
 
 /**
  * The voting stage (W-NIGHT-04.voting-stage, FR-13.5): one candidate at a time in the centre,
@@ -44,8 +47,17 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
   const current: Candidate | undefined = candidates[index];
   const latest = useRef({ vote, back, onClose, done });
   const touch = useMediaQuery('(pointer: coarse)');
+  const phone = useLayout() === 'phone';
+  // No key hints on a phone's screen, whatever points at it (W-NIGHT-04.voting-phone).
+  const keys = !touch && !phone;
+  const [cast, setCast] = useState<Cast | null>(null);
   const stage = useRef<HTMLDivElement>(null);
-  useEffect(() => stage.current?.focus(), []);
+  // The stage opens at its top, with the counter and Close on the screen (WSO-030): the page it
+  // replaces may have been scrolled, and a focus scrolls too.
+  useEffect(() => {
+    document.documentElement.scrollTop = 0;
+    stage.current?.focus({ preventScroll: true });
+  }, []);
 
   function vote(yes: boolean) {
     if (!current) return;
@@ -53,6 +65,7 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
     setVotes((all) => ({ ...all, [film]: yes }));
     setHistory((past) => [...past, index]);
     setIndex(index + 1);
+    setCast((last) => ({ key: (last?.key ?? 0) + 1, candidate: current, yes }));
     api(`${nightPath(night.id)}/votes/${film}`, { method: 'PUT', body: { yes } }).catch(
       (failure: unknown) => {
         setVotes((all) => ({ ...all, [film]: current.my_vote ?? null }));
@@ -66,16 +79,20 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
     if (previous === undefined) return;
     setHistory((past) => past.slice(0, -1));
     setIndex(previous);
+    setCast(null);
   }
 
-  useEffect(() => {
+  // Before the paint: a key pressed as soon as a film shows must count, and for that film.
+  useLayoutEffect(() => {
     latest.current = { vote, back, onClose, done };
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     function onKey(event: KeyboardEvent) {
       const { vote, back, onClose, done } = latest.current;
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      // A key held down repeats: one press is one vote.
+      if (event.repeat && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return;
       if (event.key === 'Escape') onClose();
       else if (event.key === 'Backspace') {
         event.preventDefault();
@@ -95,12 +112,9 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
       ref={stage}
       tabIndex={-1}
       data-testid="W-NIGHT-04.stage"
-      className="relative flex outline-none min-h-[calc(100dvh-2rem)] w-full flex-col items-center gap-5 overflow-hidden px-4 py-8 tablet:py-14"
+      className="relative flex min-h-dvh w-full flex-col items-center gap-5 overflow-hidden px-3 py-4 outline-none max-tablet:justify-center tablet:min-h-[calc(100dvh-2rem)] tablet:px-4 tablet:py-12"
     >
-      <span
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-radial from-accent-container/60 to-transparent"
-      />
+      <StageGlow />
       <p data-testid="W-NIGHT-04.stage.live" role="status" className="sr-only">
         {done ? 'You voted on every film' : said}
       </p>
@@ -171,19 +185,22 @@ export function VotingStage({ night, onClose }: { night: Night; onClose: () => v
       ) : (
         current && (
           <>
-            <StageCard
-              key={current.film.id}
-              candidate={current}
-              position={index + 1}
-              total={total}
-              vote={votes[current.film.id]}
-              onSwipe={vote}
-            />
-            <div className="relative flex items-start gap-10">
-              <StageButton yes={false} keys={!touch} onClick={() => vote(false)} />
-              <StageButton yes keys={!touch} onClick={() => vote(true)} />
+            <div className="relative w-full max-w-55 tablet:max-w-70">
+              <StageCard
+                key={current.film.id}
+                candidate={current}
+                position={index + 1}
+                total={total}
+                vote={votes[current.film.id]}
+                onSwipe={vote}
+              />
+              {cast && <CastCard key={cast.key} cast={cast} onGone={() => setCast(null)} />}
             </div>
-            {!touch && (
+            <div className="relative flex items-start gap-6">
+              <StageButton yes={false} keys={keys} onClick={() => vote(false)} />
+              <StageButton yes keys={keys} onClick={() => vote(true)} />
+            </div>
+            {keys && (
               <p className="relative type-mono-s text-text-tertiary">
                 Backspace goes back to the last film · Esc closes
               </p>
@@ -211,11 +228,6 @@ function StageCard({
 }) {
   const [drag, setDrag] = useState<{ from: number; by: number } | null>(null);
   const film = candidate.film;
-  const source = sourceOf(candidate);
-  // "1997 · Kiyoshi Kurosawa · 1 h 51 min" (W-NIGHT-04.voting-stage, BG-SCR-07).
-  const meta = [film.release_year, directorNames(film), runtime(film.runtime_minutes)]
-    .filter(Boolean)
-    .join(' · ');
   return (
     <div
       role="group"
@@ -234,12 +246,9 @@ function StageCard({
       style={
         drag?.by ? { transform: `translateX(${drag.by}px) rotate(${drag.by / 20}deg)` } : undefined
       }
-      className="relative flex aspect-poster w-full max-w-70 touch-pan-y flex-col justify-end overflow-hidden rounded-ticket bg-surface-2 shadow-2 select-none"
+      className={cx(CARD, 'touch-pan-y')}
     >
-      <span aria-hidden="true" className="absolute inset-0">
-        <PosterFill src={tmdbImage(film.poster_path, 'w500')} />
-      </span>
-      <span aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
+      <CardFace candidate={candidate} />
       {vote !== null && vote !== undefined && (
         <span
           className={cx(
@@ -253,6 +262,27 @@ function StageCard({
           You said {vote ? 'yes' : 'no'}
         </span>
       )}
+    </div>
+  );
+}
+
+const CARD =
+  'relative flex aspect-poster w-full flex-col justify-end overflow-hidden rounded-ticket bg-surface-2 shadow-2 select-none';
+
+/** The poster with the film's words on it; `still` without links (the card that goes away). */
+function CardFace({ candidate, still = false }: { candidate: Candidate; still?: boolean }) {
+  const film = candidate.film;
+  const source = sourceOf(candidate);
+  // "1997 · Kiyoshi Kurosawa · 1 h 51 min" (W-NIGHT-04.voting-stage, BG-SCR-07).
+  const meta = [film.release_year, directorNames(film), runtime(film.runtime_minutes)]
+    .filter(Boolean)
+    .join(' · ');
+  return (
+    <>
+      <span aria-hidden="true" className="absolute inset-0">
+        <PosterFill src={tmdbImage(film.poster_path, 'w500')} />
+      </span>
+      <span aria-hidden="true" className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
       <div className="relative flex flex-col gap-1 p-4">
         <p className="type-display-m text-text-primary [overflow-wrap:anywhere]">{film.title}</p>
         {meta && <p className="type-body-m text-text-primary">{meta}</p>}
@@ -261,14 +291,71 @@ function StageCard({
           {source.username && (
             <>
               {' '}
-              <UserLink username={source.username} className="inline-block py-2 hover:underline">
-                @{source.username}
-              </UserLink>
+              {still ? (
+                <span className="inline-block py-2">@{source.username}</span>
+              ) : (
+                <UserLink username={source.username} className="inline-block py-2 hover:underline">
+                  @{source.username}
+                </UserLink>
+              )}
             </>
           )}
         </p>
       </div>
-    </div>
+    </>
+  );
+}
+
+/** The vote just given: its film goes away while the next one is already there. */
+interface Cast {
+  key: number;
+  candidate: Candidate;
+  yes: boolean;
+}
+
+const CAST_MS = 650;
+
+/**
+ * The film I just voted on tilts and leaves with a YES or NO stamp (W-NIGHT-04.vote-cast,
+ * WSO-031). Only a sign: it is not read out and does not hold up the next vote. With reduced
+ * motion it fades in its place.
+ */
+function CastCard({ cast, onGone }: { cast: Cast; onGone: () => void }) {
+  const reduced = useReducedMotion();
+  const gone = useRef(onGone);
+  useEffect(() => {
+    gone.current = onGone;
+  });
+  useEffect(() => {
+    const timer = setTimeout(() => gone.current(), CAST_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  const way = cast.yes ? 1 : -1;
+  return (
+    <motion.div
+      aria-hidden="true"
+      data-testid="W-NIGHT-04.stage.cast"
+      initial={{ opacity: 1 }}
+      animate={
+        reduced
+          ? { opacity: [1, 1, 0] }
+          : { opacity: [1, 1, 0], x: [0, way * 12, way * 260], rotate: [0, way * 4, way * 14] }
+      }
+      transition={{ duration: CAST_MS / 1000, times: [0, 0.55, 1] }}
+      className={cx(CARD, 'pointer-events-none absolute! inset-0')}
+    >
+      <CardFace candidate={cast.candidate} still />
+      <span
+        className={cx(
+          'absolute top-7 right-5 rotate-15 rounded-s border-4 px-3 py-1 type-display-m',
+          cast.yes
+            ? 'border-success-text text-success-text'
+            : 'border-danger-text text-danger-text',
+        )}
+      >
+        {cast.yes ? 'YES' : 'NO'}
+      </span>
+    </motion.div>
   );
 }
 
@@ -289,11 +376,17 @@ function StageButton({
       <button
         type="button"
         onClick={onClick}
+        // Enter held down clicks again and again: one press is one vote.
+        onKeyDown={(event) => {
+          if (event.repeat && event.key === 'Enter') event.preventDefault();
+        }}
         data-testid={yes ? 'W-NIGHT-04.stage.yes' : 'W-NIGHT-04.stage.no'}
         aria-label={yes ? 'Yes' : 'No'}
         className={cx(
-          'grid size-20 place-items-center rounded-full border-2 bg-surface-1 transition-transform duration-fast hover:scale-105',
-          yes ? 'border-success-text text-success-text' : 'border-danger-text text-danger-text',
+          'grid size-16 place-items-center rounded-full border-2 transition-transform duration-fast hover:scale-105 tablet:size-20',
+          yes
+            ? 'border-success-text bg-success-container text-success-text'
+            : 'border-danger-text bg-surface-1 text-danger-text',
         )}
       >
         <Icon name={yes ? 'favorite' : 'close'} size={34} />
