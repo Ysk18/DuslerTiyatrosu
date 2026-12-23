@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from 'react';
 import { Button, ButtonLink } from './Button.tsx';
 import { cx } from './cx.ts';
 
@@ -46,6 +47,17 @@ export function RelationButton({
   look?: 'filled' | 'outline';
   stretch?: boolean;
 }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const pressed = useRef(false);
+  // The pressed button is replaced by the next state's: the keyboard goes on from there, unless
+  // the user has moved on meanwhile (WDI-019).
+  useLayoutEffect(() => {
+    if (!pressed.current) return;
+    pressed.current = false;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    box.current?.querySelector<HTMLElement>('button, a')?.focus();
+  }, [relation]);
+
   const iconOnly = size === 's';
   const buttonSize = size === 'l' ? 'm' : 's';
   const common = { size: buttonSize, loading: busy, rateLimitedUntil } as const;
@@ -65,7 +77,8 @@ export function RelationButton({
         className={cx(wide)}
         testId="C-RELATION-BUTTON.send"
         label={`Send match request to ${username}`}
-        aria-label={iconOnly ? undefined : `Send match request to ${username}`}
+        // The visible words come first, for voice control (WCAG 2.5.3, WPR-040).
+        aria-label={iconOnly ? undefined : `Send request to ${username}`}
         loadingLabel="Sending"
         onClick={onSend}
       >
@@ -167,6 +180,10 @@ export function RelationButton({
 
   return (
     <span
+      ref={box}
+      onClickCapture={() => {
+        pressed.current = true;
+      }}
       className={cx('inline-flex flex-col gap-1', stretch ? 'w-full items-stretch' : 'items-start')}
     >
       {content}

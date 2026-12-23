@@ -7,7 +7,7 @@ import { linkParts } from './linkParts.ts';
 import { FilmLink, UserLink } from './links.tsx';
 import type { MenuEntry } from './Menu.tsx';
 import { Avatar } from './UserChip.tsx';
-import { useMediaQuery } from './hooks.ts';
+import { useFocusOnReveal, useMediaQuery } from './hooks.ts';
 
 export type BubbleState = 'sent' | 'sending' | 'failed' | 'refused';
 
@@ -69,6 +69,7 @@ function MessageSpoiler({
   testId?: string;
 }) {
   const [shown, setShown] = useState(false);
+  const [content, takeFocus] = useFocusOnReveal<HTMLDivElement>(shown);
   const markedOnly = Boolean(spoiler.marked) && !spoiler.title;
   const label = markedOnly ? 'Marked as spoiler' : `Spoiler: ${spoiler.title ?? 'a film'}`;
   if (!shown) {
@@ -77,7 +78,10 @@ function MessageSpoiler({
         type="button"
         data-testid={testId && `${testId}.show-spoiler`}
         aria-label={`${label}. Show`}
-        onClick={() => setShown(true)}
+        onClick={() => {
+          takeFocus();
+          setShown(true);
+        }}
         className="flex min-h-14 w-full max-w-90 items-center gap-3 rounded-l bg-spoiler-veil px-4 py-2.5 text-left text-spoiler-text hover:brightness-110"
       >
         <Icon name="visibility_off" size={22} />
@@ -89,7 +93,11 @@ function MessageSpoiler({
     );
   }
   return (
-    <div className="flex flex-col gap-1 rounded-l bg-spoiler-veil px-3.5 py-2.5">
+    <div
+      ref={content}
+      tabIndex={-1}
+      className="flex flex-col gap-1 rounded-l bg-spoiler-veil px-3.5 py-2.5 focus:outline-none"
+    >
       <span className="type-mono-s text-spoiler-text uppercase">
         {markedOnly ? (
           'Marked as spoiler'

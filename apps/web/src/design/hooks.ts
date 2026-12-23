@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 
 /**
  * True while the media query matches, updated when it changes. Without `matchMedia` (old
@@ -46,6 +46,23 @@ export function useRetryWhenOnline(failed: boolean, retry: () => void) {
     window.addEventListener('online', online);
     return () => window.removeEventListener('online', online);
   }, [failed]);
+}
+
+/**
+ * For a control that is replaced by what it shows (a veil): give the returned ref to the new
+ * content (with `tabIndex={-1}`) and call `take()` as the control is pressed; the content then
+ * gets the focus instead of the page's top (WPR-046).
+ */
+export function useFocusOnReveal<T extends HTMLElement>(shown: boolean) {
+  const content = useRef<T>(null);
+  const taken = useRef(false);
+  useEffect(() => {
+    if (shown && taken.current) content.current?.focus({ preventScroll: true });
+  }, [shown]);
+  const take = useCallback(() => {
+    taken.current = true;
+  }, []);
+  return [content, take] as const;
 }
 
 export function useLayout(): Layout {

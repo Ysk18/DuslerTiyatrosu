@@ -51,6 +51,7 @@ describe('C-CHAT-BUBBLE', () => {
     await userEvent.click(veil);
     expect(screen.getByTestId('M-2.text')).toHaveTextContent('He never comes back.');
     expect(screen.getByText(/Spoiler ·/)).toHaveTextContent('Aftersun');
+    expect(screen.getByTestId('M-2.text').parentElement).toHaveFocus();
   });
 
   test('a moderator’s mark without a film reads "Marked as spoiler"', () => {
