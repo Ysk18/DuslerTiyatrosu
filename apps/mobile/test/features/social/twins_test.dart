@@ -5,6 +5,7 @@ import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
 import '../../support/app.dart';
+import '../../support/photo.dart';
 import 'fixtures.dart';
 
 const _id = ScreenIds.twins;
@@ -101,6 +102,40 @@ void main() {
       await tapOn(tester, byId('$_id.withdraw-confirmation.keep'));
       expect(app.to('/api/matches/requests/$deniz'), isEmpty);
       expect(byId('C-RELATION-BUTTON.withdraw'), findsOneWidget);
+    });
+
+    // #431 (FR-07.4): a twin's photo by its photo_version, else the initials.
+    testWidgets('a twin row and the matched moment show the photo, else the '
+        'initials', (tester) async {
+      final withPhoto = twin();
+      (withPhoto['user']! as Map<String, Object?>)['photo_version'] = 'v1';
+      final app = await openSocial(
+        tester,
+        Paths.twins(),
+        (_) => {
+          ...twinsAnswers(
+            twins: twinList([
+              withPhoto,
+              twin(id: 'u-selin', username: 'selin', percent: 70),
+            ]),
+          ),
+          'GET /api/profiles/deniz/photo': photoAnswer(),
+          'POST /api/matches/requests': {'outcome': 'matched'},
+        },
+      );
+      await tester.pumpAndSettle();
+      final rows = byId('$_id.twin');
+      Finder imageIn(Finder of) =>
+          find.descendant(of: of, matching: find.byType(Image));
+      final asked = app.to('/api/profiles/deniz/photo');
+      expect(asked, isNotEmpty);
+      expect(asked.first.queryParameters['v'], 'v1');
+      expect(imageIn(rows.at(0)), findsOneWidget);
+      expect(imageIn(rows.at(1)), findsNothing);
+      expect(app.to('/api/profiles/selin/photo'), isEmpty);
+
+      await tapOn(tester, byId('C-RELATION-BUTTON.send').first);
+      expect(imageIn(byId('$_id.matched')), findsOneWidget);
     });
 
     testWidgets('a request that matches at once shows the matched moment', (
