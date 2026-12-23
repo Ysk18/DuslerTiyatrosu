@@ -47,6 +47,7 @@ export {
   formatWait,
   type Layout,
   useCountdown,
+  useGoBack,
   useLayout,
   useMediaQuery,
   useReducedMotion,

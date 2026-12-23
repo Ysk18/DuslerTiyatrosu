@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { setPageTitle } from '../app/pageTitle.ts';
-import { useLocation, useNavigate } from 'react-router';
 import { Button } from './Button.tsx';
+import { useGoBack } from './hooks.ts';
 import { SystemPage } from './SystemPage.tsx';
 
 /**
@@ -10,8 +10,7 @@ import { SystemPage } from './SystemPage.tsx';
  * previous page in the app, or Home when the page was opened from outside.
  */
 export function NotFound() {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack();
   useEffect(() => setPageTitle('Nothing here'), []);
   return (
     <SystemPage
@@ -31,7 +30,7 @@ export function NotFound() {
           variant="outline"
           className="self-center"
           testId="W-SYSTEM-01.back-to-lobby"
-          onClick={() => (location.key === 'default' ? navigate('/') : navigate(-1))}
+          onClick={goBack}
         >
           Go back
         </Button>
