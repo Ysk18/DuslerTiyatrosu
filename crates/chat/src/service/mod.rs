@@ -151,6 +151,44 @@ impl ChatService {
         Ok(Some(other))
     }
 
+    /// What `actor` sees of the messages of a room they are a member of (SR-16). The owner and
+    /// the room moderators see every member: the ones they blocked collapsed, the ones who
+    /// blocked them unmarked, so nothing tells them they were blocked (SEC-WEB-05). Everyone else
+    /// does not see users blocked with them; suspended users stay hidden as in
+    /// [`Self::hidden_authors`].
+    pub(crate) async fn visibility(
+        &self,
+        actor: &Actor,
+        membership: &Membership,
+    ) -> Result<Visibility, AppError> {
+        let policy = self.identity.policy();
+        let blocked: Vec<Uuid> = policy
+            .blocked_with(actor.id)
+            .await?
+            .into_iter()
+            .map(|user| user.0)
+            .collect();
+        let mut hidden: Vec<Uuid> = if actor.role < Role::Moderator {
+            let suspended = policy.suspended_now().await?;
+            suspended.into_iter().map(|user| user.0).collect()
+        } else {
+            Vec::new()
+        };
+        if runs_room(membership) {
+            let collapsed = policy.blocks_of(actor.id).await?;
+            Ok(Visibility {
+                hidden,
+                collapsed: collapsed.into_iter().map(|user| user.0).collect(),
+            })
+        } else {
+            hidden.extend(blocked);
+            Ok(Visibility {
+                hidden,
+                collapsed: Vec::new(),
+            })
+        }
+    }
+
     /// The users whose messages `actor` does not see: blocked with them in either direction
     /// (FR-02.6, FR-11.9) and, unless `actor` is a Moderator or Admin, suspended now
     /// (FR-02.10). Nothing is deleted; their messages come back when the block or the
@@ -213,6 +251,77 @@ impl ChatService {
         push(&self.hub, room, kind, data);
     }
 
+    /// SR-16: the owner and the room moderators among `skipped` who are blocked with the author
+    /// of `item` get it on their own topic, with quotes as they may see them: collapsed
+    /// (`from_blocked`) if they blocked the author, unmarked if the author blocked them. A card
+    /// is not skipped for anyone, and a private conversation has no staff.
+    async fn push_to_room_staff(
+        &self,
+        item: TimelineItem,
+        skipped: &[UserId],
+    ) -> Result<(), AppError> {
+        let author = match item.content {
+            ItemContent::Card { .. } => None,
+            ItemContent::Text { .. } | ItemContent::Deleted => item.author,
+        };
+        let Some(author) = author else {
+            return Ok(());
+        };
+        if skipped.is_empty() {
+            return Ok(());
+        }
+        let policy = self.identity.policy();
+        let blocked = policy.blocked_with(author).await?;
+        let staff: Vec<UserId> = store::members_with_roles(&self.db, item.room.0)
+            .await?
+            .into_iter()
+            .filter(|(_, role)| role != RoomRole::Member.as_str())
+            .map(|(user, _)| UserId(user))
+            .filter(|user| skipped.contains(user) && blocked.contains(user))
+            .collect();
+        if staff.is_empty() {
+            return Ok(());
+        }
+        if let Some((kind, _)) = store::room_kind_and_name(&self.db, item.room.0).await?
+            && parse_kind(&kind)? == RoomKind::Direct
+        {
+            return Ok(());
+        }
+        let suspended = policy.suspended_now().await?;
+        let people = self.people(None, item.people()).await?;
+        for user in staff {
+            let hidden: Vec<Uuid> = policy
+                .blocked_with(user)
+                .await?
+                .into_iter()
+                .chain(suspended.iter().copied())
+                .map(|user| user.0)
+                .collect();
+            let from_blocked = policy.blocks_of(user).await?.contains(&author);
+            let view = MessageView::new(
+                TimelineItem {
+                    from_blocked,
+                    ..item.clone()
+                },
+                &people,
+                &hidden,
+            );
+            match serde_json::to_value(&view) {
+                Ok(data) => {
+                    self.hub.publish(
+                        Topic::User(user),
+                        Envelope {
+                            kind: "chat.message".to_owned(),
+                            data,
+                        },
+                    );
+                }
+                Err(error) => tracing::error!(%error, "could not serialize a chat frame"),
+            }
+        }
+        Ok(())
+    }
+
     /// Sends a new timeline item as `chat.message`, with its author named like the history
     /// (design D17). The item is stored already: if the names or the blocks cannot be read,
     /// nothing is sent and the clients see it when they reload.
@@ -222,8 +331,13 @@ impl ChatService {
     /// author it quotes, get no frame (FR-11.13, SEC-CHAT-11).
     async fn push_item(&self, item: TimelineItem) {
         let room = item.room;
-        match self.live_view(item).await {
-            Ok((view, skip)) => push_except(&self.hub, room, "chat.message", &view, &skip),
+        match self.live_view(item.clone()).await {
+            Ok((view, skip)) => {
+                push_except(&self.hub, room, "chat.message", &view, &skip);
+                if let Err(error) = self.push_to_room_staff(item, &skip).await {
+                    tracing::error!(?error, "could not send a live message to the room staff");
+                }
+            }
             Err(error) => tracing::error!(?error, "could not build a live message"),
         }
     }
@@ -302,6 +416,7 @@ pub(crate) fn timeline_item(row: store::ItemRow) -> Result<TimelineItem, AppErro
             removed: row.quoted_removed,
         }),
         removed: row.removed,
+        from_blocked: false,
     })
 }
 
@@ -416,4 +531,30 @@ fn push_except(hub: &Hub, room: RoomId, kind: &str, data: &impl Serialize, skip:
         }
         Err(error) => tracing::error!(%error, kind, "could not serialize a chat frame"),
     }
+}
+
+/// What a reader sees of a room's messages ([`ChatService::visibility`], SR-16).
+pub(crate) struct Visibility {
+    /// Authors whose messages are left out.
+    pub(crate) hidden: Vec<Uuid>,
+    /// Authors whose messages are shown collapsed (`from_blocked`): blocked with a reader who
+    /// runs the room.
+    pub(crate) collapsed: Vec<Uuid>,
+}
+
+impl Visibility {
+    /// Whether `item` is shown collapsed. A card is shown to everyone (FR-11.15), so never.
+    pub(crate) fn collapses(&self, item: &TimelineItem) -> bool {
+        !matches!(item.content, ItemContent::Card { .. })
+            && item
+                .author
+                .is_some_and(|author| self.collapsed.contains(&author.0))
+    }
+}
+
+/// The owner or a room moderator of a group room: they act on its messages (FR-11.10,
+/// FR-11.17), so a block does not hide them (SR-16). A private conversation has nobody who runs
+/// it.
+pub(crate) fn runs_room(membership: &Membership) -> bool {
+    membership.kind != RoomKind::Direct && membership.role.can_moderate()
 }

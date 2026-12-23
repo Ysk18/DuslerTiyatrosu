@@ -66,7 +66,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   handlers `security(("bearer" = []))`; `services/api/tests/protected_routes.rs` checks them.
 - `IdentityService::policy() -> AccessPolicy`: `ensure_can_view(viewer, owner, Scope)`,
   `visible_owners(viewer, owners, Scope)`, `is_blocked(a, b)`, `ensure_not_blocked(a, b)`,
-  `blocked_with(user)`, `is_suspended(user)`, `suspended_now()` (every suspended user, for
+  `blocked_with(user)`, `blocks_of(user)` (only whom `user` blocked: for showing `user` their own
+  choice, never to tell anyone they were blocked; chat's SR-16), `is_suspended(user)`, `suspended_now()` (every suspended user, for
   aggregates such as a film's average, FR-08.7), `twin_opt_outs()` (FR-02.12), and
   `ensure_can_view_in_tools(viewer, owner, Scope)` for the moderation and admin tools only.
   `Scope` has six sections (`Watchlist` included). All rules are real since authz-policy
