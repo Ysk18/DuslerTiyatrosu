@@ -487,7 +487,7 @@ function EditEventDialog({
         <TextField
           label="Ticket link · optional"
           type="url"
-          icon="confirmation_number"
+          icon="link"
           value={draft.ticket}
           onChange={edit('ticket')}
           error={problems.ticket}
