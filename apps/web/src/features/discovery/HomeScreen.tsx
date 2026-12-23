@@ -227,7 +227,12 @@ function Welcome({ name }: { name: string }) {
       title: 'Rate 10 films',
       text: 'Your ratings find your film twins and pick films for you.',
       action: (
-        <ButtonLink to={paths.search()} variant="primary" size="s">
+        <ButtonLink
+          to={paths.search()}
+          variant="primary"
+          size="s"
+          testId="W-HOME-01.welcome.rate-films"
+        >
           Rate films
         </ButtonLink>
       ),

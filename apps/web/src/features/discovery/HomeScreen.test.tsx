@@ -281,6 +281,10 @@ describe('W-HOME-01 Home', () => {
     expect(within(welcome).getByRole('heading', { level: 1 })).toHaveTextContent(
       'Welcome to Solaris, ada',
     );
+    // How many ratings For you needs (FR-10.4): the shelf has no hint of its own here.
+    const rate = within(welcome).getByTestId('W-HOME-01.welcome.rate-films');
+    expect(rate).toHaveAttribute('href', '/search');
+    expect(rate.closest('li')).toHaveTextContent('Rate 10 films');
     expect(within(welcome).getByRole('link', { name: 'Set up' })).toHaveAttribute('href', '/u/ada');
     expect(within(welcome).getByRole('link', { name: 'Find rooms' })).toHaveAttribute(
       'href',
