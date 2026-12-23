@@ -1,11 +1,11 @@
 import { useLocation } from 'react-router';
 import { ButtonLink, Dialog, Icon } from '../design/index.ts';
-import { loginPath } from './next.ts';
+import { loginPath, withNext } from './next.ts';
 
 /**
  * The guest prompt (W-SYSTEM-05.guest-tries-to-log, .guest-prompt-phone): a guest who tries
  * something that needs an account (log, rate, save, join, message) is asked to log in or create
- * one, a dialog from 768 px and a bottom sheet on phones. Log in comes back to this page.
+ * one, a dialog from 768 px and a bottom sheet on phones. Both come back to this page.
  * `action` finishes the title: "Log in to {log films}".
  */
 export function GuestPrompt({
@@ -35,7 +35,7 @@ export function GuestPrompt({
             Log in
           </ButtonLink>
           <ButtonLink
-            to="/register"
+            to={withNext('/register', here)}
             variant="primary"
             testId="W-SYSTEM-05.guest-prompt.create-account"
             className="tablet:flex-1"

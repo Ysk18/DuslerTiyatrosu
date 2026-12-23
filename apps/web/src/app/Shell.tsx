@@ -11,7 +11,7 @@ import {
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { logOut, type Session, useSession } from '../api/session.ts';
 import { leaveForHome } from '../auth/leave.ts';
-import { loginPath } from '../auth/next.ts';
+import { loginPath, withNext } from '../auth/next.ts';
 import {
   AppBar,
   Avatar,
@@ -32,6 +32,7 @@ import {
 import TopBarSearch from '../features/discovery/TopBarSearch.tsx';
 import { paths } from './paths.ts';
 import { useRoomsUnread } from './roomsUnread.ts';
+import { type Section, sectionOf } from './section.ts';
 import ShellBell from './ShellBell.tsx';
 import { type ShellOptions, ShellOptionsContext } from './shellOptions.ts';
 
@@ -136,11 +137,10 @@ export default function Shell() {
   const inAdmin = location.pathname.startsWith('/admin');
   const collapsed = layout === 'compact' || options?.sidebar === 'collapsed';
   const profile = user ? paths.cinema(user.username) : paths.settings();
-  // Settings sits under Profile in the frames, so Profile is the current tab there (RR-032).
-  const onOwnCinema = user
-    ? location.pathname.startsWith(paths.cinema(user.username)) ||
-      /^\/settings(\/|$)/.test(location.pathname)
-    : false;
+  const section =
+    options?.section ?? sectionOf(location.pathname, user && paths.cinema(user.username));
+  /** Forces an entry on or off when the page's section is known; else its own address decides. */
+  const current = (entry: Section) => (section ? section === entry : undefined);
 
   const sidebar =
     member && desktop ? (
@@ -149,21 +149,36 @@ export default function Shell() {
         wide={staffArea}
         nav={
           <>
-            <SidebarLink to="/" end icon="home" label="Home" collapsed={collapsed} />
-            <SidebarLink to={paths.search()} icon="search" label="Search" collapsed={collapsed} />
+            <SidebarLink
+              to="/"
+              end
+              icon="home"
+              label="Home"
+              collapsed={collapsed}
+              current={current('home')}
+            />
+            <SidebarLink
+              to={paths.search()}
+              icon="search"
+              label="Search"
+              collapsed={collapsed}
+              current={current('search')}
+            />
             <SidebarLink
               to={paths.chat()}
               icon="forum"
               label="Rooms"
               badge={rooms}
               collapsed={collapsed}
+              current={current('rooms')}
             />
             <SidebarLink
               to={profile}
               icon="person"
               label="Profile"
               collapsed={collapsed}
-              current={onOwnCinema}
+              // Only my own cinema, and what belongs to it .
+              current={section === 'profile'}
             />
           </>
         }
@@ -222,10 +237,36 @@ export default function Shell() {
     member && !desktop ? (
       <BottomNav
         items={[
-          { name: 'home', to: '/', end: true, label: 'Home', icon: 'home' },
-          { name: 'search', to: paths.search(), label: 'Search', icon: 'search' },
-          { name: 'rooms', to: paths.chat(), label: 'Rooms', icon: 'forum', badge: rooms },
-          { name: 'profile', to: profile, label: 'Profile', icon: 'person', current: onOwnCinema },
+          {
+            name: 'home',
+            to: '/',
+            end: true,
+            label: 'Home',
+            icon: 'home',
+            current: current('home'),
+          },
+          {
+            name: 'search',
+            to: paths.search(),
+            label: 'Search',
+            icon: 'search',
+            current: current('search'),
+          },
+          {
+            name: 'rooms',
+            to: paths.chat(),
+            label: 'Rooms',
+            icon: 'forum',
+            badge: rooms,
+            current: current('rooms'),
+          },
+          {
+            name: 'profile',
+            to: profile,
+            label: 'Profile',
+            icon: 'person',
+            current: section === 'profile',
+          },
         ]}
       />
     ) : undefined;
@@ -273,6 +314,8 @@ function GuestTopBar({
   const known = session.status !== 'unknown';
   // From the landing page and the Log in page itself, Log in needs no way back.
   const login = next === '/' || next.startsWith('/login') ? '/login' : loginPath(next);
+  // An entry page itself hands on the way back it was given, not its own address.
+  const back = new URLSearchParams(next.split('?')[1] ?? '').get('next') ?? next;
   return (
     <header
       data-testid="W-SYSTEM-05.header"
@@ -304,7 +347,7 @@ function GuestTopBar({
           </ButtonLink>
           {!phone && (
             <ButtonLink
-              to={paths.register()}
+              to={withNext(paths.register(), back)}
               variant="primary"
               size="s"
               testId="W-SYSTEM-05.create-account"
