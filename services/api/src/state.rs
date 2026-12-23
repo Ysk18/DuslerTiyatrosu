@@ -174,6 +174,8 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // The link index keeps only a deleted account's nights and events (SR-22, #424 review).
+        let identity = identity.with_deletion_step(Arc::new(moderation::AccountDeletion::new()));
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
         // cycle.
         moderation.set_source(

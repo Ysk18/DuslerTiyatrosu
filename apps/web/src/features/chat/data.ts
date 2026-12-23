@@ -168,7 +168,7 @@ export async function openConversation(userId: string): Promise<string> {
   return paths.room(opened.room);
 }
 
-/** The text when "Message" fails: the match is gone or hidden, or one of you is in 100 rooms. */
+/** The text when "Message" fails: the match is gone or hidden, or one of you has 200 conversations. */
 export function conversationErrorText(error: unknown): string {
   if (error instanceof ApiError && error.code === 'not_found') {
     return "This person isn't available.";

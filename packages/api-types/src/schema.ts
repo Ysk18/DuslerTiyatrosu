@@ -2322,7 +2322,8 @@ export interface paths {
     put?: never;
     /**
      * Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or
-     *     member; the last member's leaving closes it. A private conversation cannot be left.
+     *     member; a public room only to a verified one, and with none it becomes private (design D18).
+     *     The last member's leaving closes it. A private conversation cannot be left.
      */
     post: operations['leave_room'];
     delete?: never;
@@ -7134,7 +7135,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `conflict`: either user is in 100 rooms */
+      /** @description `conflict`: either user already has 200 private conversations */
       409: {
         headers: {
           [name: string]: unknown;
@@ -10566,7 +10567,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `rate_limited`: too many writes, or more than 10 photos in an hour */
+      /** @description `rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second) */
       429: {
         headers: {
           [name: string]: unknown;
@@ -12943,6 +12944,13 @@ export interface operations {
       };
       /** @description `unauthorized` */
       401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description `forbidden`: a verified account keeps its username (SR-34) */
+      403: {
         headers: {
           [name: string]: unknown;
         };

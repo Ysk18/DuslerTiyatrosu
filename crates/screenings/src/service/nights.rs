@@ -242,7 +242,14 @@ impl ScreeningsService {
                 kind: ContentKind::MovieNight,
                 id: id.0,
             };
-            self.moderation.screen(actor.id, target, title).await?;
+            // SR-02: in a private conversation a flag copies nothing into the staff queue.
+            if membership.kind == RoomKind::Direct {
+                self.moderation
+                    .screen_private(actor.id, target, title)
+                    .await?;
+            } else {
+                self.moderation.screen(actor.id, target, title).await?;
+            }
         }
         let name = self.username(actor).await?;
         let mut taking_part = vec![actor.id];
@@ -512,8 +519,16 @@ impl ScreeningsService {
         } else {
             NightCancelReason::RoomModerator
         };
+        let private = membership.kind == RoomKind::Direct;
         let note = self
-            .cancel_note(actor, by_creator, ContentKind::MovieNight, id.0, note)
+            .cancel_note(
+                actor,
+                by_creator,
+                private,
+                ContentKind::MovieNight,
+                id.0,
+                note,
+            )
             .await?;
         let name = self.username(actor).await?;
         let mut tx = self.db.begin().await?;
@@ -537,11 +552,13 @@ impl ScreeningsService {
 
     /// BG-SCR-06: the cleaned cancel note. Only the creator may add one (a room moderator's is
     /// `Validation`, SEC-SCR-10), and it passes the content filter as the creator's text, so a
-    /// flag on it names its real author. Asked before any transaction.
+    /// flag on it names its real author. Asked before any transaction. In a private conversation
+    /// (`private`) a flag copies nothing into the staff queue (SR-02).
     pub(super) async fn cancel_note(
         &self,
         actor: &Actor,
         by_creator: bool,
+        private: bool,
         kind: ContentKind,
         id: Uuid,
         note: Option<&str>,
@@ -554,9 +571,14 @@ impl ScreeningsService {
                 "Only the creator can add a note.".into(),
             ));
         }
-        self.moderation
-            .screen(actor.id, ContentRef { kind, id }, &note)
-            .await?;
+        let target = ContentRef { kind, id };
+        if private {
+            self.moderation
+                .screen_private(actor.id, target, &note)
+                .await?;
+        } else {
+            self.moderation.screen(actor.id, target, &note).await?;
+        }
         Ok(Some(note))
     }
 
@@ -919,9 +941,8 @@ impl ScreeningsService {
                         .unwrap_or(row.created_by.is_some());
                     may_pick(actor, row.created_by, present, m)
                 });
-            // Not one's own, and not one without a creator: moderation answers NotFound for a
-            // report with no author (#211 review).
-            let can_report = row.created_by.is_some_and(|creator| creator != actor.id.0);
+            // Not one's own; a deleted creator's night stays reportable (SR-22).
+            let can_report = row.created_by != Some(actor.id.0);
             let cancel = CancelView::of(
                 row.cancel_reason.as_deref() == Some(NightCancelReason::Creator.as_str()),
                 row.cancelled_by,

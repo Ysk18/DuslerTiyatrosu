@@ -9,6 +9,9 @@ export const copy = {
   emailInvalid: 'Enter an e-mail like name@example.com',
   usernameInvalid: 'Use 3–30 lowercase letters, numbers or _.',
   usernameTaken: 'That username is taken.',
+  /** SR-34: answered as `403 forbidden` (#407); copy.md M-ACCOUNT-02, W-ACCOUNT-01. */
+  verifiedKeepsUsername:
+    'A verified account keeps its username. Ask an admin if it needs to change.',
   usernameReserved: 'That username is not available.',
   passwordShort: 'Use at least 10 characters.',
   passwordLong: 'Use at most 128 characters.',
