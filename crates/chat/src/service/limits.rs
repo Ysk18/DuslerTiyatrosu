@@ -4,7 +4,8 @@
 
 use identity::{KeyedLimit, Quota};
 
-/// One `KeyedLimit` per rule. Keys are user ids, or the caller's address for `code_per_ip`.
+/// One `KeyedLimit` per rule. Keys are user ids, or for `code_per_ip` the caller's address as
+/// `identity::ip_limit_key` gives it (an IPv6 /64 as one).
 /// Cheap to clone: every clone of the service shares the counters.
 #[derive(Clone)]
 pub(crate) struct Limits {

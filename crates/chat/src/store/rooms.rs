@@ -214,14 +214,17 @@ pub struct MyRoomRow {
 /// a room up, and a private conversation with one of `blocked` is left out (FR-11.9, FR-11.12). A
 /// removed message is not the newest item, also for staff: the list is no moderation tool. In a
 /// group room `user` owns or moderates, only `staff_hidden` (the suspended authors) are left out
-/// of the counter: a blocked member's messages still need them (SR-16), but never become the
-/// newest item.
+/// of the counter: a blocked member's messages still need them (SR-16). There the newest item
+/// leaves out `staff_unpreviewed`, the suspended authors and those `user` blocked (whose messages
+/// the room collapses), but not a member who blocked `user`: the room shows that member's
+/// messages unmarked, so skipping them here would tell `user` about the block (SEC-WEB-05).
 pub async fn my_rooms(
     db: &PgPool,
     user: Uuid,
     hidden_authors: &[Uuid],
     blocked: &[Uuid],
     staff_hidden: &[Uuid],
+    staff_unpreviewed: &[Uuid],
 ) -> sqlx::Result<Vec<MyRoomRow>> {
     sqlx::query_as(
         "SELECT r.id, r.kind, r.name, other.user_id AS other, m.role, m.muted,
@@ -243,7 +246,10 @@ pub async fn my_rooms(
            LEFT JOIN LATERAL (
                 SELECT g.id, g.created_at FROM chat.messages g
                  WHERE g.room_id = r.id AND g.removed_at IS NULL
-                   AND (g.author_id IS NULL OR g.author_id <> ALL($2))
+                   AND (g.author_id IS NULL
+                        OR CASE WHEN r.kind <> 'direct' AND m.role IN ('owner', 'moderator')
+                                THEN g.author_id <> ALL($5)
+                                ELSE g.author_id <> ALL($2) END)
                  ORDER BY g.created_at DESC, g.id DESC
                  LIMIT 1) last ON true
           WHERE m.user_id = $1 AND r.closed_at IS NULL
@@ -254,6 +260,7 @@ pub async fn my_rooms(
     .bind(hidden_authors)
     .bind(blocked)
     .bind(staff_hidden)
+    .bind(staff_unpreviewed)
     .fetch_all(db)
     .await
 }
