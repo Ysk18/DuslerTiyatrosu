@@ -485,7 +485,7 @@ function EditEventDialog({
           testId={`${id}.venue-address`}
         />
         <TextField
-          label="Ticket link (optional)"
+          label="Ticket link · optional"
           type="url"
           icon="confirmation_number"
           value={draft.ticket}
@@ -494,7 +494,7 @@ function EditEventDialog({
           testId={`${id}.ticket-url`}
         />
         <TextField
-          label="Festival link (optional)"
+          label="Festival link · optional"
           type="url"
           icon="link"
           value={draft.festival}
@@ -503,7 +503,7 @@ function EditEventDialog({
           testId={`${id}.festival-url`}
         />
         <TextField
-          label="Note (optional)"
+          label="Note · optional"
           multiline
           rows={3}
           value={draft.note}
