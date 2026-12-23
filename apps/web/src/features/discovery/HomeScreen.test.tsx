@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { failure, fakeApi, type Handler, json, user } from '../../test/api.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 
 beforeEach(() => {
@@ -128,6 +129,46 @@ function home(routes: Record<string, Handler | Handler[]> = {}) {
 }
 
 describe('W-HOME-01 Home', () => {
+  // #431 (FR-07.4): a user without a version (no photo, or hidden from me) keeps the initial.
+  test('match requests and film twins show the photos, else the initial', async () => {
+    const twin = (username: string, photo_version: string | null) => ({
+      user: { id: `u-${username}`, username, verified: false, photo_version },
+      match_percent: 87,
+      relation: 'none',
+      shared_favorites: [],
+      shared_favorites_count: 0,
+    });
+    const request = (username: string, photo_version: string | null) => ({
+      user: { id: `u-${username}`, username, verified: false, photo_version },
+      sent_at: '2026-11-13T10:00:00Z',
+    });
+    home({
+      'GET /api/matches/requests': json({
+        received: [request('mert', 'v1'), request('zeynep', null)],
+        sent: [],
+      }),
+      'GET /api/matches/twins': json({
+        status: 'ready',
+        ratings_needed: 0,
+        twins: [twin('deniz', 'v2'), twin('selin', null)],
+      }),
+      'GET /api/profiles/mert/photo?v=v1': photo,
+      'GET /api/profiles/deniz/photo?v=v2': photo,
+    });
+    photoUrls();
+    renderApp('/', { as: user() });
+
+    const requests = await screen.findByTestId('W-HOME-01.match-requests');
+    await waitFor(() => expect(photoIn(requests)).toHaveAttribute('src', 'blob:photo'));
+    expect(requests.querySelectorAll('img')).toHaveLength(1);
+    expect(requests).toHaveTextContent(/^Z/);
+
+    const rows = within(await screen.findByTestId('W-HOME-01.twins')).getAllByRole('listitem');
+    await waitFor(() => expect(photoIn(rows[0])).toHaveAttribute('src', 'blob:photo'));
+    expect(photoIn(rows[1])).toBeNull();
+    expect(rows[1]).toHaveTextContent('SE@selin');
+  });
+
   test('greets the member with the date and shows every section', async () => {
     home();
     renderApp('/', { as: user() });

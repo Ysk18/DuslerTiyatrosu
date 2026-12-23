@@ -141,6 +141,7 @@ pub(crate) struct ChangeUsernameRequest {
     responses(
         (status = 200, description = "Changed", body = Me),
         (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: a verified account keeps its username (SR-34)"),
         (status = 409, description = "`conflict`: the username is taken"),
         (status = 422, description = "`validation`"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),

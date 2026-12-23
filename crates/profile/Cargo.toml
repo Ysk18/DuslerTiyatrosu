@@ -23,6 +23,8 @@ sha2.workspace = true
 hmac.workspace = true
 hex.workspace = true
 time.workspace = true
+tokio.workspace = true
+http-body-util.workspace = true
 
 [dev-dependencies]
 identity = { workspace = true, features = ["test-util"] }

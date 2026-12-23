@@ -14,7 +14,6 @@ import { leaveForHome } from '../auth/leave.ts';
 import { loginPath, withNext } from '../auth/next.ts';
 import {
   AppBar,
-  Avatar,
   Banner,
   BottomNav,
   ButtonLink,
@@ -26,10 +25,12 @@ import {
   type MenuEntry,
   Sidebar,
   SidebarLink,
+  UserAvatar,
   useLayout,
   WebShell,
 } from '../design/index.ts';
 import TopBarSearch from '../features/discovery/TopBarSearch.tsx';
+import { useMyPhoto } from './myPhoto.ts';
 import { paths } from './paths.ts';
 import { useRoomsUnread } from './roomsUnread.ts';
 import { type Section, sectionOf } from './section.ts';
@@ -61,6 +62,7 @@ export default function Shell() {
   const user = member ? (session.user ?? null) : null;
   const desktop = layout === 'wide' || layout === 'compact';
   const rooms = useRoomsUnread(member);
+  const photoVersion = useMyPhoto(user?.username ?? null);
   const showSearch = desktop || layout === 'tablet';
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export default function Shell() {
         </div>
         {options?.topBarAction}
         <ShellBell />
-        <AccountMenu user={user} layout={layout} />
+        <AccountMenu user={user} photoVersion={photoVersion} layout={layout} />
       </header>
     );
   } else {
@@ -124,7 +126,7 @@ export default function Shell() {
           <>
             {page?.actions}
             <ShellBell asLink />
-            <AccountMenu user={user} layout={layout} />
+            <AccountMenu user={user} photoVersion={photoVersion} layout={layout} />
           </>
         }
       />
@@ -228,6 +230,7 @@ export default function Shell() {
                 <ShellBell placement="side" />
                 <AccountMenu
                   user={user}
+                  photoVersion={photoVersion}
                   layout={layout}
                   placement="side"
                   card={staffArea && !collapsed}
@@ -387,16 +390,19 @@ function IconLink({ to, icon, label }: { to: string; icon: string; label: string
 }
 
 /**
- * The account menu behind the avatar: My cinema, Admin (Admins), Settings, Log out. Under 1024
+ * The account menu behind my photo (or initial): My cinema, Admin (Admins), Settings, Log out. Under 1024
  * px, where there is no sidebar, it also holds the staff areas.
  */
 function AccountMenu({
   user,
+  photoVersion,
   layout,
   placement = 'top',
   card = false,
 }: {
   user: Me | null;
+  /** My photo (`useMyPhoto`), or `null` for the initial. */
+  photoVersion: string | null;
   layout: Layout;
   /** `side`: at the sidebar's foot, the menu opens upwards (a page without the top bar). */
   placement?: 'top' | 'side';
@@ -476,7 +482,11 @@ function AccountMenu({
       )}
       button={
         <>
-          <Avatar name={name} size="s" className={desktop && !card ? 'size-9' : undefined} />
+          <UserAvatar
+            user={{ username: name, photo_version: photoVersion }}
+            size="s"
+            className={desktop && !card ? 'size-9' : undefined}
+          />
           {card && user && (
             <span className="flex min-w-0 flex-col">
               <span className="truncate type-label-l text-text-primary">{user.username}</span>

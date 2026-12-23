@@ -100,10 +100,7 @@ async fn moderation_reads_and_removes_reviews_through_profile(db: PgPool) {
 
     assert_eq!(
         source.snapshot(&moderator, id).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Reported.".to_owned()
-        }
+        ContentSnapshot::by(user, "Reported.".to_owned())
     );
     source.remove(id).await.unwrap();
     assert!(matches!(
@@ -186,10 +183,7 @@ async fn moderation_reads_and_removes_lists_through_profile(db: PgPool) {
 
     assert_eq!(
         source.snapshot(&moderator, list).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Reported".to_owned()
-        }
+        ContentSnapshot::by(user, "Reported".to_owned())
     );
     source.remove(list).await.unwrap();
     assert!(matches!(
@@ -223,10 +217,10 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         role: Role::User,
         session: SessionId(Uuid::now_v7()),
     };
-    let empty = ContentSnapshot {
-        author: user,
-        text: "Display name: (none)\nBio: (none)\nPhoto: (none)".to_owned(),
-    };
+    let empty = ContentSnapshot::by(
+        user,
+        "Display name: (none)\nBio: (none)\nPhoto: (none)".to_owned(),
+    );
 
     // Nothing set yet: the account can still be reported as a whole.
     assert_eq!(source.snapshot(&visitor, user.0).await.unwrap(), empty);
@@ -243,10 +237,10 @@ async fn moderation_reads_and_clears_profiles_through_profile(db: PgPool) {
         .unwrap();
     assert_eq!(
         source.snapshot(&moderator, user.0).await.unwrap(),
-        ContentSnapshot {
-            author: user,
-            text: "Display name: Ada\nBio: Night films.\nPhoto: set".to_owned()
-        }
+        ContentSnapshot::by(
+            user,
+            "Display name: Ada\nBio: Night films.\nPhoto: set".to_owned()
+        )
     );
 
     source.remove(user.0).await.unwrap();

@@ -10,6 +10,7 @@ import 'package:solaris/features/profile/entry_screen.dart';
 
 import '../../support/accounts.dart';
 import '../../support/app.dart';
+import '../../support/photo.dart';
 import 'fixtures.dart';
 import '../../visual/visual_harness.dart' show loadAppFonts;
 
@@ -515,6 +516,51 @@ void main() {
         await tapVisible(tester, byId('M-FILM-01.review.rv-5.more'));
         expect(byId('M-FILM-01.review.rv-5.more.block'), findsOneWidget);
         expect(find.text('Block @mert'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      "a review shows its author's photo, and the initials without a version (#431)",
+      (tester) async {
+        final app = await openAt(
+          tester,
+          Paths.film(27205),
+          (r) => {
+            ..._film(
+              r,
+              reviewList: [
+                review(id: 'rv-6', username: 'mert', photoVersion: 'v3'),
+                review(id: 'rv-7', username: 'selin'),
+              ],
+            ),
+            'GET /api/profiles/mert/photo': photoAnswer(),
+          },
+        );
+        await tester.scrollUntilVisible(
+          byId('C-FILM-REVIEWS.review-rv-7'),
+          300,
+          scrollable: vertical,
+        );
+        await tester.pumpAndSettle();
+
+        Finder photoIn(String id) => find.descendant(
+          of: byId('C-FILM-REVIEWS.review-$id'),
+          matching: find.byType(Image),
+        );
+        expect(photoIn('rv-6'), findsOneWidget);
+        expect(
+          app.to('/api/profiles/mert/photo').first.queryParameters['v'],
+          'v3',
+        );
+        expect(photoIn('rv-7'), findsNothing);
+        expect(
+          find.descendant(
+            of: byId('C-FILM-REVIEWS.review-rv-7'),
+            matching: find.text('SE'),
+          ),
+          findsOneWidget,
+        );
+        expect(app.to('/api/profiles/selin/photo'), isEmpty);
       },
     );
   });

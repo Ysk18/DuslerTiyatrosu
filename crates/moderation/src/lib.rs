@@ -4,6 +4,7 @@
 //! Plan task: T-15. See `CLAUDE.md` in this crate for the rules.
 
 mod counts;
+mod deletion;
 mod domain;
 mod http;
 pub mod jobs;
@@ -11,6 +12,7 @@ mod service;
 mod store;
 
 pub use counts::ModerationCounts;
+pub use deletion::AccountDeletion;
 pub use domain::{
     BlockedDomain, BlockedDomainList, ENTRY_MAX_CHARS, ENTRY_MAX_WORDS, LIST_MAX_ENTRIES,
     ModerationSettings, NewBlockedDomain, NewWord, SettingsChange, WordChange, WordEntry, WordList,

@@ -265,7 +265,7 @@ impl ChatService {
     /// code, and a code used by a user removed from the room, all answer "invalid invite code"
     /// (design D3). A member who uses a code again gets the membership. `Conflict` when the
     /// room is full (FR-11.4). `RateLimited` after 10 wrong codes of `actor` or 30 wrong codes
-    /// from `ip` in an hour (design D12).
+    /// from `ip` in an hour (design D12), an IPv6 address counted by its /64.
     pub async fn join_with_code(
         &self,
         actor: &Actor,
@@ -274,8 +274,9 @@ impl ChatService {
     ) -> Result<Membership, AppError> {
         // Design D12: only wrong codes count, per user and per address. Each attempt is counted
         // before the lookup and given back unless the code was wrong, so attempts at the same
-        // time cannot all pass the limit (SR-46).
-        let (user, ip) = (actor.id.to_string(), ip.to_string());
+        // time cannot all pass the limit (SR-46). The address is counted by identity's per-IP key,
+        // an IPv6 /64 as one address (SR-35).
+        let (user, ip) = (actor.id.to_string(), identity::ip_limit_key(ip));
         self.limits.code_failures.check(&user)?;
         if let Err(limited) = self.limits.code_per_ip.check(&ip) {
             self.limits.code_failures.refund(&user);

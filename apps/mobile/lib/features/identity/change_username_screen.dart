@@ -1,9 +1,9 @@
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
 import '../../design/design.dart';
@@ -80,16 +80,16 @@ class _ChangeUsernameScreenState extends State<ChangeUsernameScreen> {
       );
       scope.session.updateMe(me);
       // The account screen says "Username saved." (UI-058).
-      if (mounted) context.pop(true);
+      if (mounted) leaveTo(context, Paths.account, result: true);
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
       setState(() {
         _busy = false;
         switch (failure) {
-          // A verified account keeps its name (SR-34): the API's message says so.
-          case ApiError(status: 409) when failure.message.contains('verified'):
-            _error = sentence(failure.message);
+          // A verified account keeps its name (SR-34): its own code, `403 forbidden` (#407).
+          case ApiError(status: 403, code: 'forbidden'):
+            _error = 'A verified account keeps its username. Ask an admin if it needs to change.';
           case ApiError(status: 409):
             _error = 'That username is taken.';
           case ApiError(code: 'rate_limited'):
@@ -121,6 +121,7 @@ class _ChangeUsernameScreenState extends State<ChangeUsernameScreen> {
     ({List<FieldNote> notes, Widget? trailing}) status,
   ) => AuthForm(
     id: _id,
+    onBack: () => leaveTo(context, Paths.account),
     eyebrow: 'ACCOUNT',
     title: 'Change username',
     sub: 'Your old @ becomes free for others to take.',

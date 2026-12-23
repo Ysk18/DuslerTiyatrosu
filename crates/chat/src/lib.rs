@@ -15,10 +15,10 @@ pub mod testing;
 
 pub use counts::ChatCounts;
 pub use domain::{
-    ACTIVE_INVITES_PER_ROOM, ChatUser, EarlierInvite, HISTORY_PAGE, INVITE_VALID_DAYS, Invite,
-    InviteEnd, ItemContent, MESSAGE_MAX, Member, Membership, MyRoom, NewMessage, NewRoom,
-    OpenedConversation, PUBLIC_ROOMS_PAGE, PublicRoom, REMOVALS_PAGE, ROOM_MEMBER_LIMIT,
-    ROOMS_PER_USER, Removal, Reply, RoomCard, RoomDetails, RoomKind, RoomRole,
+    ACTIVE_INVITES_PER_ROOM, CONVERSATIONS_PER_USER, ChatUser, EarlierInvite, HISTORY_PAGE,
+    INVITE_VALID_DAYS, Invite, InviteEnd, ItemContent, MESSAGE_MAX, Member, Membership, MyRoom,
+    NewMessage, NewRoom, OpenedConversation, PUBLIC_ROOMS_PAGE, PublicRoom, REMOVALS_PAGE,
+    ROOM_MEMBER_LIMIT, ROOMS_PER_USER, Removal, Reply, RoomCard, RoomDetails, RoomKind, RoomRole,
     SPOILER_MARK_THRESHOLD, SPOILER_MARK_WINDOW_DAYS, Spoiler, TimelineItem,
 };
 pub use encounters::SharedRooms;

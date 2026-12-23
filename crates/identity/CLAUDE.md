@@ -168,7 +168,8 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
   `before_delete(conn, user)` runs inside the deletion's transaction, after the user row lock
   and the confirmation, before the `users` row goes; it writes only its own schema and returns
   frames and events as `AfterCommit::new(async move { … })` (or `AfterCommit::nothing()`),
-  which runs only after the commit. An error rolls the whole deletion back (`500`; only the
+  which runs only after the commit, in a task of its own, so a dropped request cannot skip it
+  (SEC-CHAT-14). An error rolls the whole deletion back (`500`; only the
   step's name is logged). A step must not hold `IdentityService` (reference cycle). Test it
   with `test_service(db).0.with_deletion_step(...)`.
 - `AdminService` (admin-api, T-04; spec §29): `new(identity, verification)`, built in
@@ -188,7 +189,10 @@ nothing for other areas (a reset publishes `SessionsRevoked` like every revocati
 - `VerificationService` (T-03, `src/verification/`, design
   `docs/superpowers/specs/2026-11-16-identity-verified-accounts-design.md`): `apply`, `my_status`,
   and for admins `pending`, `application`, `approve`, `reject`, `revoke`; `is_verified(&[UserId])`
-  for the blue tick and public rooms (no actor: the tick is public); `account_types(&[UserId])`,
+  for the blue tick and public rooms (no actor: the tick is public), and
+  `VerificationService::is_verified_on(conn, &[UserId])`, the same answer on the caller's
+  connection, for an area holding a transaction or row lock (chat's room heir, SR-42);
+  `account_types(&[UserId])`,
   the type of each verified user among them (same rule as `is_verified`, public, BG-SOC-01). `pending_count(actor)`:
   the pending applications in all, for Admins (`total` of the pending list, BG-STAFF-01).
   `with_profile_cards(Arc<dyn ProfileCards>)` (bound in `state.rs`): the Admin's answers carry

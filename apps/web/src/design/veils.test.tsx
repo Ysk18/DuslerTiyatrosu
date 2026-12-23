@@ -31,4 +31,21 @@ describe('C-SENSITIVE-VEIL', () => {
     await userEvent.keyboard('x');
     expect(screen.getByText('offensive words')).toBeInTheDocument();
   });
+
+  test('the cover says it opens; the compact one in a list says hidden (WST-006)', () => {
+    render(
+      <>
+        <SensitiveVeil reason="Harassment">one</SensitiveVeil>
+        <SensitiveVeil reason="Spoiler" compact>
+          two
+        </SensitiveVeil>
+      </>,
+    );
+    expect(screen.getByRole('button', { name: 'Harassment. Reveal' })).toHaveTextContent(
+      'Harassment · Reveal',
+    );
+    expect(screen.getByRole('button', { name: 'Spoiler. Reveal' })).toHaveTextContent(
+      'Spoiler · hidden',
+    );
+  });
 });

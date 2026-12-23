@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
@@ -17,6 +18,11 @@ import '../../theme/solaris_theme.dart';
 
 /// The 20 dp side margin of the auth and account forms (design: 20 px gutters).
 const formGutter = SolarisSpacing.s5;
+
+/// Leaves a settings screen for the one below it, with [result], or for [parent] when it is the
+/// only screen: logging in again after a session ended reopens just that screen (UI-171).
+void leaveTo(BuildContext context, String parent, {Object? result}) =>
+    context.canPop() ? context.pop(result) : context.go(parent);
 
 /// A form screen (M-AUTH-*, M-ACCOUNT-02..04): Back, the mono eyebrow in accent, the display
 /// title, an optional line under it, the fields, and the [dock] (the primary button and the link

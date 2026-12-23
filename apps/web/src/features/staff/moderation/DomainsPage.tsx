@@ -1,22 +1,23 @@
 import type { Schemas } from '@solaris/api-types';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
-import {
-  Banner,
-  Button,
-  Confirmation,
-  DataTable,
-  EmptyState,
-  NotFound,
-  Spinner,
-  TextField,
-} from '../../../design/index.ts';
+import { Banner, Button, cx, DataTable, NotFound } from '../../../design/index.ts';
 import { useCrumbs } from '../crumbs.ts';
 import { messageOf, useLoad } from '../load.ts';
 import { addedBy, type BlockedDomain, day, paths } from '../moderationData.ts';
-import { LoadingRows, StaffError, StaffPage } from '../parts.tsx';
+import {
+  AddForm,
+  LoadingRows,
+  MONO_VALUE,
+  StaffConfirmation,
+  StaffError,
+  StaffPage,
+  StateBox,
+  TableEmpty,
+} from '../parts.tsx';
+import { useRefocus } from '../refocus.ts';
 import { staffPaths } from '../staffPaths.ts';
 
 const NOT_A_DOMAIN = 'Enter a domain like example.com, without https:// or a path.';
@@ -44,18 +45,7 @@ export default function DomainsPage() {
   const [removing, setRemoving] = useState<BlockedDomain | null>(null);
   const [busy, setBusy] = useState(false);
   const [scanned, setScanned] = useState<BlockedDomain | null>(null);
-  // After a removal the focus goes to the row now in its place, or to the field (RR-068).
-  const refocus = useRef<number | null>(null);
-  useEffect(() => {
-    if (refocus.current === null) return;
-    const at = refocus.current;
-    refocus.current = null;
-    const buttons = document.querySelectorAll<HTMLElement>('[data-testid="W-MOD-07.remove"]');
-    const target =
-      buttons[Math.min(at, buttons.length - 1)] ??
-      document.querySelector<HTMLElement>('[data-testid="W-MOD-07.domain"]');
-    target?.focus();
-  });
+  const { placeOf, goTo } = useRefocus('W-MOD-07.remove', 'W-MOD-07.domain');
 
   const entries = state.kind === 'ready' ? state.data.entries : [];
   const scanning = entries.find((entry) => entry.scanning) ?? null;
@@ -79,8 +69,7 @@ export default function DomainsPage() {
 
   if (state.kind === 'not-found') return <NotFound />;
 
-  async function add(event: FormEvent) {
-    event.preventDefault();
+  async function add() {
     const text = domain.trim().toLowerCase();
     say(null);
     if (!DOMAIN.test(text)) {
@@ -113,10 +102,8 @@ export default function DomainsPage() {
   }
 
   async function remove(entry: BlockedDomain) {
-    const rows = [...document.querySelectorAll('[data-testid="W-MOD-07.remove"]')];
-    const at = rows.findIndex((button) =>
-      button.closest(`[data-testid="W-MOD-07.entry-${CSS.escape(entry.domain)}"]`),
-    );
+    const place = placeOf(`W-MOD-07.entry-${entry.domain}`);
+    setError(null);
     setBusy(true);
     try {
       await api(paths.domain(entry.domain), { method: 'DELETE' });
@@ -132,7 +119,7 @@ export default function DomainsPage() {
     say(`${entry.domain} is allowed again in new content.`);
     setRemoving(null);
     setBusy(false);
-    refocus.current = Math.max(0, at);
+    goTo(place);
   }
 
   return (
@@ -142,56 +129,41 @@ export default function DomainsPage() {
       subtitle="Links to these domains, and their subdomains, are refused."
       busy={state.kind === 'loading'}
     >
-      <form onSubmit={(event) => void add(event)} className="flex flex-wrap items-start gap-3">
-        <div className="w-full tablet:w-85">
-          <TextField
-            label="Domain"
-            value={domain}
-            placeholder="example.com"
-            hint="Domain only, without https:// or a path. Subdomains are included."
-            testId="W-MOD-07.domain"
-            errorTestId="W-MOD-07.error"
-            error={error ?? undefined}
-            onChange={(next) => {
-              setDomain(next);
-              setError(null);
-            }}
-          />
-        </div>
-        <Button
-          type="submit"
-          variant="primary"
-          icon="add"
-          testId="W-MOD-07.add"
-          loading={adding}
-          className="tablet:mt-6.5"
-        >
-          Add domain
-        </Button>
-      </form>
+      <AddForm
+        label="Domain"
+        value={domain}
+        placeholder="example.com"
+        hint="Domain only, without https:// or a path. Subdomains are included."
+        error={error}
+        submitLabel="Add domain"
+        busy={adding}
+        width="tablet:w-85"
+        testId="W-MOD-07.domain"
+        errorTestId="W-MOD-07.error"
+        submitTestId="W-MOD-07.add"
+        onSubmit={() => void add()}
+        onChange={(next) => {
+          setDomain(next);
+          setError(null);
+        }}
+      />
       {status && (
         <Banner variant="inline" tone={failed ? 'danger' : 'success'} testId="W-MOD-07.status">
           {status}
         </Banner>
       )}
       {scanning && (
-        <div
-          role="status"
-          data-testid="W-MOD-07.scanning"
-          className="flex items-start gap-3 rounded-m border border-warning-text/40 bg-warning-container p-4"
+        <StateBox
+          tone="warning"
+          icon="manage_search"
+          title={`Scanning existing content for ${scanning.domain}…`}
+          busy
+          testId="W-MOD-07.scanning"
         >
-          <Spinner />
-          <div className="flex flex-col gap-1">
-            <p className="type-label-l text-text-primary">
-              Scanning existing content for {scanning.domain}…
-            </p>
-            <p className="type-body-m text-text-secondary">
-              New content is refused already. Stored reviews, messages, profiles and events that
-              link to it are added to the queue as they are found. This can take a few minutes; you
-              can leave this page.
-            </p>
-          </div>
-        </div>
+          New content is refused already. Stored reviews, messages, profiles and events that link to
+          it are added to the queue as they are found. This can take a few minutes; you can leave
+          this page.
+        </StateBox>
       )}
       {scanned && !scanning && (
         <Banner
@@ -221,8 +193,6 @@ export default function DomainsPage() {
         />
       ) : state.kind === 'loading' ? (
         <LoadingRows rows={3} />
-      ) : entries.length === 0 ? (
-        <EmptyState icon="link_off" title="No domains are blocked." testId="W-MOD-07.empty" />
       ) : (
         <DataTable
           label="Blocked domains"
@@ -231,9 +201,8 @@ export default function DomainsPage() {
               key: 'domain',
               header: 'Domain',
               render: (entry) => (
-                <span className="flex flex-col">
-                  <span className="font-mono [overflow-wrap:anywhere]">{entry.domain}</span>
-                  <span className="type-body-m text-text-tertiary">and subdomains</span>
+                <span className="font-mono [overflow-wrap:anywhere]">
+                  {entry.domain} · and subdomains
                 </span>
               ),
             },
@@ -249,7 +218,7 @@ export default function DomainsPage() {
               className: 'w-32 max-tablet:hidden',
               sortable: true,
               render: (entry) => (
-                <span className="type-mono-s whitespace-nowrap text-text-secondary">
+                <span className={cx('whitespace-nowrap text-text-secondary', MONO_VALUE)}>
                   {day(entry.added_at)}
                 </span>
               ),
@@ -274,22 +243,24 @@ export default function DomainsPage() {
           rows={entries}
           rowKey={(entry) => entry.domain}
           rowTestId={(entry) => `W-MOD-07.entry-${entry.domain}`}
-          sort={{ key: 'date', direction: 'descending' }}
+          sort={{ key: 'date', direction: 'descending', arrow: 'up' }}
           currentKey={added}
+          rowHeight="s"
+          empty={
+            <TableEmpty icon="link_off" title="No domains are blocked." testId="W-MOD-07.empty" />
+          }
         />
       )}
 
       {removing && (
-        <Confirmation
-          titleStyle="plain"
+        <StaffConfirmation
+          eyebrow="Blocked domains"
           testId="W-MOD-07.remove-dialog"
-          cancelTestId="W-MOD-07.remove-dialog.cancel"
           title={`Remove ${removing.domain}?`}
           text={`Links to ${removing.domain} and its subdomains will be allowed again in new content. Removed content stays removed.`}
           confirmLabel="Remove domain"
           destructive
           busy={busy}
-          confirm={{ testId: 'W-MOD-07.remove-dialog.confirm' }}
           onConfirm={() => void remove(removing)}
           onCancel={() => setRemoving(null)}
         />

@@ -64,6 +64,8 @@ export function useLoad<T>(path: string | null) {
 export function messageOf(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.code === 'rate_limited') return 'Too many requests. Try again in a minute.';
+    // A role taken away meanwhile: the server's message is only the word "forbidden".
+    if (error.status === 403) return "You can't do this. Reload the page to see what changed.";
     return error.message;
   }
   return 'Something went wrong. Try again.';

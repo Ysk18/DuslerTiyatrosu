@@ -21,11 +21,14 @@ export function TargetLink({
   children,
   className,
   tabIndex,
+  iconOnly = false,
 }: {
   item: Pick<QueueItem, 'target' | 'author_name' | 'author_username' | 'room' | 'diary_entry_id'>;
   children?: ReactNode;
   className?: string;
   tabIndex?: number;
+  /** Only the arrow, named by its label (a row of the queue). */
+  iconOnly?: boolean;
 }) {
   const to = targetPath(item);
   const label = linkLabel(item);
@@ -40,12 +43,13 @@ export function TargetLink({
       title={label}
       onClick={(event) => event.stopPropagation()}
       className={cx(
-        'inline-flex items-center gap-1 type-label-m text-accent-text underline-offset-4 hover:underline pointer-coarse:min-h-11',
+        'inline-flex shrink-0 items-center gap-1 type-label-m text-accent-text underline-offset-4 hover:underline pointer-coarse:min-h-11',
+        iconOnly && 'pointer-coarse:min-w-11 pointer-coarse:justify-center',
         className,
       )}
     >
-      {children ?? label}
-      <Icon name="open_in_new" size={14} />
+      {!iconOnly && (children ?? label)}
+      <Icon name="open_in_new" size={iconOnly ? 16 : 14} />
     </Link>
   );
 }
@@ -70,7 +74,7 @@ function linkLabel(
 /** The kind of an item with its icon: "Movie Night". */
 export function KindLabel({ kind }: { kind: ContentKind }) {
   return (
-    <span className="inline-flex items-center gap-1.5 type-mono-s text-text-secondary">
+    <span className="inline-flex shrink-0 items-center gap-1.5 type-mono-s text-text-secondary">
       <Icon name={KIND_ICONS[kind]} size={16} />
       {KIND_LABELS[kind]}
     </span>
@@ -88,10 +92,10 @@ export function ReasonTag({
   return (
     <span
       className={cx(
-        'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 type-label-m whitespace-nowrap',
+        'inline-flex h-6 shrink-0 items-center gap-1 rounded-xs border px-2 type-label-m whitespace-nowrap',
         source === 'report'
-          ? 'bg-surface-2 text-text-secondary'
-          : 'bg-warning-container text-warning-text',
+          ? 'border-outline-subtle text-text-primary'
+          : 'border-warning-text/30 bg-warning-container text-warning-text',
       )}
     >
       <Icon name={source === 'report' ? 'flag' : 'filter_alt'} size={14} />

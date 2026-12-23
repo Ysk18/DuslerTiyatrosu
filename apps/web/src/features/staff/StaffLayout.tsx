@@ -8,14 +8,14 @@ import { Banner, Button, cx, Icon, useLayout } from '../../design/index.ts';
 import { CrumbsContext } from './crumbs.ts';
 import { paths as adminApi, badgeCount, pendingCount } from './adminData.ts';
 import { useLoad } from './load.ts';
-import { paths as moderationApi } from './moderationData.ts';
+import { NO_FILTERS, openItems, paths as moderationApi } from './moderationData.ts';
 import {
   changedBy,
   SettingsContext,
   useFlagOnly,
   type ModerationSettings,
 } from './moderationSettings.ts';
-import { StaffContext } from './staffContext.ts';
+import { type OpenItems, StaffContext } from './staffContext.ts';
 import { staffPaths } from './staffPaths.ts';
 
 type Area = 'admin' | 'moderation';
@@ -30,10 +30,19 @@ interface SubLink {
   badge?: number | null;
   /** The badge may be short of the real count ("50+"). */
   badgeMore?: boolean;
+  /** What the badge counts, as it is read ("8 open"). */
+  badgeWord?: string;
+  /** Amber: someone waits for an answer. Grey: a plain count. */
+  badgeTone?: 'warning' | 'neutral';
   testId: string;
 }
 
-function subLinks(area: Area, pending: number | null, pendingMore: boolean): SubLink[] {
+function subLinks(
+  area: Area,
+  pending: number | null,
+  pendingMore: boolean,
+  open: OpenItems | null,
+): SubLink[] {
   if (area === 'admin') {
     return [
       {
@@ -50,6 +59,7 @@ function subLinks(area: Area, pending: number | null, pendingMore: boolean): Sub
         icon: 'verified_user',
         badge: pending,
         badgeMore: pendingMore,
+        badgeWord: 'pending',
         testId: 'C-STAFF-NAV.verification',
       },
     ];
@@ -61,6 +71,10 @@ function subLinks(area: Area, pending: number | null, pendingMore: boolean): Sub
       icon: 'inbox',
       end: true,
       also: ['/moderation/users/', '/moderation/content/'],
+      badge: open?.count,
+      badgeMore: open?.more,
+      badgeWord: 'open',
+      badgeTone: 'neutral',
       testId: 'C-STAFF-NAV.queue',
     },
     {
@@ -95,7 +109,7 @@ function StaffNav({
   const items = links.map((link) => {
     const also = link.also?.some((prefix) => pathname.startsWith(prefix)) ?? false;
     const name = link.badge
-      ? `${link.label}, ${badgeCount(link.badge, link.badgeMore)} pending`
+      ? `${link.label}, ${badgeCount(link.badge, link.badgeMore)} ${link.badgeWord}`
       : link.label;
     return (
       <li key={link.to} className={variant === 'tabs' ? 'shrink-0' : undefined}>
@@ -131,7 +145,10 @@ function StaffNav({
             <span
               aria-hidden="true"
               className={cx(
-                'grid h-5 min-w-5 place-items-center rounded-full bg-warning-text px-1.5 type-label-m text-surface-0',
+                'grid h-5 min-w-5 place-items-center rounded-full px-1.5 type-label-m',
+                link.badgeTone === 'neutral'
+                  ? 'bg-outline-subtle text-text-primary'
+                  : 'bg-warning-text text-surface-0',
                 variant === 'collapsed' && 'absolute top-0.5 right-0.5 h-4 min-w-4 px-1',
               )}
             >
@@ -183,12 +200,12 @@ function FlagOnlyBanner({ settings }: { settings: ModerationSettings }) {
         ) : undefined
       }
     >
-      <p className="type-label-l">
-        Flag-only mode is on. Nothing is refused: content with blocked words, blocked domains or
-        insecure links is published and flagged to this queue.
+      <p className="type-body-m text-text-primary">
+        <strong className="font-semibold">Flag-only mode is on.</strong> Nothing is refused: content
+        with blocked words, blocked domains or insecure links is published and flagged to this
+        queue.{by && ` ${by}`}
       </p>
-      {by && <p className="type-body-m opacity-80">{by}</p>}
-      {error && <p className="type-body-m">{error}</p>}
+      {error && <p className="type-body-m text-danger-text">{error}</p>}
     </Banner>
   );
 }
@@ -220,20 +237,49 @@ export default function StaffLayout({ area }: { area: Area }) {
     return () => controller.abort();
   }, [area, isAdmin, pendingVersion]);
 
+  // The queue without filters loads the open items itself and tells the count (`showOpen`).
+  const { pathname, search } = useLocation();
+  const onQueue = pathname === staffPaths.queue() && search === '';
+  const [open, setOpen] = useState<OpenItems | null>(null);
+  const [openVersion, setOpenVersion] = useState(0);
+  useEffect(() => {
+    if (area !== 'moderation' || onQueue) return;
+    const controller = new AbortController();
+    api<Schemas['QueuePage']>(moderationApi.queue(NO_FILTERS, null), {
+      signal: controller.signal,
+    })
+      .then((page) => setOpen(openItems(page)))
+      .catch(() => {});
+    return () => controller.abort();
+  }, [area, onQueue, openVersion]);
+  const reloadOpen = useCallback(() => setOpenVersion((n) => n + 1), []);
+  const showOpen = useCallback(
+    (next: OpenItems) =>
+      setOpen((now) => (now?.count === next.count && now.more === next.more ? now : next)),
+    [],
+  );
+  const changeOpen = useCallback(
+    (by: number) => setOpen((now) => now && { ...now, count: Math.max(0, now.count + by) }),
+    [],
+  );
+
   const reloadPending = useCallback(() => setPendingVersion((n) => n + 1), []);
   const frame = useMemo(
     () => ({
       pending: pending?.count ?? null,
       pendingMore: pending?.more ?? false,
       reloadPending,
+      showOpen,
+      changeOpen,
+      reloadOpen,
     }),
-    [pending, reloadPending],
+    [pending, reloadPending, showOpen, changeOpen, reloadOpen],
   );
 
   const desktop = layout === 'wide' || layout === 'compact';
   const links = useMemo(
-    () => subLinks(area, pending?.count ?? null, pending?.more ?? false),
-    [area, pending],
+    () => subLinks(area, pending?.count ?? null, pending?.more ?? false, open),
+    [area, pending, open],
   );
   const shell = useMemo(
     () => ({
@@ -282,7 +328,8 @@ export default function StaffLayout({ area }: { area: Area }) {
                       key={`${index}-${crumb}`}
                       last={index === crumbs.length - 1}
                       first={index === 0}
-                      to={CRUMB_PAGES[crumb]}
+                      // Only the admin area has a page of all users.
+                      to={crumb === 'Users' && area !== 'admin' ? undefined : CRUMB_PAGES[crumb]}
                     >
                       {crumb}
                     </Crumb>

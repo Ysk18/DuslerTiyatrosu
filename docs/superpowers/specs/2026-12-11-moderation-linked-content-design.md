@@ -76,7 +76,10 @@ other areas' tables, so it keeps its own index of which content links where.
 
 - The index holds hosts and ids only, is read only by the job, and goes with the account.
 - The job runs as a system staff actor only to read the content's current text and author;
-  nothing it reads is shown to a user, and it only adds queue items, like `screen`.
+  nothing it reads is shown to a user, and it only adds queue items, like `screen`. What it
+  queues is shown to every staff member, so a private conversation's messages are left out:
+  chat screens them with `screen_private` (no index row), and the scan skips and forgets a
+  message whose room is a private conversation (SR-02, added 2026-12-21).
 - Bounded: 10 domains and 200 rows a run; the list itself is capped at 2,000 domains.
 
 ## Tests

@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import { discoveryApi, inception, review, reviews } from './testing.ts';
 
@@ -453,5 +454,44 @@ describe('W-FILM-01 · backend gaps contract', () => {
     expect(
       within(screen.getByTestId('W-FILM-01.review.r-1')).getByRole('img', { name: 'Verified' }),
     ).toBeInTheDocument();
+  });
+
+  // #431 (FR-07.4): the photo is read with the session, so a matches-only author's photo shows
+  // for their match; without a version (none, or hidden from me) the initial stays.
+  test("a review shows its author's photo, and the initial without a version", async () => {
+    const calls = film({
+      [REVIEWS]: json(
+        reviews([
+          review({ id: 'r-1', username: 'deniz', photo_version: 'v1' }),
+          review({ id: 'r-2', username: 'selin', photo_version: null }),
+        ]),
+      ),
+      'GET /api/profiles/deniz/photo?v=v1': photo,
+    });
+    photoUrls();
+    renderApp('/film/27205', { as: user() });
+
+    const card = await screen.findByTestId('W-FILM-01.review.r-1');
+    await waitFor(() => expect(photoIn(card)).toHaveAttribute('src', 'blob:photo'));
+    const [{ init }] = calls.calls('GET /api/profiles/deniz/photo?v=v1');
+    expect(new Headers(init.headers).get('Authorization')).toMatch(/^Bearer /);
+
+    const other = screen.getByTestId('W-FILM-01.review.r-2');
+    expect(photoIn(other)).toBeNull();
+    expect(other).toHaveTextContent('SE@selin');
+  });
+
+  test('a photo that cannot be read leaves the initial', async () => {
+    const calls = film({
+      [REVIEWS]: json(reviews([review({ id: 'r-1', username: 'deniz', photo_version: 'v1' })])),
+      'GET /api/profiles/deniz/photo?v=v1': failure(404, 'not_found'),
+    });
+    photoUrls();
+    renderApp('/film/27205', { as: user() });
+
+    const card = await screen.findByTestId('W-FILM-01.review.r-1');
+    await waitFor(() => expect(calls.count('GET /api/profiles/deniz/photo?v=v1')).toBe(1));
+    expect(photoIn(card)).toBeNull();
+    expect(card).toHaveTextContent('DE@deniz');
   });
 });

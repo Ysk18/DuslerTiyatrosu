@@ -108,7 +108,8 @@ class _RoomInfoScreenState extends State<RoomInfoScreen> with LiveUpdates {
 
   /// Who owns the room after me, with their role here: the server says (`successor`,
   /// BG-CHAT-05; its role comes from the member list); without it the list is read the way the
-  /// server does (the longest-standing room moderator, else the longest-standing member).
+  /// server does (the longest-standing room moderator, else the longest-standing member). For a
+  /// public room the server takes only a verified member (design D18), which the list cannot tell.
   ({api.ChatUser user, api.RoomRole role})? get _successor {
     final others = (_members ?? const <api.MemberView>[])
         .where((member) => member.user.id != _me)

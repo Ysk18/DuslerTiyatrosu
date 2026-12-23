@@ -82,7 +82,14 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Photos (FR-07.4, SEC-PROF-06): `set_photo(user, bytes)` → the new `photo_version`
   (`domain::photo::check_photo` judges the type by the bytes, limits 5 MB and 4096 px, refuses
   animated files, with three texts for a wrong type, an unreadable file and an animated
-  one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding), `remove_photo(user)`,
+  one (BG-PROF-07), and strips EXIF/XMP/text metadata without decoding; a JPEG is walked to the
+  EOI that ends the image, between scans too, and cut there; only segments decoders need are
+  kept and a second frame header is refused; a WebP frame must match its VP8X
+  canvas, SR-38). The route takes the body
+  unread (SR-13): `check_write_limit`, then `start_photo_upload(user)` → `PhotoUpload` (one of
+  `domain::MAX_CONCURRENT_PHOTO_UPLOADS` (4) places, else `RateLimited` at once, then the photo
+  limit), then reads at most 5 MB and calls `save_photo(upload, bytes)`; `set_photo` does both
+  for callers that already hold the bytes. `remove_photo(user)`,
   `visible_photo(viewer, username)` (`Scope::Profile`, like the lobby). `Lobby::photo_version`
   is `None` without a photo. Files go to a `PhotoStore` (`photos/`): `S3PhotoStore`
   (`photos/s3.rs`, issue #52, ADR 0004) in staging and production, set with `with_photo_store` by
@@ -131,7 +138,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `blocked_with(viewer)` left out in SQL, keeps the authors `visible_owners(Scope::Reviews)`
   allows, and reads that page's texts by id; removed reviews are missing for everyone; unknown film is `NotFound`. It also
   answers the ten-bucket rating distribution of the average's raters (BG-PROF-17) and each
-  author's display name (`display_names`, the lobby's rule) and tick (BG-PROF-18).
+  author's display name and photo version (`display_names`, `photo_versions`: the lobby's rule)
+  and tick (BG-PROF-18, #431).
 - `ProfileService::film_state(user, film)`: the caller's rating, watchlist mark, viewings, last
   watch date and entry, and the lists that hold the film (BG-PROF-08). `film_states(user,
 &[film])` (BG-PROF-09): the same short state for up to 100 films, three bounded queries.
@@ -149,8 +157,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   in 24 hours, Undo trash included, then `RateLimited` (SR-14); `edit_entry`, `delete_entry` (own entries only, otherwise `NotFound`; the entry and its review go to the Undo trash), `restore_entry` (within `domain::UNDO_WINDOW`, same ids, a removed review stays removed, also one a moderator removed while the entry was in the trash: `ReviewSource::remove` marks the trash row too; BG-PROF-14); `diary(user, year, month)` newest first (FR-08.5). Watch dates are `YYYY-MM-DD` text checked in SQL (no date crate): a real day, at most tomorrow in UTC.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 - Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
-  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (chat's `ChatPhotos`
-  through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  (recommender's twin and match cards), `photo_versions(viewer, &[user])` (the same cards, and
+  chat's `ChatPhotos` through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
   `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
   service: no reference cycle). All three go through one helper, `cards::visible_cards`
   (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name
