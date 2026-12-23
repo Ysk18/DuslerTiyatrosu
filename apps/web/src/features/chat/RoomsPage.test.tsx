@@ -896,6 +896,13 @@ describe('W-CHAT-07 on a phone', () => {
     );
     expect(screen.queryByTestId('W-CHAT-07.room-r-club')).not.toBeInTheDocument();
   });
+
+  test('a room that fails to load keeps the way back', async () => {
+    chatApi({ extra: { [`GET ${CLUB}`]: failure(500, 'internal') } });
+    renderApp('/rooms/r-club', { as: me, width: 360, touch: true });
+    expect(await screen.findByText("Couldn't load this room.")).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All rooms' })).toHaveAttribute('href', '/rooms');
+  });
 });
 
 // BG-CHAT-01 (UI-095, UI-196): a ChatUser with `photo_version` shows the photo, else initials.
