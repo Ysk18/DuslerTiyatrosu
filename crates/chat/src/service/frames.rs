@@ -10,6 +10,7 @@
 //! | `chat.spoiler_mark`    | `SpoilerMarkFrame` |
 //! | `chat.member_left`     | `MemberLeftFrame`  |
 //! | `chat.room_closed`     | `RoomClosedFrame`  |
+//! | `chat.room_changed`    | `RoomChangedFrame` |
 
 use kernel::{MessageId, RoomId, UserId};
 use serde::Serialize;
@@ -204,6 +205,15 @@ pub(crate) struct MemberLeftFrame {
 /// `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RoomClosedFrame {
+    #[schema(value_type = uuid::Uuid)]
+    pub(crate) room: RoomId,
+}
+
+/// `chat.room_changed`: somebody joined, a member's room role changed, or the room was renamed
+/// (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
+/// read the room, and an open member list, again.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RoomChangedFrame {
     #[schema(value_type = uuid::Uuid)]
     pub(crate) room: RoomId,
 }

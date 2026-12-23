@@ -15,7 +15,7 @@ mod spoiler_marks;
 pub use deletion::AccountDeletion;
 pub(crate) use frames::{
     ItemKind, MemberLeftFrame, MessageGoneFrame, MessageView, ReplyState, ReplyView,
-    RoomClosedFrame, SpoilerMarkFrame,
+    RoomChangedFrame, RoomClosedFrame, SpoilerMarkFrame,
 };
 pub(crate) use people::People;
 pub use sources::{MessageSource, RoomSource};

@@ -12203,6 +12203,17 @@
         "type": "string",
         "enum": ["movie_night", "film_event"]
       },
+      "RoomChangedFrame": {
+        "type": "object",
+        "description": "`chat.room_changed`: somebody joined, a member's room role changed, or the room was renamed\n(#466). It names nothing else, so it shows no member more than the member list does (SR-45):\nread the room, and an open member list, again.",
+        "required": ["room"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RoomClosedFrame": {
         "type": "object",
         "description": "`chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).",

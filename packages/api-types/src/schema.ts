@@ -4992,6 +4992,15 @@ export interface components {
     };
     /** @enum {string} */
     RoomCardKind: 'movie_night' | 'film_event';
+    /**
+     * @description `chat.room_changed`: somebody joined, a member's room role changed, or the room was renamed
+     *     (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
+     *     read the room, and an open member list, again.
+     */
+    RoomChangedFrame: {
+      /** Format: uuid */
+      room: string;
+    };
     /** @description `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6). */
     RoomClosedFrame: {
       /** Format: uuid */

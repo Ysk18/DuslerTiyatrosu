@@ -63,13 +63,14 @@ missing for members and shown to Moderators and Admins with `removed: true` (FR-
 leaving subscribe and unsubscribe the user's open connections (`hub.join_room` /
 `hub.leave_room`), so a member who leaves stops receiving the room at once (FR-11.5).
 
-| Frame `type`           | When                          | `data`            |
-| ---------------------- | ----------------------------- | ----------------- |
-| `chat.message`         | a message or a card is added  | the timeline item |
-| `chat.message_deleted` | a message is deleted          | `{ room, id }`    |
-| `chat.member_left`     | a member leaves or is removed | `{ room, user }`  |
-| `chat.message_removed` | moderation removes a message  | `{ room, id }`    |
-| `chat.room_closed`     | moderation removes the room   | `{ room }`        |
+| Frame `type`           | When                            | `data`            |
+| ---------------------- | ------------------------------- | ----------------- |
+| `chat.message`         | a message or a card is added    | the timeline item |
+| `chat.message_deleted` | a message is deleted            | `{ room, id }`    |
+| `chat.member_left`     | a member leaves or is removed   | `{ room, user }`  |
+| `chat.message_removed` | moderation removes a message    | `{ room, id }`    |
+| `chat.room_closed`     | moderation removes the room     | `{ room }`        |
+| `chat.room_changed`    | a join, a role change, a rename | `{ room }`        |
 
 **D7. Unread counters.** `chat.read_marks` keeps, per member and room, when they last opened
 it. Unread messages are the other members' visible messages after that time, or after joining
@@ -235,6 +236,7 @@ updates:
   | `chat.message_removed` | `MessageGoneFrame` |
   | `chat.member_left`     | `MemberLeftFrame`  |
   | `chat.room_closed`     | `RoomClosedFrame`  |
+  | `chat.room_changed`    | `RoomChangedFrame` |
 
   `screenings.night_updated` is screenings' frame, sent through `broadcast`.
 

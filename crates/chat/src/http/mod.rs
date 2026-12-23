@@ -73,6 +73,7 @@ pub(crate) mod views;
         crate::service::SpoilerMarkFrame,
         crate::service::MemberLeftFrame,
         crate::service::RoomClosedFrame,
+        crate::service::RoomChangedFrame,
         views::EditRoomRequest,
         views::SetRoleRequest,
         views::JoinWithCodeRequest,

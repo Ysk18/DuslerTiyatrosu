@@ -10,7 +10,8 @@ use sqlx::{PgConnection, PgExecutor};
 use uuid::Uuid;
 
 use super::{
-    ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push, timeline_item,
+    ChatService, MemberLeftFrame, RoomChangedFrame, commit_leave, parse_kind, parse_role, push,
+    timeline_item,
 };
 use crate::domain::{
     self, Membership, MyRoom, NewRoom, PUBLIC_ROOMS_PAGE, PublicRoom, ROOM_MEMBER_LIMIT,
@@ -81,6 +82,7 @@ impl ChatService {
         self.screen_room(actor, room.0, &name, description.as_deref())
             .await?;
         store::update_room(&self.db, room.0, &name, description.as_deref()).await?;
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         Ok(())
     }
 
@@ -225,6 +227,7 @@ impl ChatService {
         self.add_member(&mut tx, room, actor.id).await?;
         tx.commit().await?;
 
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         self.hub.join_room(actor.id, room);
         Ok(Membership {
             room,
