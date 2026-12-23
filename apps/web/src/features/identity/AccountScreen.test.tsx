@@ -232,6 +232,9 @@ describe('W-ACCOUNT-01 · Account', () => {
     expect(screen.getByTestId('W-ACCOUNT-01.google')).toHaveTextContent(
       'Set a password first, so you can still log in.',
     );
+    expect(disconnect).toHaveAccessibleDescription(
+      'Set a password first, so you can still log in.',
+    );
   });
 
   test('disconnecting Google says other devices were logged out', async () => {

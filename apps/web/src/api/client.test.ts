@@ -11,6 +11,7 @@ import {
   refreshSession,
   setUser,
   signIn,
+  sessionRevoked,
   signOutLocally,
   startSession,
   startSessionWith,
@@ -760,6 +761,36 @@ describe('logging out', () => {
 
     expect(getSession()).toEqual({ status: 'anonymous' });
     expect(heard).toEqual([{ type: 'logged-out' }]);
+  });
+
+  test('the live connection closing first does not hide that it was another tab (WID-001)', async () => {
+    fakeApi({ 'POST /api/auth/refresh': json(tokenResponse('t')) });
+    await startSession();
+
+    // The server closes this tab's connection (4001) before the other tab has its answer.
+    sessionRevoked();
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'elsewhere' });
+    new FakeChannel('solaris-session').postMessage({ type: 'logged-out' });
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'other-tab' });
+  });
+
+  test("another tab's logout gives no reason to a tab that logged out itself (WID-001)", async () => {
+    fakeApi({
+      'POST /api/auth/refresh': json(tokenResponse('t')),
+      'POST /api/auth/logout': () => {
+        // This tab's own logout also closes its live connection, before the answer.
+        sessionRevoked();
+        return new Response(null, { status: 204 });
+      },
+    });
+    await startSession();
+    await logOut();
+    expect(getSession()).toEqual({ status: 'anonymous' });
+
+    new FakeChannel('solaris-session').postMessage({ type: 'logged-out' });
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
   });
 
   test('a logout in another tab signs this tab out and says why', async () => {
