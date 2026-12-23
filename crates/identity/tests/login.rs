@@ -148,38 +148,131 @@ async fn login_rehashes_outdated_hashes(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn eleventh_login_in_a_minute_is_rate_limited(db: PgPool) {
+async fn successful_logins_from_one_address_are_not_limited(db: PgPool) {
+    // SR-07 (#260): a classroom behind one address logs in; only failures count per IP.
     let (svc, _) = verified(&db).await;
-    for _ in 0..10 {
+    for _ in 0..31 {
         svc.login(login_input("ada@solaris.test", PASSWORD))
             .await
             .unwrap();
     }
-    let result = svc.login(login_input("ada@solaris.test", PASSWORD)).await;
-    assert!(matches!(result, Err(AppError::RateLimited { .. })));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn five_failures_throttle_that_email_only(db: PgPool) {
-    let (svc, mailer) = test_service(db.clone());
-    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
-    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
-    for n in 0..5u8 {
-        let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
-        input.ip = ip(100 + n);
+async fn thirty_failed_logins_in_a_minute_limit_the_address(db: PgPool) {
+    // SR-07 (#260): failures still count per IP, over any e-mail (password spraying).
+    let (svc, _) = verified(&db).await;
+    for n in 0..30 {
+        let result = svc
+            .login(login_input(&format!("nobody{n}@solaris.test"), PASSWORD))
+            .await
+            .map(|_| ());
+        assert!(
+            matches!(result, Err(AppError::Unauthorized)),
+            "{n}: {result:?}"
+        );
+    }
+    let result = svc
+        .login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    let mut elsewhere = login_input("ada@solaris.test", PASSWORD);
+    elsewhere.ip = ip(2);
+    svc.login(elsewhere).await.unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn failed_logins_from_one_ipv6_64_share_one_budget(db: PgPool) {
+    // SR-35 (#288): rotating addresses inside one /64 does not give a fresh failure budget.
+    let (svc, _) = verified(&db).await;
+    let v6 = |host: u16| std::net::IpAddr::from([0x2001, 0xdb8, 1, 2, 0, 0, 0, host]);
+    for n in 0..30u16 {
+        let mut input = login_input(&format!("nobody{n}@solaris.test"), PASSWORD);
+        input.ip = v6(n + 1);
         assert!(matches!(
             svc.login(input).await,
             Err(AppError::Unauthorized)
         ));
     }
-    let mut right = login_input("ada@solaris.test", PASSWORD);
-    right.ip = ip(200);
-    assert!(matches!(
-        svc.login(right).await,
-        Err(AppError::RateLimited { .. })
-    ));
+    let mut next = login_input("ada@solaris.test", PASSWORD);
+    next.ip = v6(0xffff);
+    let result = svc.login(next).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // IPv4 keeps one budget per address.
+    svc.login(login_input("ada@solaris.test", PASSWORD))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn five_failures_throttle_that_email_from_that_address_only(db: PgPool) {
+    // SR-10 (#263): the failure rule is keyed by e-mail and client address together, so someone
+    // else's failures do not keep the owner out (ADR 0035).
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
+    let from = |email: &str, password: &str, last: u8| {
+        let mut input = login_input(email, password);
+        input.ip = ip(last);
+        input
+    };
+    for _ in 0..5 {
+        let result = svc
+            .login(from("ada@solaris.test", "wrong horse battery staple", 100))
+            .await;
+        assert!(matches!(result, Err(AppError::Unauthorized)));
+    }
+    // From that address the e-mail is throttled, even with the right password.
+    let result = svc
+        .login(from("ada@solaris.test", PASSWORD, 100))
+        .await
+        .map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+    // The owner's correct password from another address goes through.
+    svc.login(from("ada@solaris.test", PASSWORD, 200))
+        .await
+        .unwrap();
+    // Another e-mail from the throttled address goes through too.
+    svc.login(from("baran@solaris.test", PASSWORD, 100))
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn fifty_failures_from_many_addresses_throttle_the_email_everywhere(db: PgPool) {
+    // SR-10 (#263): the cross-address ceiling, 50 failures an hour per e-mail.
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    register_and_verify(&svc, &mailer, "baran@solaris.test", "baran", PASSWORD).await;
+    for n in 0..50u8 {
+        let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
+        // Five failures from each of ten addresses: under the per-address rule everywhere.
+        input.ip = ip(100 + n / 5);
+        let result = svc.login(input).await.map(|_| ());
+        assert!(
+            matches!(result, Err(AppError::Unauthorized)),
+            "{n}: {result:?}"
+        );
+    }
+    let mut fresh = login_input("ada@solaris.test", PASSWORD);
+    fresh.ip = ip(250);
+    let result = svc.login(fresh).await.map(|_| ());
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
     let mut other = login_input("baran@solaris.test", PASSWORD);
-    other.ip = ip(100);
+    other.ip = ip(250);
     svc.login(other).await.unwrap();
 }
 
@@ -229,11 +322,12 @@ async fn concurrent_wrong_passwords_never_exceed_the_failure_limit(db: PgPool) {
     // verified. Counting comes before verifying now (throttle only, SEC-61).
     let (svc, _) = verified(&db).await;
     let mut attempts = tokio::task::JoinSet::new();
-    for n in 0..10u8 {
+    for _ in 0..10 {
         let svc = svc.clone();
         attempts.spawn(async move {
             let mut input = login_input("ada@solaris.test", "wrong horse battery staple");
-            input.ip = ip(150 + n);
+            // One address: the per-address rule is the one ten parallel guesses meet first.
+            input.ip = ip(150);
             svc.login(input).await
         });
     }

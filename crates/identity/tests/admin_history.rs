@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use identity::{
-    AccountType, AdminService, ApplicationForm, HistoryKind, Operator, SuspensionOrigin, UserRole,
-    UserVerification, VerificationService,
+    AccountType, AdminService, ApplicationForm, Confirmation, HistoryKind, Operator,
+    SuspensionOrigin, UserRole, UserVerification, VerificationService,
     testing::{self, FixedClock, test_service},
 };
 use kernel::{Actor, AppError, Role, SessionId, UserId};
@@ -34,10 +34,21 @@ fn services(db: &PgPool) -> (identity::IdentityService, AdminService, FixedClock
     (identity, admin, clock)
 }
 
+const PASSWORD: &str = "correct horse battery staple";
+
 async fn staff(db: &PgPool, role: Role) -> Actor {
     let id = testing::user(db).await;
     testing::set_role(db, id, role).await;
+    testing::set_password(db, id, PASSWORD).await;
     actor(id, role)
+}
+
+/// The acting Admin's password, which a role change needs (ADR 0037).
+fn confirmed() -> Confirmation {
+    Confirmation {
+        password: Some(PASSWORD.to_owned()),
+        google_id_token: None,
+    }
 }
 
 async fn username_of(db: &PgPool, user: UserId) -> String {
@@ -62,10 +73,14 @@ async fn history_lists_role_changes_and_suspensions_with_who_and_when(db: PgPool
     let ada = testing::user(&db).await;
 
     let promoted = now(&clock);
-    svc.change_role(&admin, ada, Role::Moderator).await.unwrap();
+    svc.change_role(&admin, ada, Role::Moderator, confirmed())
+        .await
+        .unwrap();
     clock.advance(60);
     let demoted = now(&clock);
-    svc.change_role(&admin, ada, Role::User).await.unwrap();
+    svc.change_role(&admin, ada, Role::User, confirmed())
+        .await
+        .unwrap();
     clock.advance(60);
     let suspended = now(&clock);
     let ends = suspended + Duration::days(7);

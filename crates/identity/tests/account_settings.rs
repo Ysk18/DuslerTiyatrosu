@@ -5,7 +5,7 @@ mod common;
 
 use common::*;
 use identity::{
-    IdentityService, Operator,
+    DeleteAccountInput, IdentityService, Operator,
     config::Clock,
     mail::MemoryMailer,
     testing::{self, FixedClock, link_token, log_in, register_and_verify, subscribe, test_service},
@@ -119,6 +119,107 @@ async fn sixth_password_change_in_15_minutes_is_rate_limited(db: PgPool) {
         .change_password(&actor, PASSWORD.into(), NEW_PASSWORD.into())
         .await;
     assert!(matches!(result, Err(AppError::RateLimited { .. })));
+}
+
+// SR-01 (#254, ADR 0038): wrong current passwords count per session, so a session someone else
+// holds cannot keep the owner from changing the password; a ceiling per account still bounds
+// the guesses of many sessions.
+
+async fn wrong_change(svc: &IdentityService, actor: &Actor) -> Result<(), AppError> {
+    svc.change_password(
+        actor,
+        "wrong horse battery staple".into(),
+        NEW_PASSWORD.into(),
+    )
+    .await
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_passwords_of_another_session_do_not_block_my_change(db: PgPool) {
+    let (svc, _, ada) = ada(&db).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for _ in 0..5 {
+        let result = wrong_change(&svc, &mallory).await;
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+    let result = wrong_change(&svc, &mallory).await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+
+    svc.change_password(&ada, PASSWORD.into(), NEW_PASSWORD.into())
+        .await
+        .unwrap();
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_passwords_of_many_sessions_reach_a_ceiling_per_account(db: PgPool) {
+    let (svc, _, _) = ada(&db).await;
+    // Five failures in each of ten sessions: under the per-session rule everywhere.
+    for n in 0..10 {
+        let session = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+        for _ in 0..5 {
+            let result = wrong_change(&svc, &session).await;
+            assert!(
+                matches!(result, Err(AppError::Unauthorized)),
+                "{n}: {result:?}"
+            );
+        }
+    }
+    let fresh = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let result = svc
+        .change_password(&fresh, PASSWORD.into(), NEW_PASSWORD.into())
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_passwords_of_one_session_share_one_budget_across_change_and_deletion(db: PgPool) {
+    // One session gets five wrong passwords in 15 minutes in all, so it alone never reaches the
+    // account's ceiling.
+    let (svc, _, ada) = ada(&db).await;
+    for _ in 0..3 {
+        let result = wrong_change(&svc, &ada).await;
+        assert!(matches!(result, Err(AppError::Unauthorized)), "{result:?}");
+    }
+    for _ in 0..2 {
+        let wrong = DeleteAccountInput {
+            password: Some("wrong horse battery staple".to_owned()),
+            google_id_token: None,
+        };
+        let result = svc.delete_account(&ada, wrong).await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc
+        .change_password(&ada, PASSWORD.into(), NEW_PASSWORD.into())
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn sixth_password_change_of_an_account_in_15_minutes_is_rate_limited(db: PgPool) {
+    // Changes with the right password stay limited per account (each one mails E-04).
+    let (svc, _, ada) = ada(&db).await;
+    let passwords = [PASSWORD, NEW_PASSWORD];
+    for n in 0..5 {
+        svc.change_password(&ada, passwords[n % 2].into(), passwords[(n + 1) % 2].into())
+            .await
+            .unwrap();
+    }
+    let result = svc
+        .change_password(&ada, NEW_PASSWORD.into(), PASSWORD.into())
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]

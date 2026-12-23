@@ -104,7 +104,7 @@ export default function AccountScreen() {
     try {
       await callWithFreshToken('/api/auth/google/link', { method: 'DELETE' });
       await reloadMe();
-      say('Google disconnected.');
+      say('Google disconnected. Other devices were logged out.');
     } catch (failure) {
       say(disconnectFailure(failure), 'error');
     } finally {

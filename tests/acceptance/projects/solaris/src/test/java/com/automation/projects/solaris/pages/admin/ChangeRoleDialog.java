@@ -13,7 +13,10 @@ public class ChangeRoleDialog {
     public static final Locator ROLE_MODERATOR = Locator.testId("W-ADMIN-04.role-moderator");
     public static final Locator ROLE_ADMIN = Locator.testId("W-ADMIN-04.role-admin");
 
-    /** "Make <role>"; disabled while the current role is chosen. */
+    /** "Your password": every role change is confirmed with the Admin's password (ADR 0037, SR-08). */
+    public static final Locator PASSWORD = Locator.testId("W-ADMIN-04.password");
+
+    /** "Make <role>"; disabled while the current role is chosen or the password is empty. */
     public static final Locator CONFIRM = Locator.testId("W-ADMIN-04.confirm");
 
     public static final Locator ERROR = Locator.testId("W-ADMIN-04.error");

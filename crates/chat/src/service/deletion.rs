@@ -20,7 +20,8 @@ use crate::store;
 ///   their list; every call on it answers `NotFound`).
 ///
 /// The cascade then removes the user's own rows. Frames and events go out after the commit.
-/// Holds the bus and the hub, never a `ChatService` (no reference cycle through identity).
+/// Holds the bus and the hub, never a `ChatService` (no reference cycle through identity). The
+/// heir of a public room is read on the deletion's own connection (`tests/pool.rs`).
 #[derive(Clone)]
 pub struct AccountDeletion {
     events: EventBus,
@@ -75,11 +76,13 @@ impl AccountDeletion {
             if !open {
                 continue;
             }
-            if parse_kind(&kind)? == RoomKind::Direct {
+            let kind = parse_kind(&kind)?;
+            if kind == RoomKind::Direct {
                 store::close_room(&mut *conn, room.0).await?;
                 conversations.push(room);
             } else {
-                let outcome = leave_locked(conn, room, user, parse_role(&role)?).await?;
+                let role = parse_role(&role)?;
+                let outcome = leave_locked(conn, room, kind, user, role).await?;
                 left.push((room, outcome));
             }
         }

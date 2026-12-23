@@ -13,7 +13,7 @@ use super::IdentityService;
 use crate::{
     domain::parse_email,
     password::verify_password,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{oauth, sessions, suspensions, users},
     tokens::hash_opaque,
 };
@@ -84,15 +84,21 @@ impl IdentityService {
     /// The owner of a current refresh token of a live session, as `refresh` would accept it,
     /// without rotating it. An old (rotated) token is `Unauthorized` and revokes nothing: this
     /// route issues nothing, so there is no reuse to stop.
+    /// Refresh's limit: only a failed proof counts (SR-07).
     async fn refresh_token_owner(&self, token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
-        self.inner
-            .limits
-            .check(Rule::RefreshPerIp, &ip.to_string())?;
-        let mut conn = self.inner.db.acquire().await?;
-        let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
-            .await?
-            .ok_or(AppError::Unauthorized)?;
-        Self::verified(&mut conn, user).await
+        // Refresh's budget, charged only when the token does not work (SR-07).
+        let owner = async {
+            let mut conn = self.inner.db.acquire().await?;
+            let user = sessions::user_of_refresh_token(&mut conn, &hash_opaque(token), self.now())
+                .await?
+                .ok_or(AppError::Unauthorized)?;
+            Self::verified(&mut conn, user).await
+        }
+        .await;
+        if matches!(owner, Err(AppError::Unauthorized)) {
+            self.charge_failed_refresh(ip)?;
+        }
+        owner
     }
 
     /// Login's checks without the session: its limits (a wrong password counts as a login
@@ -103,13 +109,8 @@ impl IdentityService {
         password: String,
         ip: IpAddr,
     ) -> Result<uuid::Uuid, AppError> {
-        let limits = &self.inner.limits;
-        limits.check(Rule::LoginPerIp, &ip.to_string())?;
         let email = parse_email(email).ok();
-        let failure_key = email.as_ref().map(|email| email.key());
-        if let Some(key) = &failure_key {
-            limits.check(Rule::LoginFailuresPerEmail, key)?;
-        }
+        let attempt = self.count_login_attempt(email.as_ref(), ip)?;
         let mut conn = self.inner.db.acquire().await?;
         let user = match &email {
             Some(email) => users::find_by_email(&mut conn, email.as_str(), false).await?,
@@ -120,9 +121,7 @@ impl IdentityService {
         let Some(user) = user.filter(|_| ok) else {
             return Err(AppError::Unauthorized);
         };
-        if let Some(key) = &failure_key {
-            limits.refund(Rule::LoginFailuresPerEmail, key);
-        }
+        attempt.succeeded();
         if user.email_verified_at.is_none() {
             return Err(AppError::NotFound);
         }
@@ -134,7 +133,7 @@ impl IdentityService {
     async fn google_owner(&self, id_token: &str, ip: IpAddr) -> Result<uuid::Uuid, AppError> {
         self.inner
             .limits
-            .check(Rule::GooglePerIp, &ip.to_string())?;
+            .check(Rule::GooglePerIp, &ip_limit_key(ip))?;
         let google = self.verify_google(id_token).await?;
         let mut conn = self.inner.db.acquire().await?;
         let user = oauth::user_of(&mut conn, &google.subject)

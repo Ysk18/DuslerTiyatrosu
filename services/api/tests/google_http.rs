@@ -97,15 +97,17 @@ fn error_code(body: &Value) -> &str {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn created_is_in_the_answer_and_the_web_gets_the_cookie(db: PgPool) {
     let app = TestApp::new(db);
-    let (status, headers, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (status, headers, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["created"], json!(true));
     assert_eq!(body["token_type"], json!("Bearer"));
     assert_eq!(body["expires_in"], json!(900));
-    assert_eq!(body["user"]["username"], json!("ece"));
+    // A neutral generated name, nothing of the e-mail (SR-28).
+    let username = body["user"]["username"].as_str().unwrap();
+    assert!(username.starts_with("cinema_"), "{username}");
     assert_eq!(body["user"]["has_password"], json!(false));
     assert_eq!(body["user"]["google_linked"], json!(true));
-    assert_eq!(body["user"]["google_email"], json!("ece@gmail.test"));
+    assert_eq!(body["user"]["google_email"], json!("ece@gmail.com"));
     assert!(body.get("refresh_token").is_none());
     let cookie = headers
         .get(header::SET_COOKIE)
@@ -114,7 +116,7 @@ async fn created_is_in_the_answer_and_the_web_gets_the_cookie(db: PgPool) {
     assert!(cookie.starts_with("__Host-solaris_refresh="), "{cookie}");
     assert!(cookie.contains("HttpOnly"));
 
-    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["created"], json!(false));
 }
@@ -123,7 +125,7 @@ async fn created_is_in_the_answer_and_the_web_gets_the_cookie(db: PgPool) {
 async fn mobile_gets_the_refresh_token_in_the_body(db: PgPool) {
     let app = TestApp::new(db);
     let (status, headers, body) = app
-        .sign_in(&[("x-client", "mobile")], app.token(SUB, "ece@gmail.test"))
+        .sign_in(&[("x-client", "mobile")], app.token(SUB, "ece@gmail.com"))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!(
@@ -137,7 +139,7 @@ async fn mobile_gets_the_refresh_token_in_the_body(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn me_shows_the_linked_google_account(db: PgPool) {
     let app = TestApp::new(db);
-    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     let access = body["access_token"].as_str().unwrap();
     let (status, _, me) = app
         .send(
@@ -149,13 +151,13 @@ async fn me_shows_the_linked_google_account(db: PgPool) {
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(me["google_linked"], json!(true));
-    assert_eq!(me["google_email"], json!("ece@gmail.test"));
+    assert_eq!(me["google_email"], json!("ece@gmail.com"));
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn not_configured_is_404(db: PgPool) {
     let app = TestApp::without_google(db);
-    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     assert_eq!(error_code(&body), "not_found");
 }
@@ -174,10 +176,10 @@ async fn an_invalid_token_is_401_and_a_missing_one_422(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_suspended_account_is_403(db: PgPool) {
     let app = TestApp::new(db);
-    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     let user = kernel::UserId(body["user"]["id"].as_str().unwrap().parse().unwrap());
     testing::suspend(&app.state.db, user).await;
-    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(error_code(&body), "account_suspended");
 }
@@ -278,7 +280,7 @@ async fn link_and_unlink_over_http(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_google_only_account_cannot_unlink_and_deletes_with_a_google_token(db: PgPool) {
     let app = TestApp::new(db);
-    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (_, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     let access = body["access_token"].as_str().unwrap().to_owned();
 
     let (status, _, body) = app
@@ -304,7 +306,7 @@ async fn a_google_only_account_cannot_unlink_and_deletes_with_a_google_token(db:
         "the username is not enough"
     );
 
-    let confirm = json!({ "google_id_token": google_token(&app.keys, SUB, "ece@gmail.test") });
+    let confirm = json!({ "google_id_token": google_token(&app.keys, SUB, "ece@gmail.com") });
     let (status, headers, _) = app
         .send(bearer_request("DELETE", "/api/auth/account", &access, Some(confirm)).await)
         .await;
@@ -370,7 +372,7 @@ async fn issue_handoff(app: &TestApp, access: &str) -> (StatusCode, Value) {
 async fn an_app_session_from_google_can_issue_a_web_handoff_code(db: PgPool) {
     let app = TestApp::new(db);
     let (status, _, body) = app
-        .sign_in(&[("x-client", "mobile")], app.token(SUB, "ece@gmail.test"))
+        .sign_in(&[("x-client", "mobile")], app.token(SUB, "ece@gmail.com"))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, code) = issue_handoff(&app, body["access_token"].as_str().unwrap()).await;
@@ -382,7 +384,7 @@ async fn an_app_session_from_google_can_issue_a_web_handoff_code(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_web_session_from_google_cannot_issue_a_web_handoff_code(db: PgPool) {
     let app = TestApp::new(db);
-    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.test")).await;
+    let (status, _, body) = app.sign_in(&[], app.token(SUB, "ece@gmail.com")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (status, answer) = issue_handoff(&app, body["access_token"].as_str().unwrap()).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{answer}");
