@@ -26,8 +26,8 @@ import {
   type YearStats,
   totalCount,
   todayInIstanbul,
-  watchYears,
 } from '../data.ts';
+import { useDiaryYears } from '../hooks.ts';
 import { Caption, ListCard, ShelfHint } from '../parts.tsx';
 
 type Page<K extends string, T> = { [P in K]: T[] } & { has_more: boolean; total?: number };
@@ -154,6 +154,8 @@ export function Shelves({
   );
   const [stats] = useResource<YearStats>(ask('stats', endpoints.stats(username, year)));
 
+  const watchedYears = useDiaryYears(owner ? username : null);
+
   const shown = (loaded: Loaded<unknown>) => loaded.status !== 'hidden';
   const watchedScroll = useShelfScroll(watched.status === 'ready' && watched.data.films.length > 0);
 
@@ -235,7 +237,7 @@ export function Shelves({
                           className="h-10 rounded-full border border-outline-subtle bg-surface-1 px-3 type-label-m text-text-primary"
                         >
                           <option value="">Any year</option>
-                          {watchYears(year).map((y) => (
+                          {watchedYears.map((y) => (
                             <option key={y} value={String(y)}>
                               Watched in {y}
                             </option>

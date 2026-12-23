@@ -32,10 +32,9 @@ import {
   useResource,
   watchDate,
   weekday,
-  watchYears,
   type YearStats,
 } from '../data.ts';
-import { useCinemaName, useFocusAfter } from '../hooks.ts';
+import { useCinemaName, useDiaryYears, useFocusAfter } from '../hooks.ts';
 import { BackLink, Caption, FilmTitle, LoadMore, PillSelect, RowMenu, Thumb } from '../parts.tsx';
 import { useShelfShell } from '../shelfShell.tsx';
 import EditEntryDialog from './EditEntryDialog.tsx';
@@ -83,7 +82,6 @@ export default function DiaryPage({ username }: { username: string }) {
   const toast = useToast();
   const name = useCinemaName(username);
   const [search, setSearch] = useSearchParams();
-  const thisYear = new Date().getFullYear();
   // Without a year in the address the diary opens on the year of its newest entry
   // (W-DIARY-03.hover-row, RR-043), or on All years when it is empty; `null` until known.
   const [openedOn, setOpenedOn] = useState<string | null>(null);
@@ -125,6 +123,7 @@ export default function DiaryPage({ username }: { username: string }) {
   const [deleting, setDeleting] = useState<DiaryEntry | null>(null);
   const [busy, setBusy] = useState(false);
   const [review, setReview] = useState<ReviewTarget | null>(null);
+  const years = useDiaryYears(username);
   const logging = owner && search.get('log') === '1';
   const [loggingHere, setLoggingHere] = useState(false);
   const layout = useLayout();
@@ -238,7 +237,10 @@ export default function DiaryPage({ username }: { username: string }) {
 
   const yearOptions = [
     { value: '', label: 'All years' },
-    ...watchYears(thisYear).map((y) => ({ value: String(y), label: String(y) })),
+    ...[...new Set([...years.map(String), ...(year ? [year] : [])])]
+      .sort()
+      .reverse()
+      .map((y) => ({ value: y, label: y })),
   ];
 
   /** A month's heading: its loaded entries, unless more of them are on the next page. */

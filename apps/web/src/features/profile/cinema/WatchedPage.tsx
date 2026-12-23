@@ -17,7 +17,7 @@ import {
   usePaged,
   watchYears,
 } from '../data.ts';
-import { useAddressValue, useCinemaName } from '../hooks.ts';
+import { useAddressValue, useCinemaName, useDiaryYears } from '../hooks.ts';
 import { LoadMore, PageHead, PillSelect } from '../parts.tsx';
 
 const SORTS: ShelfSort[] = ['watched', 'rating', 'release'];
@@ -38,6 +38,7 @@ export default function WatchedPage() {
   const thisYear = new Date().getFullYear();
   const [sort, setSort] = useAddressValue<ShelfSort>('sort', SORTS, 'watched');
   const [year, setYear] = useAddressValue('year', watchYears(thisYear).map(String), '');
+  const years = useDiaryYears(username);
   const shelf = usePaged<ShelvesPage, Schemas['ShelfFilmDto']>(
     (page) => endpoints.shelves(username, page, sort, year),
     (page) => page.films,
@@ -83,7 +84,7 @@ export default function WatchedPage() {
               onChange={setYear}
               options={[
                 { value: '', label: 'Any year' },
-                ...watchYears(thisYear).map((y) => ({
+                ...[...new Set([...years, ...(year ? [Number(year)] : [])])].map((y) => ({
                   value: String(y),
                   label: `Watched in ${y}`,
                 })),

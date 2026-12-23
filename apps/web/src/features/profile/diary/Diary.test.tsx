@@ -180,7 +180,8 @@ describe('W-DIARY-03 diary', () => {
       .getAllByRole('option')
       .map((option) => option.getAttribute('value'));
     expect(years).toContain('');
-    expect(years).toContain('1990');
+    // Back to the first entry's year, not to 1990 (WPR-033).
+    expect(years).toEqual(['', '2026']);
   });
 
   test('my empty diary invites to log the first film', async () => {

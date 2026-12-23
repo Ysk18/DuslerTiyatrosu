@@ -66,7 +66,7 @@ export default function WatchlistPage({ username }: { username: string }) {
   const [logging, setLogging] = useState<FilmCard | null>(null);
   const [toList, setToList] = useState<FilmCard | null>(null);
   const [loggingAny, setLoggingAny] = useState(false);
-  const openLog = useCallback(() => setLoggingAny(true), []);
+  const openLog = useCallback(() => setLoggingAny(true), [setLoggingAny]);
   const { titled } = useShelfShell({
     title: 'Watchlist',
     username,

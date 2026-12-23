@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigationType, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { useReducedMotion } from '../../design/index.ts';
+import type { Schemas } from '@solaris/api-types';
 import {
   endpoints,
   type Loaded,
@@ -9,6 +10,7 @@ import {
   type SearchFilm,
   shownName,
   useResource,
+  watchYears,
 } from './data.ts';
 
 /**
@@ -111,4 +113,31 @@ export function useFocusAfter(): (find: () => HTMLElement | null | undefined) =>
   return useCallback((find) => {
     wanted.current = find;
   }, []);
+}
+
+/** The diary's pages end at 100 (the API's limit). */
+const LAST_PAGE = 100;
+
+/**
+ * This year back to the year of the oldest diary entry (WPR-033), read from the diary's last
+ * page. A diary the viewer may not see, or one too long to reach its end, gives every year.
+ * `null` asks nothing and gives this year.
+ */
+export function useDiaryYears(username: string | null): number[] {
+  const [first] = useResource<Schemas['DiaryPageDto']>(
+    username === null ? null : endpoints.diary(username, 1),
+  );
+  const newest = first.status === 'ready' ? first.data : null;
+  const pages = newest?.has_more ? Math.ceil(newest.total / newest.entries.length) : 1;
+  const reachable = pages > 1 && pages <= LAST_PAGE;
+  const [last] = useResource<Schemas['DiaryPageDto']>(
+    username !== null && reachable ? endpoints.diary(username, pages) : null,
+  );
+  const thisYear = new Date().getFullYear();
+  if (username === null || first.status === 'loading') return [thisYear];
+  if (reachable && last.status === 'loading') return [thisYear];
+  const end = newest?.has_more ? (last.status === 'ready' ? last.data : null) : newest;
+  if (!end) return watchYears(thisYear);
+  const oldest = Number(end.entries.at(-1)?.watched_on.slice(0, 4) ?? thisYear);
+  return watchYears(thisYear).filter((year) => year >= oldest);
 }
