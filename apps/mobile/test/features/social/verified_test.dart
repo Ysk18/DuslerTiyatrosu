@@ -102,6 +102,53 @@ void main() {
       expect(byId('$_status.apply-again'), findsNothing);
     });
 
+    // #458: the server's refusal names its field first; the app marks that field only.
+    for (final (message, field, other) in [
+      (
+        'Description mentions a link https://kadikoyfilmclub.org twice.',
+        'description',
+        'link',
+      ),
+      (
+        'Link goes to a site that is blocked on Solaris.',
+        'link',
+        'description',
+      ),
+    ]) {
+      testWidgets(
+        'a refusal starting "${message.split(' ').first}" marks the $field',
+        (tester) async {
+          await openSocial(
+            tester,
+            Paths.verifiedApply,
+            (_) => {
+              'GET /api/verification/me': {'application': null},
+              'POST /api/verification/applications': (_) =>
+                  apiError(422, 'validation', message),
+            },
+          );
+          await tapOn(tester, byId('$_form.type.film-club'));
+          await tester.enterText(
+            byId('$_form.description'),
+            'We run weekly screenings and discussions in Kadıköy since 2017.',
+          );
+          await tester.enterText(byId('$_form.link'), 'kadikoyfilmclub.org');
+          await tester.pumpAndSettle();
+          await tapOn(tester, byId('$_form.send'));
+          final shown = find.text(message);
+          expect(shown, findsOneWidget);
+          expect(
+            find.descendant(of: byId('$_form.$field'), matching: shown),
+            findsOneWidget,
+          );
+          expect(
+            find.descendant(of: byId('$_form.$other'), matching: shown),
+            findsNothing,
+          );
+        },
+      );
+    }
+
     testWidgets('a failed send keeps the answers', (tester) async {
       await openSocial(
         tester,

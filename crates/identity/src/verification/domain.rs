@@ -267,6 +267,29 @@ mod tests {
         assert!(validate(&form(ENOUGH, &long)).is_err());
     }
 
+    /// #458: the clients mark the field a refusal names first, and show the sentence under it.
+    #[test]
+    fn every_refusal_starts_with_the_field_it_refuses() {
+        let message = |description: &str, link: &str| match validate(&form(description, link)) {
+            Err(AppError::Validation(message)) => message,
+            other => panic!("{other:?}"),
+        };
+        for (description, link) in [
+            ("too short", "https://a.org"),
+            (&*"a".repeat(501), "https://a.org"),
+            (&*format!("{ENOUGH}\u{7}"), "https://a.org"),
+        ] {
+            let refused = message(description, link);
+            assert!(refused.starts_with("Description "), "{refused}");
+            assert!(refused.ends_with('.'), "{refused}");
+        }
+        for link in ["http://kadraj.org", "kadraj.org", "https://kadraj.org@evil.example"] {
+            let refused = message(ENOUGH, link);
+            assert!(refused.starts_with("Link "), "{refused}");
+            assert!(refused.ends_with('.'), "{refused}");
+        }
+    }
+
     #[test]
     fn stored_values_map_back() {
         for t in [
