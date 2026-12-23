@@ -33,7 +33,8 @@ void main() {
       expect(
         findText(
           "They can't contact you or see your cinema while signed in, and you won't see "
-          "theirs. They won't be told. You can unblock them later in Settings → Blocked users.",
+          'theirs. In a group room, its owner and room moderators still see your messages '
+          "there. They won't be told. You can unblock them later in Settings → Blocked users.",
         ),
         findsOneWidget,
       );
