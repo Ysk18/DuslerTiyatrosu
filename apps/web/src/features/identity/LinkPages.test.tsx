@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter } from 'react-router';
 import { RouterProvider } from 'react-router/dom';
@@ -178,6 +178,19 @@ describe('W-AUTH-07 · Verify e-mail', () => {
     expect(screen.getByTestId('W-AUTH-07.send-new-link')).toBeInTheDocument();
   });
 
+  // Pasting a link into the tab that shows the page changes only the fragment: nothing reloads.
+  test('a link pasted into the same tab opens it, and leaves the address', async () => {
+    const server = fakeApi({ 'POST /api/auth/verify-email/check': account() });
+    const router = renderApp('/verify-email');
+    await screen.findByText('Open the link again');
+
+    await act(() => router.navigate('/verify-email#token=pasted'));
+
+    expect(await screen.findByTestId('W-AUTH-07.account')).toHaveTextContent('@ada');
+    expect(server.bodies('POST /api/auth/verify-email/check')).toEqual([{ token: 'pasted' }]);
+    expect(router.state.location.hash).toBe('');
+  });
+
   test('a limited new link counts down instead of blaming the connection (WID-007)', async () => {
     const server = fakeApi({
       'POST /api/auth/verify-email/check': failure(422, 'validation', 'invalid or expired link'),
@@ -236,6 +249,49 @@ describe('W-AUTH-08 · Reset password', () => {
     expect(JSON.stringify(router.state.location)).not.toContain('secret-token');
     expect(JSON.stringify(setItem.mock.calls)).not.toContain('secret-token');
     setItem.mockRestore();
+  });
+
+  test('a link pasted into the same tab opens it and is kept nowhere either', async () => {
+    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+    const server = fakeApi({
+      'POST /api/auth/password/reset/check': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password');
+    await screen.findByText('Open the link again');
+
+    await act(() => router.navigate('/reset-password#token=secret-token'));
+
+    expect(await screen.findByTestId('W-AUTH-08.new-password')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset/check')).toEqual([
+      { token: 'secret-token' },
+    ]);
+    expect(JSON.stringify(router.state.location)).not.toContain('secret-token');
+    expect(JSON.stringify(setItem.mock.calls)).not.toContain('secret-token');
+    setItem.mockRestore();
+  });
+
+  test('a newer link pasted over an expired one starts anew and saves with its own token', async () => {
+    const server = fakeApi({
+      'POST /api/auth/password/reset/check': [
+        failure(422, 'validation', 'invalid or expired link'),
+        () => new Response(null, { status: 204 }),
+      ],
+      'POST /api/auth/password/reset': () => new Response(null, { status: 204 }),
+    });
+    const router = renderApp('/reset-password#token=old');
+    await screen.findByText('This link has expired');
+
+    await act(() => router.navigate('/reset-password#token=new'));
+    await userEvent.type(
+      await screen.findByTestId('W-AUTH-08.new-password'),
+      'a much longer password',
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-08.save-password'));
+
+    expect(await screen.findByText('Password saved')).toBeInTheDocument();
+    expect(server.bodies('POST /api/auth/password/reset')).toEqual([
+      { token: 'new', new_password: 'a much longer password' },
+    ]);
   });
 
   test('a short password is explained and the link stays usable', async () => {

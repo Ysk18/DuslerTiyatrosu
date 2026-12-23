@@ -30,10 +30,15 @@ const NO_PASSWORD = 'Enter your password.';
  * username and when it was created, and verifies only when the user gives the account's password
  * and presses Verify. A wrong password keeps the link usable. A used or expired link offers a new
  * link and Log in (an account already verified, UI-059). The app cannot be opened from here until
- * deep links exist, so the page says to go back to it.
+ * deep links exist, so the page says to go back to it. Another link pasted into the same tab starts
+ * the page anew.
  */
 export default function VerifyEmailScreen() {
   const token = useFragmentValue('token');
+  return <VerifyEmail key={token} token={token} />;
+}
+
+function VerifyEmail({ token }: { token: string | null }) {
   const [state, setState] = useState<State>(token ? { kind: 'checking' } : { kind: 'no-token' });
   const checked = useRef(false);
 

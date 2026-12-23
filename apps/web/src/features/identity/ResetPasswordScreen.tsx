@@ -20,10 +20,14 @@ type State = 'checking' | 'form' | 'saved' | 'expired' | 'no-token';
  * link again, which still works (WID-002); with one, the link is checked on open without
  * using it (BG-ID-03, UI-060), so a used or expired link says so before the form. A check that
  * cannot answer shows the form: Save still decides. The strength meter follows the typing
- * (BG-ID-02).
+ * (BG-ID-02). Another link pasted into the same tab starts the page anew.
  */
 export default function ResetPasswordScreen() {
   const token = useFragmentValue('token');
+  return <ResetPassword key={token} token={token} />;
+}
+
+function ResetPassword({ token }: { token: string | null }) {
   const [state, setState] = useState<State>(token ? 'checking' : 'no-token');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
