@@ -233,6 +233,27 @@ describe('the bell', () => {
     expect(document.title).toBe('Home · Solaris');
   });
 
+  // WDI-007: it said "You're all caught up" beside a counter of 2.
+  test('a failed load says so and can be tried again', async () => {
+    let broken = true;
+    renderApp({
+      'GET /api/notifications?page=1': () =>
+        broken
+          ? json({ error: { code: 'internal', message: 'x' } }, 500)()
+          : json(page(latest, 2))(),
+    });
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+
+    const dropdown = await screen.findByRole('region', { name: 'Latest notifications' });
+    expect(await within(dropdown).findByRole('alert')).toHaveTextContent("Couldn't load this.");
+    expect(dropdown).not.toHaveTextContent('all caught up');
+
+    broken = false;
+    await user.click(within(dropdown).getByRole('button', { name: 'Try again' }));
+    expect(await within(dropdown).findAllByRole('listitem')).toHaveLength(4);
+  });
+
   test('arrow keys move through the rows; Esc closes and gives focus back to the bell', async () => {
     renderApp();
     const user = userEvent.setup();

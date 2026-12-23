@@ -3,7 +3,7 @@ import { type KeyboardEvent, useCallback, useEffect, useId, useRef, useState } f
 import { Link } from 'react-router';
 import { api } from '../api/client.ts';
 import { useLive } from '../api/live.ts';
-import { Bell, cx, NotifRow, tmdbImage, Toast } from '../design/index.ts';
+import { Bell, Button, cx, NotifRow, tmdbImage, Toast } from '../design/index.ts';
 import {
   KIND_ICONS,
   LATEST,
@@ -66,6 +66,7 @@ export default function ShellBell({
   const unread = useUnread();
   const [open, setOpen] = useState(false);
   const [rows, setRows] = useState<Notification[] | null>(null);
+  const [failed, setFailed] = useState(false);
   const [toast, setToast] = useState<{ notification: Notification; key: number } | null>(null);
   const closeToast = useCallback(() => setToast(null), []);
   const button = useRef<HTMLButtonElement>(null);
@@ -73,12 +74,13 @@ export default function ShellBell({
   const panelId = useId();
 
   const loadRows = useCallback(() => {
+    setFailed(false);
     api<NotificationPage>('/api/notifications?page=1')
       .then((answer) => {
         setRows(answer.items.slice(0, LATEST));
         setUnread(answer.unread);
       })
-      .catch(() => setRows([]));
+      .catch(() => setFailed(true));
   }, []);
 
   useEffect(refreshUnread, []);
@@ -234,7 +236,14 @@ export default function ShellBell({
             ) : null}
           </div>
           <div className="max-h-[min(var(--spacing)*120,70dvh)] overflow-y-auto p-2">
-            {rows === null ? (
+            {rows === null && failed ? (
+              <div role="alert" className="flex flex-col items-center gap-3 px-3 py-6 text-center">
+                <p className="type-body-m text-text-secondary">Couldn't load this.</p>
+                <Button size="s" testId="W-NOTIF-01.try-again" onClick={loadRows}>
+                  Try again
+                </Button>
+              </div>
+            ) : rows === null ? (
               <p role="status" className="px-3 py-4 type-body-m text-text-tertiary">
                 Loading…
               </p>
