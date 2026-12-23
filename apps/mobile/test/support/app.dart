@@ -13,11 +13,13 @@ import 'package:solaris/app/data_changes.dart';
 import 'package:solaris/app/notification_center.dart';
 import 'package:solaris/core/api/api_client.dart';
 import 'package:solaris/core/api/token_refresher.dart';
+import 'package:solaris/core/live/live_connection.dart';
 import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 
 import '../core/api/fake_http.dart';
+import '../core/live/fake_socket.dart';
 
 export '../core/api/fake_http.dart';
 
@@ -40,7 +42,8 @@ class TestApp {
   TestApp._(this.session, this.adapter, this.store);
 
   /// Pumps the app, restores the session from [stored] and settles on the first screen. Google
-  /// sign-in is off unless [google] is given (`FakeGoogle` in `google.dart`).
+  /// sign-in is off unless [google] is given (`FakeGoogle` in `google.dart`), and there is no live
+  /// connection unless [socket] is.
   static Future<TestApp> pump(
     WidgetTester tester, {
     required Handler handler,
@@ -50,6 +53,7 @@ class TestApp {
     ConnectionMonitor? connection,
     bool notifications = false,
     bool badges = false,
+    FakeSocket? socket,
   }) async {
     // [store]: the phone's storage of an earlier start (a restart).
     store ??= MemoryTokenStore(stored);
@@ -76,12 +80,22 @@ class TestApp {
         ? ShellBadges(session: session, chat: api.chat)
         : null;
     addTearDown(() => shellBadges?.dispose());
+    final live = socket == null
+        ? null
+        : LiveConnection(
+            session: session,
+            baseUrl: baseUrl,
+            ticket: () async => 't',
+            connect: (_) async => socket,
+          );
+    addTearDown(() => live?.dispose());
     await tester.pumpWidget(
       AppScope(
         session: session,
         api: api,
         google: google,
         connection: connection,
+        live: live,
         changes: changes,
         notifications: center,
         badges: shellBadges,

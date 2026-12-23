@@ -113,6 +113,7 @@ class UserChip extends StatelessWidget {
     this.matchPercent,
     this.subtitle,
     this.link = true,
+    this.fill = false,
   });
 
   final String? id;
@@ -131,6 +132,9 @@ class UserChip extends StatelessWidget {
   /// The line under the name; `@username` by default on M and L.
   final String? subtitle;
   final bool link;
+
+  /// Takes the row's width, with the match badge at its end (a column of badges).
+  final bool fill;
 
   @override
   Widget build(BuildContext context) {
@@ -221,7 +225,7 @@ class UserChip extends StatelessWidget {
             ],
           )
         : Row(
-            mainAxisSize: MainAxisSize.min,
+            mainAxisSize: fill ? MainAxisSize.max : MainAxisSize.min,
             children: [
               Avatar(
                 name: name,
@@ -230,7 +234,7 @@ class UserChip extends StatelessWidget {
                 size: avatar,
               ),
               SizedBox(width: gap),
-              Flexible(child: text),
+              Flexible(fit: fill ? FlexFit.tight : FlexFit.loose, child: text),
               if (percent != null) ...[
                 const SizedBox(width: SolarisSpacing.s2),
                 MatchBadge(percent: percent),
@@ -256,7 +260,7 @@ class UserChip extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: SolarisSize.touchMin),
         child: Align(
-          widthFactor: 1,
+          widthFactor: fill ? null : 1,
           heightFactor: 1,
           alignment: AlignmentDirectional.centerStart,
           child: chip,

@@ -251,6 +251,7 @@ void main() {
         Paths.film(27205),
         (r) => film(
           r,
+          state: filmState(onWatchlist: true),
           page: {
             ...filmPage(
               releaseDate: '2027-02-12',
@@ -268,6 +269,11 @@ void main() {
       expect(byId('M-FILM-01.log-film'), findsNothing);
       expect(byId('M-FILM-01.rate'), findsNothing);
       expect(byId('C-WATCHLIST-BUTTON.toggle'), findsOneWidget);
+      // MOB-044.
+      expect(
+        find.text("On your watchlist · we'll remind you that day"),
+        findsOneWidget,
+      );
     },
   );
 

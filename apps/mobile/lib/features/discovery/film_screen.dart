@@ -340,7 +340,7 @@ class _FilmScreenState extends State<FilmScreen>
           Gutter(
             child: Padding(
               padding: const EdgeInsets.only(top: SolarisSpacing.s4),
-              child: _ReleaseBanner(film: film),
+              child: _ReleaseBanner(film: film, saved: _state.onWatchlist),
             ),
           ),
         const SizedBox(height: SolarisSpacing.s4),
@@ -668,9 +668,12 @@ class _Hero extends StatelessWidget {
 /// "Releases in Turkey on 12 Dec 2026" under the title of a film that is not out yet (BG-CAT-01,
 /// UI-044, M-FILM-01.upcoming); "Releases on … · Worldwide date" when the date is not Turkey's.
 class _ReleaseBanner extends StatelessWidget {
-  const _ReleaseBanner({required this.film});
+  const _ReleaseBanner({required this.film, required this.saved});
 
   final api.FilmInfoDto film;
+
+  /// On my watchlist: the server reminds me on the day (FR-06.7).
+  final bool saved;
 
   @override
   Widget build(BuildContext context) {
@@ -691,11 +694,21 @@ class _ReleaseBanner extends StatelessWidget {
             Icon(Symbols.event_upcoming_rounded, color: colors.accentText),
             const SizedBox(width: SolarisSpacing.s3),
             Expanded(
-              child: Text(
-                film.turkishDate
-                    ? 'Releases in Turkey on $date'
-                    : 'Releases on $date · Worldwide date',
-                style: type.titleM.copyWith(color: colors.textPrimary),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    film.turkishDate
+                        ? 'Releases in Turkey on $date'
+                        : 'Releases on $date · Worldwide date',
+                    style: type.titleM.copyWith(color: colors.textPrimary),
+                  ),
+                  if (saved)
+                    Text(
+                      "On your watchlist · we'll remind you that day",
+                      style: type.bodyM.copyWith(color: colors.textSecondary),
+                    ),
+                ],
               ),
             ),
           ],

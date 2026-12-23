@@ -6,6 +6,8 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
+import '../../app/data_changes.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../app/shell_actions.dart';
@@ -36,7 +38,8 @@ class SearchScreen extends StatefulWidget {
   State<SearchScreen> createState() => _SearchScreenState();
 }
 
-class _SearchScreenState extends State<SearchScreen> {
+class _SearchScreenState extends State<SearchScreen>
+    with OnReconnect<SearchScreen>, OnDataChange<SearchScreen> {
   static const id = ScreenIds.search;
 
   late final _text = TextEditingController(text: widget.query ?? '');
@@ -90,6 +93,24 @@ class _SearchScreenState extends State<SearchScreen> {
   void _statesChanged() => setState(() {});
 
   @override
+  void onReconnect() {
+    if (_genres.isEmpty) unawaited(_loadGenres());
+    if (_error != null) {
+      unawaited(_search());
+    } else {
+      unawaited(_states.refresh());
+    }
+  }
+
+  /// A film logged or rated on its page, opened from here.
+  @override
+  void onDataChanged(Set<DataChange> changes) {
+    if (changes.any((change) => change.kind == DataKind.film)) {
+      unawaited(_states.refresh());
+    }
+  }
+
+  @override
   void dispose() {
     _debounce?.cancel();
     _states.dispose();
@@ -99,18 +120,25 @@ class _SearchScreenState extends State<SearchScreen> {
 
   api.SolarisApi get _api => AppScope.of(context).api;
 
-  Future<void> _loadGenres() async {
+  Future<List<api.GenreDto>> _loadGenres() async {
     try {
       final genres = await _api.catalog.genres();
       if (mounted) setState(() => _genres = genres);
+      return genres;
     } on Object {
-      // The genre suggestions and filters stay empty.
+      return const []; // The filters sheet says so and offers Try again.
     }
   }
 
   void _typed(String _) {
     _debounce?.cancel();
-    setState(() {});
+    // Loading from the first letter on: nothing was looked for yet, so nothing is "not found".
+    setState(() {
+      _asked++;
+      _loading = !_idle;
+      _loadingMore = false;
+      _error = null;
+    });
     _debounce = Timer(const Duration(milliseconds: 300), () {
       unawaited(_search());
     });
@@ -148,6 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
     if (_idle) {
       setState(() {
         _loading = false;
+        _loadingMore = false;
         _error = null;
         _films.clear();
         _people = const [];
@@ -156,6 +185,8 @@ class _SearchScreenState extends State<SearchScreen> {
     }
     setState(() {
       _loading = true;
+      // A next page of the search before is dropped (its answer is not for this one).
+      _loadingMore = false;
       _error = null;
     });
     try {
@@ -207,7 +238,7 @@ class _SearchScreenState extends State<SearchScreen> {
       });
       unawaited(_states.want(next.films.map((film) => film.id)));
     } on Object {
-      if (!mounted) return;
+      if (!mounted || asked != _asked) return;
       setState(() => _loadingMore = false);
       showToast(
         context,
@@ -218,10 +249,13 @@ class _SearchScreenState extends State<SearchScreen> {
   }
 
   Future<void> _openFilters() async {
+    // Else the field takes the focus back when the sheet closes and the keyboard opens again.
+    FocusManager.instance.primaryFocus?.unfocus();
     final next = await showSearchFilters(
       context,
       filters: _filters,
       genres: _genres,
+      loadGenres: _loadGenres,
       count: _countFor,
     );
     if (next == null || !mounted) return;
@@ -330,7 +364,7 @@ class _SearchScreenState extends State<SearchScreen> {
         ),
       ];
     }
-    if (_loading && _films.isEmpty) {
+    if (_loading) {
       return const [Skeleton.row(), Skeleton.row(), Skeleton.row()];
     }
     final noFilms = _films.isEmpty;

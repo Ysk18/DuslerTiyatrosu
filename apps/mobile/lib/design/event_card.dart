@@ -174,9 +174,12 @@ class EventCard extends StatelessWidget {
                     const SizedBox(height: SolarisSpacing.s3),
                     Row(
                       children: [
-                        for (var i = 0; i < actions.length; i++) ...[
-                          if (i > 0) const SizedBox(width: SolarisSpacing.s2),
-                          Expanded(child: actions[i]),
+                        // The first action gets the room; "Leave" or "Tickets" only its own
+                        // width.
+                        Expanded(child: actions.first),
+                        if (actions.length > 1) ...[
+                          const SizedBox(width: SolarisSpacing.s2),
+                          actions.last,
                         ],
                       ],
                     ),

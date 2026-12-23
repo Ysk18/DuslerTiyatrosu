@@ -79,6 +79,9 @@ String greeting(DateTime now) {
   return 'Good evening';
 }
 
+/// The clock of Home; a test sets it.
+DateTime Function() discoveryClock = DateTime.now;
+
 /// The API's English country names by code (`GET /api/users/countries`), once read.
 Map<String, String> _countryNames = const {
   'GB': 'United Kingdom',
