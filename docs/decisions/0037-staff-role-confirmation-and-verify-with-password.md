@@ -42,7 +42,7 @@ valid, and a Google auto-link merged the owner into that account without removin
 2. **Wrong confirmations are limited like deletion's attempts**: 5 in 15 minutes per Admin
    (`admin_role_confirmation_failures_per_admin`). Only failures count (checked before, given back
    after a correct confirmation), so an Admin's ordinary work stays under the existing 30 role
-   changes an hour.
+   changes an hour (10 since 2026-12-23).
 3. **Every Admin and the user are told.** After the commit the notice E-06 "A staff role changed
    on Solaris" goes to every Admin (the deciding one included, a newly made Admin once) and to the
    user, naming the user, the old and new role, the deciding Admin and the time. It carries no
@@ -85,7 +85,8 @@ valid, and a Google auto-link merged the owner into that account without removin
 - The admin dialog W-ADMIN-04 asks for the password, or Google sign-in for an Admin without one
   (frames D1, D7, D8 in `design/web/admin.dc.html`; texts in `design/copy.md`). The acceptance
   scenario types the seeded Admin's password.
-- Mail volume: at most 30 changes an hour per Admin, times the number of Admins plus one.
+- Mail volume: at most 30 (10 since 2026-12-23) changes an hour per Admin, times the number of
+  Admins plus one.
 - **A starting point for incident alerts** (added 2026-12-23, SR-03, #256). The notice E-06, the
   role history and the hourly limit already say who changed which role and when, and slow down a
   run of changes. We see them as a first step: once the project has a proper incident system, the
