@@ -22,11 +22,20 @@ const _id = ScreenIds.reviewEditor;
 /// switch. Opened from an entry (`extra`); a link to a film finds my newest entry of it. A
 /// refusal by the content filter keeps the text (FR-14.1); closing with changes asks first.
 /// Pops with the saved review (an empty text when it was deleted).
+///
+/// With a [draft] (the log sheet) nothing is sent: Save hands the text back to the log, which
+/// saves it with the entry; saved empty, the log has no review.
 class ReviewEditorScreen extends StatefulWidget {
-  const ReviewEditorScreen({super.key, required this.filmId, this.args});
+  const ReviewEditorScreen({
+    super.key,
+    required this.filmId,
+    this.args,
+    this.draft,
+  });
 
   final int filmId;
   final EntryArgs? args;
+  final ReviewDraft? draft;
 
   @override
   State<ReviewEditorScreen> createState() => _ReviewEditorScreenState();
@@ -48,13 +57,26 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    unawaited(_load());
+    final draft = widget.draft;
+    if (draft == null) {
+      unawaited(_load());
+    } else {
+      _fill(draft.entry);
+      _entry = Ready(draft.entry);
+    }
   }
 
   @override
   void dispose() {
     _text.dispose();
     super.dispose();
+  }
+
+  void _fill(DiaryEntryDto entry) {
+    _savedText = entry.review?.text ?? '';
+    _savedSpoiler = entry.review?.spoiler ?? false;
+    _text.text = _savedText;
+    _spoiler = _savedSpoiler;
   }
 
   Future<void> _load() async {
@@ -72,12 +94,7 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
     if (!mounted) return;
     setState(() {
       _entry = result;
-      if (result case Ready(:final data?)) {
-        _savedText = data.review?.text ?? '';
-        _savedSpoiler = data.review?.spoiler ?? false;
-        _text.text = _savedText;
-        _spoiler = _savedSpoiler;
-      }
+      if (result case Ready(:final data?)) _fill(data);
     });
   }
 
@@ -102,7 +119,8 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
 
   Future<void> _save(DiaryEntryDto entry) async {
     final text = _text.text.trim();
-    if (text.isEmpty) {
+    final draft = widget.draft != null;
+    if (text.isEmpty && !draft) {
       setState(
         () => _error = 'Write something first, or close to keep it as it was.',
       );
@@ -110,6 +128,13 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
     }
     if (text.characters.length > reviewLimit) {
       setState(() => _error = 'Use at most 5,000 characters.');
+      return;
+    }
+    if (draft) {
+      leaveScreen<ReviewDto>(
+        context,
+        result: ReviewDto(id: '', spoiler: _spoiler, text: text),
+      );
       return;
     }
     setState(() {
@@ -323,7 +348,7 @@ class _ReviewEditorScreenState extends State<ReviewEditorScreen> {
                 onChanged: (value) => setState(() => _spoiler = value),
               ),
             ),
-            if (entry.review != null) ...[
+            if (entry.review != null && widget.draft == null) ...[
               const SizedBox(height: SolarisSpacing.s5),
               Align(
                 alignment: Alignment.centerLeft,

@@ -233,20 +233,24 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
       }
     } on DioException catch (error) {
       final apiError = ApiError.from(error);
+      final refused = isRefusal(apiError)
+          ? await _refusedField(api, body, apiError)
+          : null;
       if (!mounted) return;
       setState(() {
         _retryAt = retryAt(apiError);
         if (isRefusal(apiError)) {
-          final message = apiError.message;
-          final onDescription = message.toLowerCase().contains('description');
-          final field = onDescription ? 'description' : 'title';
           final text =
-              "This $field can't be saved yet: ${refusalReason(message)}. Your "
-              'text is still here, so you can edit it.';
-          if (onDescription) {
-            _descriptionError = text;
-          } else {
-            _titleError = text;
+              "This ${refused ?? 'title or description'} can't be saved yet: "
+              '${refusalReason(apiError.message)}. Your text is still here, so '
+              'you can edit it.';
+          switch (refused) {
+            case 'title':
+              _titleError = text;
+            case 'description':
+              _descriptionError = text;
+            default:
+              _banner = text;
           }
         } else if (apiError.status != 429) {
           _banner = apiError.status == 409
@@ -256,6 +260,36 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
       });
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  /// The text a refusal is about: the filter reads title and description as one and names
+  /// neither. When both changed, the title is sent once more with the saved description; a new
+  /// list cannot be tried that way (it would exist then), so its refusal names both (`null`).
+  Future<String?> _refusedField(
+    SolarisApi api,
+    ListRequest body,
+    ApiError error,
+  ) async {
+    final message = error.message.toLowerCase();
+    if (message.contains('description')) return 'description';
+    if (message.contains('title')) return 'title';
+    final saved = _savedDescription.trim();
+    if ((body.description ?? '') == saved) return 'title';
+    if (body.title == _savedTitle.trim()) return 'description';
+    if (_isNew) return null;
+    try {
+      await api.profile.changeList(
+        listId: widget.listId!,
+        body: ListRequest(
+          title: body.title,
+          description: saved.isEmpty ? null : saved,
+        ),
+      );
+      _savedTitle = body.title;
+      return 'description';
+    } on DioException catch (again) {
+      return isRefusal(ApiError.from(again)) ? 'title' : null;
     }
   }
 
@@ -287,6 +321,8 @@ class _ListEditorScreenState extends State<ListEditorScreen> {
 
   Future<void> _addFilms() async {
     final room = listFilmLimit - _films.length;
+    // A field that keeps the focus would open the keyboard again after the sheet.
+    FocusManager.instance.primaryFocus?.unfocus();
     final chosen = await showFilmSearchSheet(
       context,
       id: '$_id.add-sheet',
