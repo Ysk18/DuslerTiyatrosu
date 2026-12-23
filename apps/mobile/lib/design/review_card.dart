@@ -121,47 +121,49 @@ class _ReviewCardState extends State<ReviewCard> {
         children: [
           Row(
             children: [
-              Flexible(
-                child: UserLink(
-                  username: widget.username,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      minHeight: SolarisSize.touchMin - 8,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Avatar(
-                          name: name,
-                          username: widget.username,
-                          photoUrl: widget.photoUrl,
-                          size: 28,
-                        ),
-                        const SizedBox(width: SolarisSpacing.s2),
-                        Flexible(
-                          child: Text(
-                            name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: type.labelL,
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: UserLink(
+                    username: widget.username,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        minHeight: SolarisSize.touchMin - 8,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Avatar(
+                            name: name,
+                            username: widget.username,
+                            photoUrl: widget.photoUrl,
+                            size: 28,
                           ),
-                        ),
-                        if (widget.verified) ...[
-                          const SizedBox(width: SolarisSpacing.s1),
-                          Icon(
-                            Symbols.verified_rounded,
-                            size: 16,
-                            fill: 1,
-                            color: colors.verifiedTick,
-                            semanticLabel: 'Verified',
+                          const SizedBox(width: SolarisSpacing.s2),
+                          Flexible(
+                            child: Text(
+                              name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: type.labelL,
+                            ),
                           ),
+                          if (widget.verified) ...[
+                            const SizedBox(width: SolarisSpacing.s1),
+                            Icon(
+                              Symbols.verified_rounded,
+                              size: 16,
+                              fill: 1,
+                              color: colors.verifiedTick,
+                              semanticLabel: 'Verified',
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
-              const Spacer(),
               if (rating != null) RatingStars(value: rating),
               if (mine)
                 PopupMenuButton<VoidCallback>(
