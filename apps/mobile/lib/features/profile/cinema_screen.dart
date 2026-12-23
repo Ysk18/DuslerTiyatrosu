@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -19,6 +19,8 @@ import '../../core/api/api_error.dart';
 import '../../design/design.dart';
 import '../../safety/safety.dart';
 import '../../theme/solaris_theme.dart';
+import 'about_editor.dart';
+import 'favorites_screen.dart';
 import 'data.dart';
 import 'diary_parts.dart';
 import 'parts.dart';
@@ -76,6 +78,11 @@ class _CinemaScreenState extends State<CinemaScreen>
   bool _relationBusy = false;
   String? _relationError;
   bool _editing = false;
+
+  /// What edit mode changed and its Save has not sent yet; `null`: nothing.
+  AboutText? _newAbout;
+  List<ProfileFilmCard>? _newFavorites;
+  bool _savingEdit = false;
   bool _started = false;
 
   /// The Watched shelf, page by page; the answer to an earlier sort or year is dropped.
@@ -154,6 +161,7 @@ class _CinemaScreenState extends State<CinemaScreen>
     if (before != null && !sameUser(before, username)) {
       // My own cinema under my new name: nothing of the old one is kept.
       _lobby = const Loading();
+      _endEdit();
     }
     _username = username;
     final error = await _loadLobby();
@@ -307,6 +315,156 @@ class _CinemaScreenState extends State<CinemaScreen>
   Future<void> _open(String path, {Object? extra}) =>
       context.push(path, extra: extra);
 
+  // ── Edit mode: its Save sends name, bio and favorites, its Cancel drops them. A photo is
+  // changed on its own (M-PROFILE-02.uploading-in-edit-mode). ──
+
+  void _endEdit() {
+    _editing = false;
+    _newAbout = null;
+    _newFavorites = null;
+  }
+
+  /// The lobby with the changes of edit mode.
+  LobbyDto _edited(LobbyDto lobby) {
+    final about = _newAbout;
+    final favorites = _newFavorites;
+    if (about == null && favorites == null) return lobby;
+    return LobbyDto(
+      accountType: lobby.accountType,
+      bio: about == null ? lobby.bio : about.bio,
+      displayName: about == null ? lobby.displayName : about.name,
+      favorites: favorites ?? lobby.favorites,
+      filmCount: lobby.filmCount,
+      id: lobby.id,
+      listCount: lobby.listCount,
+      photoVersion: lobby.photoVersion,
+      reviewCount: lobby.reviewCount,
+      sections: lobby.sections,
+      username: lobby.username,
+      verified: lobby.verified,
+    );
+  }
+
+  Future<void> _editAbout(
+    LobbyDto lobby, {
+    String? nameError,
+    String? bioError,
+  }) async {
+    if (!_editing) return _open(Paths.profileEdit, extra: lobby);
+    final text = await context.push<AboutText>(
+      Paths.profileEdit,
+      extra: AboutDraft(
+        _edited(lobby),
+        nameError: nameError,
+        bioError: bioError,
+      ),
+    );
+    if (text == null || !mounted) return;
+    final same =
+        text.name == (lobby.displayName ?? '').trim() &&
+        text.bio == (lobby.bio ?? '').trim();
+    setState(() => _newAbout = same ? null : text);
+  }
+
+  Future<void> _editFavorites(LobbyDto lobby) async {
+    if (!_editing) return _open(Paths.favorites, extra: lobby.favorites);
+    final films = await context.push<List<ProfileFilmCard>>(
+      Paths.favorites,
+      extra: FavoritesDraft(_edited(lobby).favorites),
+    );
+    if (films == null || !mounted) return;
+    final same = listEquals(
+      [for (final f in films) f.id],
+      [for (final f in lobby.favorites) f.id],
+    );
+    setState(() => _newFavorites = same ? null : films);
+  }
+
+  Future<void> _cancelEdit() async {
+    final lobby = _lobby;
+    if (_savingEdit || lobby is! Ready<LobbyDto>) return;
+    final about = _newAbout;
+    final fields = [
+      if (_newFavorites != null) 'favorites',
+      if (about != null && about.name != (lobby.data.displayName ?? '').trim())
+        'name',
+      if (about != null && about.bio != (lobby.data.bio ?? '').trim()) 'bio',
+    ];
+    if (fields.isNotEmpty) {
+      final last = fields.removeLast();
+      final names = fields.isEmpty ? last : '${fields.join(', ')} and $last';
+      final discard = await showConfirmation(
+        context,
+        id: '$_screenId.edit-discard',
+        title: 'Discard changes?',
+        text: 'You changed your $names. Leave without saving?',
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+      );
+      if (!discard || !mounted) return;
+    }
+    setState(_endEdit);
+  }
+
+  Future<void> _saveEdit() async {
+    final lobby = _lobby;
+    if (lobby is! Ready<LobbyDto>) return;
+    final about = _newAbout;
+    final favorites = _newFavorites;
+    if (about == null && favorites == null) {
+      setState(_endEdit);
+      return;
+    }
+    setState(() => _savingEdit = true);
+    final api = _api;
+    AboutRefusal? refusal;
+    try {
+      if (about != null) {
+        try {
+          await sendAbout(api, about);
+        } on DioException catch (error) {
+          final apiError = ApiError.from(error);
+          if (!isRefusal(apiError)) rethrow;
+          refusal = await aboutRefusal(
+            api,
+            text: about,
+            saved: aboutOf(lobby.data),
+            error: apiError,
+          );
+        }
+        if (refusal == null) _newAbout = null;
+      }
+      if (refusal == null && favorites != null) {
+        await api.profile.setFavorites(
+          body: FavoritesRequest(films: [for (final f in favorites) f.id]),
+        );
+        _newFavorites = null;
+      }
+      if (!mounted) return;
+      if (refusal == null) {
+        setState(_endEdit);
+        showToast(context, 'Your lobby is saved');
+      }
+    } on DioException catch (error) {
+      if (mounted) {
+        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
+      }
+    } finally {
+      // What was saved shows as saved, also after a failure half way.
+      if (mounted) await _loadLobby();
+      if (mounted) setState(() => _savingEdit = false);
+    }
+    // The refused text opens again with its reason.
+    if (refusal != null && mounted) {
+      final now = _lobby;
+      await _editAbout(
+        now is Ready<LobbyDto> ? now.data : lobby.data,
+        nameError: refusal.nameError,
+        bioError: refusal.bioError,
+      );
+    }
+  }
+
   /// Pull to refresh: a failure says why, what is loaded stays.
   Future<void> _refresh() async {
     final error = await _loadAll();
@@ -434,7 +592,13 @@ class _CinemaScreenState extends State<CinemaScreen>
         scrollable: false,
         body: ErrorState(id: '$id.error-state', onRetry: _loadAll),
       ),
-      Ready(data: final data) => _page(data),
+      Ready(data: final data) => PopScope(
+        canPop: !(_owner && _editing),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_cancelEdit());
+        },
+        child: _page(data),
+      ),
     };
   }
 
@@ -447,7 +611,7 @@ class _CinemaScreenState extends State<CinemaScreen>
         leading: AppBarLeading.none,
         titleWidget: TextButton(
           key: ValueKey('$id.edit-cancel'),
-          onPressed: () => setState(() => _editing = false),
+          onPressed: () => unawaited(_cancelEdit()),
           child: Text(
             'Cancel',
             style: context.type.labelL.copyWith(
@@ -459,10 +623,9 @@ class _CinemaScreenState extends State<CinemaScreen>
         trailing: Button.primary(
           id: '$id.edit-save',
           label: 'Save',
-          onPressed: () {
-            setState(() => _editing = false);
-            showToast(context, 'Your lobby is saved');
-          },
+          loading: _savingEdit,
+          loadingLabel: 'Saving',
+          onPressed: _saveEdit,
         ),
       );
     }
@@ -474,7 +637,7 @@ class _CinemaScreenState extends State<CinemaScreen>
         actions: [
           if (lobby != null)
             // On a narrow phone the labelled button would crowd the title.
-            if (MediaQuery.sizeOf(context).width >= 380)
+            if (MediaQuery.sizeOf(context).width >= 430)
               Padding(
                 padding: const EdgeInsets.only(right: SolarisSpacing.s1),
                 child: Button.secondary(
@@ -491,6 +654,13 @@ class _CinemaScreenState extends State<CinemaScreen>
                 label: 'Edit cinema',
                 onPressed: () => setState(() => _editing = true),
               ),
+          if (lobby != null)
+            AppBarAction(
+              id: '$id.share',
+              icon: Symbols.ios_share_rounded,
+              label: 'Share cinema',
+              onPressed: () => unawaited(_share(lobby)),
+            ),
           SettingsAction(screenId: id),
           if (tab) NotificationsBell(screenId: id),
         ],
@@ -528,7 +698,8 @@ class _CinemaScreenState extends State<CinemaScreen>
     );
   }
 
-  Widget _page(LobbyDto lobby) {
+  Widget _page(LobbyDto saved) {
+    final lobby = _edited(saved);
     final id = _screenId;
     final owner = _owner;
     final sections = <Widget>[];
@@ -563,9 +734,7 @@ class _CinemaScreenState extends State<CinemaScreen>
         // A photo that did not go up is not my photo; Change photo offers it again.
         pending: owner && !photoUploads.failed ? photoUploads.bytes : null,
         onPhoto: owner ? () => unawaited(_changePhoto(lobby)) : null,
-        onAbout: owner
-            ? () => unawaited(_open(Paths.profileEdit, extra: lobby))
-            : null,
+        onAbout: owner ? () => unawaited(_editAbout(saved)) : null,
         visitor: owner ? null : _visitorPart(lobby),
       ),
     );
@@ -588,7 +757,7 @@ class _CinemaScreenState extends State<CinemaScreen>
       films: lobby.favorites,
       owner: owner,
       editing: _editing,
-      onEdit: () => unawaited(_open(Paths.favorites, extra: lobby.favorites)),
+      onEdit: () => unawaited(_editFavorites(saved)),
       onSetUp: () => setState(() => _editing = true),
     );
     if (owner || lobby.favorites.isNotEmpty) sections.add(favorites);
