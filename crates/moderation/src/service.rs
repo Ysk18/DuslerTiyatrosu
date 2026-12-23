@@ -1046,10 +1046,25 @@ impl ModerationService {
         }
         let kind = ContentKind::parse(&row.kind)
             .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
-        // The decision row stays locked, so of two Admins only one restores.
-        self.source(kind)?.restore(row.target_id).await?;
+        // The decision is marked restored while its row is locked, so of two Admins only one
+        // restores; the other gets the `Conflict` above. The owner area is called after the
+        // commit, with no connection held: chat's sources take their own from the pool, and a
+        // restore holding two would starve a busy pool (#444, dev log 2026-11-28).
+        let source = self.source(kind)?;
         let restored = store::mark_restored(&mut tx, decision_id, actor.id.0, &name).await?;
         tx.commit().await?;
+        if let Err(error) = source.restore(row.target_id).await {
+            // The content is still removed: take the mark back, so an Admin can try again.
+            let unmarked = match self.db.acquire().await {
+                Ok(mut conn) => store::unmark_restored(&mut conn, decision_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(unmark) = unmarked {
+                tracing::error!(error = %unmark, decision = %decision_id,
+                    "a failed restore is still marked restored");
+            }
+            return Err(error);
+        }
         tracing::info!(actor = %actor.id.0, decision = %decision_id, "removal restored");
         // The removal took the content's links out of the index (L3); put them back, so a
         // domain blocked later finds it again (#425 review). A failure here is only logged:

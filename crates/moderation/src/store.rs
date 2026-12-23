@@ -530,6 +530,19 @@ pub(crate) async fn mark_restored(
     .await
 }
 
+/// Takes back [`mark_restored`] when the owner area could not restore the content (#444).
+pub(crate) async fn unmark_restored(conn: &mut PgConnection, id: Uuid) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE moderation.decisions
+            SET restored_at = NULL, restored_by = NULL, restored_by_name = NULL
+          WHERE id = $1",
+    )
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 /// Whether `user` filed a report on `item` (SR-19: a reporter does not decide).
 pub(crate) async fn reported_by(
     conn: &mut PgConnection,
