@@ -298,7 +298,7 @@ like `screen`.
 | Step                                                                   | Area                   |
 | ---------------------------------------------------------------------- | ---------------------- |
 | Store a mark and its removal (FR-11.17); who marked, when, which room  | `chat`                 |
-| Same room moderator on the same day counts once; 3 counted in 30 days  | `chat`                 |
+| One room on the same day counts once (SR-43); 3 counted in 30 days     | `chat`                 |
 | Marks made before the user's last closed spoiler item no longer count  | `chat` asks moderation |
 | Open the queue item, or join the open one, with a copy of each message | moderation             |
 | Dismiss or suspend (FR-15.7); never automatic                          | Moderator              |
