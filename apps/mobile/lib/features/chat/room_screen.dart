@@ -72,6 +72,9 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
   final _early = <LiveFrame>[];
   var _earlyResync = false;
   final _revealed = <String>{};
+
+  /// Blocked members' messages opened with Show (SR-16).
+  final _shownBlocked = <String>{};
   final _films = <int, String>{};
   final _asked = <int>{};
   String? _me;
@@ -1024,6 +1027,11 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
     final card = message.card;
     final id = '$_id.message.${message.id}';
     final deleted = message.kind == api.ItemKind.deleted;
+    if ((message.fromBlocked ?? false) &&
+        !deleted &&
+        !_shownBlocked.contains(message.id)) {
+      return _blockedMessage(message, id);
+    }
     return ChatBubble(
       key: ValueKey(message.id),
       id: id,
@@ -1057,6 +1065,53 @@ class _RoomScreenState extends State<RoomScreen> with LiveUpdates {
           ? null
           : '${mine ? 'You' : author?.username ?? 'Someone'} created a '
                 '${card.type == api.RoomCardKind.movieNight ? 'Movie Night' : 'Film Event'}',
+    );
+  }
+
+  /// A blocked member's message, which only the people who run the room get (SR-16): one
+  /// collapsed line until Show, with the message's actions on a long press.
+  Widget _blockedMessage(api.MessageView message, String id) {
+    final colors = context.colors;
+    return withTestId(
+      id,
+      GestureDetector(
+        key: ValueKey(message.id),
+        behavior: HitTestBehavior.opaque,
+        onLongPress: () => unawaited(_actions(message)),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s1),
+          child: withTestId(
+            '$id.blocked',
+            Row(
+              children: [
+                Icon(
+                  Symbols.block_rounded,
+                  size: 16,
+                  color: colors.textTertiary,
+                ),
+                const SizedBox(width: SolarisSpacing.s2),
+                Expanded(
+                  child: Text(
+                    'Message from a blocked user',
+                    style: context.type.bodyM.copyWith(
+                      color: colors.textTertiary,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+                Button(
+                  id: '$id.show-blocked',
+                  label: 'Show',
+                  variant: ButtonVariant.ghost,
+                  dense: true,
+                  onPressed: () =>
+                      setState(() => _shownBlocked.add(message.id)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

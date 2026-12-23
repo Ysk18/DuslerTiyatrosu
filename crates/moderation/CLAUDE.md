@@ -92,11 +92,16 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ContentSource` (`snapshot`, `remove`, `context`): implemented by each area that owns content,
   registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
   only (chat's message and room sources, profile's review source through its adapter).
+- `ModerationService::restore(actor, decision)` (Admin, SR-19): undoes a removal through
+  `ContentSource::restore` and records `restored_at` / `restored_by_name`; once per removal.
+  Route `POST /api/moderation/decisions/{id}/restore`; W-MOD-05 shows Admins Restore content.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
   decision per item (`Conflict` names the first), `ContentRemoved` after a removal and
   `ReportsReviewed` to the live reporters after every decision. `suspend_days` (1–30) asks
   `IdentityService::suspend` for the author inside the decision's lock (design section 4);
-  a refusal leaves the item open. An item about the caller's own content is `Forbidden` (D9).
+  a refusal leaves the item open. An item about the caller's own content, or one the caller
+  reported, is `Forbidden` (D9, SR-19); 100 decisions an hour per staff member
+  (`DECISIONS_PER_HOUR`). A staff member's `report` snapshots the target as a plain user.
 - `ModerationService::user_history(actor, user, before)`, `content_history(actor, target)`:
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,

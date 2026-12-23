@@ -258,7 +258,8 @@ impl ChatService {
     /// with their unread counters (FR-11.14, FR-11.16) and the newest item `actor` sees
     /// (BG-CHAT-10). A conversation with a user blocked with
     /// `actor` is left out (FR-11.12), and hidden authors' messages are not unread
-    /// ([`ChatService::hidden_authors`]).
+    /// ([`ChatService::hidden_authors`]), except a blocked member's in a room `actor` runs
+    /// (SR-16).
     pub async fn my_rooms(&self, actor: &Actor) -> Result<Vec<MyRoom>, AppError> {
         let blocked: Vec<Uuid> = self
             .identity
@@ -269,7 +270,12 @@ impl ChatService {
             .map(|user| user.0)
             .collect();
         let hidden = self.hidden_authors(actor).await?;
-        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked).await?;
+        let staff_hidden: Vec<Uuid> = hidden
+            .iter()
+            .filter(|user| !blocked.contains(user))
+            .copied()
+            .collect();
+        let rows = store::my_rooms(&self.db, actor.id.0, &hidden, &blocked, &staff_hidden).await?;
         let newest: Vec<Uuid> = rows.iter().filter_map(|row| row.last_item).collect();
         let mut last = store::items(&self.db, &newest)
             .await?
@@ -444,16 +450,30 @@ pub(super) async fn leave_locked(
             new_owner: None,
         });
     }
-    let remaining = members_with_roles(&mut *conn, room).await?;
-    let new_owner = domain::next_owner(&remaining);
-    match new_owner {
-        Some(next) => store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?,
-        None => store::close_room(&mut *conn, room.0).await?,
-    };
+    let new_owner = pass_ownership_locked(&mut *conn, room).await?;
+    if new_owner.is_none() {
+        store::close_room(&mut *conn, room.0).await?;
+    }
     Ok(Left {
         closed: new_owner.is_none(),
-        new_owner: new_owner.map(UserId),
+        new_owner,
     })
+}
+
+/// Makes the next owner of `room` (locked by the caller) by FR-11.7's rule: the longest-standing
+/// room moderator, otherwise the longest-standing member. `None` when nobody is left. The one
+/// place of the succession rule: a leave and an Admin's restore of a removed room whose owner
+/// is gone both use it (#425 review).
+pub(super) async fn pass_ownership_locked(
+    conn: &mut PgConnection,
+    room: RoomId,
+) -> Result<Option<UserId>, AppError> {
+    let remaining = members_with_roles(&mut *conn, room).await?;
+    let new_owner = domain::next_owner(&remaining);
+    if let Some(next) = new_owner {
+        store::set_role(&mut *conn, room.0, next, RoomRole::Owner.as_str()).await?;
+    }
+    Ok(new_owner.map(UserId))
 }
 
 /// What the room learns after [`leave_locked`] committed: the members get `chat.member_left` with

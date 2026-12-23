@@ -88,7 +88,8 @@ jobs, routes).
 - Room events (`service/room_events.rs`): `handle_event(&DomainEvent)` for `RoomMemberLeft`,
   `RoomMemberRemoved` and `RoomClosed` (design A3, A4); `services/api/src/jobs.rs` forwards them.
 - Moderation (`service/sources.rs`): `MovieNightSource::new(db, chat::RoomAccess)` and
-  `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2). They hold no
+  `FilmEventSource`, moderation's `ContentSource` for the two kinds (design M2); `restore` (an
+  Admin's undo, SR-19) clears `removed_at`, and a cancelled night or event stays cancelled. They hold no
   service (reference cycle, dev log 2026-11-22); a removal tells the open room through
   `RoomAccess::broadcast` (J3).
 - What the viewer may do: `MyNightPart { participant, can_manage, can_pick, can_report }` and

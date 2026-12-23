@@ -323,6 +323,20 @@ describe('W-DIARY-01 log a film', () => {
 });
 
 describe('W-DIARY-02 review editor', () => {
+  test('the draft is kept on this device under its owner (#405)', async () => {
+    fakeApi(cinemaRoutes('ada'));
+    renderApp('/u/ada?tab=diary', { as: ada() });
+    await userEvent.click(await screen.findByRole('button', { name: 'Write review: Arrival' }));
+    const editor = await screen.findByTestId('W-DIARY-02');
+    await userEvent.type(within(editor).getByTestId('W-DIARY-02.text'), 'A loop.');
+    await waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem(`solaris.review-draft.${ada().id}.${ENTRY}`) ?? 'null'),
+      ).toMatchObject({ text: 'A loop.', spoiler: false }),
+    );
+    localStorage.clear();
+  });
+
   test('a review marked as a spoiler is saved for the entry', async () => {
     const api = fakeApi(cinemaRoutes('ada', { [`PUT /api/diary/${ENTRY}/review`]: empty(204) }));
     renderApp('/u/ada?tab=diary', { as: ada() });
