@@ -86,9 +86,11 @@ Map<String, Object?> review({
   String? authorId,
   String? displayName,
   bool verified = false,
+  String? photoVersion,
 }) => {
   'id': id,
   'username': username,
+  'photo_version': photoVersion,
   'text': text,
   'spoiler': spoiler,
   'rating': rating,

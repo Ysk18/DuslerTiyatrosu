@@ -97,7 +97,7 @@ class UserChip extends StatelessWidget {
     this.id,
     required this.username,
     this.displayName,
-    this.photoUrl,
+    this.avatar,
     this.size = UserChipSize.m,
     this.verified = false,
     this.role,
@@ -111,7 +111,9 @@ class UserChip extends StatelessWidget {
 
   /// The name shown; the username when there is none.
   final String? displayName;
-  final String? photoUrl;
+
+  /// The user's avatar with their photo, in the chip's [size]; the initials without it.
+  final Widget? avatar;
   final UserChipSize size;
   final bool verified;
 
@@ -129,7 +131,7 @@ class UserChip extends StatelessWidget {
     final type = context.type;
     final name = displayName ?? username;
     final (
-      double avatar,
+      double avatarSize,
       TextStyle nameStyle,
       double tick,
       double gap,
@@ -197,7 +199,7 @@ class UserChip extends StatelessWidget {
         ? Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              avatar ?? Avatar(name: name, size: avatarSize),
               SizedBox(height: gap),
               text,
               if (percent != null) ...[
@@ -209,7 +211,7 @@ class UserChip extends StatelessWidget {
         : Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Avatar(name: name, photoUrl: photoUrl, size: avatar),
+              avatar ?? Avatar(name: name, size: avatarSize),
               SizedBox(width: gap),
               Flexible(child: text),
               if (percent != null) ...[

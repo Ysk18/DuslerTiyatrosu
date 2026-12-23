@@ -103,7 +103,13 @@ export function event(overrides: Partial<Schemas['FilmEvent']> = {}): Schemas['F
     cancelled: null,
     going_count: 2,
     going: [deniz, selin],
-    me: { going: false, has_ticket: false, can_manage: false, can_report: true },
+    me: {
+      going: false,
+      has_ticket: false,
+      can_manage: false,
+      can_edit_texts: false,
+      can_report: true,
+    },
     ...overrides,
   };
 }

@@ -64,7 +64,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
   `.with_people(identity, verification)` and `.with_film_summaries(catalog)`; then
   `.with_display_names(profile)` (after `with_people`; before it does nothing) puts each user's
-  display name on `UserCard` as profile shows it to the caller (`display_name`, BG-SOC-02);
+  display name and photo version on `UserCard` as profile shows them to the caller
+  (`display_name`, BG-SOC-02; `photo_version`, #431);
   `UserCard.account_type` and `verified` come from one `account_types` call (BG-SOC-01). Hidden users
   (blocked, suspended, or whose profile the caller may not see: `visible_owners` with
   `Scope::Profile`, choice 68) are never listed and are `404` (`visible_users`); users who opted out of

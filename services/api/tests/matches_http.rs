@@ -204,6 +204,20 @@ impl TestApp {
             .await
     }
 
+    /// `who` uploads a profile photo (FR-07.4); returns its version.
+    async fn set_photo(&self, who: &str) -> Value {
+        let upload = Request::put("/api/profiles/me/photo")
+            .header(
+                header::AUTHORIZATION,
+                format!("Bearer {}", self.tokens[who]),
+            )
+            .body(Body::from(profile::photo_samples::png(10, 10, "x")))
+            .unwrap();
+        let (status, saved) = send(&self.api, upload).await;
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        saved["photo_version"].clone()
+    }
+
     /// `who` names their cinema through profile (FR-07.3).
     async fn name_cinema(&self, who: &str, display_name: &str) {
         let body = json!({ "display_name": display_name });
@@ -824,6 +838,49 @@ async fn a_matches_only_profile_shows_its_name_to_a_match(db: PgPool) {
         matches["matches"][0]["user"]["display_name"], "Deniz Aydın",
         "{matches}"
     );
+}
+
+/// #431 (FR-07.4), SEC-PROF-13: twin and request cards carry the user's photo version, `null`
+/// without a photo. A user whose profile is hidden from the caller, or who is blocked, is on no
+/// card at all (choice 68), so their photo does not reach the caller either.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cards_have_the_photo_version_of_a_visible_profile(db: PgPool) {
+    let app = TestApp::new(db, &club(), &[]).await;
+    app.ask("deniz", &app.id("ada")).await;
+    let cards = async || {
+        let (_, twins) = app.get("/api/matches/twins", "ada").await;
+        let (_, requests) = app.get("/api/matches/requests", "ada").await;
+        (twins["twins"].clone(), requests["received"].clone())
+    };
+
+    let (twins, received) = cards().await;
+    for list in [&twins, &received] {
+        let user = list[0]["user"].as_object().unwrap();
+        assert_eq!(user["username"], "deniz");
+        assert_eq!(user.get("photo_version"), Some(&Value::Null), "{list}");
+    }
+
+    let version = app.set_photo("deniz").await;
+    let (twins, received) = cards().await;
+    for list in [&twins, &received] {
+        assert_eq!(list[0]["user"]["photo_version"], version, "{list}");
+    }
+
+    let version = version.as_str().unwrap();
+    app.set_privacy("deniz", json!({"profile": "private"}))
+        .await;
+    let (twins, received) = cards().await;
+    for list in [&twins, &received] {
+        assert!(!list.to_string().contains(version), "{list}");
+        assert!(!list.to_string().contains("deniz"), "{list}");
+    }
+
+    app.set_privacy("deniz", json!({"profile": "public"})).await;
+    app.block("deniz", "ada").await;
+    let (twins, received) = cards().await;
+    for list in [&twins, &received] {
+        assert!(!list.to_string().contains(version), "{list}");
+    }
 }
 
 /// BG-SOC-02: each twin card has its own user's name; a user without one has `null`.
