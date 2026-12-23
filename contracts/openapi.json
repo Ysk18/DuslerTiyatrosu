@@ -4915,7 +4915,7 @@
             "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
           },
           "429": {
-            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+            "description": "`rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second)"
           }
         },
         "security": [
