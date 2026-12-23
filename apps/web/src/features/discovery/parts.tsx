@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router';
-import { Button, cx } from '../../design/index.ts';
+import { Button, cx, useGoBack } from '../../design/index.ts';
 
 /** The TMDB attribution every page with TMDB data carries (NFR-28). */
 export function Attribution({ testId, className }: { testId: string; className?: string }) {
@@ -50,8 +49,7 @@ export function Eyebrow({ children, className }: { children: ReactNode; classNam
  * app, or Home when the page was opened from outside.
  */
 export function BackButton({ className }: { className?: string }) {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const goBack = useGoBack();
   return (
     <Button
       variant="ghost"
@@ -59,7 +57,7 @@ export function BackButton({ className }: { className?: string }) {
       icon="arrow_back"
       label="Back"
       className={className}
-      onClick={() => (location.key === 'default' ? navigate('/') : navigate(-1))}
+      onClick={goBack}
     />
   );
 }

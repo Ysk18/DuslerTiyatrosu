@@ -7,7 +7,7 @@ import { paths } from '../../app/paths.ts';
 import { Button, cx, Dialog, Icon, TextField } from '../../design/index.ts';
 import {
   errorText,
-  refusalReason,
+  refusedRoomText,
   ROOM_DESCRIPTION_MAX,
   ROOM_NAME_MAX,
   ROOM_NAME_MIN,
@@ -16,15 +16,16 @@ import {
   useApiData,
 } from './data.ts';
 import { PickRoom } from './RoomsPage.tsx';
-import { useRoomsContext } from './roomsContext.ts';
+import { useOverRoom, useRoomsContext } from './roomsContext.ts';
 
 const PUBLIC_NEEDS_TICK = 'Only verified accounts can create public rooms.';
 
 /** `/rooms/new`: the rooms page with W-CHAT-01 over it. */
 export default function CreateRoomRoute() {
+  const over = useOverRoom();
   return (
     <>
-      <PickRoom />
+      {!over && <PickRoom />}
       <CreateRoom />
     </>
   );
@@ -36,7 +37,7 @@ export default function CreateRoomRoute() {
  * checks it again (403).
  */
 function CreateRoom() {
-  const { reloadRooms } = useRoomsContext();
+  const { reloadRooms, phone } = useRoomsContext();
   const navigate = useNavigate();
   const [verification] = useApiData<Schemas['MyVerification']>('/api/verification/me');
   const verified =
@@ -45,13 +46,18 @@ function CreateRoom() {
   const [description, setDescription] = useState('');
   const [kind, setKind] = useState<Exclude<RoomKind, 'direct'>>('private');
   const [nameError, setNameError] = useState<string | null>(null);
+  const [descriptionError, setDescriptionError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [limitedUntil, setLimitedUntil] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const nameRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
+  const descriptionRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const groupId = useId();
 
-  const close = () => navigate(paths.chat());
+  // Over a room: back to it, with its half-written message.
+  const over = useOverRoom();
+  const close = () =>
+    over ? navigate(paths.room(over), { replace: true }) : navigate(paths.chat());
 
   async function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -69,6 +75,7 @@ function CreateRoom() {
     setBusy(true);
     setError(null);
     setNameError(null);
+    setDescriptionError(null);
     try {
       const room = await api<RoomDetails>('/api/rooms', {
         method: 'POST',
@@ -79,12 +86,19 @@ function CreateRoom() {
         } satisfies Schemas['NewRoom'],
       });
       reloadRooms();
-      navigate(paths.room(room.id));
+      // The empty room says who made it and when, right after (WSO-025).
+      navigate(paths.room(room.id), { state: { created: new Date().toISOString() } });
     } catch (failure) {
       setBusy(false);
       if (failure instanceof ApiError && failure.status === 422) {
-        setNameError(`This name can't be used: ${refusalReason(failure.message)}.`);
-        nameRef.current?.focus();
+        const refused = refusedRoomText(failure.message, trimmed, description);
+        if (refused.field === 'name') {
+          setNameError(refused.text);
+          nameRef.current?.focus();
+        } else if (refused.field === 'description') {
+          setDescriptionError(refused.text);
+          descriptionRef.current?.focus();
+        } else setError(refused.text);
       } else if (failure instanceof ApiError && failure.status === 403) {
         setError(PUBLIC_NEEDS_TICK);
       } else if (failure instanceof ApiError && failure.status === 429) {
@@ -95,109 +109,136 @@ function CreateRoom() {
     }
   }
 
+  const actions = (
+    <>
+      <Button variant="secondary" onClick={close}>
+        Cancel
+      </Button>
+      <Button
+        variant="primary"
+        testId="W-CHAT-01.create"
+        loading={busy}
+        rateLimitedUntil={limitedUntil}
+        onClick={() => void submit()}
+      >
+        Create room
+      </Button>
+    </>
+  );
+  const form = (
+    <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-5" noValidate>
+      <TextField
+        label="Name"
+        value={name}
+        onChange={(value) => {
+          setName(value);
+          setNameError(null);
+          if (kind === 'private') setError(null);
+        }}
+        counterLimit={ROOM_NAME_MAX}
+        alwaysCount
+        error={nameError}
+        placeholder="Slow Cinema Club"
+        testId="W-CHAT-01.name"
+        inputRef={nameRef}
+        required
+      />
+      <TextField
+        label="Description · optional"
+        value={description}
+        onChange={(value) => {
+          setDescription(value);
+          setDescriptionError(null);
+          if (kind === 'private') setError(null);
+        }}
+        error={descriptionError}
+        inputRef={descriptionRef}
+        counterLimit={ROOM_DESCRIPTION_MAX}
+        alwaysCount
+        multiline
+        rows={2}
+        placeholder="What the room is about"
+        testId="W-CHAT-01.description"
+      />
+      <fieldset className="flex flex-col gap-2" aria-describedby={error ? groupId : undefined}>
+        <legend className="mb-2 type-display-s">Who can join</legend>
+        <KindChoice
+          value="private"
+          chosen={kind === 'private'}
+          onChoose={() => {
+            setKind('private');
+            setError(null);
+          }}
+          icon="lock"
+          title="Private"
+          text="People join with an invite code. Anyone can create one."
+        />
+        <KindChoice
+          value="public"
+          chosen={kind === 'public'}
+          disabled={!verified}
+          onChoose={() => {
+            setKind('public');
+            setError(null);
+          }}
+          icon="public"
+          title="Public"
+          text={
+            verified ? (
+              'Listed in Discover; anyone can join, up to 100 members.'
+            ) : (
+              <>
+                {PUBLIC_NEEDS_TICK}{' '}
+                <Link
+                  to={paths.settings('verified')}
+                  className="font-semibold text-accent-text underline"
+                >
+                  Get verified →
+                </Link>
+              </>
+            )
+          }
+        />
+      </fieldset>
+      {error && (
+        <p
+          id={groupId}
+          role="alert"
+          data-testid="W-CHAT-01.error"
+          className="flex items-start gap-2 rounded-m bg-danger-container px-3 py-2 type-body-m text-text-primary"
+        >
+          <Icon name="error" size={18} className="mt-px text-danger-text" />
+          {error}
+        </p>
+      )}
+      <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+    </form>
+  );
+
+  // A page of its own on a phone (W-CHAT-01.phone-web), a dialog over the rooms from 768 px.
+  if (phone && !over) {
+    return (
+      <div data-testid="W-CHAT-01" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <header className="flex h-14 shrink-0 items-center gap-1 px-1">
+          <Button variant="ghost" size="s" icon="arrow_back" label="Back" onClick={close} />
+          <h1 className="type-display-s">Create a room</h1>
+        </header>
+        <div className="flex flex-col gap-4 px-4 pt-2 pb-6">
+          {form}
+          <div className="flex justify-end gap-2.5">{actions}</div>
+        </div>
+      </div>
+    );
+  }
   return (
     <Dialog
       title="Create a room"
       onClose={close}
       testId="W-CHAT-01"
       initialFocus={nameRef}
-      actions={
-        <>
-          <Button variant="secondary" onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            testId="W-CHAT-01.create"
-            loading={busy}
-            rateLimitedUntil={limitedUntil}
-            onClick={() => void submit()}
-          >
-            Create room
-          </Button>
-        </>
-      }
+      actions={actions}
     >
-      <form onSubmit={(event) => void submit(event)} className="flex flex-col gap-5" noValidate>
-        <TextField
-          label="Name"
-          value={name}
-          onChange={(value) => {
-            setName(value);
-            setNameError(null);
-          }}
-          counterLimit={ROOM_NAME_MAX}
-          alwaysCount
-          error={nameError}
-          placeholder="Slow Cinema Club"
-          testId="W-CHAT-01.name"
-          inputRef={nameRef}
-          required
-        />
-        <TextField
-          label="Description · optional"
-          value={description}
-          onChange={setDescription}
-          counterLimit={ROOM_DESCRIPTION_MAX}
-          alwaysCount
-          multiline
-          rows={3}
-          placeholder="What the room is about"
-          testId="W-CHAT-01.description"
-        />
-        <fieldset className="flex flex-col gap-2" aria-describedby={error ? groupId : undefined}>
-          <legend className="mb-2 type-mono-s text-text-tertiary uppercase">Who can join</legend>
-          <KindChoice
-            value="private"
-            chosen={kind === 'private'}
-            onChoose={() => {
-              setKind('private');
-              setError(null);
-            }}
-            icon="lock"
-            title="Private"
-            text="People join with an invite code."
-          />
-          <KindChoice
-            value="public"
-            chosen={kind === 'public'}
-            disabled={!verified}
-            onChoose={() => {
-              setKind('public');
-              setError(null);
-            }}
-            icon="public"
-            title="Public"
-            text={
-              verified ? (
-                'Listed in Discover; anyone can join, up to 100 members.'
-              ) : (
-                <>
-                  {PUBLIC_NEEDS_TICK}{' '}
-                  <Link
-                    to={paths.settings('verified')}
-                    className="font-semibold text-accent-text underline"
-                  >
-                    Get verified →
-                  </Link>
-                </>
-              )
-            }
-          />
-        </fieldset>
-        {error && (
-          <p
-            id={groupId}
-            role="alert"
-            data-testid="W-CHAT-01.error"
-            className="flex items-start gap-2 rounded-m bg-danger-container px-3 py-2 type-body-m text-text-primary"
-          >
-            <Icon name="error" size={18} className="mt-px text-danger-text" />
-            {error}
-          </p>
-        )}
-        <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
-      </form>
+      {form}
     </Dialog>
   );
 }
@@ -227,19 +268,34 @@ function KindChoice({
   return (
     <label
       className={cx(
-        'flex items-start gap-3 rounded-l border p-4 transition-colors duration-fast',
+        'flex items-start gap-3 rounded-l border-2 p-3.5 transition-colors duration-fast',
         disabled
-          ? 'cursor-not-allowed border-dashed border-outline-subtle'
+          ? 'cursor-not-allowed border-dashed border-outline-subtle bg-surface-0'
           : chosen
             ? 'cursor-pointer border-accent-text bg-accent-container'
-            : 'cursor-pointer border-surface-3 hover:bg-surface-2',
+            : 'cursor-pointer border-outline-subtle hover:bg-surface-2',
       )}
     >
+      <Icon
+        name={icon}
+        size={24}
+        className={cx(
+          'shrink-0',
+          disabled ? 'text-text-tertiary' : chosen ? 'text-accent-text' : 'text-text-secondary',
+        )}
+      />
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="type-label-l">{title}</span>
+        <span id={textId} className="type-body-m text-text-secondary">
+          {text}
+        </span>
+      </span>
       <input
         type="radio"
         name="room-kind"
         value={value}
         checked={chosen && !disabled}
+        aria-label={title}
         aria-disabled={disabled || undefined}
         aria-describedby={textId}
         onChange={() => {
@@ -249,23 +305,12 @@ function KindChoice({
           if (disabled) event.preventDefault();
         }}
         data-testid={`W-CHAT-01.${value}`}
-        className={cx('mt-1 size-5 accent-accent-fill', disabled && 'opacity-40')}
+        className={cx(
+          'size-5 shrink-0 appearance-none rounded-full border-2 border-outline-strong',
+          'checked:border-accent-text checked:bg-radial checked:from-accent-text checked:from-50% checked:to-transparent checked:to-55%',
+          disabled && 'opacity-60',
+        )}
       />
-      <span className="flex min-w-0 flex-col gap-1">
-        <span
-          className={cx(
-            'flex items-center gap-1.5 type-label-l',
-            disabled && 'text-text-secondary',
-          )}
-        >
-          <Icon name={icon} size={18} />
-          {title}
-          {disabled && <Icon name="lock" size={16} className="text-text-tertiary" />}
-        </span>
-        <span id={textId} className="type-body-m text-text-secondary">
-          {text}
-        </span>
-      </span>
     </label>
   );
 }

@@ -27,11 +27,11 @@ String ratingText(double value) =>
 
 /// C-RATING-INPUT: 0.5–5 stars. Tapping anywhere on a star gives it whole; tapping the same star
 /// again gives the half; dragging across the stars scrubs in half stars (M-DIARY-01.rated-4-5,
-/// RR-022). Screen readers get one adjustable slider ("Rating, 3.5 of 5") that moves by half a
+/// RR-022): the stars follow the finger, and [onChanged] hears only where it was lifted. Screen readers get one adjustable slider ("Rating, 3.5 of 5") that moves by half a
 /// star.
 ///
 /// Test ids: each star `<id>.star-<n>`.
-class RatingInput extends StatelessWidget {
+class RatingInput extends StatefulWidget {
   const RatingInput({
     super.key,
     this.id,
@@ -56,20 +56,40 @@ class RatingInput extends StatelessWidget {
   final bool showValue;
   final String label;
 
+  @override
+  State<RatingInput> createState() => _RatingInputState();
+}
+
+class _RatingInputState extends State<RatingInput> {
+  /// The half star under the finger while it drags.
+  double? _dragged;
+
   void _tap(int star) {
-    final current = value;
-    onChanged?.call(current == star.toDouble() ? star - 0.5 : star.toDouble());
+    final current = widget.value;
+    widget.onChanged?.call(
+      current == star.toDouble() ? star - 0.5 : star.toDouble(),
+    );
   }
 
   /// A drag at [dx] (from the left of the first star) gives the half star under it.
   void _scrub(double dx) {
-    final next = ((dx / size.target) * 2).ceil().clamp(1, 10) / 2;
-    if (next != value) onChanged?.call(next);
+    final next = ((dx / widget.size.target) * 2).ceil().clamp(1, 10) / 2;
+    if (next != _dragged) setState(() => _dragged = next);
+  }
+
+  void _drop({required bool save}) {
+    final next = _dragged;
+    setState(() => _dragged = null);
+    if (save && next != null && next != widget.value) {
+      widget.onChanged?.call(next);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final RatingInput(:id, :size, :showValue, :label, :onChanged) = widget;
+    final value = _dragged ?? widget.value;
     final current = value ?? 0;
     final enabled = onChanged != null;
     final stars = <Widget>[
@@ -117,10 +137,10 @@ class RatingInput extends StatelessWidget {
             ? null
             : '${ratingText(current - 0.5)} of 5',
         onIncrease: enabled && current < 5
-            ? () => onChanged!(current + 0.5)
+            ? () => onChanged(current + 0.5)
             : null,
         onDecrease: enabled && current > 0.5
-            ? () => onChanged!(current - 0.5)
+            ? () => onChanged(current - 0.5)
             : null,
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -134,6 +154,8 @@ class RatingInput extends StatelessWidget {
               onHorizontalDragUpdate: enabled
                   ? (details) => _scrub(details.localPosition.dx)
                   : null,
+              onHorizontalDragEnd: enabled ? (_) => _drop(save: true) : null,
+              onHorizontalDragCancel: enabled ? () => _drop(save: false) : null,
               child: Row(mainAxisSize: MainAxisSize.min, children: stars),
             ),
             if (showValue && value != null) ...[

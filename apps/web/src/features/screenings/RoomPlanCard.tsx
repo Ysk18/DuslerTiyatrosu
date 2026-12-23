@@ -31,14 +31,14 @@ export function RoomPlanCard({ card }: { card: Schemas['RoomCard'] }) {
 
   if (night && nightLoad.kind === 'ready') {
     return (
-      <div className="mx-auto flex w-full max-w-112">
+      <div className="flex w-full">
         <NightTimelineCard night={nightLoad.data} testId={testId} onChanged={reloadNight} inRoom />
       </div>
     );
   }
   if (!night && eventLoad.kind === 'ready') {
     return (
-      <div className="mx-auto flex w-full max-w-112">
+      <div className="flex w-full">
         <EventTimelineCard event={eventLoad.data} testId={testId} onChanged={reloadEvent} />
       </div>
     );
@@ -47,7 +47,7 @@ export function RoomPlanCard({ card }: { card: Schemas['RoomCard'] }) {
     <Link
       to={night ? paths.night(card.id) : paths.event(card.id)}
       data-testid={testId}
-      className="mx-auto flex w-full max-w-112 items-center gap-3 rounded-l border border-dashed border-outline-strong px-4 py-3 hover:bg-surface-1"
+      className="flex w-full max-w-110 items-center gap-3 rounded-l border border-dashed border-outline-strong px-4 py-3 hover:bg-surface-1"
     >
       <Icon name={night ? 'movie' : 'local_activity'} size={24} className="text-warning-text" />
       <span className="flex min-w-0 flex-col">

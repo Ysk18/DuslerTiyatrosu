@@ -7,7 +7,7 @@ import { Avatar } from './UserChip.tsx';
 
 /**
  * C-NOTIF-ROW: one notification, a link to its target or a button when there is none to open
- * (a removal). Unread rows have the dot and bold text, and say "Unread" to screen readers.
+ * (a removal). Unread rows have the dot at their left and bold text, and say "Unread" to screen readers.
  * `strong` is the key part of the text (the person, the film; UI-103), drawn bold in text.primary
  * while the rest stays regular; `parts` gives the text as runs instead, the `strong` ones bold
  * (BG-SOC-07). A film notice leads with its `poster` (BG-SOC-08), a person's with their avatar,
@@ -66,37 +66,12 @@ export function NotifRow({
     : text;
   const body = (
     <>
-      {poster ? (
-        <img
-          src={poster}
-          alt=""
-          className={cx(
-            'mt-0.5 shrink-0 rounded-poster bg-surface-2 object-cover',
-            size === 's' ? 'h-10.5 w-7' : 'h-12 w-8',
-          )}
-        />
-      ) : actor ? (
-        <Avatar
-          name={actor.username}
-          src={actor.avatar_url}
-          size={size === 's' ? 'xs' : 's'}
-          className="mt-0.5"
-        />
-      ) : (
-        <span
-          className={cx(
-            'mt-0.5 grid shrink-0 place-items-center rounded-full bg-surface-2 text-text-secondary',
-            size === 's' ? 'size-7' : 'size-avatar-s',
-          )}
-        >
-          <Icon name={icon} size={size === 's' ? 16 : 18} />
-        </span>
-      )}
+      <NotifLead poster={poster} actor={actor} icon={icon} size={size} />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span
           className={cx(
             '[overflow-wrap:anywhere]',
-            size === 's' ? 'type-body-m' : 'type-body-l',
+            'type-body-m',
             emphasised
               ? unread
                 ? 'text-text-primary'
@@ -121,7 +96,8 @@ export function NotifRow({
       <span
         aria-hidden="true"
         className={cx(
-          'mt-2 size-2 shrink-0 rounded-full',
+          'absolute left-1 size-2 rounded-full',
+          size === 's' ? 'top-5' : 'top-6',
           unread ? 'bg-accent-text' : 'bg-transparent',
         )}
       />
@@ -129,7 +105,7 @@ export function NotifRow({
     </>
   );
   const classes = cx(
-    'flex w-full items-start gap-3 rounded-m px-3 py-2.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:-outline-offset-2',
+    'relative flex w-full items-start gap-3 rounded-m py-2.5 pr-3 pl-4.5 text-left hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:-outline-offset-2',
     unread && 'bg-surface-2/50',
   );
   return (
@@ -144,6 +120,63 @@ export function NotifRow({
         </button>
       )}
     </li>
+  );
+}
+
+/** The colours of a notice's icon by what it is about (W-NOTIF-02): nights and events amber, a role
+ * or the blue tick blue, a reviewed report green; a removal and the rest stay neutral. */
+const ICON_TONES: Record<string, string> = {
+  how_to_vote: 'bg-warning-container text-warning-text',
+  emoji_events: 'bg-warning-container text-warning-text',
+  event: 'bg-warning-container text-warning-text',
+  play_circle: 'bg-warning-container text-warning-text',
+  update: 'bg-warning-container text-warning-text',
+  event_busy: 'bg-warning-container text-warning-text',
+  confirmation_number: 'bg-warning-container text-warning-text',
+  movie: 'bg-warning-container text-warning-text',
+  shield_person: 'bg-verified-container text-verified-tick',
+  verified: 'bg-verified-container text-verified-tick',
+  task_alt: 'bg-success-container text-success-text',
+};
+
+/** What a notification leads with: the film's poster, the person's avatar, or the kind's icon. */
+export function NotifLead({
+  poster,
+  actor,
+  icon = 'notifications',
+  size = 'm',
+}: {
+  poster?: string | null;
+  actor?: { username: string; avatar_url?: string | null } | null;
+  icon?: string;
+  size?: 's' | 'm';
+}) {
+  if (poster) {
+    return (
+      <img
+        src={poster}
+        alt=""
+        className={cx(
+          'mt-0.5 shrink-0 rounded-poster bg-surface-2 object-cover',
+          size === 's' ? 'h-10.5 w-7' : 'h-12 w-8',
+        )}
+      />
+    );
+  }
+  if (actor) {
+    return <Avatar name={actor.username} src={actor.avatar_url} size={size === 's' ? 'xs' : 'm'} />;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={cx(
+        'grid shrink-0 place-items-center rounded-full',
+        ICON_TONES[icon] ?? 'bg-surface-2 text-text-secondary',
+        size === 's' ? 'size-7' : 'size-avatar-m',
+      )}
+    >
+      <Icon name={icon} size={size === 's' ? 16 : 20} />
+    </span>
   );
 }
 

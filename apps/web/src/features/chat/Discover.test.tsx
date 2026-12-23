@@ -1,6 +1,6 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { failure, json } from '../../test/api.ts';
 import { renderApp } from '../../test/render.tsx';
@@ -254,6 +254,35 @@ describe('W-CHAT-01 create a room', () => {
     ).toBeInTheDocument();
   });
 
+  test('on a phone it is a page with a way back (WSO-018)', async () => {
+    chatApi({ extra: { 'GET /api/verification/me': json({ application: null }) } });
+    const router = renderApp('/rooms/new', { as: me, width: 360 });
+
+    const page = await screen.findByTestId('W-CHAT-01');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(within(page).getByRole('heading', { name: 'Create a room' })).toBeInTheDocument();
+    expect(page).toHaveTextContent('Anyone can create one.');
+    await userEvent.click(within(page).getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/rooms'));
+  });
+
+  test('the new room says I created it, and when (WSO-025)', async () => {
+    chatApi({
+      extra: {
+        'GET /api/verification/me': json({ application: null }),
+        'POST /api/rooms': json(details(club), 201),
+      },
+    });
+    renderApp('/rooms/new', { as: me });
+
+    const dialog = await screen.findByTestId('W-CHAT-01');
+    await userEvent.type(within(dialog).getByTestId('W-CHAT-01.name'), 'Slow Cinema Club');
+    await userEvent.click(within(dialog).getByTestId('W-CHAT-01.create'));
+    expect(await screen.findByTestId('W-CHAT-07.created')).toHaveTextContent(
+      /^You created Slow Cinema Club · today \d\d:\d\d$/,
+    );
+  });
+
   test('a name under 3 characters is not sent', async () => {
     const api = chatApi({ extra: { 'GET /api/verification/me': json({ application: null }) } });
     renderApp('/rooms/new', { as: me });
@@ -264,6 +293,18 @@ describe('W-CHAT-01 create a room', () => {
 
     expect(await within(dialog).findByText('Names are 3 to 50 characters.')).toBeInTheDocument();
     expect(api.count('POST /api/rooms')).toBe(0);
+  });
+});
+
+describe('W-CHAT-08 a full room', () => {
+  test('says only that it is full, without the invitation to join (WSO-019)', async () => {
+    chatApi({ extra: { 'GET /api/rooms/public': json([full]) } });
+    renderApp('/rooms/discover', { as: me });
+
+    await userEvent.click(await screen.findByTestId('W-CHAT-02.view-r-full'));
+    const preview = await screen.findByRole('dialog', { name: full.name });
+    expect(preview).toHaveTextContent('This room is full (100 / 100).');
+    expect(preview).not.toHaveTextContent('Join to read and send messages.');
   });
 });
 
@@ -325,6 +366,82 @@ describe('W-CHAT-03 join with a code', () => {
     expect(within(dialog).getByTestId('W-CHAT-03.error')).toHaveTextContent(
       'Enter all 8 characters.',
     );
+  });
+
+  test('Join looks off until all 8 are in (WSO-016)', async () => {
+    chatApi();
+    renderApp('/rooms/join', { as: me });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Join with code' });
+    const join = within(dialog).getByTestId('W-CHAT-03.join');
+    expect(join).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.type(within(dialog).getByLabelText('Invite code'), 'K7QM2X9P');
+    expect(join).not.toHaveAttribute('aria-disabled');
+  });
+
+  describe('a code in the clipboard', () => {
+    function clipboard(text: string, state: 'granted' | 'prompt') {
+      const readText = vi.fn(() => Promise.resolve(text));
+      const own = (name: string, value: unknown) =>
+        Object.defineProperty(navigator, name, { configurable: true, enumerable: true, value });
+      own('clipboard', { readText });
+      own('permissions', { query: () => Promise.resolve({ state }) });
+      return readText;
+    }
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'clipboard');
+      Reflect.deleteProperty(navigator, 'permissions');
+    });
+
+    test('is offered by name and pasted (W-CHAT-03.paste)', async () => {
+      clipboard('k7qm2x9p', 'granted');
+      chatApi();
+      renderApp('/rooms/join', { as: me });
+
+      const dialog = await screen.findByTestId('W-CHAT-03');
+      await waitFor(() => expect(dialog).toHaveTextContent('Paste K7QM2X9P from your clipboard?'));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Paste' }));
+      await waitFor(() =>
+        expect(within(dialog).getByTestId('W-CHAT-03.code')).toHaveValue('K7QM2X9P'),
+      );
+    });
+
+    test('that is not a code is never shown', async () => {
+      const readText = clipboard('my secret text', 'granted');
+      chatApi();
+      renderApp('/rooms/join', { as: me });
+
+      const dialog = await screen.findByTestId('W-CHAT-03');
+      await waitFor(() => expect(readText).toHaveBeenCalled());
+      expect(dialog).toHaveTextContent('Paste from your clipboard?');
+      expect(dialog).not.toHaveTextContent(/secret/i);
+    });
+
+    // Codes have no 0, O, 1 or I (`INVITE_ALPHABET`): this may be a password.
+    test.each(['Passw0rd', 'horizons', 'hunter21'])(
+      '%s is no code and is not shown',
+      async (text) => {
+        const readText = clipboard(text, 'granted');
+        chatApi();
+        renderApp('/rooms/join', { as: me });
+
+        const dialog = await screen.findByTestId('W-CHAT-03');
+        await waitFor(() => expect(readText).toHaveBeenCalled());
+        await act(() => new Promise((done) => setTimeout(done, 20)));
+        expect(dialog).toHaveTextContent('Paste from your clipboard?');
+        expect(dialog).not.toHaveTextContent(new RegExp(text, 'i'));
+      },
+    );
+
+    test('is not read before the browser allows it', async () => {
+      const readText = clipboard('K7QM2X9P', 'prompt');
+      chatApi();
+      renderApp('/rooms/join', { as: me });
+
+      await screen.findByTestId('W-CHAT-03');
+      await act(() => new Promise((done) => setTimeout(done, 20)));
+      expect(readText).not.toHaveBeenCalled();
+    });
   });
 
   test('closing goes back to the rooms page', async () => {

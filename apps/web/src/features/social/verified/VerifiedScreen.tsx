@@ -1,9 +1,10 @@
 import { setPageTitle } from '../../../app/pageTitle.ts';
 import type { Schemas } from '@solaris/api-types';
 import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
+import { useLive } from '../../../api/live.ts';
 import { useCurrentUser } from '../../../api/session.ts';
 import { paths } from '../../../app/paths.ts';
 import {
@@ -17,14 +18,23 @@ import {
   TextField,
   useLayout,
 } from '../../../design/index.ts';
+import { notificationFrame } from '../../../notifications/data.ts';
 import { endpoints, type MyApplication, rateLimitUntil, shortDate } from '../data.ts';
+import { useFocusAfter } from '../../discovery/focus.ts';
 import {
   ACCOUNT_TYPES,
   accountTypeLabel,
   DESCRIPTION_LIMIT,
   DESCRIPTION_MIN,
+  DESCRIPTION_MISSING,
+  DESCRIPTION_SHORT,
   descriptionTooLong,
+  descriptionTooShort,
+  LINK_INSECURE,
+  LINK_INVALID,
   normalisedLink,
+  linkTooLong,
+  refusalOf,
   shownLink,
 } from '../verification.ts';
 
@@ -36,7 +46,10 @@ type Loaded =
 
 const VERIFIED = paths.settings('verified');
 const APPLY = `${VERIFIED}/apply`;
+/** The state of the navigation after Send: the status takes the focus (WDI-019). */
+const SENT = { sent: true };
 
+/** The user's application; a decision that arrives live is read at once (WDI-013). */
 function useApplication(): [Loaded, () => void] {
   const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
   const [version, setVersion] = useState(0);
@@ -45,15 +58,26 @@ function useApplication(): [Loaded, () => void] {
     api<Schemas['MyVerification']>(endpoints.verification, { signal: controller.signal })
       .then((answer) => setLoaded({ status: 'ready', application: answer.application ?? null }))
       .catch(() => {
-        if (!controller.signal.aborted) setLoaded({ status: 'failed' });
+        if (controller.signal.aborted) return;
+        // A live reload that fails keeps what is shown.
+        setLoaded((current) => (current.status === 'ready' ? current : { status: 'failed' }));
       });
     return () => controller.abort();
   }, [version]);
+  const refresh = () => setVersion((value) => value + 1);
+  useLive({
+    frame: (raw) => {
+      const frame = notificationFrame(raw);
+      if (frame?.type !== 'notification.created' && frame?.type !== 'notification.updated') return;
+      if (frame.data.notification.kind.startsWith('verification_')) refresh();
+    },
+    resync: refresh,
+  });
   return [
     loaded,
     () => {
       setLoaded({ status: 'loading' });
-      setVersion((value) => value + 1);
+      refresh();
     },
   ];
 }
@@ -251,23 +275,38 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
   const [failed, setFailed] = useState<string | null>(null);
   const [limited, setLimited] = useState<number | null>(null);
   const linkOk = normalisedLink(link);
+  const form = useRef<HTMLFormElement>(null);
+  const focusAfter = useFocusAfter();
+
+  /** Shows the problems and leads to the first field to fix (WDI-014). */
+  function show(found: Problems) {
+    setProblems(found);
+    const first = found.type
+      ? '[role="radio"][tabindex="0"]'
+      : found.description
+        ? 'textarea'
+        : found.link
+          ? 'input'
+          : null;
+    if (first) focusAfter(() => form.current?.querySelector<HTMLElement>(first));
+  }
 
   function check(): Problems {
     const found: Problems = {};
     if (!type) found.type = 'Choose the kind of account.';
-    if (!description.trim())
-      found.description = 'Tell us a little about the account. This field is required.';
-    // A text kept from before the 500 limit (BG-SOC-06); a short one is the server's to refuse.
+    if (!description.trim()) found.description = DESCRIPTION_MISSING;
+    else if (descriptionTooShort(description)) found.description = DESCRIPTION_SHORT;
+    // A text kept from before the 500 limit (BG-SOC-06).
     else if (descriptionTooLong(description))
       found.description = `The description must be ${DESCRIPTION_MIN}–${DESCRIPTION_LIMIT} characters.`;
-    if (!linkOk) found.link = 'Enter a full web address, like https://example.com';
-    else if (linkOk.startsWith('http://')) found.link = 'Use a secure https:// link';
+    if (!linkOk) found.link = LINK_INVALID;
+    else if (linkOk.startsWith('http://')) found.link = LINK_INSECURE;
     return found;
   }
 
   async function send() {
     const found = check();
-    setProblems(found);
+    show(found);
     setFailed(null);
     if (Object.keys(found).length > 0 || !type || !linkOk) return;
     setSending(true);
@@ -276,16 +315,16 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
         method: 'POST',
         body: { account_type: type, description: description.trim(), link: linkOk },
       });
-      navigate(VERIFIED, { replace: true });
+      navigate(VERIFIED, { replace: true, state: SENT });
     } catch (error) {
       setSending(false);
       if (error instanceof ApiError && error.status === 409) {
         // Already pending or verified (another tab): the status says which.
-        navigate(VERIFIED, { replace: true });
+        navigate(VERIFIED, { replace: true, state: SENT });
       } else if (error instanceof ApiError && error.status === 422) {
-        const message = error.message;
-        if (/link|url|https/i.test(message)) setProblems({ link: message });
-        else setProblems({ description: message });
+        const refusal = refusalOf(error.message, linkOk);
+        if (refusal) show(refusal);
+        else setFailed('refused');
       } else if (error instanceof ApiError && error.status === 429) {
         setLimited(rateLimitUntil(error));
         setFailed('You’ve sent a lot of applications today. Try again later.');
@@ -295,12 +334,14 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
     }
   }
 
+  const linkFine = linkOk !== null && linkOk.startsWith('https://') && !linkTooLong(linkOk);
   return (
     <Page testId="W-VERIFIED-02" eyebrow="Verified account" title="Apply for the blue tick">
       {previous && (previous.status === 'rejected' || previous.status === 'revoked') && (
         <StatusCard application={previous} compact />
       )}
       <form
+        ref={form}
         noValidate
         className="flex flex-col gap-6"
         onSubmit={(event) => {
@@ -308,7 +349,14 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
           void send();
         }}
       >
-        <TypeCards value={type} onChange={setType} error={problems.type} />
+        <TypeCards
+          value={type}
+          onChange={(next) => {
+            setType(next);
+            setProblems((current) => ({ ...current, type: undefined }));
+          }}
+          error={problems.type}
+        />
         <TextField
           label="Description"
           value={description}
@@ -323,6 +371,9 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
           alwaysCount
           counterBesideLabel
           error={problems.description}
+          hint={
+            descriptionTooShort(description) ? `At least ${DESCRIPTION_MIN} characters.` : undefined
+          }
           placeholder="What the account does, where, and since when."
           testId="W-VERIFIED-02.description"
         />
@@ -338,11 +389,8 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
           autoComplete="url"
           placeholder="https://"
           error={problems.link}
-          hint={
-            linkOk?.startsWith('https://')
-              ? 'Looks good'
-              : 'A website or page that shows the account is yours.'
-          }
+          notes={linkFine && !problems.link ? [{ tone: 'ok', text: 'Looks good' }] : undefined}
+          hint={linkFine ? undefined : 'A website or page that shows the account is yours.'}
           testId="W-VERIFIED-02.link"
         />
         <p className="type-body-m text-text-tertiary">
@@ -355,10 +403,12 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
             className="flex items-start gap-3 rounded-m bg-danger-container p-4 text-danger-text"
           >
             <Icon name="error" size={20} className="mt-0.5 shrink-0" />
-            {failed === 'network' ? (
+            {failed === 'network' || failed === 'refused' ? (
               <p className="type-body-m">
                 <strong className="block type-title-s">Couldn&apos;t send your application</strong>
-                Your answers are kept. Check your connection and try again.
+                Your answers are kept.
+                {/* A refusal comes back however often it is sent, so it is not the connection. */}
+                {failed === 'network' && ' Check your connection and try again.'}
               </p>
             ) : (
               <p className="type-body-m">{failed}</p>
@@ -465,7 +515,11 @@ function TypeCards({
         })}
       </div>
       {error && (
-        <p id="verified-type-error" className="type-body-m text-danger-text">
+        <p
+          id="verified-type-error"
+          className="flex items-start gap-1.5 type-body-m text-danger-text"
+        >
+          <Icon name="error" size={16} className="mt-0.5 shrink-0" />
           {error}
         </p>
       )}
@@ -506,11 +560,11 @@ const LOOKS: Record<
   rejected: {
     testId: 'not-approved',
     label: 'Not approved',
-    icon: 'cancel',
+    icon: 'info',
     title: 'Not approved this time',
     text: "Thanks for applying. The team couldn't confirm the account from what was sent.",
     tone: 'border-outline-subtle bg-surface-1',
-    mark: 'text-danger-text',
+    mark: 'text-text-secondary',
   },
   revoked: {
     testId: 'blue-tick-removed',
@@ -530,10 +584,17 @@ const LOOKS: Record<
 function StatusCard({
   application,
   compact = false,
+  focused = false,
 }: {
   application: MyApplication;
   compact?: boolean;
+  /** The title takes the focus as the card appears. */
+  focused?: boolean;
 }) {
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focused) title.current?.focus();
+  }, [focused]);
   const look = LOOKS[application.status];
   const decided = application.revoked_at ?? application.decided_at;
   const reason =
@@ -569,7 +630,13 @@ function StatusCard({
               ? ` · ${shortDate(decided)}`
               : ''}
           </p>
-          <h2 className="type-display-m text-text-primary uppercase">{look.title}</h2>
+          <h2
+            ref={title}
+            tabIndex={-1}
+            className="type-display-m text-text-primary uppercase outline-none"
+          >
+            {look.title}
+          </h2>
         </div>
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-3 tablet:grid-cols-[8rem_1fr]">
@@ -593,12 +660,13 @@ function StatusCard({
 /** W-VERIFIED-03: pending, approved, not approved or tick removed. */
 function Status({ application }: { application: MyApplication }) {
   const me = useCurrentUser();
+  const sent = (useLocation().state as { sent?: boolean } | null)?.sent === true;
   const look = LOOKS[application.status];
   const again = application.status === 'rejected' || application.status === 'revoked';
   return (
     <Page testId="W-VERIFIED-03" title="Verified account" hideTitle>
       <div data-testid={`W-VERIFIED-03.${look.testId}`} className="flex flex-col gap-4">
-        <StatusCard application={application} />
+        <StatusCard application={application} focused={sent} />
         {application.status === 'approved' && (
           <>
             <div className="flex flex-col gap-2 rounded-l bg-surface-1 px-4 py-4 tablet:flex-row tablet:items-center tablet:gap-16">

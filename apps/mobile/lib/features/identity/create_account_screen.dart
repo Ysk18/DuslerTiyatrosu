@@ -227,7 +227,9 @@ class _CreateAccountScreenState extends State<CreateAccountScreen>
             problem: problem,
             wait: googleWait,
           ),
-        if (AppScope.maybeOf(context)?.google.available ?? false) ...[
+        // The keyboard needs the room: the fields stay in view (M-AUTH-02.errors).
+        if ((AppScope.maybeOf(context)?.google.available ?? false) &&
+            (googleBusy || !keyboardOpen(context))) ...[
           GoogleButton(
             id: '$_id.google',
             busy: googleBusy,

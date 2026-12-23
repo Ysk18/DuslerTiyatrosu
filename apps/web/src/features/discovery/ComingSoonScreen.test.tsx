@@ -122,15 +122,19 @@ describe('W-SOON-01 Coming soon', () => {
     expect(await screen.findByTestId('W-SOON-01.film-9100002')).toBeInTheDocument();
   });
 
-  test("a guest's bookmark leads to Log in and back", async () => {
+  test("a guest's bookmark asks to log in and stays on the page (WDI-033)", async () => {
     soon();
     const router = renderApp('/coming-soon?view=list');
 
     const bookmark = await screen.findByTestId('W-SOON-01.film-9100003.watchlist');
     expect(bookmark).toHaveAccessibleName('Log in to add Harbour of Echoes to your watchlist');
     fireEvent.click(bookmark);
-    await waitFor(() => expect(router.state.location.pathname).toBe('/login'));
-    expect(router.state.location.search).toBe('?next=%2Fcoming-soon%3Fview%3Dlist');
+    expect(await screen.findByRole('dialog', { name: 'Log in to save films' })).toBeInTheDocument();
+    expect(screen.getByTestId('W-SYSTEM-05.guest-prompt.log-in')).toHaveAttribute(
+      'href',
+      '/login?next=%2Fcoming-soon%3Fview%3Dlist',
+    );
+    expect(router.state.location.pathname).toBe('/coming-soon');
   });
 
   test('a member adds a film to the watchlist and takes it off again', async () => {
@@ -143,7 +147,10 @@ describe('W-SOON-01 Coming soon', () => {
     const bookmark = await screen.findByTestId('W-SOON-01.film-9100003.watchlist');
     await waitFor(() => expect(bookmark).toHaveAttribute('aria-pressed', 'false'));
     expect(bookmark).toHaveAccessibleName('Add Harbour of Echoes to watchlist');
+    bookmark.focus();
     fireEvent.click(bookmark);
+    // Never disabled by its own press: a browser takes the focus from a disabled button (WDI-020).
+    expect(bookmark).not.toBeDisabled();
     await waitFor(() => expect(bookmark).toHaveAttribute('aria-pressed', 'true'));
     expect(bookmark).not.toBeDisabled();
     expect(await screen.findByText('Added to your watchlist.')).toBeInTheDocument();
@@ -184,8 +191,11 @@ describe('W-SOON-01 Coming soon', () => {
     });
     renderApp('/coming-soon');
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
-    expect(await screen.findByTestId('W-SOON-01.film-9100003')).toBeInTheDocument();
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    more.focus();
+    fireEvent.click(more);
+    const film = await screen.findByTestId('W-SOON-01.film-9100003');
+    await waitFor(() => expect(film).toHaveFocus());
     expect(screen.getByText("That's everything announced so far.")).toBeInTheDocument();
   });
 

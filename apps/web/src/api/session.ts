@@ -117,6 +117,33 @@ export function markSuspended(proof: Schemas['SuspensionProofRequest'] | null = 
 /** The proof for `POST /api/auth/suspension` (BG-ID-04), `null` for the refresh cookie. */
 export const getSuspensionProof = () => suspensionProof;
 
+/** Requests under way with which this tab ends its own session (`endingSessionHere`). */
+let endingHere = 0;
+
+/**
+ * Runs a request that ends this tab's own session (log out, log out of all devices, deletion).
+ * The server closes the live connection before it answers, and that close must not end the session
+ * as if it came from elsewhere: the caller ends it when the request succeeded.
+ */
+export async function endingSessionHere<T>(request: () => Promise<T>): Promise<T> {
+  endingHere += 1;
+  try {
+    return await request();
+  } finally {
+    endingHere -= 1;
+  }
+}
+
+/**
+ * The live connection was closed because the session ended (`4001`): Log in says so. Nothing while
+ * this tab ends the session itself. When another tab logged out, its message follows and corrects
+ * the reason.
+ */
+export function sessionRevoked() {
+  if (endingHere > 0 || session.status !== 'authenticated') return;
+  update({ status: 'anonymous', ended: 'elsewhere' }, null);
+}
+
 /**
  * Ends the session in this tab and in every other open tab, after the server already ended it
  * (log out of all devices, account deletion).
@@ -138,7 +165,7 @@ export function endSession() {
  */
 export async function logOut(): Promise<void> {
   setLogoutPending(true);
-  if (await sendLogout()) setLogoutPending(false);
+  if (await endingSessionHere(sendLogout)) setLogoutPending(false);
   endSession();
 }
 
@@ -217,8 +244,13 @@ function listenToOtherTabs(): BroadcastChannel | null {
   (tabs as { unref?: () => void }).unref?.();
   tabs.onmessage = (event: MessageEvent) => {
     const message = event.data as Partial<TabMessage> | null;
-    if (message?.type === 'logged-out' && session.status !== 'anonymous') {
+    if (message?.type !== 'logged-out') return;
+    if (session.status !== 'anonymous') {
       update({ status: 'anonymous', ended: 'other-tab' }, null);
+    } else if (session.ended === 'elsewhere') {
+      // The live connection was closed first (`sessionRevoked`): this is the real reason.
+      session = { status: 'anonymous', ended: 'other-tab' };
+      notify();
     }
   };
   return tabs;

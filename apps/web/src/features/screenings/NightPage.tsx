@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../api/client.ts';
+import { ApiError } from '../../api/errors.ts';
 import { useSession } from '../../api/session.ts';
 import { paths } from '../../app/paths.ts';
 import { useShellOptions } from '../../app/shellOptions.ts';
@@ -13,7 +14,9 @@ import {
   FilmLink,
   Icon,
   NotFound,
+  useLayout,
   UserLink,
+  useRetryWhenOnline,
   useToast,
 } from '../../design/index.ts';
 import SafetyMenu from '../../safety/SafetyMenu.tsx';
@@ -50,10 +53,14 @@ import {
   GuestScreen,
   PeopleChips,
   SectionLabel,
+  StageGlow,
 } from './parts.tsx';
 import { VotingStage } from './VotingStage.tsx';
 
+// The voting stage and the results are drawn on the dark red stage: no top bar, the small sidebar
+// (W-NIGHT-04.voting-stage, W-NIGHT-05); voting on a phone has the whole screen (.voting-phone).
 const STAGE_SHELL = { topBar: false, sidebar: 'collapsed' as const, bleed: true };
+const PHONE_STAGE_SHELL = { bare: true };
 
 /**
  * W-NIGHT-04 and W-NIGHT-05 · a Movie Night (`/movie-nights/:id`): while voting, the card, who
@@ -82,14 +89,33 @@ function NightLoader({ nightId }: { nightId: string }) {
     night !== null && search.get('vote') !== null && night.me.participant && votingOpen(night, now);
 
   const roomId = night?.room ?? null;
+  const result = night !== null && night.state !== 'voting' && night.state !== 'cancelled';
+  const phone = useLayout() === 'phone';
   const shell = useMemo(
     () =>
       staging
-        ? STAGE_SHELL
-        : { appBar: { title: 'Movie Night', backTo: roomId ? paths.room(roomId) : undefined } },
-    [staging, roomId],
+        ? phone
+          ? PHONE_STAGE_SHELL
+          : STAGE_SHELL
+        : result
+          ? STAGE_SHELL
+          : { appBar: { title: 'Movie Night', backTo: roomId ? paths.room(roomId) : undefined } },
+    [staging, result, phone, roomId],
   );
   useShellOptions(shell);
+
+  // The stage takes the page's place, so closing it gives the focus back to the button that
+  // opened it, or to Vote when it was opened from the room (WSO-032).
+  const root = useRef<HTMLDivElement>(null);
+  const opener = useRef('W-NIGHT-04.vote');
+  const staged = useRef(false);
+  useEffect(() => {
+    if (staged.current && !staging) {
+      const button = root.current?.querySelector<HTMLElement>(`[data-testid="${opener.current}"]`);
+      (button ?? root.current)?.focus();
+    }
+    staged.current = staging;
+  }, [staging]);
 
   if (load.kind === 'missing') return <NotFound />;
   if (load.kind === 'failed') {
@@ -109,24 +135,43 @@ function NightLoader({ nightId }: { nightId: string }) {
       />
     );
   }
-  const result = night.state !== 'voting' && night.state !== 'cancelled';
+  if (result) {
+    return (
+      <div
+        ref={root}
+        tabIndex={-1}
+        data-testid="W-NIGHT-05"
+        className="relative flex min-h-dvh w-full flex-1 flex-col overflow-hidden px-4 py-4 outline-none tablet:px-8 laptop:py-6"
+      >
+        <StageGlow />
+        <div
+          className={cx(
+            'relative mx-auto flex w-full flex-1 flex-col gap-6',
+            night.winner ? 'max-w-240' : 'max-w-150',
+          )}
+        >
+          <NightHeader night={night} label={label} testId="W-NIGHT-05" stage />
+          <div className={cx('flex flex-col gap-6', night.winner && 'my-auto')}>
+            <NightResult night={night} onChanged={reload} />
+          </div>
+          <ManageNight night={night} onSaved={set} />
+        </div>
+      </div>
+    );
+  }
   return (
     <div
-      data-testid={result ? 'W-NIGHT-05' : 'W-NIGHT-04'}
-      className={cx(
-        'mx-auto flex w-full flex-col gap-6 py-4 laptop:py-6',
-        result ? 'max-w-240' : 'max-w-180',
-      )}
+      ref={root}
+      tabIndex={-1}
+      onFocusCapture={(event) => {
+        const id = (event.target as HTMLElement).dataset.testid;
+        if (id === 'W-NIGHT-04.vote' || id === 'W-NIGHT-04.vote-stage') opener.current = id;
+      }}
+      data-testid="W-NIGHT-04"
+      className="mx-auto flex w-full max-w-180 flex-col gap-6 py-4 outline-none laptop:py-6"
     >
-      <NightHeader night={night} label={label} testId={result ? 'W-NIGHT-05' : 'W-NIGHT-04'} />
-      {result ? (
-        <>
-          <NightResult night={night} onChanged={reload} />
-          <ManageNight night={night} onSaved={set} />
-        </>
-      ) : (
-        <NightDetail night={night} reload={reload} set={set} />
-      )}
+      <NightHeader night={night} label={label} testId="W-NIGHT-04" />
+      <NightDetail night={night} reload={reload} set={set} />
     </div>
   );
 }
@@ -135,10 +180,13 @@ function NightHeader({
   night,
   label,
   testId,
+  stage = false,
 }: {
   night: Night;
   label: string | null;
   testId: string;
+  /** On the stage there is no app bar, so its way back shows on every width. */
+  stage?: boolean;
 }) {
   const navigate = useNavigate();
   const toast = useToast();
@@ -146,7 +194,7 @@ function NightHeader({
   return (
     <header className="flex items-start justify-between gap-3">
       <div className="flex min-w-0 flex-col">
-        <span className="hidden tablet:block">
+        <span className={cx(!stage && 'hidden laptop-compact:block')}>
           <BackToRoom roomId={night.room} testId={`${testId}.back`} />
         </span>
         {label && (
@@ -188,6 +236,19 @@ function NightDetail({
   const [dialog, setDialog] = useState<null | 'leave' | 'add'>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Couldn't reach Solaris" is true until the night is read again (WSO-045); a refusal ("Voting
+  // has closed.") stays until the next try.
+  const [unreached, setUnreached] = useState<Night | null>(null);
+  const shownError = unreached && unreached !== night ? null : error;
+  const latest = useRef(night);
+  useEffect(() => {
+    latest.current = night;
+  }, [night]);
+  function failed(failure: unknown, at: Night) {
+    setError(messageOf(failure));
+    setUnreached(failure instanceof ApiError && failure.code === 'network' ? at : null);
+  }
+  useRetryWhenOnline(shownError !== null && unreached !== null, reload);
   const cancelled = night.state === 'cancelled';
   const participant = night.me.participant;
   const voted = night.candidates.filter((c) => c.my_vote !== null && c.my_vote !== undefined);
@@ -201,7 +262,7 @@ function NightDetail({
       setDialog(null);
       reload();
     } catch (failure) {
-      setError(messageOf(failure));
+      failed(failure, latest.current);
     } finally {
       setBusy(false);
     }
@@ -209,12 +270,13 @@ function NightDetail({
 
   async function vote(candidate: Candidate, yes: boolean) {
     if (candidate.my_vote === yes) return;
-    set({
-      ...night,
-      candidates: night.candidates.map((c) =>
-        c.film.id === candidate.film.id ? { ...c, my_vote: yes } : c,
+    const withVote = (at: Night, vote: boolean | null) => ({
+      ...at,
+      candidates: at.candidates.map((c) =>
+        c.film.id === candidate.film.id ? { ...c, my_vote: vote } : c,
       ),
     });
+    set(withVote(night, yes));
     setError(null);
     try {
       await api(`${nightPath(night.id)}/votes/${candidate.film.id}`, {
@@ -222,7 +284,11 @@ function NightDetail({
         body: { yes },
       });
     } catch (failure) {
-      setError(messageOf(failure));
+      // Not stored, so it is not shown as mine; the night is read again when that can work.
+      const without = withVote(latest.current, candidate.my_vote ?? null);
+      set(without);
+      failed(failure, without);
+      if (failure instanceof ApiError && failure.code === 'network') return;
     }
     reload();
   }
@@ -262,7 +328,7 @@ function NightDetail({
           ) : null
         }
       />
-      <FormError message={error} testId="W-NIGHT-04.error-line" />
+      <FormError message={shownError} testId="W-NIGHT-04.error-line" />
 
       {!cancelled && (
         <section aria-labelledby="night-people" className="flex flex-col gap-3">
@@ -347,7 +413,7 @@ function NightDetail({
           onConfirm={() => void leave()}
           onCancel={() => setDialog(null)}
         >
-          <FormError message={error} />
+          <FormError message={shownError} />
         </Confirmation>
       )}
       {dialog === 'add' && (

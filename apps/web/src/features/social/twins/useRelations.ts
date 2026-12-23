@@ -23,9 +23,12 @@ type Change = { from: Relation; to: Relation };
  * accept, decline (after asking). Keeps each user's relation as changed here until the lists
  * load a relation other than the one it was changed from (a live reload wins), busy and error
  * state, and the rate limit of Send; `onChanged(user, relation)` lets the page move the user
- * between its lists.
+ * between its lists. `onPressed()` runs as a button is pressed, before anything changes.
  */
-export function useRelations(onChanged: (user: UserCard, relation: Relation) => void) {
+export function useRelations(
+  onChanged: (user: UserCard, relation: Relation) => void,
+  onPressed: () => void = () => {},
+) {
   const [changed, setChanged] = useState<Record<string, Change>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -59,7 +62,8 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
     [onChanged],
   );
 
-  const send = (user: UserCard, percent: number | null) =>
+  const send = (user: UserCard, percent: number | null) => {
+    onPressed();
     void run(
       user,
       'none',
@@ -72,8 +76,10 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
       },
       percent,
     );
+  };
 
-  const accept = (user: UserCard, percent: number | null) =>
+  const accept = (user: UserCard, percent: number | null) => {
+    onPressed();
     void run(
       user,
       'received',
@@ -84,6 +90,7 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
       },
       percent,
     );
+  };
 
   /** Answers the open confirmation. */
   async function confirm() {
@@ -113,7 +120,10 @@ export function useRelations(onChanged: (user: UserCard, relation: Relation) => 
     limited,
     send,
     accept,
-    ask: setAsking,
+    ask: (next: Asking) => {
+      if (next) onPressed();
+      setAsking(next);
+    },
     asking,
     confirm,
     matched,
