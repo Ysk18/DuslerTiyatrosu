@@ -10,6 +10,7 @@ import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../profile/parts.dart' show ProfilePhoto;
 import 'parts.dart';
 import 'privacy_rules.dart';
 
@@ -18,10 +19,18 @@ const _id = ScreenIds.privacyPreview;
 /// What M-PRIVACY-02 previews: the settings shown on Privacy and the first viewer. The route
 /// opens only with one (`routes.dart`).
 class PrivacyPreview {
-  const PrivacyPreview({required this.settings, required this.viewer});
+  const PrivacyPreview({
+    required this.settings,
+    required this.viewer,
+    this.settled,
+  });
 
   final PrivacySettings settings;
   final Viewer viewer;
+
+  /// The changes still on their way when the preview opened. The server is asked after them:
+  /// before, it would answer with the old levels.
+  final Future<void>? settled;
 }
 
 /// M-PRIVACY-02 Profile preview (FR-02.4): my cinema as a visitor, a logged-in user or a match
@@ -34,8 +43,8 @@ class PrivacyPreview {
 /// when it cannot, the levels on Privacy work it out ([visibleSections]). The sentence explains
 /// the levels.
 ///
-/// The cinema itself (M-PROFILE-02) is the profile area's screen and not built yet; until it is,
-/// the preview shows the cinema's header and the visible sections by name.
+/// Below the banner is my cinema with what the viewer gets of it: photo, name, bio, favorites, and
+/// each open section with its films and lists ([_Cinema]).
 class PrivacyPreviewScreen extends StatefulWidget {
   const PrivacyPreviewScreen({super.key, required this.preview});
 
@@ -62,8 +71,10 @@ class _PrivacyPreviewScreenState extends State<PrivacyPreviewScreen> {
   Future<void> _ask(Viewer viewer) async {
     if (_answers.containsKey(viewer) || !_asking.add(viewer)) return;
     try {
-      final answer = await AppScope.of(context).api.users
-          .privacyPreview(viewer: _wire(viewer));
+      final users = AppScope.of(context).api.users;
+      await widget.preview.settled;
+      if (!mounted) return;
+      final answer = await users.privacyPreview(viewer: _wire(viewer));
       if (mounted) setState(() => _answers[viewer] = answer);
     } on Object {
       // The levels answer instead.
@@ -222,11 +233,63 @@ class _PrivacyPreviewScreenState extends State<PrivacyPreviewScreen> {
   }
 }
 
-/// The cinema's header and the sections the viewer gets.
-class _Cinema extends StatelessWidget {
+/// My cinema as the viewer gets it. The parts are read as mine and only the open [sections] are
+/// shown; a part that cannot be read keeps its name alone.
+class _Cinema extends StatefulWidget {
   const _Cinema({required this.sections});
 
   final List<Section> sections;
+
+  @override
+  State<_Cinema> createState() => _CinemaState();
+}
+
+class _CinemaState extends State<_Cinema> {
+  String? _username;
+  LobbyDto? _lobby;
+  ShelvesPageDto? _watched;
+  WatchlistPageDto? _watchlist;
+  ListsPageDto? _lists;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _start();
+  }
+
+  @override
+  void didUpdateWidget(_Cinema old) {
+    super.didUpdateWidget(old);
+    _start(); // The account may have come meanwhile.
+  }
+
+  void _start() {
+    final scope = AppScope.of(context);
+    final username = scope.session.me?.username;
+    if (username == null || username == _username) return;
+    _username = username;
+    final profile = scope.api.profile;
+    unawaited(_read(profile.lobby(username: username), (v) => _lobby = v));
+    unawaited(
+      _read(
+        profile.shelves(username: username, sort: 'watched'),
+        (v) => _watched = v,
+      ),
+    );
+    unawaited(
+      _read(profile.watchlist(username: username), (v) => _watchlist = v),
+    );
+    unawaited(_read(profile.lists(username: username), (v) => _lists = v));
+  }
+
+  Future<void> _read<T>(Future<T> request, void Function(T value) keep) async {
+    try {
+      final value = await request;
+      if (mounted) setState(() => keep(value));
+    } on Object {
+      // The part keeps its name alone.
+    }
+  }
 
   static IconData _icon(Section section) => switch (section) {
     Section.diary => Symbols.calendar_month_rounded,
@@ -238,66 +301,186 @@ class _Cinema extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final username = AppScope.of(context).session.me?.username;
+    final lobby = _lobby;
+    return ListView(
+      padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s4),
+      children: [
+        if (username != null) _gutter(_header(username, lobby)),
+        if (lobby != null && lobby.favorites.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: SolarisSpacing.s6),
+            child: Shelf(
+              id: '$_id.favorites',
+              title: 'Favorites',
+              children: _posters(lobby.favorites),
+            ),
+          ),
+        for (final section in widget.sections)
+          withTestId(
+            '$_id.section.${section.key}',
+            Padding(
+              padding: const EdgeInsets.only(top: SolarisSpacing.s4),
+              child: _section(section),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _gutter(Widget child) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4),
+    child: child,
+  );
+
+  Widget _header(String username, LobbyDto? lobby) {
     final colors = context.colors;
     final type = context.type;
-    final username = AppScope.of(context).session.me?.username;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(
-        SolarisSpacing.s4,
-        SolarisSpacing.s4,
-        SolarisSpacing.s4,
-        SolarisSpacing.s8,
-      ),
+    final name = lobby?.displayName ?? username;
+    final bio = lobby?.bio;
+    return Column(
       children: [
-        if (username != null)
-          Column(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(SolarisSpacing.s1),
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  border: Border.all(color: colors.accentText, width: 2),
-                ),
-                child: Avatar(name: username, size: SolarisSize.avatarL),
-              ),
-              const SizedBox(height: SolarisSpacing.s3),
-              DisplayText(
-                username,
-                style: type.displayM,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-              ),
-              Text(
+        ProfilePhoto(
+          username: username,
+          name: name,
+          version: lobby?.photoVersion,
+          ring: colors.accentText,
+        ),
+        const SizedBox(height: SolarisSpacing.s3),
+        DisplayText(
+          name,
+          style: type.displayM,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+        ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Flexible(
+              child: Text(
                 '@$username',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: type.bodyM.copyWith(color: colors.textSecondary),
               ),
+            ),
+            if (lobby?.verified ?? false) ...[
+              const SizedBox(width: SolarisSpacing.s1),
+              const BlueTick(size: 16),
+            ],
+          ],
+        ),
+        if (bio != null) ...[
+          const SizedBox(height: SolarisSpacing.s3),
+          Text(bio, textAlign: TextAlign.center, style: type.bodyM),
+        ],
+      ],
+    );
+  }
+
+  static List<Widget> _posters(List<ProfileFilmCard> films) => [
+    for (final film in films.take(12))
+      PosterCard(
+        filmId: film.id,
+        title: film.title,
+        posterUrl: tmdbImage(film.posterPath),
+        caption: true,
+      ),
+  ];
+
+  Widget _section(Section section) {
+    final watched = _watched?.films ?? const [];
+    final saved = _watchlist?.films ?? const [];
+    final lists = _lists?.lists ?? const [];
+    return switch (section) {
+      Section.diary when watched.isNotEmpty => Shelf(
+        title: 'Watched',
+        children: _posters([for (final film in watched) film.film]),
+      ),
+      Section.watchlist when saved.isNotEmpty => Shelf(
+        title: section.label,
+        children: _posters(saved),
+      ),
+      Section.lists when lists.isNotEmpty => _gutter(
+        _card(
+          section,
+          below: [
+            for (final list in lists.take(3))
+              Padding(
+                padding: const EdgeInsets.only(top: SolarisSpacing.s3),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        list.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: context.type.titleM,
+                      ),
+                    ),
+                    Text(
+                      _films(list.filmCount),
+                      style: context.type.bodyM.copyWith(
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
+      _ => _gutter(_card(section)),
+    };
+  }
+
+  static String _films(int n) => n == 1 ? '1 film' : '$n films';
+
+  /// How much is in a section, once the lobby has said so.
+  String? _amount(Section section) => switch (section) {
+    Section.diary => switch (_lobby?.filmCount) {
+      final n? => _films(n),
+      null => null,
+    },
+    Section.reviews => switch (_lobby?.reviewCount) {
+      final n? => n == 1 ? '1 review' : '$n reviews',
+      null => null,
+    },
+    Section.lists => switch (_lobby?.listCount) {
+      final n? => n == 1 ? '1 list' : '$n lists',
+      null => null,
+    },
+    _ => null,
+  };
+
+  Widget _card(Section section, {List<Widget> below = const []}) {
+    final colors = context.colors;
+    final type = context.type;
+    return Container(
+      padding: const EdgeInsets.all(SolarisSpacing.s4),
+      decoration: BoxDecoration(
+        color: colors.surface1,
+        borderRadius: BorderRadius.circular(SolarisRadius.l),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(_icon(section), color: colors.textSecondary),
+              const SizedBox(width: SolarisSpacing.s3),
+              Expanded(child: DisplayText(section.label, style: type.displayS)),
+              if (_amount(section) case final amount?)
+                Text(
+                  amount,
+                  style: type.bodyM.copyWith(color: colors.textSecondary),
+                ),
             ],
           ),
-        for (final section in sections)
-          withTestId(
-            '$_id.section.${section.key}',
-            Container(
-              margin: const EdgeInsets.only(top: SolarisSpacing.s4),
-              padding: const EdgeInsets.all(SolarisSpacing.s4),
-              decoration: BoxDecoration(
-                color: colors.surface1,
-                borderRadius: BorderRadius.circular(SolarisRadius.l),
-              ),
-              child: Row(
-                children: [
-                  Icon(_icon(section), color: colors.textSecondary),
-                  const SizedBox(width: SolarisSpacing.s3),
-                  Expanded(
-                    child: DisplayText(section.label, style: type.displayS),
-                  ),
-                ],
-              ),
-            ),
-          ),
-      ],
+          ...below,
+        ],
+      ),
     );
   }
 }

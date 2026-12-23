@@ -13,6 +13,7 @@ import 'package:solaris/features/discovery/common.dart';
 import '../../support/accounts.dart';
 import '../../core/live/fake_socket.dart';
 import '../../support/app.dart';
+import '../screenings/fixtures.dart' as screenings show event;
 import 'fixtures.dart';
 
 /// Home, Search, Person and Coming soon after something changed: a write on another screen,
@@ -501,6 +502,20 @@ void main() {
         'this week (MOB-008)', (tester) async {
       await open(tester, Paths.home, answer);
       expect(find.text('VOTE NOW · CLOSES WED 21:00'), findsOneWidget);
+    });
+
+    testWidgets('a ticket a month away names the month (MOB-034)', (
+      tester,
+    ) async {
+      final at = DateTime(2027, 1, 23, 6);
+      await open(
+        tester,
+        Paths.home,
+        (r) => r.path == '/api/film-events/tickets'
+            ? [screenings.event(startsAt: at.toUtc().toIso8601String())]
+            : answer(r),
+      );
+      expect(find.textContaining('JAN 06:00'), findsOneWidget);
     });
 
     testWidgets('... a month away', (tester) async {
