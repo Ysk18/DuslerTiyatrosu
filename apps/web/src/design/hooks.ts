@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useNavigate } from 'react-router';
 
 /**
@@ -48,13 +55,15 @@ export type Layout = 'phone' | 'tablet' | 'compact' | 'wide';
 /**
  * Runs `retry` when the browser is back online while `failed`: a section that could not load
  * offline loads again by itself, as the offline banner promises (RR-036).
+ * Layout effects: `online` comes once, so the page must listen before its error can be seen. It does
+ * not look at `navigator.onLine`, which is also true when the server fails: that would retry forever.
  */
 export function useRetryWhenOnline(failed: boolean, retry: () => void) {
   const latest = useRef(retry);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = retry;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!failed) return;
     const online = () => latest.current();
     window.addEventListener('online', online);
