@@ -264,7 +264,12 @@ export default function FavoritesPicker({
                         </button>
                       )}
                     </div>
-                    <span className="flex w-full flex-wrap items-center justify-center tablet:justify-between">
+                    <span
+                      className={cx(
+                        'flex w-full flex-wrap items-center justify-center',
+                        film && !swapping && 'tablet:justify-between',
+                      )}
+                    >
                       <span
                         className={cx(
                           'w-full text-center type-mono-s tablet:order-2 tablet:w-auto',

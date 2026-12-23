@@ -12,7 +12,10 @@ function Bulbs({ lit }: { lit: boolean }) {
       {Array.from({ length: 7 }, (_, index) => (
         <span
           key={index}
-          className={cx('size-1.5 rounded-full', lit ? 'bg-warning-text' : 'bg-outline-strong')}
+          className={cx(
+            'size-1 rounded-full tablet:size-1.5',
+            lit ? 'bg-warning-text' : 'bg-outline-strong',
+          )}
         />
       ))}
     </span>
@@ -33,7 +36,8 @@ function Poster({ film, editing = false }: { film: FilmCard; editing?: boolean }
         editing ? 'items-center overflow-hidden px-2 py-12' : 'items-end p-3',
       )}
     >
-      {film.title}
+      {/* A phone's frame is too narrow for title and controls: its plaque names it. */}
+      <span className={editing ? 'hidden tablet:block' : undefined}>{film.title}</span>
     </span>
   );
 }
@@ -135,7 +139,7 @@ export function Marquee({
           return (
             <motion.li
               key={film?.id ?? `empty-${index}`}
-              initial={play ? { filter: 'brightness(0.35)' } : false}
+              initial={play && !editing ? { filter: 'brightness(0.35)' } : false}
               animate={{ filter: 'brightness(1)' }}
               transition={{ delay: 0.16 + index * 0.08, duration: 0.16, ease: [0.05, 0.7, 0.1, 1] }}
               className="flex min-w-0 flex-col items-center gap-1 tablet:gap-2"
@@ -241,7 +245,7 @@ export function Marquee({
                                 ]
                               : []),
                           ]}
-                          buttonClassName="grid size-full cursor-grab place-items-center rounded-full"
+                          buttonClassName="grid size-8 cursor-grab place-items-center rounded-full tablet:size-9"
                           button={<Icon name="drag_indicator" size={20} />}
                         />
                       </span>

@@ -230,7 +230,7 @@ export function OwnerPhoto({
             icon={dragging ? 'download' : 'photo_camera'}
             aria-describedby="photo-hint"
             onClick={() => input.current?.click()}
-            className="h-8 rounded-full px-3 type-label-m"
+            className="h-8 rounded-full! px-3 type-label-m"
           >
             {dragging ? 'Drop to change photo' : 'Change photo'}
           </Button>
@@ -240,7 +240,7 @@ export function OwnerPhoto({
               variant="ghost"
               testId="W-PROFILE-02.remove"
               onClick={() => void remove()}
-              className="h-8 rounded-full px-3 type-label-m"
+              className="h-8 rounded-full! px-3 type-label-m"
             >
               Remove photo
             </Button>

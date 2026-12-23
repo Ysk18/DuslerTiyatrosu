@@ -384,7 +384,7 @@ function Year({ stats, current }: { stats: YearStats; current: boolean }) {
                     <span className="type-title-m">
                       {index + 1}. {genre.name}
                     </span>
-                    <span className="type-mono-s text-text-secondary">
+                    <span className="type-mono-s text-text-secondary normal-case">
                       {countOf(genre.films, false, 'film')}
                     </span>
                   </span>
@@ -431,7 +431,7 @@ function Year({ stats, current }: { stats: YearStats; current: boolean }) {
                     <span className="min-w-0 flex-1 type-title-m [overflow-wrap:anywhere]">
                       {director.name}
                     </span>
-                    <span className="type-mono-s text-text-secondary">
+                    <span className="type-mono-s text-text-secondary normal-case">
                       {countOf(director.films, false, 'film')}
                     </span>
                     <Icon name="chevron_right" size={20} className="text-text-tertiary" />
@@ -568,7 +568,7 @@ function Bars({
           </tbody>
         </table>
       ) : (
-        <div aria-hidden="true" className="flex h-50 items-end gap-1 tablet:h-60 tablet:gap-2.5">
+        <div aria-hidden="true" className="flex h-58 items-end gap-1 tablet:h-68 tablet:gap-2.5">
           {bars.map((bar, index) => (
             <div
               key={bar.key}
@@ -605,7 +605,7 @@ function Bars({
                 style={
                   bar.future
                     ? undefined
-                    : { height: `${Math.max(2, (bar.value / max) * 100) * 0.72}%` }
+                    : { height: `${Math.max(2, (bar.value / max) * 100) * 0.78}%` }
                 }
               />
               <span className="w-full border-t border-outline-subtle pt-2 text-center type-mono-s text-text-tertiary">

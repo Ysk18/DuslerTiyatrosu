@@ -9,6 +9,7 @@ import {
   BlueTick,
   Button,
   Confirmation,
+  cx,
   ErrorState,
   Icon,
   NotFound,
@@ -300,7 +301,12 @@ function LobbyView({
         data-testid={editing ? 'W-PROFILE-05.edit' : undefined}
         className="flex flex-col gap-10 bg-[radial-gradient(ellipse_80%_60%_at_50%_0%,var(--color-accent-container),transparent_75%)] px-4 pt-8 pb-12 laptop-compact:px-8"
       >
-        <header className="flex flex-col items-center gap-6 text-center tablet:flex-row tablet:items-start tablet:text-left">
+        <header
+          className={cx(
+            'flex flex-col items-center gap-6 text-center tablet:flex-row tablet:text-left',
+            !editing && 'tablet:items-start',
+          )}
+        >
           {owner ? (
             <OwnerPhoto
               username={shown.username}
@@ -313,7 +319,11 @@ function LobbyView({
           )}
           {editing ? (
             <div className="flex w-full min-w-0 flex-1 flex-col gap-3 text-left laptop:max-w-xl">
-              <div role={refusal?.field === 'name' ? 'alert' : undefined}>
+              <div
+                role={refusal?.field === 'name' ? 'alert' : undefined}
+                // Typed as it will hang over the door.
+                className="[&_input]:font-display [&_input]:text-[length:var(--text-display-m)] [&_input]:font-extrabold [&_input]:uppercase"
+              >
                 <TextField
                   label="Display name"
                   value={draft.name}

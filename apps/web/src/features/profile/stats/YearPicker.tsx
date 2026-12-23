@@ -129,7 +129,7 @@ export function YearPicker({
               )}
             >
               {y}
-              <span className="type-mono-s text-text-tertiary">
+              <span className="type-mono-s text-text-tertiary normal-case">
                 {films[y] === undefined
                   ? ''
                   : films[y] === 0

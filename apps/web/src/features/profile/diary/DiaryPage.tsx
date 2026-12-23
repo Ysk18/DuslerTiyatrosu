@@ -276,7 +276,8 @@ export default function DiaryPage({ username }: { username: string }) {
             <div
               role="radiogroup"
               aria-label={`Months of ${year}`}
-              className="flex min-w-0 gap-1.5 overflow-x-auto p-0.5 laptop-compact:flex-col laptop-compact:gap-0.5 laptop-compact:p-0"
+              // `relative` keeps the hidden counts inside the scrolling row.
+              className="relative flex min-w-0 gap-1.5 overflow-x-auto p-0.5 laptop-compact:flex-col laptop-compact:gap-0.5 laptop-compact:p-0"
             >
               {[
                 { month: 0, viewings: months.reduce((sum, m) => sum + m.viewings, 0) },
