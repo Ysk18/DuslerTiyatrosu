@@ -1,5 +1,14 @@
-import { type ReactNode, type Ref, useId } from 'react';
-import { Button, type ButtonProps, cx, Icon, Menu, Skeleton, Spinner } from '../../design/index.ts';
+import { type FormEvent, type ReactNode, type Ref, useId, useRef } from 'react';
+import {
+  Button,
+  type ButtonProps,
+  cx,
+  Dialog,
+  Icon,
+  Menu,
+  Skeleton,
+  Spinner,
+} from '../../design/index.ts';
 
 /**
  * A staff page: its root (the frozen screen ID as test id), the title in the display face, a
@@ -83,7 +92,7 @@ export function TableEmpty({
 }: {
   icon: string;
   title: string;
-  text: string;
+  text?: string;
   action?: ReactNode;
   testId: string;
 }) {
@@ -94,7 +103,7 @@ export function TableEmpty({
     >
       <Icon name={icon} size={40} className="text-outline-strong" />
       <p className="type-title-m text-text-primary">{title}</p>
-      <p className="max-w-100 type-body-m text-text-secondary">{text}</p>
+      {text && <p className="max-w-100 type-body-m text-text-secondary">{text}</p>}
       {action && <div className="mt-1 flex flex-wrap justify-center gap-2">{action}</div>}
     </div>
   );
@@ -441,15 +450,15 @@ export function ChoiceGroup<T extends string>({
   testId: string;
 }) {
   return (
-    <fieldset className="flex flex-col gap-1.5">
-      <legend className="mb-1.5 type-label-l text-text-secondary">{label}</legend>
-      <div className="flex h-12 overflow-hidden rounded-m border border-outline-subtle">
+    <fieldset className="flex flex-col">
+      <legend className="mb-1 type-label-m text-text-secondary">{label}</legend>
+      <div className="flex h-11 overflow-hidden rounded-m border border-outline-strong">
         {options.map(([option, text, icon]) => (
           <label
             key={option}
             data-testid={`${testId}-${option}`}
             className={cx(
-              'relative flex cursor-pointer items-center justify-center gap-1.5 px-4 type-label-l transition-colors duration-fast not-last:border-r not-last:border-outline-subtle has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
+              'relative flex cursor-pointer items-center justify-center gap-1.5 px-4 type-label-l transition-colors duration-fast not-last:border-r not-last:border-outline-strong has-focus-visible:outline-2 has-focus-visible:-outline-offset-2 has-focus-visible:outline-accent-text',
               value === option
                 ? 'bg-accent-container text-text-primary'
                 : 'text-text-secondary hover:bg-surface-2',
@@ -485,5 +494,180 @@ export function ClearFilters({ onClick }: { onClick: () => void }) {
     >
       Clear filters
     </button>
+  );
+}
+
+/**
+ * The add form over a staff list (W-MOD-06, W-MOD-07): the field, what `children` add to the
+ * row, the button, and one line under all of them: the hint, or the error with its icon, which
+ * may run past the field.
+ */
+export function AddForm({
+  label,
+  value,
+  onChange,
+  placeholder,
+  hint,
+  error,
+  counterLimit,
+  submitLabel,
+  busy,
+  onSubmit,
+  width,
+  testId,
+  errorTestId,
+  submitTestId,
+  children,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder: string;
+  hint: string;
+  error: string | null;
+  /** Counts the letters beside the label from 80 % of this many. */
+  counterLimit?: number;
+  submitLabel: string;
+  busy: boolean;
+  onSubmit: () => void;
+  /** Tailwind width of the field from a tablet up. */
+  width: string;
+  testId: string;
+  errorTestId: string;
+  submitTestId: string;
+  children?: ReactNode;
+}) {
+  const id = useId();
+  const counted = counterLimit !== undefined && value.length >= counterLimit * 0.8;
+  return (
+    <form
+      onSubmit={(event: FormEvent) => {
+        event.preventDefault();
+        onSubmit();
+      }}
+      className="flex flex-col gap-1.5"
+    >
+      <div className="flex flex-wrap items-end gap-2">
+        <div className={cx('flex w-full flex-col gap-1', width)}>
+          <div className="flex items-baseline justify-between gap-3">
+            <label
+              htmlFor={id}
+              className={cx('type-label-m', error ? 'text-danger-text' : 'text-text-secondary')}
+            >
+              {label}
+            </label>
+            {counted && (
+              <span className={cx('text-text-tertiary', MONO_VALUE)}>
+                {value.length} / {counterLimit}
+              </span>
+            )}
+          </div>
+          <input
+            id={id}
+            type="text"
+            value={value}
+            placeholder={placeholder}
+            data-testid={testId}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={`${id}-line`}
+            onChange={(event) => onChange(event.target.value)}
+            className={cx(
+              'h-11 w-full rounded-m border bg-surface-1 px-3 type-body-m text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:outline-none',
+              error
+                ? 'border-danger-text shadow-[inset_0_0_0_1px_var(--color-danger-text)]'
+                : 'border-outline-strong focus:border-accent-text focus:shadow-[inset_0_0_0_1px_var(--color-accent-text)]',
+            )}
+          />
+        </div>
+        {children}
+        <Button
+          type="submit"
+          variant="primary"
+          testId={submitTestId}
+          loading={busy}
+          className="h-11! px-4!"
+        >
+          {submitLabel}
+        </Button>
+      </div>
+      <p
+        id={`${id}-line`}
+        role={error ? 'alert' : undefined}
+        data-testid={error ? errorTestId : undefined}
+        className={cx(
+          'flex gap-1 type-label-m font-regular',
+          error ? 'text-danger-text' : 'text-text-tertiary',
+        )}
+      >
+        <Icon name={error ? 'error' : 'info'} size={16} className="shrink-0" />
+        {error ?? hint}
+      </p>
+    </form>
+  );
+}
+
+/**
+ * The staff areas' confirmation: C-CONFIRMATION with the small heading of the frames ("WORD
+ * LISTS") over the question. While the change is saved it cannot be closed (WST-064): it would
+ * look cancelled and still happen.
+ */
+export function StaffConfirmation({
+  eyebrow,
+  title,
+  text,
+  confirmLabel,
+  destructive = false,
+  busy,
+  onConfirm,
+  onCancel,
+  testId,
+  children,
+}: {
+  eyebrow: string;
+  title: string;
+  text?: string;
+  confirmLabel: string;
+  destructive?: boolean;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+  /** The buttons are `<testId>.cancel` and `<testId>.confirm`. */
+  testId: string;
+  children?: ReactNode;
+}) {
+  const cancel = useRef<HTMLButtonElement>(null);
+  return (
+    <Dialog
+      eyebrow={eyebrow}
+      title={title}
+      titleStyle="plain"
+      testId={testId}
+      initialFocus={cancel}
+      onClose={() => !busy && onCancel()}
+      actions={
+        <>
+          <Button
+            ref={cancel}
+            variant="secondary"
+            testId={`${testId}.cancel`}
+            disabled={busy}
+            onClick={onCancel}
+          >
+            Cancel
+          </Button>
+          <Button
+            variant={destructive ? 'destructive-confirm' : 'primary'}
+            testId={`${testId}.confirm`}
+            loading={busy}
+            onClick={onConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      {text && <p className="type-body-m text-text-secondary">{text}</p>}
+      {children}
+    </Dialog>
   );
 }

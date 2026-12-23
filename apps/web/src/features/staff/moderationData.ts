@@ -22,6 +22,17 @@ export const listName = (list: WordList) => (list === 'tr' ? 'Turkish' : 'Englis
 
 export const actionLabel = (action: WordAction) => (action === 'block' ? 'Block' : 'Flag');
 
+/**
+ * The lower-case forms of a word as the server compares them (`lower_case_forms` in
+ * crates/moderation): the Turkish one (I → ı, İ → i) and the default one. A lower-case ı and i
+ * stay different.
+ */
+export function lowerForms(word: string): string[] {
+  const text = word.trim();
+  const usual = text.toLowerCase().replace(/\u0307/g, '');
+  return [...new Set([usual, text.toLocaleLowerCase('tr')])];
+}
+
 /** Names of the content kinds as the queue shows them (W-MOD-01). */
 export const KIND_LABELS: Record<ContentKind, string> = {
   message: 'Message',

@@ -15,7 +15,12 @@ export interface Column<Row> {
 
 const ROW_HEIGHTS = { s: 'h-13', m: 'h-14', l: 'h-17' };
 
-export type Sort = { key: string; direction: 'ascending' | 'descending' };
+export type Sort = {
+  key: string;
+  direction: 'ascending' | 'descending';
+  /** The arrow drawn, when a frame points it another way than the direction (W-MOD-06). */
+  arrow?: 'up' | 'down';
+};
 
 /**
  * C-DATA-TABLE (staff): users, queue, word lists, domains, verification. Sticky header,
@@ -131,7 +136,11 @@ export function DataTable<Row>({
                       {column.header}
                       {sorted && (
                         <Icon
-                          name={sorted === 'descending' ? 'arrow_downward' : 'arrow_upward'}
+                          name={
+                            (sort?.arrow ?? (sorted === 'descending' ? 'down' : 'up')) === 'down'
+                              ? 'arrow_downward'
+                              : 'arrow_upward'
+                          }
                           size={16}
                           className="ml-1 align-middle text-text-primary"
                         />
