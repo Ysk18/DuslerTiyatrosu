@@ -97,13 +97,15 @@ pub(crate) struct ValidForm {
     pub(crate) link: String,
 }
 
-/// Checks the form (V8, UC-03.1 E1). The error names the field, so the client can mark it.
+/// Checks the form (V8, UC-03.1 E1). Every refusal is a sentence that starts with the field it
+/// refuses, `Description` or `Link`: the clients mark that field by the first word and show the
+/// sentence under it (#458). Keep that first word when changing a text.
 pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
     let description = form.description.trim();
     let chars = description.chars().count();
     if !DESCRIPTION_CHARS.contains(&chars) {
         return Err(AppError::Validation(format!(
-            "description must be {}–{} characters",
+            "Description must be {}–{} characters.",
             DESCRIPTION_CHARS.start(),
             DESCRIPTION_CHARS.end()
         )));
@@ -113,14 +115,14 @@ pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
         .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
         return Err(AppError::Validation(
-            "description must not contain control characters".into(),
+            "Description can't contain special characters. Line breaks are fine.".into(),
         ));
     }
 
     let link = form.link.trim();
     if !is_web_link(link) {
         return Err(AppError::Validation(format!(
-            "link must be an https address of at most {LINK_MAX_CHARS} characters"
+            "Link must be a full https:// address of at most {LINK_MAX_CHARS} characters."
         )));
     }
 
@@ -283,7 +285,11 @@ mod tests {
             assert!(refused.starts_with("Description "), "{refused}");
             assert!(refused.ends_with('.'), "{refused}");
         }
-        for link in ["http://kadraj.org", "kadraj.org", "https://kadraj.org@evil.example"] {
+        for link in [
+            "http://kadraj.org",
+            "kadraj.org",
+            "https://kadraj.org@evil.example",
+        ] {
             let refused = message(ENOUGH, link);
             assert!(refused.starts_with("Link "), "{refused}");
             assert!(refused.ends_with('.'), "{refused}");

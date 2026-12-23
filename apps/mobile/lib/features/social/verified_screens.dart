@@ -377,11 +377,9 @@ class _FormState extends State<_Form> {
       if (failure.status == 409) {
         context.go(Paths.verifiedStatus);
       } else if (failure.status == 422) {
+        // The refusal starts with the field it is about (#458).
         setState(() {
-          if (RegExp(
-            'link|url|https',
-            caseSensitive: false,
-          ).hasMatch(failure.message)) {
+          if (failure.message.startsWith('Link ')) {
             _linkError = failure.message;
           } else {
             _descriptionError = failure.message;

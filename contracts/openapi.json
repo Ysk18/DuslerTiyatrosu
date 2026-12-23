@@ -7490,7 +7490,7 @@
             "description": "`conflict`: already verified, or an application is pending"
           },
           "422": {
-            "description": "`validation`: a field is invalid; the message names it"
+            "description": "`validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458)"
           },
           "429": {
             "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"

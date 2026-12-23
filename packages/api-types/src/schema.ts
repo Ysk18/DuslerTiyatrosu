@@ -13059,7 +13059,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: a field is invalid; the message names it */
+      /** @description `validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458) */
       422: {
         headers: {
           [name: string]: unknown;

@@ -163,10 +163,22 @@ async fn an_invalid_form_names_the_field_and_stores_nothing(db: PgPool) {
 
     // The message starts with the field it refuses (#458): the clients mark that field.
     for (bad, field) in [
-        (json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }), "Description "),
-        (json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.\u{7}", "link": "https://kadraj.example.org" }), "Description "),
-        (json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }), "Link "),
-        (json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }), "Link "),
+        (
+            json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.\u{7}", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }),
+            "Link ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }),
+            "Link ",
+        ),
     ] {
         let (status, body) = app
             .call("POST", "/api/verification/applications", &club, Some(bad))
