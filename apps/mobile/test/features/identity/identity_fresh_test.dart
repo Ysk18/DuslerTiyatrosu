@@ -96,6 +96,7 @@ void main() {
       await type(tester, 'ece');
       expect(find.text('That username is taken.'), findsOneWidget);
       expect(find.text('NOW OPEN'), findsNothing);
+      expect(find.text("YOUR CINEMA'S MARQUEE"), findsNothing);
       expect(find.text('@ece_films'), findsNothing, reason: 'taken too');
       await tap(tester, '$id.free-1');
       await tester.pump(const Duration(milliseconds: 500));

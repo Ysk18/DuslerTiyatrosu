@@ -234,56 +234,60 @@ class _ChooseUsernameScreenState extends State<ChooseUsernameScreen> {
           const SizedBox(height: SolarisSpacing.s4),
         ],
         const SizedBox(height: SolarisSpacing.s2),
-        // The cinema's marquee, as it will read (decorative; the field is the source).
-        ExcludeSemantics(
-          child: Container(
-            padding: const EdgeInsets.all(SolarisSpacing.s5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(SolarisRadius.l),
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [colors.accentContainer, colors.surface1],
+        // The cinema's marquee, as it will read (decorative; the field is the source); not for a
+        // name that cannot be used (M-AUTH-06.choose-username-taken).
+        if (error == null)
+          ExcludeSemantics(
+            child: Container(
+              padding: const EdgeInsets.all(SolarisSpacing.s5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(SolarisRadius.l),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [colors.accentContainer, colors.surface1],
+                ),
+              ),
+              child: Column(
+                children: [
+                  Text(
+                    "YOUR CINEMA'S MARQUEE",
+                    style: type.monoS.copyWith(color: colors.textSecondary),
+                  ),
+                  const SizedBox(height: SolarisSpacing.s3),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SolarisSpacing.s4,
+                      vertical: SolarisSpacing.s2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.surface0,
+                      borderRadius: BorderRadius.circular(SolarisRadius.xs),
+                      border: Border.all(color: colors.textPrimary, width: 2),
+                    ),
+                    child: Column(
+                      children: [
+                        // Only for a name that is free.
+                        if (open)
+                          Text(
+                            'NOW OPEN',
+                            style: type.monoS.copyWith(
+                              color: colors.accentText,
+                            ),
+                          ),
+                        Text(
+                          '@${name.isEmpty ? '…' : name}'.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type.displayM,
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-            child: Column(
-              children: [
-                Text(
-                  "YOUR CINEMA'S MARQUEE",
-                  style: type.monoS.copyWith(color: colors.textSecondary),
-                ),
-                const SizedBox(height: SolarisSpacing.s3),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SolarisSpacing.s4,
-                    vertical: SolarisSpacing.s2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.surface0,
-                    borderRadius: BorderRadius.circular(SolarisRadius.xs),
-                    border: Border.all(color: colors.textPrimary, width: 2),
-                  ),
-                  child: Column(
-                    children: [
-                      // Only for a name that is free.
-                      if (open)
-                        Text(
-                          'NOW OPEN',
-                          style: type.monoS.copyWith(color: colors.accentText),
-                        ),
-                      Text(
-                        '@${name.isEmpty ? '…' : name}'.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: type.displayM,
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
           ),
-        ),
       ],
     );
   }

@@ -312,7 +312,7 @@ class _CinemaState extends State<_Cinema> {
             padding: const EdgeInsets.only(top: SolarisSpacing.s6),
             child: Shelf(
               id: '$_id.favorites',
-              title: 'Favorites',
+              title: 'Now showing',
               children: _posters(lobby.favorites),
             ),
           ),
