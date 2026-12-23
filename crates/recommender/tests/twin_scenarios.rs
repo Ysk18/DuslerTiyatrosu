@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use kernel::{FilmId, UserId};
 use recommender::Ratings;
 use recommender::taste::TasteModel;
-use recommender::thresholds::{MIN_TWIN_SCORE, TWIN_LIST_LEN};
+use recommender::thresholds::{MIN_RATINGS, MIN_TWIN_SCORE, TWIN_LIST_LEN};
 use recommender::twin_index::TwinIndex;
 use uuid::Uuid;
 
@@ -262,5 +262,84 @@ fn the_group_with_the_opposite_taste_is_on_no_list() {
                 "{who:?} of group {g}: {list:?}"
             );
         }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// A2: new ratings change the twins (FR-09.1: "the scores change after new ratings are taken
+// into account")
+// ---------------------------------------------------------------------------------------------
+
+/// Ratings of a member of `group` for every film, without noise.
+fn taste_of(group: usize) -> Ratings {
+    (0..FILMS)
+        .map(|f| (film(f), base_rating(group, group_of_film(f))))
+        .collect()
+}
+
+/// A member of group 0 changes their mind and rates every film as group 2 does. After the next
+/// refit their twins come from group 2, and they leave group 0's lists.
+#[test]
+fn after_a_refit_a_user_whose_taste_changed_gets_twins_of_the_new_taste() {
+    let mut world = World::new();
+    let mover = world.members(0)[0];
+    let (_, before) = fit(&world.ratings);
+    assert_eq!(world.group[&twins(&before, mover)[0].0], 0);
+
+    world.ratings.insert(mover, taste_of(2));
+    let (_, after) = fit(&world.ratings);
+
+    let list = twins(&after, mover);
+    assert!(
+        list.iter().take(5).all(|(t, _)| world.group[t] == 2),
+        "{list:?}"
+    );
+    for member in world.members(0).into_iter().filter(|&m| m != mover) {
+        assert!(
+            twins(&after, member).iter().all(|&(t, _)| t != mover),
+            "{member:?} still lists the mover"
+        );
+    }
+}
+
+/// The same change seen at once, before any refit: the service folds the user's new ratings in
+/// (`RatingLogged`) and updates the index, and the twins follow.
+#[test]
+fn a_fold_in_moves_a_user_to_the_twins_of_their_new_taste_before_any_refit() {
+    let world = World::new();
+    let mover = world.members(0)[0];
+    let (model, mut index) = fit(&world.ratings);
+
+    let vector = model
+        .fold_in(mover, &taste_of(2))
+        .expect("over MIN_RATINGS known films");
+    index.upsert(&vector);
+
+    let list = twins(&index, mover);
+    assert!(
+        list.iter().take(5).all(|(t, _)| world.group[t] == 2),
+        "{list:?}"
+    );
+    // Both sides see the new percent at once.
+    let new_twin = list[0].0;
+    assert_eq!(index.pair_score(new_twin, mover), Some(list[0].1));
+}
+
+/// A user who keeps fewer than `MIN_RATINGS` ratings has no twins and is on nobody's list.
+#[test]
+fn a_user_with_too_few_ratings_left_has_no_twins_and_is_on_no_list() {
+    let mut world = World::new();
+    let leaver = world.members(1)[0];
+    let kept: Ratings = world.ratings[&leaver]
+        .iter()
+        .take(MIN_RATINGS - 1)
+        .map(|(&f, &r)| (f, r))
+        .collect();
+    world.ratings.insert(leaver, kept);
+    let (_, index) = fit(&world.ratings);
+
+    assert!(twins(&index, leaver).is_empty());
+    for who in world.users().into_iter().filter(|&u| u != leaver) {
+        assert!(twins(&index, who).iter().all(|&(t, _)| t != leaver));
     }
 }
