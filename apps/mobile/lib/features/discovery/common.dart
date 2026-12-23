@@ -79,15 +79,31 @@ String greeting(DateTime now) {
   return 'Good evening';
 }
 
-/// The country's English name for the few the app knows, else its code.
-String countryName(String? code) => switch (code) {
-  null || 'TR' => 'Turkey',
-  'GB' => 'United Kingdom',
-  'US' => 'United States',
-  'DE' => 'Germany',
-  'FR' => 'France',
-  _ => code,
+/// The API's English country names by code (`GET /api/users/countries`), once read.
+Map<String, String> _countryNames = const {
+  'GB': 'United Kingdom',
+  'US': 'United States',
+  'DE': 'Germany',
+  'FR': 'France',
 };
+
+/// The country's English name; its code while the names are not read yet ([loadMe] reads them for
+/// a country the app does not know).
+String countryName(String? code) =>
+    code == null || code == 'TR' ? 'Turkey' : _countryNames[code] ?? code;
+
+Future<void> _readCountryName(api.SolarisApi client, String code) async {
+  if (countryName(code) != code) return;
+  try {
+    _countryNames = {
+      ..._countryNames,
+      for (final country in await client.users.countries())
+        country.code: country.name,
+    };
+  } on Object {
+    // The code stays until the next screen asks.
+  }
+}
 
 /// `1,284`: a count with thousands separated by commas, as the design writes it.
 String thousands(int value) {
@@ -274,10 +290,14 @@ class MissingScreen extends StatelessWidget {
 /// session keeps it from then on). Null when it cannot be read.
 Future<api.Me?> loadMe(AppScope scope) async {
   final known = scope.session.me;
-  if (known != null) return known;
+  if (known != null) {
+    await _readCountryName(scope.api, known.country);
+    return known;
+  }
   try {
     final me = await scope.api.auth.me();
     scope.session.updateMe(me);
+    await _readCountryName(scope.api, me.country);
     return me;
   } on Object {
     return null;
