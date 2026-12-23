@@ -56,6 +56,12 @@ export const DESCRIPTION_SHORT = `Tell us a little about the account, in at leas
 export const LINK_INVALID = 'Enter a full web address, like https://example.com';
 export const LINK_INSECURE = 'Use a secure https:// link';
 
+/** The contract's limit of the link, in characters. */
+const LINK_LIMIT = 500;
+
+/** Whether the link is longer than the contract allows. */
+export const linkTooLong = (link: string) => [...link].length > LINK_LIMIT;
+
 /** Whether the description is shorter than the contract allows (characters, after trimming). */
 export const descriptionTooShort = (description: string) =>
   [...description.trim()].length < DESCRIPTION_MIN;
@@ -83,11 +89,16 @@ export function normalisedLink(text: string): string | null {
 }
 
 /**
- * The server's refusal of the form (422) in the page's words, under the field it is about: its
+ * The server's refusal of the form with `link` (422) in the page's words, under the field it is about: its
  * own sentences are for developers (WDI-012). `null` for a refusal the page has no words for.
  */
-export function refusalOf(message: string): { description?: string; link?: string } | null {
+export function refusalOf(
+  message: string,
+  link: string,
+): { description?: string; link?: string } | null {
   if (/blocked/i.test(message)) return { link: 'This site is blocked' };
+  // One sentence for a wrong address and for one that is too long, which has no words here yet.
+  if (/^link\b/i.test(message) && linkTooLong(link)) return null;
   if (/address/i.test(message)) return { link: LINK_INVALID };
   if (/link|url|https/i.test(message)) return { link: LINK_INSECURE };
   // Only the length: "must not contain control characters" is about something else.

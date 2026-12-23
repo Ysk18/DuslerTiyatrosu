@@ -535,12 +535,13 @@ describe('W-FILM-01 · the page follows what I do on it', () => {
     expect(clear).toHaveFocus();
   });
 
-  test('my new review joins the list without a reload; loaded pages stay (WDI-003)', async () => {
+  test('my new review joins the list without a reload, from the fresh first page (WDI-003)', async () => {
     film({
       'POST /api/diary': json({ id: 'entry-1' }, 201),
       'PUT /api/diary/entry-1/review': empty(204),
       [REVIEWS]: [
         json(reviews([review({ id: 'r-1', text: 'First.' })], { has_more: true })),
+        // One review per author, the newest: my old one is gone from the server's list.
         json(
           reviews(
             [
@@ -552,13 +553,56 @@ describe('W-FILM-01 · the page follows what I do on it', () => {
         ),
       ],
       'GET /api/films/27205/reviews?page=2': json(
-        reviews([review({ id: 'r-2', username: 'cem', text: 'Second.' })], { page: 2 }),
+        reviews([review({ id: 'old', username: 'ada', text: 'My old words.' })], { page: 2 }),
       ),
     });
     renderApp('/film/27205', { as: user() });
 
     fireEvent.click(await screen.findByRole('button', { name: 'More reviews' }));
-    await screen.findByText('Second.');
+    await screen.findByText('My old words.');
+    await logWithReview();
+
+    expect(await screen.findByTestId('W-FILM-01.review.mine')).toHaveTextContent('A loop.');
+    expect(screen.queryByText('My old words.')).not.toBeInTheDocument();
+    expect(screen.getAllByText('First.')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'More reviews' })).toBeInTheDocument();
+  });
+
+  test('a page asked for before the fresh first page is not added to it', async () => {
+    let answer: () => void = () => {};
+    const held = new Promise<Response>((resolve) => {
+      answer = () =>
+        resolve(
+          Response.json(
+            reviews([review({ id: 'old', username: 'ada', text: 'My old words.' })], { page: 2 }),
+          ),
+        );
+    });
+    film({
+      'POST /api/diary': json({ id: 'entry-1' }, 201),
+      'PUT /api/diary/entry-1/review': empty(204),
+      [REVIEWS]: [
+        json(reviews([review({ id: 'r-1', text: 'First.' })], { has_more: true })),
+        json(
+          reviews([review({ id: 'mine', username: 'ada', text: 'A loop.' })], { has_more: true }),
+        ),
+      ],
+      'GET /api/films/27205/reviews?page=2': () => held,
+    });
+    renderApp('/film/27205', { as: user() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'More reviews' }));
+    await logWithReview();
+    await screen.findByTestId('W-FILM-01.review.mine');
+    await act(async () => {
+      answer();
+      await held;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(screen.queryByText('My old words.')).not.toBeInTheDocument();
+  });
+
+  async function logWithReview() {
     fireEvent.click(screen.getByTestId('W-FILM-01.log-film'));
     fireEvent.click(await screen.findByTestId('W-DIARY-01.add-review'));
     const editor = await screen.findByTestId('W-DIARY-02');
@@ -566,19 +610,29 @@ describe('W-FILM-01 · the page follows what I do on it', () => {
       target: { value: 'A loop.' },
     });
     fireEvent.click(within(editor).getByTestId('W-DIARY-02.save'));
+  }
 
-    expect(await screen.findByTestId('W-FILM-01.review.mine')).toHaveTextContent('A loop.');
-    expect(screen.getByText('Second.')).toBeInTheDocument();
-    expect(screen.getAllByText('First.')).toHaveLength(1);
+  const ahead = (released: boolean) => ({
+    ...inception({ upcoming: true, release_date: '2027-12-25', turkish_date: true }),
+    upcoming: { release_date: '2027-12-25', turkish_date: true, released },
   });
 
   test('an unreleased film offers only Watchlist and Add to list (WDI-029)', async () => {
-    film({ [FILM]: json(inception({ upcoming: true, release_date: '2027-12-25' })) });
+    film({ [FILM]: json(ahead(false)) });
     renderApp('/film/27205', { as: user() });
     expect(await screen.findByTestId('W-FILM-01.watchlist')).toBeInTheDocument();
     expect(screen.getByTestId('W-FILM-01.add-to-list')).toBeInTheDocument();
     expect(screen.queryByTestId('W-FILM-01.log-film')).not.toBeInTheDocument();
     expect(screen.queryByTestId('W-FILM-01.rate')).not.toBeInTheDocument();
+  });
+
+  // The server takes both as soon as the film is out in any country (`check_released`).
+  test('a film out abroad but not yet in Turkey can be logged and rated', async () => {
+    film({ [FILM]: json(ahead(true)) });
+    renderApp('/film/27205', { as: user() });
+    expect(await screen.findByTestId('W-FILM-01.log-film')).toBeInTheDocument();
+    expect(screen.getByTestId('W-FILM-01.rate')).toBeInTheDocument();
+    expect(screen.getByTestId('W-FILM-01.release')).toHaveTextContent('Releases in Turkey on');
   });
 
   test('my last entry is a row with its date and the rating of that time (WDI-030)', async () => {

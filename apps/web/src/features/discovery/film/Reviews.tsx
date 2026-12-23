@@ -15,17 +15,6 @@ type State =
   | { status: 'error' }
   | { status: 'ok'; page: Page; reviews: Schemas['FilmReviewDto'][]; moreFailed: boolean };
 
-/**
- * The first page read again (`version`): its reviews lead, and the ones already loaded after them
- * stay, each once, so a reader who opened more pages loses nothing.
- */
-function refreshed(now: State, page: Page): State {
-  if (now.status !== 'ok' || now.page.page === 1) {
-    return { status: 'ok', page, reviews: page.reviews, moreFailed: false };
-  }
-  return { ...now, reviews: merged(page.reviews, now.reviews) };
-}
-
 /** Both lists in order, without the reviews of the second that the first already has. */
 function merged(first: Schemas['FilmReviewDto'][], second: Schemas['FilmReviewDto'][]) {
   const ids = new Set(first.map((review) => review.id));
@@ -39,7 +28,9 @@ const reviewsPath = (filmId: number, page: number) =>
  * The film's reviews, newest first (FR-08.7): only those the viewer may see (the server hides
  * blocked and private authors). Spoilers are veiled; others' reviews have the ⋯ Report menu
  * for a signed-in viewer; my own review leads to my diary to edit it. A new `version` (I rated,
- * logged or reviewed the film) reads the first page and the average again, quietly.
+ * logged or reviewed the film) reads the first page and the average again, quietly, and the list
+ * starts from it: the server keeps one review per author, so pages loaded before may hold one
+ * that is gone.
  */
 export function Reviews({
   filmId,
@@ -68,7 +59,7 @@ export function Reviews({
     const controller = new AbortController();
     api<Page>(reviewsPath(filmId, 1), { signal: controller.signal })
       .then((page) => {
-        setState((now) => refreshed(now, page));
+        setState({ status: 'ok', page, reviews: page.reviews, moreFailed: false });
         onAverage(page.average_rating ?? null, page.rating_count, page.rating_distribution);
       })
       .catch(() => {
@@ -84,12 +75,13 @@ export function Reviews({
 
   async function more() {
     if (state.status !== 'ok' || loadingMore) return;
+    const from = state.page;
     setLoadingMore(true);
     try {
-      const next = await api<Page>(reviewsPath(filmId, state.page.page + 1));
-      // On the state of now: a quiet read may have answered meanwhile.
+      const next = await api<Page>(reviewsPath(filmId, from.page + 1));
+      // Only after the page it follows: a quiet read may have started the list again meanwhile.
       setState((now) =>
-        now.status === 'ok'
+        now.status === 'ok' && now.page === from
           ? {
               status: 'ok',
               page: next,
@@ -99,7 +91,9 @@ export function Reviews({
           : now,
       );
     } catch {
-      setState((now) => (now.status === 'ok' ? { ...now, moreFailed: true } : now));
+      setState((now) =>
+        now.status === 'ok' && now.page === from ? { ...now, moreFailed: true } : now,
+      );
     } finally {
       setLoadingMore(false);
     }

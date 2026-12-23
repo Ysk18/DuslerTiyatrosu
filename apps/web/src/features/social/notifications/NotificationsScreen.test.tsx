@@ -148,6 +148,23 @@ describe('W-NOTIF-02 notifications', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  // "See all" in the bell goes to the same page without the tab's own press.
+  test('leaving Unread by its address never shows the unread rows under All', async () => {
+    let answer: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    socialApi({ [ALL]: () => held, [UNREAD]: json(page([matchRequest], 1)) });
+    const router = renderApp('/notifications?filter=unread', { as: user() });
+    await screen.findByTestId('W-NOTIF-02.row.match-requested');
+
+    await act(() => router.navigate('/notifications'));
+    expect(screen.queryByTestId('W-NOTIF-02.row.match-requested')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-NOTIF-02')).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => answer(await failure(500, 'internal')({})));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByTestId('W-NOTIF-02.row.match-requested')).not.toBeInTheDocument();
+  });
+
   test('Mark all as read and Load more say when they fail (WDI-015)', async () => {
     socialApi({
       [ALL]: json(page([matchRequest], 1, { has_more: true })),

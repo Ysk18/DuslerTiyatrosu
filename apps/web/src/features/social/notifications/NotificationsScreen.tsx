@@ -34,10 +34,12 @@ import { endpoints, relativeTime } from '../data.ts';
 type Tab = 'all' | 'unread';
 /** Notifications on one page of the API. */
 const PAGE = 20;
-type Loaded =
+/** What was loaded, and for which tab: under another tab it is not shown. */
+type Loaded = { tab: Tab } & (
   | { status: 'loading' }
   | { status: 'ready'; items: Notification[]; page: number; more: boolean }
-  | { status: 'failed' };
+  | { status: 'failed' }
+);
 
 /**
  * W-NOTIF-02 · Notifications (FR-12.1, FR-12.4, FR-12.5, FR-12.9): every notification, newest
@@ -50,7 +52,9 @@ type Loaded =
 export default function NotificationsScreen() {
   const [search, setSearch] = useSearchParams();
   const tab: Tab = search.get('filter') === 'unread' ? 'unread' : 'all';
-  const [loaded, setLoaded] = useState<Loaded>({ status: 'loading' });
+  const [latest, setLoaded] = useState<Loaded>({ tab, status: 'loading' });
+  // The address changes the tab, also from outside this page (See all in the bell).
+  const loaded: Loaded = latest.tab === tab ? latest : { tab, status: 'loading' };
   const [loadingMore, setLoadingMore] = useState(false);
   const [problem, setProblem] = useState<'more' | 'mark' | null>(null);
   const [version, setVersion] = useState(0);
@@ -65,22 +69,24 @@ export default function NotificationsScreen() {
       signal: controller.signal,
     })
       .then((answer) => {
-        setLoaded({ status: 'ready', items: answer.items, page: 1, more: answer.has_more });
+        setLoaded({ tab, status: 'ready', items: answer.items, page: 1, more: answer.has_more });
         setUnread(answer.unread);
         setProblem(null);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         // A live reload that fails keeps the rows shown.
-        setLoaded((current) => (current.status === 'ready' ? current : { status: 'failed' }));
+        setLoaded((current) =>
+          current.tab === tab && current.status === 'ready' ? current : { tab, status: 'failed' },
+        );
       });
     return () => controller.abort();
   }, [tab, version]);
 
   const reload = useCallback(() => {
-    setLoaded({ status: 'loading' });
+    setLoaded({ tab, status: 'loading' });
     setVersion((value) => value + 1);
-  }, []);
+  }, [tab]);
 
   const change = useCallback(
     (update: (items: Notification[]) => Notification[]) =>
@@ -136,7 +142,7 @@ export default function NotificationsScreen() {
       setLoaded((current) =>
         current.status === 'ready'
           ? {
-              status: 'ready',
+              ...current,
               items: [
                 ...current.items,
                 ...answer.items.filter((item) => !current.items.some((had) => had.id === item.id)),
@@ -195,7 +201,6 @@ export default function NotificationsScreen() {
             value={tab}
             onChange={(next) => {
               if (next === tab) return;
-              setLoaded({ status: 'loading' });
               setSearch(next === 'unread' ? { filter: 'unread' } : {}, { replace: true });
             }}
             testId="W-NOTIF-02.tab"
