@@ -68,6 +68,40 @@ void main() {
       expect(app.to('/api/verification/applications'), isEmpty);
     });
 
+    // #459: the minimum is said before sending, as on the web (W-VERIFIED-02).
+    testWidgets('a short description shows the minimum and nothing is sent', (
+      tester,
+    ) async {
+      final app = await openSocial(
+        tester,
+        Paths.verifiedApply,
+        (_) => {
+          'GET /api/verification/me': {'application': null},
+        },
+      );
+      await tapOn(tester, byId('$_form.type.film-club'));
+      await tester.enterText(byId('$_form.description'), 'Film club');
+      await tester.enterText(byId('$_form.link'), 'kadikoyfilmclub.org');
+      await tester.pumpAndSettle();
+      expect(findText('At least 20 characters.'), findsOneWidget);
+      await tapOn(tester, byId('$_form.send'));
+      expect(
+        findText(
+          'Tell us a little about the account, in at least 20 characters.',
+        ),
+        findsOneWidget,
+      );
+      expect(app.to('/api/verification/applications'), isEmpty);
+
+      // Twenty characters after trimming are enough: the hint goes.
+      await tester.enterText(
+        byId('$_form.description'),
+        '  Weekly film club 2017  ',
+      );
+      await tester.pumpAndSettle();
+      expect(findText('At least 20 characters.'), findsNothing);
+    });
+
     testWidgets('sending adds https:// to a bare link, then shows pending', (
       tester,
     ) async {

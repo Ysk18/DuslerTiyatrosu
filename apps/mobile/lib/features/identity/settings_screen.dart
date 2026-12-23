@@ -134,6 +134,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
         id: _id,
         title: 'Settings',
         leading: AppBarLeading.back,
+        // Settings can be the only screen (a `go` from elsewhere): Back then opens Profile,
+        // where Settings lives, instead of doing nothing (#453).
+        onBack: () =>
+            context.canPop() ? context.pop() : context.go(Paths.profile),
       ),
       body: ListenableBuilder(
         listenable: session,

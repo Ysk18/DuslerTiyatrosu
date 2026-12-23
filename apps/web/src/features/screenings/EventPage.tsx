@@ -381,6 +381,8 @@ function EditEventDialog({
   const [busy, setBusy] = useState(false);
   const [limited, setLimited] = useState<number | null>(null);
   const id = 'W-EVENT-02.edit-dialog';
+  // SR-24 (#440): only the creator changes the texts and links; a room moderator moves the event.
+  const texts = event.me.can_edit_texts;
   const edit = (field: keyof EventDraft) => (value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));
     setProblems({});
@@ -440,6 +442,11 @@ function EditEventDialog({
       }
     >
       <div className="flex flex-col gap-5">
+        {!texts && (
+          <p className="type-body-m text-text-secondary" data-testid={`${id}.creator-only`}>
+            Only the creator can change the venue, the links and the note.
+          </p>
+        )}
         <DateTimeField
           label="Date and time"
           value={draft.starts}
@@ -455,6 +462,7 @@ function EditEventDialog({
           onChange={edit('venueName')}
           counterLimit={VENUE_NAME_MAX}
           error={problems.venueName}
+          readOnly={!texts}
           testId={`${id}.venue-name`}
         />
         <TextField
@@ -463,6 +471,7 @@ function EditEventDialog({
           onChange={edit('venueAddress')}
           counterLimit={VENUE_ADDRESS_MAX}
           error={problems.venueAddress}
+          readOnly={!texts}
           testId={`${id}.venue-address`}
         />
         <TextField
@@ -472,6 +481,7 @@ function EditEventDialog({
           value={draft.ticket}
           onChange={edit('ticket')}
           error={problems.ticket}
+          readOnly={!texts}
           testId={`${id}.ticket-url`}
         />
         <TextField
@@ -481,6 +491,7 @@ function EditEventDialog({
           value={draft.festival}
           onChange={edit('festival')}
           error={problems.festival}
+          readOnly={!texts}
           testId={`${id}.festival-url`}
         />
         <TextField
@@ -490,6 +501,7 @@ function EditEventDialog({
           value={draft.note}
           onChange={edit('note')}
           counterLimit={NOTE_MAX}
+          readOnly={!texts}
           testId={`${id}.note`}
         />
         <FormError message={problems.form ?? null} testId={`${id}.error`} />
