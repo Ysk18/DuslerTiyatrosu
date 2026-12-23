@@ -92,7 +92,7 @@ describe('the bell', () => {
       button,
     );
     expect(button).toHaveTextContent('2');
-    expect(document.title).toBe('(2) Solaris');
+    expect(document.title).toBe('(2) Home · Solaris');
   });
 
   test('opens the latest five, with "Mark all as read" and "See all"', async () => {
@@ -230,7 +230,7 @@ describe('the bell', () => {
 
     expect(api.keys()).toContain('POST /api/notifications/read-all');
     expect(await bell(0)).toBeInTheDocument();
-    expect(document.title).toBe('Solaris');
+    expect(document.title).toBe('Home · Solaris');
   });
 
   test('arrow keys move through the rows; Esc closes and gives focus back to the bell', async () => {
@@ -266,7 +266,7 @@ describe('live', () => {
     receive(socket, 'notification.created', { notification: arrived, unread: 3 });
 
     expect(await bell(3)).toBeInTheDocument();
-    expect(document.title).toBe('(3) Solaris');
+    expect(document.title).toBe('(3) Home · Solaris');
     const toast = await screen.findByRole('status', { name: 'New notification' });
     expect(toast).toHaveTextContent('New message from deniz');
 
@@ -427,7 +427,7 @@ describe('the counter and the session', () => {
 
     expect(api.count('POST /api/auth/refresh')).toBe(1);
     expect(await bell(2)).toHaveTextContent('2');
-    expect(document.title).toBe('(2) Solaris');
+    expect(document.title).toBe('(2) Home · Solaris');
   });
 
   test('a changed setting of the account keeps the counter', async () => {
