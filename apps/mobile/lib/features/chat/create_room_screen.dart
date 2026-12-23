@@ -12,7 +12,6 @@ import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 
-const _nameLimit = 60;
 const _descriptionLimit = 300;
 const _unverified = 'Only verified accounts can create public rooms.';
 
@@ -32,16 +31,23 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
   final _name = TextEditingController();
   final _description = TextEditingController();
   var _kind = api.RoomKind.private;
+
+  /// Null while it is not known: nobody is told that their account is not verified then.
   bool? _verified;
+  var _asked = false;
   var _creating = false;
   String? _nameError;
+  String? _descriptionError;
   String? _error;
   DateTime? _waitUntil;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (_verified == null) unawaited(_checkVerified());
+    if (!_asked) {
+      _asked = true;
+      unawaited(_checkVerified());
+    }
   }
 
   @override
@@ -51,18 +57,28 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
     super.dispose();
   }
 
-  Future<void> _checkVerified() async {
-    var verified = false;
+  /// The error, when the answer did not come.
+  Future<Object?> _checkVerified() async {
     try {
       final mine = await AppScope.of(context).api.verification.myStatus();
-      verified = mine.application?.status == api.VerificationStatus.approved;
-    } on Object {
-      verified = false;
+      final verified =
+          mine.application?.status == api.VerificationStatus.approved;
+      if (mounted) setState(() => _verified = verified);
+      return null;
+    } on Object catch (error) {
+      return error;
     }
-    if (mounted) setState(() => _verified = verified);
   }
 
-  void _choose(api.RoomKind kind) {
+  Future<void> _choose(api.RoomKind kind) async {
+    if (kind == api.RoomKind.public && _verified == null) {
+      final failure = await _checkVerified();
+      if (!mounted) return;
+      if (failure != null) {
+        setState(() => _error = errorText(apiErrorOf(failure)));
+        return;
+      }
+    }
     if (kind == api.RoomKind.public && _verified != true) {
       setState(() => _error = _unverified);
       return;
@@ -86,6 +102,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
     setState(() {
       _creating = true;
       _nameError = null;
+      _descriptionError = null;
       _error = null;
     });
     final description = _description.text.trim();
@@ -103,8 +120,18 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
       final error = apiErrorOf(raw);
       setState(() {
         if (error.status == 422) {
-          _nameError =
-              "This name can't be used: ${refusalReason(error.message)}.";
+          final refused = refusedRoomText(
+            error,
+            name: name,
+            description: description,
+          );
+          if (refused.name) {
+            _nameError = refused.text;
+          } else if (refused.description) {
+            _descriptionError = refused.text;
+          } else {
+            _error = refused.text;
+          }
         } else if (error.status == 403) {
           _error = _unverified;
         } else if (error.status == 429) {
@@ -124,7 +151,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final type = context.type;
-    final verified = _verified == true;
+    final verified = _verified != false;
     return DiscardGuard(
       id: id,
       // Typed text to lose (UI-184); not while the room is being created.
@@ -157,7 +184,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
               id: '$id.name',
               label: 'Room name',
               controller: _name,
-              maxLength: _nameLimit,
+              maxLength: roomNameLimit,
               errorText: _nameError,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
@@ -170,6 +197,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
               controller: _description,
               kind: TextFieldKind.multiline,
               maxLength: _descriptionLimit,
+              errorText: _descriptionError,
               minLines: 2,
               maxLines: 4,
               textCapitalization: TextCapitalization.sentences,
@@ -188,8 +216,8 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
               text: verified ? 'Anyone can find and join it.' : _unverified,
               selected: _kind == api.RoomKind.public,
               enabled: verified,
-              onTap: () => _choose(api.RoomKind.public),
-              extra: verified || _verified == null
+              onTap: () => unawaited(_choose(api.RoomKind.public)),
+              extra: verified
                   ? null
                   : AppLink(
                       id: '$id.get-verified',
@@ -223,7 +251,7 @@ class _CreateRoomScreenState extends State<CreateRoomScreen> {
               text: 'People join with an invite code.',
               selected: _kind == api.RoomKind.private,
               enabled: true,
-              onTap: () => _choose(api.RoomKind.private),
+              onTap: () => unawaited(_choose(api.RoomKind.private)),
             ),
             const SizedBox(height: SolarisSpacing.s3),
             Row(

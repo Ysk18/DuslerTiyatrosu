@@ -599,15 +599,21 @@ void main() {
 
     testWidgets('chat.member_left with owner makes me the owner in the open '
         'room (M-CHAT-10)', (tester) async {
+      var role = 'member';
       await openChat(
         tester,
         Paths.room('r-kadikoy'),
         roomAnswers(
           room: kadikoy,
           messages: [message('m-1', selin, 'hi', room: 'r-kadikoy')],
+          extra: {
+            'GET /api/rooms/r-kadikoy': (RequestOptions _) =>
+                json(200, details({...kadikoy, 'role': role})),
+          },
         ),
       );
 
+      role = 'owner';
       frame(tester, RoomScreen, {
         'room': 'r-kadikoy',
         'user': 'u-deniz',
@@ -620,29 +626,26 @@ void main() {
     });
 
     testWidgets('the owner badge moves to the new owner', (tester) async {
+      Map<String, Object?> person(Map<String, Object?> user, String role) => {
+        'user': user,
+        'role': role,
+        'joined_at': '2026-09-02T10:00:00Z',
+      };
+      var people = [
+        person(deniz, 'owner'),
+        person(ece, 'member'),
+        person(selin, 'member'),
+      ];
       await openChat(
         tester,
         Paths.room('r-club'),
         roomAnswers(
           room: {...club, 'role': 'member'},
           messages: [message('m-1', selin, 'hi')],
-          roomMembers: [
-            {
-              'user': deniz,
-              'role': 'owner',
-              'joined_at': '2026-09-02T10:00:00Z',
-            },
-            {
-              'user': ece,
-              'role': 'member',
-              'joined_at': '2026-09-03T10:00:00Z',
-            },
-            {
-              'user': selin,
-              'role': 'member',
-              'joined_at': '2026-10-12T10:00:00Z',
-            },
-          ],
+          extra: {
+            'GET /api/rooms/r-club/members': (RequestOptions _) =>
+                json(200, people),
+          },
         ),
       );
       expect(
@@ -653,6 +656,7 @@ void main() {
         findsNothing,
       );
 
+      people = [person(ece, 'member'), person(selin, 'owner')];
       frame(tester, RoomScreen, {
         'room': 'r-club',
         'user': 'u-deniz',
