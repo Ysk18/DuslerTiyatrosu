@@ -129,7 +129,7 @@ pub(crate) struct RejectRequest {
         (status = 201, description = "Stored as pending", body = MyApplication),
         (status = 401, description = "`unauthorized`"),
         (status = 409, description = "`conflict`: already verified, or an application is pending"),
-        (status = 422, description = "`validation`: a field is invalid; the message names it"),
+        (status = 422, description = "`validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458)"),
         (status = 429, description = "`rate_limited`: more than 3 applications in a day, with `Retry-After`"),
     )
 )]

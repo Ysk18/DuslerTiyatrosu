@@ -89,20 +89,13 @@ export function normalisedLink(text: string): string | null {
 }
 
 /**
- * The server's refusal of the form with `link` (422) in the page's words, under the field it is about: its
- * own sentences are for developers (WDI-012). `null` for a refusal the page has no words for.
+ * The field a server refusal of the form (422) is about, from its first word only: every refusal
+ * starts with `Description` or `Link` and is written for the user, so the page shows it under that
+ * field (#458). The rest of the sentence is never read. `null` for a refusal that names no field.
  */
-export function refusalOf(
-  message: string,
-  link: string,
-): { description?: string; link?: string } | null {
-  if (/blocked/i.test(message)) return { link: 'This site is blocked' };
-  // One sentence for a wrong address and for one that is too long, which has no words here yet.
-  if (/^link\b/i.test(message) && linkTooLong(link)) return null;
-  if (/address/i.test(message)) return { link: LINK_INVALID };
-  if (/link|url|https/i.test(message)) return { link: LINK_INSECURE };
-  // Only the length: "must not contain control characters" is about something else.
-  if (/^description\b.*\d.*characters/i.test(message)) return { description: DESCRIPTION_SHORT };
+export function refusedField(message: string): 'description' | 'link' | null {
+  if (message.startsWith('Description ')) return 'description';
+  if (message.startsWith('Link ')) return 'link';
   return null;
 }
 
