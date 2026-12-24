@@ -113,37 +113,30 @@ class _RoomInfoScreenState extends State<RoomInfoScreen>
     }
   }
 
-  /// Who owns the room after me, with their role here: the server says (`successor`,
-  /// BG-CHAT-05; its role comes from the member list); without it the list is read the way the
-  /// server does (the longest-standing room moderator, else the longest-standing member). For a
-  /// public room the server takes only a verified member (design D18), which the list cannot tell.
+  /// Who owns the room after me, with their role here: only the server can say (`successor`,
+  /// BG-CHAT-05, sent to the owner), because the member list does not show who may inherit (a
+  /// public room passes only to a verified member, and never to a suspended one; design D18,
+  /// SR-42). Its role comes from the member list.
   ({api.ChatUser user, api.RoomRole role})? get _successor {
-    final others = (_members ?? const <api.MemberView>[])
-        .where((member) => member.user.id != _me)
-        .toList();
     final named = _room?.successor;
-    if (named != null) {
-      final role = others
-          .where((member) => member.user.id == named.id)
-          .firstOrNull
-          ?.role;
-      return (user: named, role: role ?? api.RoomRole.member);
-    }
-    final next =
-        others
-            .where((member) => member.role == api.RoomRole.moderator)
-            .firstOrNull ??
-        others.firstOrNull;
-    return next == null ? null : (user: next.user, role: next.role);
+    if (named == null) return null;
+    final role = (_members ?? const <api.MemberView>[])
+        .where((member) => member.user.id == named.id)
+        .firstOrNull
+        ?.role;
+    return (user: named, role: role ?? api.RoomRole.member);
   }
 
   Future<void> _leave(api.RoomDetails room) async {
     final name = roomName(name: room.name);
     final successor = _successor;
-    final last =
-        (_members?.length ?? room.members) <= 1 && room.successor == null;
+    // An owner without a successor closes the room, even with members left (#518).
+    final closes =
+        room.successor == null &&
+        (room.role == api.RoomRole.owner ||
+            (_members?.length ?? room.members) <= 1);
     final String text;
-    if (last) {
+    if (closes) {
       text = 'The room will be closed.';
     } else if (room.role == api.RoomRole.owner && successor != null) {
       text = successor.role == api.RoomRole.moderator
@@ -160,7 +153,7 @@ class _RoomInfoScreenState extends State<RoomInfoScreen>
       id: '$id.leave',
       title: 'Leave $name?',
       text: text,
-      confirmLabel: last ? 'Leave and close' : 'Leave room',
+      confirmLabel: closes ? 'Leave and close' : 'Leave room',
       confirmIcon: Symbols.logout_rounded,
     );
     if (!sure || !mounted) return;
