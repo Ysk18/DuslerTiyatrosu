@@ -19,6 +19,7 @@ import '../../theme/solaris_theme.dart';
 import '../chat/widgets.dart' show ChatAvatar;
 import 'common.dart';
 import 'film_states.dart';
+import 'home_pick.dart';
 
 /// Without "my Movie Nights" (an empty or failed answer, also the contract placeholder) Home
 /// reads the nights of at most this many rooms.
@@ -30,8 +31,8 @@ typedef _Night = ({api.MovieNight night, String room});
 /// The parts of Home read on their own: one that fails says so and offers Try again.
 enum _Part { nights, tickets, requests, twins, soon }
 
-/// M-HOME-01 · Home, the Home tab (FR-10.1, FR-10.4, FR-14.4): the greeting, my tickets, my
-/// open Movie Nights, match requests, film twins, For you (or Popular on Solaris with the
+/// M-HOME-01 · Home, the Home tab (FR-10.1, FR-10.4, FR-14.4): today's pick from For you, my
+/// open Movie Nights, my tickets, match requests, film twins, For you (or Popular on Solaris with the
 /// ratings still needed) and Coming soon. A new account gets three first steps.
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -44,7 +45,7 @@ class _HomeScreenState extends State<HomeScreen>
     with OnReconnect<HomeScreen>, LiveUpdates<HomeScreen> {
   static const id = ScreenIds.home;
 
-  /// The moment Home shows: the day, the greeting, "TODAY", whether a vote is still open. Moved
+  /// The moment Home shows: the film of the day, "TODAY", whether a vote is still open. Moved
   /// on every minute, on return and with every read.
   DateTime _now = discoveryClock();
   Timer? _minute;
@@ -64,6 +65,11 @@ class _HomeScreenState extends State<HomeScreen>
   api.TwinList? _twins;
   api.RecommendedFilms? _forYou;
   Object? _forYouError;
+
+  /// The film pages of the picks shown, for their picture; each is read once.
+  final _pages = <int, api.FilmPageDto>{};
+  final _pagesAsked = <int>{};
+  bool _savingPick = false;
   api.UpcomingFilmsDto? _soon;
   bool _started = false;
 
@@ -90,7 +96,11 @@ class _HomeScreenState extends State<HomeScreen>
 
   void _tick() {
     // Nothing to draw under another screen or tab; Home reads the clock when it is back.
-    if (!_away) _set(() => _now = discoveryClock());
+    if (_away) return;
+    final before = _pick?.id;
+    _set(() => _now = discoveryClock());
+    // Another day, another film; a failed read waits for the next read of Home.
+    if (_pick?.id != before) unawaited(_loadPick());
   }
 
   void _statesChanged() => _set(() {});
@@ -202,8 +212,57 @@ class _HomeScreenState extends State<HomeScreen>
     try {
       final films = await _api.recommendations.forYou();
       _set(() => _forYou = films);
+      await _loadPick();
     } on Object catch (error) {
       _set(() => _forYouError = error);
+    }
+  }
+
+  /// The film of the day, from For you.
+  api.RecommendedFilm? get _pick =>
+      pickOfDay(_forYou?.films ?? const <api.RecommendedFilm>[], _now);
+
+  /// Reads the pick's film page and whether it is on my watchlist. Without them the pick shows
+  /// its poster; the next read of Home asks again.
+  Future<void> _loadPick() async {
+    final film = _pick;
+    if (!mounted || film == null || _firstTime) return;
+    unawaited(_states.want([film.id]));
+    if (!_pagesAsked.add(film.id)) return;
+    try {
+      final page = await _api.catalog.film(id: film.id);
+      _set(() => _pages[film.id] = page);
+    } on Object {
+      _pagesAsked.remove(film.id);
+    }
+  }
+
+  Future<void> _togglePick(api.RecommendedFilm film) async {
+    final adding = !(_states[film.id]?.onWatchlist ?? false);
+    _set(() => _savingPick = true);
+    _states.setOnWatchlist(film.id, adding);
+    try {
+      if (adding) {
+        await _api.profile.addToWatchlist(filmId: film.id);
+      } else {
+        await _api.profile.removeFromWatchlist(filmId: film.id);
+      }
+      if (mounted) {
+        showToast(
+          context,
+          adding ? 'Added to your watchlist' : 'Removed from your watchlist',
+        );
+      }
+    } on Object catch (error) {
+      if (!mounted) return;
+      _states.setOnWatchlist(film.id, !adding);
+      showToast(
+        context,
+        failureText(error, "Couldn't change your watchlist. Try again."),
+        kind: ToastKind.error,
+      );
+    } finally {
+      _set(() => _savingPick = false);
     }
   }
 
@@ -284,13 +343,23 @@ class _HomeScreenState extends State<HomeScreen>
       (_rooms?.isEmpty ?? false) &&
       (_tickets?.isEmpty ?? false);
 
+  /// Not known yet whether there is a pick: For you is on its way or, without ratings, whether
+  /// this is a new account, which gets its first steps.
+  bool get _pickUndecided {
+    if (_forYouError != null) return false;
+    final recs = _forYou;
+    if (recs == null) return true;
+    return recs.ratings == 0 &&
+        ((_rooms == null && !_failed.contains(_Part.nights)) ||
+            (_tickets == null && !_failed.contains(_Part.tickets)));
+  }
+
   @override
   Widget build(BuildContext context) {
     final me = AppScope.of(context).session.me;
     final name = me?.username ?? '';
-    final colors = context.colors;
-    final type = context.type;
     final first = _firstTime;
+    final pick = _pick;
     // A film is on one shelf only: Coming soon leaves out what For you shows (UI-118).
     final shown = {
       for (final film in _forYou?.films ?? const <api.RecommendedFilm>[])
@@ -320,35 +389,29 @@ class _HomeScreenState extends State<HomeScreen>
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Gutter(
-            child: first
-                ? _Welcome(name: name)
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Eyebrow(
-                        '${dayLabel(_now)} · ${countryName(me?.country)}',
-                      ),
-                      const SizedBox(height: SolarisSpacing.s1),
-                      Semantics(
-                        header: true,
-                        child: DisplayText(
-                          'Welcome back, $name',
-                          style: type.displayL.copyWith(
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-          ),
-          if (_tickets case final tickets? when tickets.isNotEmpty)
+          if (first)
+            Gutter(child: _Welcome(name: name))
+          else if (_pickUndecided)
+            const Gutter(child: HomePickSkeleton())
+          else if (pick != null)
             Gutter(
-              child: _Tickets(tickets: tickets, now: _now),
+              child: HomePick(
+                film: pick,
+                personal: _forYou?.source == api.RecommendationSource.personal,
+                page: _pages[pick.id],
+                onWatchlist: _states[pick.id]?.onWatchlist ?? false,
+                onToggleWatchlist: _savingPick
+                    ? null
+                    : () => unawaited(_togglePick(pick)),
+              ),
             ),
           if (!first && (_nights?.isNotEmpty ?? false))
             Gutter(
               child: _Nights(nights: _nights!, now: _now),
+            ),
+          if (_tickets case final tickets? when tickets.isNotEmpty)
+            Gutter(
+              child: _Tickets(tickets: tickets, now: _now),
             ),
           if (_requests case final requests? when requests.isNotEmpty)
             Gutter(child: _Requests(received: requests)),
@@ -644,6 +707,16 @@ class _Tickets extends StatelessWidget {
                   ? 'FILM EVENT · TODAY'
                   : 'FILM EVENT',
               title: ticket.film.title,
+              // With very large text the words need the poster's place.
+              leading: MediaQuery.textScalerOf(context).scale(1) > 1.5
+                  ? null
+                  : PosterImage(
+                      posterUrl: tmdbImage(
+                        ticket.film.posterPath,
+                        size: TmdbSize.w154,
+                      ),
+                      width: 48,
+                    ),
               venue: ticket.venueName,
               weekday: weekdayShort(ticket.startsAt.toLocal()).toUpperCase(),
               day: '${ticket.startsAt.toLocal().day}',
@@ -751,6 +824,14 @@ class _Nights extends StatelessWidget {
           : 'Movie Night',
       changed: night.timeChanged,
       primaryAction: action,
+      // The films in the vote until one is chosen, then that one.
+      posterUrls: [
+        for (final film
+            in night.winner == null
+                ? night.candidates.map((candidate) => candidate.film)
+                : [night.winner!])
+          ?tmdbImage(film.posterPath, size: TmdbSize.w154),
+      ],
       compact: true,
     );
   }

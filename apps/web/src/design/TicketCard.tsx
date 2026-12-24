@@ -96,7 +96,9 @@ function EventTicket({
         >
           {eyebrow}
         </span>
-        <span className={cx('truncate type-display-s', cancelled && 'line-through')}>{film}</span>
+        <span className={cx('line-clamp-2 type-display-s', cancelled && 'line-through')}>
+          {film}
+        </span>
         <span className="truncate type-label-m font-regular text-text-secondary">{venue}</span>
         {state === 'changed' && <span className="type-label-m text-warning-text">Changed</span>}
         {cancelled && <span className="type-label-m text-danger-text">Cancelled</span>}

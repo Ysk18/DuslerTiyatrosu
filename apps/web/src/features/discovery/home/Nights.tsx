@@ -6,11 +6,31 @@ import { clock, dayLabel, dayWithin, until } from './time.ts';
 
 type Night = Schemas['MovieNight'];
 
-export function NightRow({ night, room, now }: { night: Night; room: string; now: Date }) {
+/** So many candidates show their posters while a night has no film yet. */
+const FANNED = 3;
+
+/**
+ * One open night on Home. While nothing is chosen it shows the posters of its first candidates,
+ * then the winner's. `stacked` (the rail, phones) puts the action under the words.
+ */
+export function NightRow({
+  night,
+  room,
+  now,
+  stacked = false,
+}: {
+  night: Night;
+  room: string;
+  now: Date;
+  stacked?: boolean;
+}) {
   const start = new Date(night.starts_at);
   const deadline = new Date(night.voting_deadline);
   const title = night.title ?? night.winner?.title ?? 'Movie Night';
-  const poster = tmdbImage(night.winner?.poster_path, 'w92');
+  const films = night.winner ? [night.winner] : night.candidates.map((candidate) => candidate.film);
+  const posters = films
+    .flatMap((film) => tmdbImage(film.poster_path, 'w154') ?? [])
+    .slice(0, FANNED);
   const live = night.state === 'live';
 
   let badge: { icon: string; text: string; tone: string };
@@ -55,45 +75,75 @@ export function NightRow({ night, room, now }: { night: Night; room: string; now
       subtitle = `${room} · ${dayWithin(start, now)} ${clock(start)}`;
   }
 
+  const tag = (
+    <span
+      className={cx(
+        'inline-flex max-w-full items-center gap-1 rounded-xs px-1.5 py-0.5 type-mono-s',
+        badge.tone,
+      )}
+    >
+      <Icon name={badge.icon} size={14} />
+      <span className="min-w-0">{badge.text}</span>
+    </span>
+  );
   return (
     <li
       className={cx(
-        'flex items-center gap-3 rounded-l border bg-surface-1 p-3 tablet:gap-4',
+        'flex rounded-l border bg-surface-1 p-3',
+        stacked ? 'flex-col gap-3' : 'items-center gap-4',
         live ? 'border-accent-text' : 'border-outline-subtle',
       )}
     >
-      <span className="block w-11 shrink-0 overflow-hidden rounded-xs bg-surface-2">
-        {poster ? (
-          <img src={poster} alt="" className="aspect-poster w-full object-cover" />
-        ) : (
-          <span className="grid aspect-poster w-full place-items-center bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,var(--color-surface-3)_6px_12px)] text-text-tertiary">
-            <Icon name="movie" size={16} />
-          </span>
-        )}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-        <span
-          className={cx(
-            'inline-flex max-w-full items-center gap-1 rounded-xs px-1.5 py-0.5 type-mono-s',
-            badge.tone,
-          )}
-        >
-          <Icon name={badge.icon} size={14} />
-          <span className="min-w-0">{badge.text}</span>
-        </span>
-        <Link
-          to={paths.night(night.id)}
-          className="max-w-full type-title-m text-text-primary hover:underline [overflow-wrap:anywhere]"
-        >
-          {title}
-        </Link>
-        <p className="type-body-m text-text-secondary">{subtitle}</p>
+      {/* On its own line in the narrow card, where it would break in two beside the posters. */}
+      {stacked && <div className="flex">{tag}</div>}
+      <div className="flex min-w-0 flex-1 items-center gap-3">
+        <Posters urls={posters} />
+        <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
+          {!stacked && tag}
+          <Link
+            to={paths.night(night.id)}
+            className="max-w-full type-title-m text-text-primary hover:underline [overflow-wrap:anywhere]"
+          >
+            {title}
+          </Link>
+          <p className="type-body-m text-text-secondary">{subtitle}</p>
+        </div>
       </div>
       {action && (
-        <ButtonLink to={action.to} variant="primary" size="s" className="shrink-0">
+        <ButtonLink
+          to={action.to}
+          variant="primary"
+          size="s"
+          fullWidth={stacked}
+          className="shrink-0"
+        >
           {action.label}
         </ButtonLink>
       )}
     </li>
+  );
+}
+
+/** The film's poster, or those of the films in the vote, each partly over the next. */
+function Posters({ urls }: { urls: string[] }) {
+  if (urls.length === 0) {
+    return (
+      <span className="grid aspect-poster w-13 shrink-0 place-items-center rounded-xs bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_6px,var(--color-surface-3)_6px_12px)] text-text-tertiary">
+        <Icon name="movie" size={16} />
+      </span>
+    );
+  }
+  return (
+    <span className="flex shrink-0 -space-x-6">
+      {urls.map((url, index) => (
+        <img
+          key={url}
+          src={url}
+          alt=""
+          style={{ zIndex: urls.length - index }}
+          className="relative aspect-poster w-13 rounded-xs bg-surface-2 object-cover ring-2 ring-surface-1"
+        />
+      ))}
+    </span>
   );
 }

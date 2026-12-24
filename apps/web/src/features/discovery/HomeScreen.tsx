@@ -23,9 +23,11 @@ import {
   UserChip,
 } from '../../design/index.ts';
 import { type FilmStates, useFilmStates } from '../profile/filmStates.ts';
-import { calendarDate, countryName, type Loaded, useApi } from './data.ts';
+import { calendarDate, type Loaded, useApi } from './data.ts';
 import { QuickActions } from './film/QuickActions.tsx';
 import { NightRow } from './home/Nights.tsx';
+import { Pick, PickSkeleton } from './home/Pick.tsx';
+import { pickOfDay } from './home/pickOfDay.ts';
 import { clock, dayLabel, sameDay } from './home/time.ts';
 import { type HomeNights, useHomeNights } from './home/useHomeNights.ts';
 
@@ -43,10 +45,10 @@ const TWINS_SHOWN = 3;
 const SOON_SHOWN = 12;
 
 /**
- * W-HOME-01 · Home, `/` for a signed-in user (FR-10.1, FR-10.4, FR-14.4): the greeting, my
- * tickets, my open Movie Nights, match requests, film twins, For you (or Popular on Solaris with
- * how many ratings make it personal) and Coming soon. From 1280 px tickets, requests and twins
- * sit in a rail on the right. A new account gets three first steps instead of the greeting. A
+ * W-HOME-01 · Home, `/` for a signed-in user (FR-10.1, FR-10.4, FR-14.4): today's pick from For
+ * you, my open Movie Nights, my tickets, match requests, film twins, For you (or Popular on
+ * Solaris with how many ratings make it personal) and Coming soon. From 1280 px nights, tickets,
+ * requests and twins sit in a rail on the right. A new account gets three first steps instead. A
  * block that could not load says so in its place, with Try again.
  */
 export default function HomeScreen() {
@@ -83,13 +85,31 @@ export default function HomeScreen() {
     tickets.status === 'ok' &&
     tickets.data.length === 0;
 
+  // Without ratings it may be a new account: its first steps come once rooms and tickets say so.
+  const undecided =
+    forYou.status === 'loading' ||
+    (forYou.status === 'ok' &&
+      forYou.data.ratings === 0 &&
+      (rooms.status === 'loading' || tickets.status === 'loading'));
+  const pick = forYou.status === 'ok' && !undecided ? pickOfDay(forYou.data.films, now) : undefined;
   const ticketList = tickets.status === 'ok' ? tickets.data : [];
   const received = requests.status === 'ok' ? requests.data.received : [];
+  const nightsBlock =
+    !firstTime &&
+    (nights.status === 'error' ? (
+      <FailedBlock
+        id="nights"
+        title="Movie Nights"
+        onRetry={rooms.status === 'error' ? retryRooms : retryNights}
+      />
+    ) : (
+      <NightsSection nights={nights} now={now} stacked={wide || layout === 'phone'} />
+    ));
   const ticketsBlock =
     tickets.status === 'error' ? (
       <FailedBlock id="tickets" title="Your tickets" onRetry={retryTickets} />
     ) : (
-      ticketList.length > 0 && <Tickets tickets={ticketList} now={now} titled={wide} />
+      ticketList.length > 0 && <Tickets tickets={ticketList} now={now} />
     );
   const requestsBlock =
     requests.status === 'error' ? (
@@ -136,26 +156,22 @@ export default function HomeScreen() {
             needed={(forYou.status === 'ok' && forYou.data.ratings_needed) || 10}
           />
         ) : (
-          <div className="flex flex-col gap-1">
-            <p className="type-mono-s text-text-tertiary">
-              {dayLabel(now)} · {countryName(me?.country ?? 'TR')}
-            </p>
-            <h1 className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop-compact:type-display-xl">
-              Welcome back, {name}
-            </h1>
-          </div>
+          <>
+            <h1 className="sr-only">Home</h1>
+            {undecided && <PickSkeleton />}
+            {pick && forYou.status === 'ok' && (
+              <Pick
+                key={pick.id}
+                film={pick}
+                personal={forYou.data.source === 'personal'}
+                member={name}
+                states={states}
+              />
+            )}
+          </>
         )}
+        {!wide && nightsBlock}
         {!wide && ticketsBlock}
-        {!firstTime &&
-          (nights.status === 'error' ? (
-            <FailedBlock
-              id="nights"
-              title="Movie Nights"
-              onRetry={rooms.status === 'error' ? retryRooms : retryNights}
-            />
-          ) : (
-            <NightsSection nights={nights} now={now} />
-          ))}
         {!wide && requestsBlock}
         {!wide && !firstTime && twinsBlock}
         <ForYouSection
@@ -175,9 +191,10 @@ export default function HomeScreen() {
       </div>
       {wide && !firstTime && (
         <aside
-          aria-label="Tickets, requests and twins"
+          aria-label="Movie Nights, tickets, requests and twins"
           className="flex min-w-0 flex-col gap-8 border-l border-surface-2 px-5 py-6"
         >
+          {nightsBlock}
           {ticketsBlock}
           {requestsBlock}
           {twinsBlock}
@@ -294,7 +311,7 @@ function Welcome({ name, needed }: { name: string; needed: number }) {
   );
 }
 
-function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; titled: boolean }) {
+function Tickets({ tickets, now }: { tickets: Ticket[]; now: Date }) {
   const shown = tickets.slice(0, TICKETS_SHOWN);
   return (
     <section
@@ -302,9 +319,7 @@ function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; title
       data-testid="W-HOME-01.tickets"
       className="flex flex-col gap-3"
     >
-      <span className={cx(!titled && 'sr-only')}>
-        <SectionTitle id="home-tickets">Your tickets</SectionTitle>
-      </span>
+      <SectionTitle id="home-tickets">Your tickets</SectionTitle>
       <ul className="flex flex-col gap-3">
         {shown.map((ticket, index) => {
           const start = new Date(ticket.starts_at);
@@ -317,10 +332,7 @@ function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; title
                 venue={ticket.venue_name}
                 to={paths.event(ticket.id)}
                 today={sameDay(start, now)}
-                // The poster and the ticket page belong to the day of the event.
-                poster={
-                  sameDay(start, now) ? tmdbImage(ticket.film.poster_path, 'w154') : undefined
-                }
+                poster={tmdbImage(ticket.film.poster_path, 'w154')}
                 ticketUrl={ticket.ticket_url}
                 state={ticket.cancelled ? 'cancelled' : ticket.changed ? 'changed' : 'default'}
                 stacked={index === shown.length - 1 ? tickets.length - shown.length : 0}
@@ -334,7 +346,15 @@ function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; title
   );
 }
 
-function NightsSection({ nights, now }: { nights: HomeNights; now: Date }) {
+function NightsSection({
+  nights,
+  now,
+  stacked,
+}: {
+  nights: HomeNights;
+  now: Date;
+  stacked: boolean;
+}) {
   if (nights.status === 'loading') {
     return (
       <div aria-hidden="true" className="flex flex-col gap-3">
@@ -351,10 +371,9 @@ function NightsSection({ nights, now }: { nights: HomeNights; now: Date }) {
       className="flex flex-col gap-3"
     >
       <SectionTitle id="home-nights">Movie Nights</SectionTitle>
-      {/* Three across from 1600 px (W-HOME-01.1600). */}
-      <ul className="flex flex-col gap-3 wide:grid wide:grid-cols-3">
+      <ul className="flex flex-col gap-3">
         {nights.nights.map(({ night, room }) => (
-          <NightRow key={night.id} night={night} room={room} now={now} />
+          <NightRow key={night.id} night={night} room={room} now={now} stacked={stacked} />
         ))}
       </ul>
     </section>

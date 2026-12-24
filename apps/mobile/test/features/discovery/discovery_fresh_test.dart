@@ -486,14 +486,39 @@ void main() {
             _ => null,
           };
 
-    testWidgets('the greeting and the vote follow the clock (MCA-018, '
+    testWidgets('the film of the day and the vote follow the clock (MCA-018, '
         'MCA-044)', (tester) async {
-      await open(tester, Paths.home, answer);
-      expect(find.textContaining('WED 23 DEC'), findsOneWidget);
+      final films = [
+        for (final (id, title) in [(1, 'Alien'), (2, 'Seven')])
+          {'id': id, 'title': title, 'poster_path': null, 'release_year': 1990},
+      ];
+      final app = await open(
+        tester,
+        Paths.home,
+        (r) => r.path == '/api/recommendations/for-you'
+            ? {...forYou(), 'films': films}
+            : answer(r),
+      );
+      String picked() => ['ALIEN', 'SEVEN'].singleWhere(
+        (title) => find
+            .descendant(of: byId('M-HOME-01.pick'), matching: find.text(title))
+            .evaluate()
+            .isNotEmpty,
+      );
+      // The film page fails here: the minutes of the day do not ask for it again.
+      int pages() =>
+          app.to('/api/films/1').length + app.to('/api/films/2').length;
+      final today = picked();
+      now = start.add(const Duration(minutes: 5));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(picked(), today);
+      expect(pages(), 1);
       expect(byId('M-HOME-01.night.n-1.vote'), findsOneWidget);
       now = start.add(const Duration(hours: 5));
       await tester.pump(const Duration(minutes: 1));
-      expect(find.textContaining('THU 24 DEC'), findsOneWidget);
+      expect(picked(), isNot(today));
+      expect(pages(), 2);
       expect(byId('M-HOME-01.night.n-1.vote'), findsNothing);
       expect(find.textContaining('Voting has closed.'), findsOneWidget);
     });
