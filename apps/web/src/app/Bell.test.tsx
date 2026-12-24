@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { refreshSession, setUser, signIn, signOutLocally } from '../api/session.ts';
 import { appRoutes } from './router.tsx';
 import { type FakeSocket, fakeSockets } from '../test/fakeSocket.ts';
-import { photo, photoIn, photoUrls } from '../test/photo.ts';
+import { photoIn, photoUrls } from '../test/photo.ts';
 import {
   fakeApi,
   type Handler,
@@ -475,6 +475,8 @@ describe('the counter and the session', () => {
 
 // #485: a person's notice leads with their photo when the reader may see it, else the initial.
 describe("the actor's photo", () => {
+  /** The photo's answer, in this fake API's shape. */
+  const photo = () => new Response('image', { headers: { 'Content-Type': 'image/png' } });
   const withPhoto = { ...matchRequest, actor: { ...matchRequest.actor!, photo_version: 'v1' } };
 
   test('a row shows the photo the server sent; without a version, the initial', async () => {
