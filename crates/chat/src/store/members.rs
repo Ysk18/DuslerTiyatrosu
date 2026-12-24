@@ -16,6 +16,27 @@ pub async fn role_of(
         .await
 }
 
+/// The rooms and conversations both `a` and `b` are members of, at most `limit`.
+pub async fn shared_rooms(
+    db: impl PgExecutor<'_>,
+    a: Uuid,
+    b: Uuid,
+    limit: i64,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT mine.room_id FROM chat.members mine
+         JOIN chat.members theirs ON theirs.room_id = mine.room_id AND theirs.user_id = $2
+         WHERE mine.user_id = $1
+         ORDER BY mine.room_id
+         LIMIT $3",
+    )
+    .bind(a)
+    .bind(b)
+    .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
 pub async fn member_count(db: impl PgExecutor<'_>, room: Uuid) -> sqlx::Result<i64> {
     sqlx::query_scalar("SELECT count(*) FROM chat.members WHERE room_id = $1")
         .bind(room)
