@@ -44,6 +44,10 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - Port: `NoticeSubjects` (`src/subjects.rs`, BG-SOC-07): what a room, Movie Night, Film Event,
   review or list is called and the film it is about. `services/api` implements it with lookups of
   chat, screenings, profile and catalog (`adapters.rs`, `NoticeSubjectsAdapter`).
+- Port: `NotificationPhotos` (`src/photos.rs`, #485): the `photo_version` of the users notices
+  are about that the reader may see (profile's lobby rule), read with the names on every list
+  and live notice. `services/api` implements it with profile (`adapters.rs`,
+  `ProfileNotificationPhotos`); a failed lookup leaves the photos out (initials).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
   message, or a removal notice with a new reason) with `NotificationFrame { notification,
 unread }`; `notification.read` with
@@ -60,7 +64,8 @@ unread }`; `notification.read` with
 - `NotificationService::new(db, identity, verification, hub)`, then
   `with_release_watchers(port)` (without it `ReleaseUpcoming` is logged and dropped) and
   `with_subjects(NoticeSubjects)` (the names a notice shows, BG-SOC-07; `NoticeSubjectsAdapter`
-  in `services/api/src/adapters.rs`).
+  in `services/api/src/adapters.rs`) and `with_photos(NotificationPhotos)` (the actors' photos,
+  #485; `ProfileNotificationPhotos`).
 - `mark_conversation_read(actor, room)` (BG-CHAT-14): chat calls it when a conversation is read,
   after its membership check. Marks the actor's own unread `direct_message` notice of that room
   and sends `notification.read` to their connections; other notices of the room stay, and so
@@ -71,7 +76,7 @@ unread }`; `notification.read` with
 - Types: `NotificationKind`, `NotificationView`, `NotificationUser`, `NotificationPage`,
   `UnreadCount`, `NotificationFrame`, `NotificationReadFrame`, `NotificationDeletedFrame`,
   `ReleaseWatchers`, `ReleasedFilm`, `NotificationTextPart`, `NoticeSubjects`, `Subject`,
-  `SubjectFilm`, `SubjectOf`.
+  `SubjectFilm`, `SubjectOf`, `NotificationPhotos`.
 
 ## Adding a notification
 

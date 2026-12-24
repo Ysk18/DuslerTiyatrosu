@@ -16,8 +16,8 @@ use sqlx::PgPool;
 
 use crate::adapters::{
     MetInChatOrMatches, ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter,
-    ProfileAboutSource, ProfileChatPhotos, ProfileListSource, ProfileRatingsSource,
-    ProfileReviewSource, ProfileScreeningPhotos, WatchlistReleaseWatchers,
+    ProfileAboutSource, ProfileChatPhotos, ProfileListSource, ProfileNotificationPhotos,
+    ProfileRatingsSource, ProfileReviewSource, ProfileScreeningPhotos, WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -133,7 +133,9 @@ impl AppState {
             screenings::ScreeningSubjects::new(db.clone()),
             profile.clone(),
             catalog.clone(),
-        )));
+        )))
+        // The profile photos of the users notices are about (#485).
+        .with_photos(Arc::new(ProfileNotificationPhotos::new(profile.clone())));
         // Chat asks recommender whether two users are matched (FR-11.12).
         let chat = ChatService::new(
             db.clone(),

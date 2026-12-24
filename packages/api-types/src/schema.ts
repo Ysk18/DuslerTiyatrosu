@@ -4389,6 +4389,11 @@ export interface components {
       account_type?: components['schemas']['AccountType'] | null;
       /** Format: uuid */
       id: string;
+      /**
+       * @description `null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at
+       *     `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485).
+       */
+      photo_version?: string | null;
       username: string;
       verified: boolean;
     };

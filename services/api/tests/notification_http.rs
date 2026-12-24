@@ -79,6 +79,35 @@ impl TestApp {
         (status, body)
     }
 
+    /// Uploads a profile photo for `token`'s user; returns its version.
+    async fn upload_photo(&self, token: &str) -> String {
+        let request = Request::builder()
+            .method("PUT")
+            .uri("/api/profiles/me/photo")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(profile::photo_samples::png(64, 64, "")))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let saved: Value = serde_json::from_slice(&bytes).unwrap();
+        saved["photo_version"].as_str().unwrap().to_owned()
+    }
+
+    /// Makes `token`'s profile private (FR-02.4).
+    async fn make_private(&self, token: &str) {
+        let request = Request::builder()
+            .method("PATCH")
+            .uri("/api/users/me/privacy")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"profile": "private"}).to_string()))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+    }
+
     async fn requested(&self, requester: &Actor, target: &Actor) {
         self.state
             .notification
@@ -107,7 +136,13 @@ async fn the_list_shows_every_field_and_the_unread_counter(db: PgPool) {
     assert_eq!(item["text"], "Match request from ada");
     assert_eq!(
         item["actor"],
-        json!({ "id": ada.id.0, "username": "ada", "verified": false, "account_type": null })
+        json!({
+            "id": ada.id.0,
+            "username": "ada",
+            "verified": false,
+            "account_type": null,
+            "photo_version": null
+        })
     );
     assert_eq!(item["target_kind"], "user");
     assert_eq!(item["target_id"], json!(ada.id.0));
@@ -343,4 +378,44 @@ fn every_notification_frame_is_in_the_contract() {
     ] {
         assert!(schemas.contains_key(frame), "{frame} is missing");
     }
+}
+
+/// #485: a notification about a user carries the `photo_version` the reader may see, by
+/// profile's lobby rule; `null` without a photo or for a profile hidden from the reader.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_notification_shows_the_actors_photo_only_when_the_reader_may_see_it(db: PgPool) {
+    let app = TestApp::new(db);
+    let (deniz, deniz_token) = app.user("deniz").await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let (cem, _) = app.user("cem").await;
+    let ada_photo = app.upload_photo(&ada_token).await;
+    app.upload_photo(&bob_token).await;
+    app.make_private(&bob_token).await;
+    for requester in [&ada, &bob, &cem] {
+        app.requested(requester, &deniz).await;
+    }
+
+    let (status, page) = app.call("GET", "/api/notifications", &deniz_token).await;
+    assert_eq!(status, StatusCode::OK);
+    let photo_of = |name: &str| {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["actor"]["username"] == name)
+            .map(|item| item["actor"]["photo_version"].clone())
+            .unwrap_or_else(|| panic!("no notification from {name}: {page}"))
+    };
+    assert_eq!(
+        photo_of("ada"),
+        json!(ada_photo),
+        "a public profile's photo"
+    );
+    assert_eq!(
+        photo_of("bob"),
+        Value::Null,
+        "a private profile's photo is not sent"
+    );
+    assert_eq!(photo_of("cem"), Value::Null, "no photo");
 }

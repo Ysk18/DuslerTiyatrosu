@@ -9,6 +9,7 @@ import 'package:solaris/features/social/notifications_screen.dart'
     show leadingOf;
 
 import '../../support/app.dart';
+import '../../support/photo.dart';
 import 'fixtures.dart';
 
 const _id = ScreenIds.notifications;
@@ -379,6 +380,46 @@ void main() {
         ),
         isA<NotifIcon>(),
       );
+    });
+
+    // #485: a person's notice leads with their photo when the reader may see it.
+    testWidgets('a row shows the actor\'s photo, else the initials', (
+      tester,
+    ) async {
+      final app = await openSocial(
+        tester,
+        Paths.notifications,
+        (_) => {
+          'GET /api/notifications': page([
+            notice(
+              id: 'n-mert',
+              kind: 'match_requested',
+              text: 'Match request from mert',
+              actor: {...user(mert, 'mert'), 'photo_version': 'v1'},
+              targetId: mert,
+            ),
+            notice(
+              id: 'n-deniz',
+              kind: 'match_approved',
+              text: 'deniz accepted your match request',
+              actor: user(deniz, 'deniz'),
+              targetId: deniz,
+            ),
+          ]),
+          'GET /api/profiles/mert/photo': photoAnswer(),
+        },
+      );
+      await tester.pumpAndSettle();
+      Finder imageIn(String row) => find.descendant(
+        of: byId('$_id.row.$row'),
+        matching: find.byType(Image),
+      );
+      final asked = app.to('/api/profiles/mert/photo');
+      expect(asked, isNotEmpty);
+      expect(asked.first.queryParameters['v'], 'v1');
+      expect(imageIn('n-mert'), findsOneWidget);
+      expect(imageIn('n-deniz'), findsNothing);
+      expect(app.to('/api/profiles/deniz/photo'), isEmpty);
     });
 
     testWidgets("a verified actor's tick names the account type (BG-SOC-09)", (

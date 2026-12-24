@@ -264,10 +264,8 @@ class _Banner extends StatelessWidget {
                       Row(
                         children: [
                           switch (leading) {
-                            NotifAvatar(:final name) => Avatar(
-                              name: name,
-                              size: 40,
-                            ),
+                            NotifAvatar(:final name, :final photo) =>
+                              photo?.call(40) ?? Avatar(name: name, size: 40),
                             NotifIcon(:final icon, :final danger) =>
                               CircleAvatar(
                                 radius: 20,

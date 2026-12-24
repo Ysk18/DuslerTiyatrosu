@@ -380,6 +380,9 @@ pub struct NotificationUser {
     pub verified: bool,
     /// The blue tick's account type; `null` unless `verified`.
     pub account_type: Option<identity::AccountType>,
+    /// `null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485).
+    pub photo_version: Option<String>,
 }
 
 /// A run of the notification text; `strong` runs are the key part (bold in the apps).
