@@ -73,7 +73,7 @@ export { SafetyMenu, type SafetyMenuEntry } from './SafetyMenu.tsx';
 export { type SegmentedOption, Segmented } from './Segmented.tsx';
 export { SensitiveVeil } from './SensitiveVeil.tsx';
 export { Shelf, ShelfArrows } from './Shelf.tsx';
-export { type ShelfScroller, useShelfScroll } from './shelfScroll.ts';
+export { type ShelfScroller, shelfRow, useShelfScroll } from './shelfScroll.ts';
 export { Skeleton } from './Skeleton.tsx';
 export { SpoilerVeil } from './SpoilerVeil.tsx';
 export { Spinner } from './Spinner.tsx';

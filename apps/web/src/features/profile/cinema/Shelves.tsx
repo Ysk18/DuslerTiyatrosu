@@ -11,6 +11,7 @@ import {
   PosterSkeleton,
   ShelfArrows,
   type ShelfScroller,
+  shelfRow,
   useReducedMotion,
   useShelfScroll,
 } from '../../../design/index.ts';
@@ -80,7 +81,7 @@ function Row({
   return (
     <div
       ref={scroller?.setRow}
-      className="relative -mx-1 flex scroll-smooth gap-4 overflow-x-auto overflow-y-hidden px-1 pt-1 pb-3 [scrollbar-width:thin]"
+      className={cx('relative -mx-1 flex gap-4 px-1 pt-1 pb-3', shelfRow)}
     >
       {children}
     </div>

@@ -249,6 +249,8 @@ describe('W-PROFILE-05 my cinema', () => {
       expect(
         await within(watchlist).findByRole('button', { name: 'Scroll Watchlist right' }),
       ).toBeInTheDocument();
+      for (const shelf of [watched, watchlist])
+        expect(shelf.querySelector('.overflow-x-auto')).toHaveClass('[scrollbar-width:none]');
     } finally {
       vi.restoreAllMocks();
     }
