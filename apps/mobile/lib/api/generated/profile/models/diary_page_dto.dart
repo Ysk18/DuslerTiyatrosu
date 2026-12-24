@@ -8,6 +8,9 @@ class DiaryPageDto {
     required this.entries,
     required this.hasMore,
     required this.page,
+
+    /// Items matching the request's filters, over all pages.
+    required this.total,
     this.additionalProperties = const {},
   });
 
@@ -17,6 +20,7 @@ class DiaryPageDto {
         .toList(),
     hasMore: json["has_more"] as bool,
     page: json["page"] as int,
+    total: json["total"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
@@ -30,7 +34,10 @@ class DiaryPageDto {
 
   final int page;
 
-  static const _knownKeys = <String>{"entries", "has_more", "page"};
+  /// Items matching the request's filters, over all pages.
+  final int total;
+
+  static const _knownKeys = <String>{"entries", "has_more", "page", "total"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -40,5 +47,6 @@ class DiaryPageDto {
     "entries": this.entries.map((item) => item.toJson()).toList(),
     "has_more": this.hasMore,
     "page": this.page,
+    "total": this.total,
   };
 }

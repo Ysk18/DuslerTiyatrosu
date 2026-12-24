@@ -1,15 +1,17 @@
 name: Deploy
 
-# Builds the API and web images and deploys `develop` to staging (WBS-16.2, docs/deployment.md).
-# - Every push to `develop` pushes both images to GHCR, tagged `develop` and `sha-<commit>`.
+# Builds the API and web images and deploys `main` to the site (WBS-16.7, ADR 0039,
+# docs/deployment.md). The server and its settings keep the name `staging`.
+# - Every push to `main` pushes both images to GHCR, tagged `main` and `sha-<commit>`.
 # - A pull request that changes the images, .trivyignore or this file builds and scans them
 #   without pushing.
-# - The staging job runs only once the repository variable STAGING_HOST is set; until the
+# - Started by hand it deploys `main`; on any other branch it only builds and scans.
+# - The deploy job runs only once the repository variable STAGING_HOST is set; until the
 #   server exists it is skipped, and the images are still built and pushed.
 
 on:
   push:
-    branches: [develop]
+    branches: [main]
   pull_request:
     paths:
       - 'infra/docker/**'
@@ -38,30 +40,27 @@ jobs:
       matrix:
         image: [api, web]
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
-      - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Build
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: .
           file: infra/docker/${{ matrix.image }}.Dockerfile
           load: true
           tags: |
-            ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:develop
+            ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:main
             ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:sha-${{ github.sha }}
           cache-from: type=gha,scope=${{ matrix.image }}
           cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          # New on every run, so the web image's `apk upgrade` layer is never replayed from the
+          # cache with older packages (SEC-OPS-05). The api image has no such step and ignores it.
+          build-args: |
+            APK_UPGRADE_RUN=${{ github.run_id }}-${{ github.run_attempt }}
       # A HIGH or CRITICAL vulnerability that has a fix stops the image before it is pushed
       # (SEC-OPS-05). Ignored ones, each with its reason, are in .trivyignore.
       - name: Scan for known vulnerabilities
-        uses: aquasecurity/trivy-action@v0.36.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}:sha-${{ github.sha }}
           scanners: vuln
@@ -69,14 +68,23 @@ jobs:
           ignore-unfixed: true
           trivyignores: .trivyignore
           exit-code: '1'
+      # After the build and the scan, so neither runs with a login to the registry. Only main:
+      # started by hand on another branch, this workflow builds and scans and pushes nothing.
+      - name: Log in to GHCR
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
       - name: Push
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         run: docker push --all-tags ghcr.io/ysk18/duslertiyatrosu/${{ matrix.image }}
 
   staging:
-    name: Deploy to staging
+    name: Deploy the site
     needs: images
-    if: github.event_name != 'pull_request' && vars.STAGING_HOST != ''
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.STAGING_HOST != ''
     runs-on: ubuntu-latest
     environment: staging
     permissions:
@@ -87,7 +95,7 @@ jobs:
       SSH_USER: ${{ vars.STAGING_USER }}
       TAG: sha-${{ github.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: SSH key and pinned host key
         env:
           SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
@@ -104,6 +112,8 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: |
+          # The migrations run first, with their own database role (ADR 0033): if they fail, the
+          # version that is running stays.
           # The images are private: log in with this job's short-lived token, log out after.
           # TAG (a commit hash) and GHCR_USER (a GitHub login) expand here on purpose.
           # shellcheck disable=SC2029
@@ -111,6 +121,7 @@ jobs:
           # shellcheck disable=SC2029
           ssh "$SSH_USER@$HOST" "cd /opt/solaris \
             && IMAGE_TAG='$TAG' docker compose pull \
+            && IMAGE_TAG='$TAG' docker compose run --rm -T migrate \
             && IMAGE_TAG='$TAG' docker compose up -d --remove-orphans; \
             status=\$?; docker logout ghcr.io; exit \$status"
       - name: Health check

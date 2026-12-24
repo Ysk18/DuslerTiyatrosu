@@ -22,12 +22,29 @@ admin and moderation screens (web only).
   it to the Rust DTO and run `yarn api:generate`.
 - Call the API with relative paths (`/api/...`, `/ws`): Caddy serves web and API on the same
   origin, so no CORS and no hard-coded hosts.
-- Organise code by feature, mirroring the crates and their owners:
-  `src/features/<area>/` (`chat`, `profile`, `screenings`, …); shared UI in `src/design/`.
-- Pages (React Router 8, data mode): every route is in `src/app/router.tsx` inside the shared
-  `Layout`; an area exports its routes from `src/features/<area>/routes.tsx` and adds them to
-  `featureRoutes` (`src/features/README.md`). `RouterProvider` comes from `react-router/dom`,
-  everything else from `react-router`.
+- Organise code by area: `src/features/<area>/` with `identity` (AUTH, ACCOUNT, SETTINGS,
+  PRIVACY, SAFETY), `discovery` (HOME, SEARCH, FILM, PERSON, SOON), `profile` (PROFILE, LISTS,
+  DIARY, STATS), `social` (TWINS, VERIFIED, NOTIF), `chat`, `screenings` (NIGHT, EVENT) and
+  `staff` (ADMIN, MOD). An area builder edits only their own folder. Shared code: `src/design/`
+  (every `C-…` component, one file each, exported from `src/design/index.ts`), `src/auth/`
+  (guards and session helpers), `src/safety/` (block and report), `src/notifications/` (the
+  bell's data), `src/app/` (shell, router, `paths.ts`, the `W-SYSTEM` pages).
+- Pages (React Router 8, data mode): each area exports `routes: RouteObject[]` from
+  `src/features/<area>/routes.tsx` (identity also `fullScreenRoutes`, drawn without the shell,
+  and with social `settingsRoutes`); `src/app/router.tsx` composes them inside the shell
+  (`src/app/Shell.tsx`, C-WEB-SHELL). Build addresses with `paths` (`src/app/paths.ts`), never by
+  hand. A screen not rebuilt yet is `<Placeholder id="W-…" />`. A page changes the shell with
+  `useShellOptions(…)` (`src/app/shellOptions.ts`: collapsed sidebar, no top bar on every width
+  (from 1024 px the bell and account menu then sit at the sidebar's foot), bleed (`'full'` also
+  lifts the 1440 px cap), staff sub-navigation (drawn under its area's link), bare, a pushed
+  page's phone `appBar` with Back, a desktop `topBarAction`). `RouterProvider` comes from
+  `react-router/dom`, everything else from `react-router`.
+- Dates and times typed by a user go through `DateTimeField` (C-DATE-FIELD: a typed date, a
+  24-hour time, a Monday-first calendar, `min`/`max`), never a native `datetime-local`.
+  Destructive confirmations use `Button variant="destructive-confirm"` (token `danger.fill`).
+- Link every film, person and user with `FilmLink`, `PersonLink` and `UserLink`
+  (`src/design/links.tsx`); `PosterCard` and `UserChip` already do. `/__design` (development
+  builds only) shows every component in every state and the tokens.
 - Call the API only through `api()` from `src/api/client.ts` (never `fetch` directly; the only
   exceptions are refresh and logout inside `src/api/session.ts`, which `api()` itself uses): it adds the
   token, refreshes once on `401`, and turns the error shape `{"error": {"code", "message"}}`
@@ -44,25 +61,25 @@ admin and moderation screens (web only).
   `Me` (username, role, country) or `null`. After a change to the user, pass the new `Me` to
   `setUser`. `logOut()` ends this browser's session, `endSession()` only clears it locally; both
   tell the other tabs (`BroadcastChannel('solaris-session')`). Before ending a session from a
-  protected page, go to `/` with `leaveForHome(navigate)` (`features/identity/leave.ts`), or the
+  protected page, go to `/` with `leaveForHome(navigate)` (`src/auth/leave.ts`), or the
   page's guard sends the user to Log in.
-- Protected pages: wrap the route element in `<RequireLogin>` (`features/identity/RequireLogin.tsx`):
+- Protected pages: wrap the route element in `<RequireLogin>` (`src/auth/RequireLogin.tsx`):
   guests go to `/login?next=<path>`, and Log in sends them back. Never redirect to a `next` that
-  did not pass `safeNext()` (`features/identity/next.ts`, same-site paths only).
+  did not pass `safeNext()` (`src/auth/next.ts`, same-site paths only).
 - `api()` does not refresh on `401` for `/api/auth/*` (a wrong password is a `401` there). For an
   auth route that needs the Bearer token (password change, logout-all, account deletion), use
-  `callWithFreshToken()` (`features/identity/bearer.ts`): it refreshes a token about to expire
+  `callWithFreshToken()` (`src/auth/bearer.ts`): it refreshes a token about to expire
   first, and on `401` refreshes once and sends again. Pass `{ retry: false }` when a `401` answers
   what the user typed and attempts are limited (password change).
 - Block and report (FR-02.6, FR-02.8, FR-02.11): never build your own. Open `BlockDialog`
-  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `features/identity/`, or put both in a ⋯
+  (W-SAFETY-02) or `ReportDialog` (W-SAFETY-03) from `src/safety/`, or put both in a ⋯
   menu with `SafetyMenu` (C-SAFETY-MENU, as on a visited cinema), only for a signed-in
-  user and never on their own content; show `blockedToast(username)` (`identity/safety.ts`)
+  user and never on their own content; show `blockedToast(username)` (`src/safety/safety.ts`)
   after `onBlocked`, and leave content that is now hidden. A hidden target answers `404`, shown
-  as "no longer available": never show anything that tells a user they were blocked
-  (`src/features/README.md`, "Block and report").
+  as "no longer available" (`NotFound`, C-NOT-FOUND): never show anything that tells a user they
+  were blocked.
 - Pages the app opens in the browser get a one-time code in `#code=`: redeem it with
-  `redeemHandoffCode()` (`features/identity/handoff.ts`) after reading it with
+  `redeemHandoffCode()` (`src/auth/handoff.ts`) after reading it with
   `useFragmentValue('code')`, which removes it from the address. `/stats` does this for the
   statistics.
 - Live updates (WBS-16.6): the app has **one** WebSocket, in `src/api/live.ts`; a screen never
@@ -74,14 +91,13 @@ admin and moderation screens (web only).
   `chatFrame`). Tests replace `WebSocket` with `fakeSockets()` from `src/test/fakeSocket.ts`.
 - Works from 360 px wide screens up to desktop; WCAG AA contrast (usability NFR). The admin
   area is the exception: desktop only (below).
-- **Admin area** (`src/features/admin/`, T-04, W-ADMIN-…): every page is a child of the `admin`
-  route, wrapped in `RequireAdmin` (`RequireLogin` + `me.role === 'admin'`, anyone else gets the
-  ordinary `NotFoundPage`, so the area does not reveal itself) and `AdminLayout` (the staff
-  navigation and breadcrumb; a page sets its trail with `useCrumbs('Users', '@ada')`). Phones,
-  tablets (touch without hover) and windows under 1024 px get the W-SYSTEM-04 gate instead and
-  request nothing. The client check only hides screens: the server checks the role on every
-  `/api/admin` call, and a page shows `NotFoundPage` on `403` (`failedLoad()` in
-  `features/admin/data.ts`). Admin tests open pages with `openAsAdmin()` (`features/admin/render.tsx`).
+- **Staff areas** (`src/features/staff/`, ADMIN T-04, MOD T-15): admin pages are children of
+  the `admin` route, wrapped in `RequireAdmin` (`src/auth/`: `RequireLogin` + `me.role ===
+'admin'`, anyone else gets the ordinary `NotFound`, so the area does not reveal itself);
+  moderation pages are under `RequireStaff` (Moderators and Admins). Phones, tablets (touch
+  without hover) and windows under 1024 px get the W-SYSTEM-04 gate (`DesktopGate`) instead and
+  request nothing. The client check only hides screens: the server checks the role on every call,
+  and a page shows `NotFound` on `403` (`failedLoad()` in `src/auth/load.ts`).
 - Everything in the bundle is public: `VITE_*` variables are not secrets. Public build values are
   committed in `apps/web/env.public.json` (`.env*` files are git-ignored and closed to AI tools);
   `vite.config.ts` copies them into the environment unless the variable is already set. Unit
@@ -94,7 +110,7 @@ admin and moderation screens (web only).
   confirmation (`google_id_token`). There is no
   "cancelled" state on the web: GIS does not report a closed window. A first Google sign-in
   opens W-AUTH-06 (`/welcome/username`). Tests use `fakeGoogle()` from
-  `features/identity/testing.ts`. The production Content-Security-Policy allows
+  `src/test/google.ts`. The production Content-Security-Policy allows
   `accounts.google.com/gsi/` and sends `Cross-Origin-Opener-Policy: same-origin-allow-popups`
   (ADR 0028); keep both if the policy changes.
 - Production sends a Content-Security-Policy (ADR 0028, `docs/deployment.md`), and development
@@ -102,10 +118,18 @@ admin and moderation screens (web only).
   `index.html`, no `eval`. React's `style` prop and Motion are fine (they set styles through
   the CSSOM). Images, scripts or requests from a new external host need that host in
   `infra/caddy/Caddyfile` and in `scripts/check-caddy-headers.sh` (CI checks the built app).
-- Tailwind classes for styling; Motion for animations, respecting `prefers-reduced-motion`.
+- Style only with the design tokens: `src/design/tokens.css` is a Tailwind `@theme` generated
+  from `design/tokens/solaris.tokens.json` by `yarn tokens:generate` (never edit it by hand).
+  Semantic names only (`bg-surface-1`, `text-text-secondary`, `type-title-m`, `rounded-m`,
+  `laptop:`); Tailwind's default palette is switched off, and `src/design/palette.test.ts` fails
+  on palette classes, hex colours and pixel font sizes outside the tokens. Fonts and Material
+  Symbols are self-hosted in `public/fonts/` (OFL / Apache 2.0, licences next to them); icons
+  through `<Icon name="…" />`. Motion for animations, respecting `prefers-reduced-motion`.
 - Unit tests (ADR 0018): Vitest + Testing Library, in `<name>.test.ts(x)` next to the code, written
   before the code. Never call a real server: stub `fetch` and browser APIs with `vi.stubGlobal`
-  (reset after each test). Full user flows against the running app are the acceptance tests'
+  (reset after each test). Helpers in `src/test/`: `fakeApi({ 'GET /api/…': json(…) })`,
+  `renderApp(path, { as: user(), width })` (the whole app at a path, signed in or not),
+  `screenIs({ width, touch })` (jsdom has no layout: the default is a 1440 px desktop). Full user flows against the running app are the acceptance tests'
   (`tests/acceptance/`, ADR 0024).
 - **Test ids** (the same convention as `apps/mobile`): every page root and every control an
   acceptance test touches carries `data-testid` with the page's design ID (`W-HOME-01`) and

@@ -8,6 +8,12 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-24 | [The web app was a black page after a deploy](2026-12-24-black-page-after-a-deploy.md)                                  |
+| 2026-12-18 | [Several worktrees with one cargo target dir: a red test passed](2026-12-18-worktree-target-dir.md)                     |
+| 2026-12-16 | [The rebuilt frontend in the live acceptance run](2026-12-16-frontend-rebuild-live-run.md)                              |
+| 2026-12-16 | [Two checkouts sharing one `target/` ran a stale test binary](2026-12-16-shared-target-dir.md)                          |
+| 2026-12-16 | [Backend gaps: one round to give the design what the API lacks](2026-12-16-backend-gaps.md)                             |
+| 2026-12-15 | [Mobile foundation: visual tests, splash and icon generators](2026-12-15-mobile-foundation.md)                          |
 | 2026-12-09 | [The first staging catalogue import: deadlocks and a full pooler](2026-12-09-staging-catalog-import.md)                 |
 | 2026-12-06 | [Editing the design pages by hand](2026-12-06-design-hand-edits.md)                                                     |
 | 2026-12-06 | [Uploads get 120 s instead of the 30 s request limit](2026-12-06-upload-time-limit.md)                                  |

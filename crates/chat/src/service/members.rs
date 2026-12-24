@@ -4,10 +4,13 @@ use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
-use super::{ChatService, MemberLeftFrame, parse_kind, parse_role};
+use super::{
+    ChatService, MemberLeftFrame, RoomChangedFrame, commit_leave, parse_kind, parse_role, push,
+};
 use crate::domain::{
-    self, ACTIVE_INVITES_PER_ROOM, INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, Member, Membership,
-    REMOVALS_PAGE, RoomKind, RoomRole,
+    self, ACTIVE_INVITES_PER_ROOM, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX, EarlierInvite,
+    INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, InviteEnd, Member, Membership, REMOVALS_PAGE,
+    Removal, RoomKind, RoomRole,
 };
 use crate::store;
 
@@ -16,13 +19,14 @@ impl ChatService {
     /// list (FR-11.16).
     pub async fn member_list(&self, actor: &Actor, room: RoomId) -> Result<Vec<Member>, AppError> {
         self.ensure_member(actor.id, room).await?;
-        store::members_with_roles(&self.db, room.0)
+        store::members_with_roles_and_dates(&self.db, room.0)
             .await?
             .into_iter()
-            .map(|(user, role)| {
+            .map(|(user, role, joined_at)| {
                 Ok(Member {
                     user: UserId(user),
                     role: parse_role(&role)?,
+                    joined_at,
                 })
             })
             .collect()
@@ -42,6 +46,10 @@ impl ChatService {
                 "Leave the room instead of removing yourself.".into(),
             ));
         }
+        // Read before the transaction: never ask another area while holding the room lock. A
+        // conversation hidden by a block is `NotFound` like on every other call (SEC-CHAT-08).
+        self.ensure_member(actor.id, room).await?;
+        let names = self.identity.usernames(&[actor.id]).await?;
         let mut tx = self.db.begin().await?;
         let actor_role = self.locked_role(&mut tx, room, actor.id).await?;
         if !actor_role.can_moderate() {
@@ -60,38 +68,79 @@ impl ChatService {
             return Err(AppError::Forbidden);
         }
         store::delete_member(&mut *tx, room.0, target.0).await?;
-        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0).await?;
-        tx.commit().await?;
-
-        // Told first, so the removed user's own sockets hear it too (design D17).
-        self.push(
-            room,
-            "chat.member_left",
-            &MemberLeftFrame { room, user: target },
-        );
-        self.hub.leave_room(target, room);
-        self.events
-            .publish(DomainEvent::RoomMemberRemoved { room, user: target });
-        Ok(())
+        let name = names.get(&actor.id).map(String::as_str);
+        store::insert_removal(&mut *tx, room.0, target.0, actor.id.0, name).await?;
+        let (hub, events) = (self.hub.clone(), self.events.clone());
+        commit_leave(tx, self.hub.clone(), target, room, move || {
+            // Told first, so the removed user's own sockets hear it too (design D17).
+            push(
+                &hub,
+                room,
+                "chat.member_left",
+                &MemberLeftFrame {
+                    room,
+                    user: target,
+                    owner: None,
+                },
+            );
+            hub.leave_room(target, room);
+            events.publish(DomainEvent::RoomMemberRemoved { room, user: target });
+        })
+        .await
     }
 
     /// The users removed from `room`, for the owner and the room moderators, newest first in
-    /// pages of 50 (`page` 0 is the first; design D13).
+    /// pages of 50 (`page` 0 is the first; design D13), each with who removed them
+    /// (BG-CHAT-07).
     pub async fn removed_users(
         &self,
         actor: &Actor,
         room: RoomId,
         page: u32,
-    ) -> Result<Vec<UserId>, AppError> {
+    ) -> Result<Vec<Removal>, AppError> {
         self.require_moderator(actor, room).await?;
-        let users = store::removals(
+        let rows = store::removals(
             &self.db,
             room.0,
             REMOVALS_PAGE,
             i64::from(page) * REMOVALS_PAGE,
         )
         .await?;
-        Ok(users.into_iter().map(UserId).collect())
+        Ok(rows
+            .into_iter()
+            .map(|(user, removed_at, removed_by, removed_by_name)| Removal {
+                user: UserId(user),
+                removed_at,
+                removed_by: removed_by.map(UserId),
+                removed_by_name,
+            })
+            .collect())
+    }
+
+    /// The invite codes of `room` that no longer work, revoked or expired within the last 30
+    /// days, newest first, at most 20 (BG-CHAT-08). Owner and room moderators.
+    pub async fn earlier_invites(
+        &self,
+        actor: &Actor,
+        room: RoomId,
+    ) -> Result<Vec<EarlierInvite>, AppError> {
+        self.require_moderator(actor, room).await?;
+        let rows =
+            store::earlier_invites(&self.db, room.0, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX)
+                .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(code, revoked, ended_at)| EarlierInvite {
+                code,
+                room,
+                ended: if revoked {
+                    InviteEnd::Revoked
+                } else {
+                    InviteEnd::Expired
+                },
+                ended_at,
+            })
+            .collect())
     }
 
     /// The owner or a room moderator lets `target` join `room` again (FR-11.5). Lifting a
@@ -107,8 +156,9 @@ impl ChatService {
         Ok(())
     }
 
-    /// The owner appoints `target` as a room moderator or dismisses them (FR-11.6). Ownership
-    /// is not given away this way: it passes only when the owner leaves (FR-11.7).
+    /// The owner appoints `target` as a room moderator or dismisses them (FR-11.6), at most 30
+    /// times an hour (#466: a change tells every member with the room open). Ownership is not
+    /// given away this way: it passes only when the owner leaves (FR-11.7).
     pub async fn set_room_role(
         &self,
         actor: &Actor,
@@ -116,11 +166,15 @@ impl ChatService {
         target: UserId,
         role: RoomRole,
     ) -> Result<(), AppError> {
+        self.limits.room_roles.check(&actor.id.to_string())?;
         if role == RoomRole::Owner {
             return Err(AppError::Validation(
                 "The owner role passes only when the owner leaves.".into(),
             ));
         }
+        // A conversation hidden by a block is `NotFound` like on every other call
+        // (SEC-CHAT-08); asked before the room lock is taken.
+        self.ensure_member(actor.id, room).await?;
         let mut tx = self.db.begin().await?;
         if self.locked_role(&mut tx, room, actor.id).await? != RoomRole::Owner {
             return Err(AppError::Forbidden);
@@ -140,6 +194,7 @@ impl ChatService {
         store::set_role(&mut *tx, room.0, target.0, role.as_str()).await?;
         tx.commit().await?;
 
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         if role == RoomRole::Moderator {
             self.events
                 .publish(DomainEvent::RoomModeratorAppointed { room, user: target });
@@ -214,27 +269,30 @@ impl ChatService {
     /// `actor` joins a private room with an invite code (FR-11.3). A wrong, expired or revoked
     /// code, and a code used by a user removed from the room, all answer "invalid invite code"
     /// (design D3). A member who uses a code again gets the membership. `Conflict` when the
-    /// room is full (FR-11.4). `RateLimited` after 10 wrong codes of `actor` or 30 attempts from
-    /// `ip` in an hour (design D12).
+    /// room is full (FR-11.4). `RateLimited` after 10 wrong codes of `actor` or 30 wrong codes
+    /// from `ip` in an hour (design D12), an IPv6 address counted by its /64.
     pub async fn join_with_code(
         &self,
         actor: &Actor,
         ip: IpAddr,
         code: &str,
     ) -> Result<Membership, AppError> {
-        // Design D12: only wrong codes count per user; every attempt counts per address.
-        let user = actor.id.to_string();
-        self.limits.code_failures.peek(&user)?;
-        self.limits.code_per_ip.check(&ip.to_string())?;
-        match self.join_with_valid_code(actor, code).await? {
-            Some(membership) => Ok(membership),
-            None => {
-                // Over the limit only from the next attempt on: this one still answers
-                // "invalid invite code".
-                let _ = self.limits.code_failures.check(&user);
-                Err(invalid_code())
-            }
+        // Design D12: only wrong codes count, per user and per address. Each attempt is counted
+        // before the lookup and given back unless the code was wrong, so attempts at the same
+        // time cannot all pass the limit (SR-46). The address is counted by identity's per-IP key,
+        // an IPv6 /64 as one address (SR-35).
+        let (user, ip) = (actor.id.to_string(), identity::ip_limit_key(ip));
+        self.limits.code_failures.check(&user)?;
+        if let Err(limited) = self.limits.code_per_ip.check(&ip) {
+            self.limits.code_failures.refund(&user);
+            return Err(limited);
         }
+        let joined = self.join_with_valid_code(actor, code).await;
+        if !matches!(joined, Ok(None)) {
+            self.limits.code_failures.refund(&user);
+            self.limits.code_per_ip.refund(&ip);
+        }
+        joined?.ok_or_else(invalid_code)
     }
 
     /// `None` for a code that does not let `actor` in, whatever the reason (design D3).
@@ -268,6 +326,7 @@ impl ChatService {
         self.add_member(&mut tx, room, actor.id).await?;
         tx.commit().await?;
 
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         self.hub.join_room(actor.id, room);
         Ok(Some(Membership {
             room,

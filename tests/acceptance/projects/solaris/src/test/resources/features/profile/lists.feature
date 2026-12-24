@@ -23,6 +23,8 @@ Feature: Custom lists
     And I send "${profile.listDescription}" to "DESCRIPTION"
     And I tap on "SAVE"
     Then I should be on "ListPage" page
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page
@@ -47,18 +49,25 @@ Feature: Custom lists
     When I tap on "ADD_FILMS"
     And I send "${profile.filmInception}" to "SEARCH_FIELD"
     And I tap on "RESULT_INCEPTION"
-    # The web dialog closes after each film it adds.
-    And I tap on "ADD_FILMS"
+    # The web dialog ticks several films, then adds them at once (W-LISTS-04 add panel).
     And I send "${profile.filmInterstellar}" to "SEARCH_FIELD"
     And I tap on "RESULT_INTERSTELLAR"
+    And I tap on "DONE_ADDING"
     Then I verify page for following items
       | INCEPTION    |
       | INTERSTELLAR |
+    # Order and removal are edited in the list editor and saved once (W-LISTS-04).
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "INTERSTELLAR_UP"
     And I tap on "INCEPTION_REMOVE"
-    Then I verify page for following items
+    And I tap on "SAVE"
+    Then I should be on "ListPage" page
+    And I verify page for following items
       | INTERSTELLAR |
     And "INCEPTION" should not be visible
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page
@@ -86,6 +95,8 @@ Feature: Custom lists
     And I send "${profile.listDescription}" to "DESCRIPTION"
     And I tap on "SAVE"
     Then I should be on "ListPage" page
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page
@@ -116,10 +127,11 @@ Feature: Custom lists
     And I send "${profile.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    When I open "/u/${profile.webOwnerUsername}?tab=lists"
+    When I open "/u/${profile.webOwnerUsername}"
     Then I should be on "VisitedCinemaPage" page
     When I tap on "FIRST_LIST"
     And I use "ListPage" page
+    And I tap on "MORE"
     Then I verify page for following items
       | REPORT |
     When I tap on "HeaderMenu.USER_MENU"
@@ -131,10 +143,12 @@ Feature: Custom lists
     And I send "${profile.password}" to "PASSWORD"
     And I tap on "LOG_IN"
     Then I should be on "HomePage" page
-    When I open "/u/${profile.webOwnerUsername}?tab=lists"
+    When I open "/u/${profile.webOwnerUsername}"
     Then I should be on "MyCinemaPage" page
     When I tap on "FIRST_LIST"
     Then I should be on "ListPage" page
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
     When I tap on "DELETE"
     And I tap on "DELETE_CONFIRM"
     Then I should be on "MyCinemaPage" page
@@ -187,18 +201,24 @@ Feature: Custom lists
     And I send "${profile.filmInception}" to "SEARCH_FIELD"
     And I tap on "SEARCH"
     And I tap on "RESULT_INCEPTION"
-    Then I verify page for following items
-      | INCEPTION |
-    When I tap on "ADD_FILMS"
+    # The sheet ticks several films, then adds them at once (M-LISTS-03 add films, UI-075).
     And I send "${profile.filmInterstellar}" to "SEARCH_FIELD"
     And I tap on "SEARCH"
     And I tap on "RESULT_INTERSTELLAR"
+    And I tap on "DONE_ADDING"
     Then I verify page for following items
       | INCEPTION    |
       | INTERSTELLAR |
-    When I tap on "INTERSTELLAR_UP"
+    # Order and removal are edited in Edit list (a film's ⋯ menu) and saved once (UI-075).
+    When I tap on "EDIT"
+    Then I should be on "ListEditorPage" page
+    When I tap on "INTERSTELLAR_MORE"
+    And I tap on "INTERSTELLAR_UP"
+    And I tap on "INCEPTION_MORE"
     And I tap on "INCEPTION_REMOVE"
-    Then I verify page for following items
+    And I tap on "SAVE"
+    Then I should be on "ListPage" page
+    And I verify page for following items
       | INTERSTELLAR |
     And "INCEPTION" should not be visible
     When I tap on "DELETE"

@@ -13,9 +13,9 @@ use identity::ClientIp;
 use kernel::{Actor, AppError, JsonBody, RoomId, UserId};
 
 use super::params::{path, query};
-use super::views::{JoinWithCodeRequest, MemberView, PageQuery, SetRoleRequest};
+use super::views::{JoinWithCodeRequest, MemberView, PageQuery, RemovalView, SetRoleRequest};
 use crate::ChatService;
-use crate::domain::{ChatUser, Invite, Membership};
+use crate::domain::{EarlierInvite, Invite, Membership};
 
 pub(super) fn router() -> Router<ChatService> {
     Router::new()
@@ -26,10 +26,12 @@ pub(super) fn router() -> Router<ChatService> {
         .route("/rooms/{room}/removals/{user}", delete(lift_removal))
         .route("/rooms/{room}/invites", post(create_invite).get(invites))
         .route("/rooms/{room}/invites/{code}", delete(revoke_invite))
+        .route("/rooms/{room}/earlier-invites", get(earlier_invites))
         .route("/invites/join", post(join_with_code))
 }
 
-/// The members and their roles, longest-standing first (FR-11.16). At most 100.
+/// The members and their roles, longest-standing first (`joined_at`, then user id: the same order
+/// the ownership hand-over uses; FR-11.16). At most 100.
 #[utoipa::path(
     get,
     path = "/api/rooms/{room}/members",
@@ -49,7 +51,7 @@ pub(crate) async fn members(
 ) -> Result<Json<Vec<MemberView>>, AppError> {
     let members = service.member_list(&actor, path(room)?).await?;
     let people = service
-        .people(members.iter().map(|member| member.user))
+        .people(Some(&actor), members.iter().map(|member| member.user))
         .await?;
     Ok(Json(
         members
@@ -58,6 +60,7 @@ pub(crate) async fn members(
                 Some(MemberView {
                     user: people.get(member.user)?,
                     role: member.role,
+                    joined_at: member.joined_at,
                 })
             })
             .collect(),
@@ -131,7 +134,7 @@ pub(crate) async fn set_room_role(
     security(("bearer" = [])),
     params(("room" = Uuid, Path, description = "Room id"), PageQuery),
     responses(
-        (status = 200, description = "One page", body = [ChatUser]),
+        (status = 200, description = "One page", body = [RemovalView]),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not the owner or a room moderator"),
         (status = 404, description = "`not_found`"),
@@ -143,18 +146,55 @@ pub(crate) async fn removals(
     actor: Actor,
     room: Result<Path<RoomId>, PathRejection>,
     page: Result<Query<PageQuery>, QueryRejection>,
-) -> Result<Json<Vec<ChatUser>>, AppError> {
+) -> Result<Json<Vec<RemovalView>>, AppError> {
     let (room, page) = (path(room)?, query(page)?);
-    let users = service
+    let removals = service
         .removed_users(&actor, room, page.page.unwrap_or(0))
         .await?;
-    let people = service.people(users.iter().copied()).await?;
+    let people = service
+        .people(
+            Some(&actor),
+            removals
+                .iter()
+                .flat_map(|removal| std::iter::once(removal.user).chain(removal.removed_by)),
+        )
+        .await?;
     Ok(Json(
-        users
+        removals
             .into_iter()
-            .filter_map(|user| people.get(user))
+            .filter_map(|removal| {
+                Some(RemovalView {
+                    user: people.get(removal.user)?,
+                    removed_at: removal.removed_at,
+                    removed_by: removal.removed_by.and_then(|by| people.get(by)),
+                    removed_by_name: removal.removed_by_name,
+                })
+            })
             .collect(),
     ))
+}
+
+/// The room's invite codes that no longer work, revoked or expired within the last 30 days,
+/// newest first, at most 20 (BG-CHAT-08). Owner and room moderators. A public room has none.
+#[utoipa::path(
+    get,
+    path = "/api/rooms/{room}/earlier-invites",
+    tag = "chat",
+    security(("bearer" = [])),
+    params(("room" = Uuid, Path, description = "Room id")),
+    responses(
+        (status = 200, description = "The earlier codes", body = [EarlierInvite]),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not the owner or a room moderator"),
+        (status = 404, description = "`not_found`"),
+    )
+)]
+pub(crate) async fn earlier_invites(
+    State(service): State<ChatService>,
+    actor: Actor,
+    room: Result<Path<RoomId>, PathRejection>,
+) -> Result<Json<Vec<EarlierInvite>>, AppError> {
+    Ok(Json(service.earlier_invites(&actor, path(room)?).await?))
 }
 
 /// Lifts a removal: the user may join again (FR-11.5). Owner and room moderators.

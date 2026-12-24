@@ -3,9 +3,9 @@
 
 mod common;
 
-use chat::{Member, RoomRole, testing};
+use chat::{RoomRole, testing};
 use common::*;
-use kernel::DomainEvent;
+use kernel::{Actor, DomainEvent, RoomId};
 use sqlx::PgPool;
 
 // Removing members (FR-11.5)
@@ -25,7 +25,13 @@ async fn a_room_moderator_removes_a_member_who_cannot_come_back_until_it_is_lift
     assert_not_found(h.chat.room(&troll, room).await);
     assert_forbidden(h.chat.join_public_room(&troll, room).await);
     assert_eq!(
-        h.chat.removed_users(&moderator, room, 0).await.unwrap(),
+        h.chat
+            .removed_users(&moderator, room, 0)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|removal| removal.user)
+            .collect::<Vec<_>>(),
         vec![troll.id]
     );
 
@@ -105,6 +111,47 @@ async fn only_the_owner_and_room_moderators_see_and_lift_removals(db: PgPool) {
 // Room roles (FR-11.6)
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn removals_show_when_and_by_whom(db: PgPool) {
+    let h = harness(&db);
+    let (owner, deniz) = (user(&db).await, h.account("deniz").await);
+    let (first, second) = (user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&deniz, &first, &second]).await;
+    testing::set_role(&h.chat, room, deniz.id, RoomRole::Moderator).await;
+    h.chat.remove_member(&deniz, room, first.id).await.unwrap();
+    h.chat.remove_member(&owner, room, second.id).await.unwrap();
+
+    let removals = h.chat.removed_users(&owner, room, 0).await.unwrap();
+
+    let by: Vec<_> = removals.iter().map(|r| (r.user, r.removed_by)).collect();
+    assert_eq!(
+        by,
+        [(second.id, Some(owner.id)), (first.id, Some(deniz.id))],
+        "newest first"
+    );
+    assert_eq!(removals[1].removed_by_name.as_deref(), Some("deniz"));
+    assert!(removals.iter().all(|r| r.removed_at.ends_with('Z')));
+}
+
+/// The record outlives the remover's account (ADR 0020): "deniz (deleted)".
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_removal_keeps_the_removers_name_after_their_account_is_deleted(db: PgPool) {
+    let h = harness(&db);
+    let (owner, deniz, troll) = (user(&db).await, user(&db).await, user(&db).await);
+    let names = h.identity.usernames(&[deniz.id]).await.unwrap();
+    let room = private_room(&h.chat, &owner, &[&deniz, &troll]).await;
+    testing::set_role(&h.chat, room, deniz.id, RoomRole::Moderator).await;
+    h.chat.remove_member(&deniz, room, troll.id).await.unwrap();
+
+    delete_account(&db, &h, &deniz).await;
+
+    let removals = h.chat.removed_users(&owner, room, 0).await.unwrap();
+    assert_eq!(removals.len(), 1);
+    assert_eq!(removals[0].removed_by, None);
+    assert_eq!(removals[0].removed_by_name.as_ref(), names.get(&deniz.id));
+    assert!(removals[0].removed_by_name.is_some());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn the_owner_appoints_and_dismisses_room_moderators(db: PgPool) {
     let mut h = harness(&db);
     let (owner, deniz) = (user(&db).await, user(&db).await);
@@ -182,21 +229,177 @@ async fn members_see_the_member_list_with_roles(db: PgPool) {
     testing::set_role(&h.chat, room, moderator.id, RoomRole::Moderator).await;
 
     assert_eq!(
-        h.chat.member_list(&member, room).await.unwrap(),
+        h.chat
+            .member_list(&member, room)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|member| (member.user, member.role))
+            .collect::<Vec<_>>(),
         vec![
-            Member {
-                user: owner.id,
-                role: RoomRole::Owner
-            },
-            Member {
-                user: moderator.id,
-                role: RoomRole::Moderator
-            },
-            Member {
-                user: member.id,
-                role: RoomRole::Member
-            },
+            (owner.id, RoomRole::Owner),
+            (moderator.id, RoomRole::Moderator),
+            (member.id, RoomRole::Member),
         ]
     );
     assert_not_found(h.chat.member_list(&user(&db).await, room).await);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn members_come_with_their_join_dates_longest_standing_first(db: PgPool) {
+    let h = harness(&db);
+    let (owner, first, second) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[&first, &second]).await;
+    for (member, joined) in [
+        (&second, "2026-09-02T18:00:00Z"),
+        (&owner, "2026-09-05T18:00:00Z"),
+        (&first, "2026-10-01T18:00:00Z"),
+    ] {
+        sqlx::query(
+            "UPDATE chat.members SET joined_at = $3::timestamptz
+              WHERE room_id = $1 AND user_id = $2",
+        )
+        .bind(room.0)
+        .bind(member.id.0)
+        .bind(joined)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+
+    let members = h.chat.member_list(&first, room).await.unwrap();
+
+    let dates: Vec<_> = members
+        .iter()
+        .map(|member| (member.user, &member.joined_at[..19]))
+        .collect();
+    assert_eq!(
+        dates,
+        [
+            (second.id, "2026-09-02T18:00:00"),
+            (owner.id, "2026-09-05T18:00:00"),
+            (first.id, "2026-10-01T18:00:00"),
+        ]
+    );
+    assert!(members.iter().all(|member| member.joined_at.ends_with('Z')));
+}
+
+// An open room reads itself again after a join, a role change or a rename (#466)
+
+/// `who`'s connection, subscribed to `room` like an open room page.
+fn watching(h: &Harness, who: &Actor, room: RoomId) -> realtime::Connection {
+    let phone = h.connect(who);
+    h.hub.join_room(who.id, room);
+    phone
+}
+
+/// The frames `phone` got are one `chat.room_changed` naming only `room`.
+fn told_changed(phone: &mut realtime::Connection, room: RoomId) {
+    let received = frames(phone);
+    assert_eq!(kinds(&received), vec!["chat.room_changed"]);
+    assert_eq!(received[0].data, serde_json::json!({ "room": room }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn joining_a_public_room_tells_its_open_room_and_nobody_outside(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, newcomer, stranger) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let (mut owners, mut members) = (watching(&h, &owner, room), watching(&h, &member, room));
+    let mut outside = h.connect(&stranger);
+
+    h.chat.join_public_room(&newcomer, room).await.unwrap();
+
+    told_changed(&mut owners, room);
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
+
+    // Joining again changes nothing, so nothing is sent.
+    h.chat.join_public_room(&newcomer, room).await.unwrap();
+    assert!(frames(&mut owners).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn joining_with_an_invite_code_tells_the_open_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, newcomer, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[]).await;
+    let invite = h.chat.create_invite(&owner, room).await.unwrap();
+    let mut owners = watching(&h, &owner, room);
+    let mut outside = h.connect(&stranger);
+
+    h.chat
+        .join_with_code(&newcomer, IP, &invite.code)
+        .await
+        .unwrap();
+
+    told_changed(&mut owners, room);
+    assert!(frames(&mut outside).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn appointing_or_dismissing_a_room_moderator_tells_the_open_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let mut members = watching(&h, &member, room);
+    let mut outside = h.connect(&stranger);
+
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Moderator)
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+
+    // The same role again changes nothing.
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Moderator)
+        .await
+        .unwrap();
+    assert!(frames(&mut members).is_empty());
+
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Member)
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn editing_a_room_tells_the_open_room_unless_it_is_refused_or_changes_nothing(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let mut members = watching(&h, &member, room);
+    let mut outside = h.connect(&stranger);
+
+    assert_forbidden(h.chat.edit_room(&member, room, "Mine now", None).await);
+    assert!(frames(&mut members).is_empty());
+
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After ten."))
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+
+    // The same name and description again change nothing.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After ten."))
+        .await
+        .unwrap();
+    assert!(frames(&mut members).is_empty());
+
+    // A new description alone is a change too.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After eleven."))
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
 }

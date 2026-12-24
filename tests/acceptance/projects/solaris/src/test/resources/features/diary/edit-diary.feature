@@ -73,6 +73,8 @@ Feature: Edit the diary
     When I tap on "EDIT_REVIEW"
     Then I should be on "ReviewEditorPage" page
     When I tap on "DELETE"
+    # Deleting a review asks first (W-DIARY-02).
+    And I tap on "DELETE_CONFIRM"
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | WRITE_REVIEW |
@@ -128,12 +130,17 @@ Feature: Edit the diary
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     When I tap on "RATING_4"
-    And I send "${diary.review}" to "REVIEW"
+    And I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
-    When I tap on "EDIT_ENTRY"
+    When I tap on "ENTRY_MORE"
+    And I tap on "EDIT_ENTRY"
     Then I should be on "EditEntryPage" page
     And I verify page for following items
       | DATE    |
@@ -143,7 +150,11 @@ Feature: Edit the diary
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | THREE_AND_A_HALF_STARS |
-      | EDIT_REVIEW            |
+      | REVIEW_TEXT            |
+    # The entry's actions are in its ⋮ menu (M-DIARY-04, UI-071).
+    When I tap on "ENTRY_MORE"
+    Then I verify page for following items
+      | EDIT_REVIEW |
     When I tap on "EDIT_REVIEW"
     Then I should be on "ReviewEditorPage" page
     When I send "${diary.reviewEdited}" to "TEXT"
@@ -151,13 +162,16 @@ Feature: Edit the diary
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | REVIEW_TEXT |
-    When I tap on "EDIT_REVIEW"
+    When I tap on "ENTRY_MORE"
+    And I tap on "EDIT_REVIEW"
     Then I should be on "ReviewEditorPage" page
     When I tap on "DELETE"
+    And I tap on "DELETE_CONFIRM"
     Then I should be on "DiaryPage" page
-    And I verify page for following items
-      | WRITE_REVIEW |
     And "REVIEW_TEXT" should not be visible
+    When I tap on "ENTRY_MORE"
+    Then I verify page for following items
+      | WRITE_REVIEW |
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page
@@ -179,8 +193,12 @@ Feature: Edit the diary
     Then I should be on "FilmDiaryPage" page
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
-    When I send "${diary.review}" to "REVIEW"
+    When I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
@@ -190,11 +208,12 @@ Feature: Edit the diary
       | THIS_MONTH |
     When I tap on "THIS_MONTH"
     Then I verify page for following items
-      | EDIT_ENTRY |
+      | ENTRY_MORE |
     When I tap on "MONTH"
     And I tap on "ALL_MONTHS"
     Then I verify page for following items
-      | EDIT_ENTRY |
-    When I tap on "DELETE_ENTRY"
+      | ENTRY_MORE |
+    When I tap on "ENTRY_MORE"
+    And I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

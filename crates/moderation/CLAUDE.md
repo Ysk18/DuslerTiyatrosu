@@ -18,7 +18,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 
 - Schema `moderation`: `queue_items`, `reports`, `flags` (queue design), `decisions` (decisions
   design), `spoiler_marks` (contract K6), `word_entries`, `blocked_domains`, `settings` (word
-  lists design), `linked_content`, `linked_scans` (linked content design). Migrations:
+  lists design), `list_changes` (who changed the lists or the mode, append-only, SR-50), `linked_content`, `linked_scans` (linked content design). Migrations:
   `db/migrations/*_moderation_*.sql`.
 - Routes: `POST /api/reports`, `GET /api/reports/mine` (any logged-in user); `/api/moderation/*`
   (Moderator and Admin, web only): `GET /api/moderation/queue`, `GET /api/moderation/queue/{id}`,
@@ -40,12 +40,46 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - `ModerationService::new(db, identity)`: identity gives the usernames stored next to user ids.
   `.with_events(bus)` publishes the decisions' notices on the shared bus (`services/api`).
 - `ModerationService::screen(author, target, text)`: every user text, before it is stored.
-  Block → `Validation`; flag → stored and queued.
+  Block → `Validation`; flag → stored and queued, with the list entries it matched as they
+  are then (`moderation.flag_matches`, `QueueFlag.matches`, #467; the panel masks them).
+  `screen_private` for a private
+  conversation's text (chat's messages, a night's title and cancel note there): block →
+  `Validation`, a flag stores nothing and the links are not indexed (SR-02); staff see it only
+  through a report.
+- `ModerationService::text_check()`: a `TextCheck` over the shared word lists for a text no user
+  wrote (upcoming films from TMDB, SEC-CAT-06); its `allows(text)` is `false` when the filter
+  blocks it, and nothing is queued. It holds only the lists, so catalog keeps it without a
+  reference cycle (`services/api`'s `ModerationFilmScreen`).
 - `ModerationService::check_link(url)`: URL fields (Film Event links). Also implements
   `identity::LinkCheck` for verification links (identity SEC-VER-02).
 - `ModerationService::report(reporter, NewReport)`: FR-02.8. Stored with a copy of the content;
-  20 per hour per reporter (SEC-MOD-01).
-- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only.
+  20 per hour per reporter (SEC-MOD-01). A user hidden from the reporter is still reported when
+  the two have met (`Encounters`, registered with `set_encounters` in `services/api`; the copy is
+  the username only; SR-20, SEC-MOD-10).
+- `ModerationService::queue(actor, QueueQuery)`, `queue_item(actor, id)`: staff only, and never
+  an item about the caller's own content (left out of the queue and `total`, `NotFound` for the
+  detail, the content history and the caller's own decisions history; SR-18).
+  `QueueQuery` filters by `kind`, `source` (`reports`, `filter`, `spoiler_marks`),
+  `report_reason` and `filter_reason`, all together; `QueuePage.total` counts every page and
+  ignores `after` (BG-STAFF-03, one shared `WHERE` in `store`).
+- Item panel context (BG-STAFF-05, SEC-MOD-08): for an **open** item, `queue_item` asks the
+  owner's `ContentSource::context(id, domain::PANEL_AROUND)` (3 before and 3 after; the trait
+  method defaults to `Ok(None)`) after letting the connection go, and maps the port types
+  (`ContentContext`, `ContextRoom`, `ContextItem`, `ContextReview`, `ContextScreening`) to
+  `ItemContext`, naming the authors with one `usernames` call. A private conversation's source
+  gives the room and the target only (a night there: the room's kind, no time or people, #468);
+  closed items and the histories carry no context; there is no route to read further.
+- Author card and history header (BG-STAFF-04, BG-STAFF-07, SEC-MOD-09): `ModeratedUser` from
+  `IdentityService::staff_user_cards` (role, join date, suspensions; staff only), the profile
+  card through `identity::ProfileCards` bound with `with_profile_cards` (as the staff viewer may
+  see it: no staff bypass, decision 7; unbound gives `null`s) and `store::removals_about` (the
+  queue item itself left out). `QueueItemDetail.author` is `null` after the account is deleted;
+  `user_history` answers `NotFound` without a verified account and carries `DecisionPage.user`.
+  Real-wiring tests: `services/api/tests/moderation_context.rs`.
+- Queue-row links (BG-STAFF-06): `queue`, `queue_item` and `content_history` fill each row's
+  `author_username` (one lookup), and the `room` (message, room, night, event) or
+  `diary_entry_id` (review) from `context(id, 0)`, each target once, 8 at a time with `futures`'
+  `buffer_unordered`, no connection held. `Ok(None)` (gone) leaves the link `null`; a failing source fails the request.
 - `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
 - `ModerationService::spoiler_marks(author, marks, reached)` and
   `spoiler_marks_closed_at(author)` (FR-15.12, contract K6): chat hands over the author's
@@ -57,15 +91,27 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `docs/superpowers/specs/2026-12-06-moderation-word-lists-design.md`): `load_filter()` reads them
   from the database (`services/api` calls it at startup), and every change reloads it:
   `word_list`, `add_word`, `change_word`, `remove_word`, `blocked_domains`, `block_domain`,
-  `unblock_domain`, `settings`, `set_flag_only` (Admin). Entries are 1–4 words (phrases match as
+  `unblock_domain`, `settings`, `set_flag_only` (Admin); each change that took effect is appended
+  to `list_changes` in its transaction (SR-50). Entries are 1–4 words (phrases match as
   consecutive words), 2,000 per list (SEC-MOD-05, SEC-MOD-06).
-- `ContentSource` (`snapshot`, `remove`): implemented by each area that owns content, registered
-  with `set_source` in `services/api/src/state.rs`.
+- `ContentSource` (`snapshot`, `remove`, `context`, `in_private_conversation`: SR-02, the scan
+  leaves such content alone; chat's messages and screenings' nights answer it): implemented by
+  each area that owns content; a `ContentSnapshot` is `ContentSnapshot::by(author, text)` or,
+  for content that stays after its author deleted their account,
+  `of_deleted_account(name, text)` (still reported, scanned and removed; no suspension or author
+  notice, SR-22),
+  registered with `set_source` in `services/api/src/state.rs`. `context` is for the staff tools
+  only (chat's message and room sources, profile's review source through its adapter).
+- `ModerationService::restore(actor, decision)` (Admin, SR-19): undoes a removal through
+  `ContentSource::restore` and records `restored_at` / `restored_by_name`; once per removal.
+  Route `POST /api/moderation/decisions/{id}/restore`; W-MOD-05 shows Admins Restore content.
 - `ModerationService::decide(actor, item, DecisionInput)`: dismiss or remove with a reason, one
   decision per item (`Conflict` names the first), `ContentRemoved` after a removal and
   `ReportsReviewed` to the live reporters after every decision. `suspend_days` (1–30) asks
   `IdentityService::suspend` for the author inside the decision's lock (design section 4);
-  a refusal leaves the item open. An item about the caller's own content is `Forbidden` (D9).
+  a refusal leaves the item open. An item about the caller's own content, or one the caller
+  reported, is `Forbidden` (D9, SR-19); 100 decisions an hour per staff member
+  (`DECISIONS_PER_HOUR`). A staff member's `report` snapshots the target as a plain user.
 - `ModerationService::user_history(actor, user, before)`, `content_history(actor, target)`:
   staff only, newest first, 50 a page (FR-15.8, W-MOD-04, W-MOD-05).
 - `ModerationService::my_reports(actor, before)`: the caller's reports as `open` or `reviewed`,
@@ -78,6 +124,7 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   index, a removal decision drops it, and `linked_scans` handles each content once per domain.
   `BlockedDomain` carries `scanning` and `scan_queued` (`tests/linked_content.rs`,
   `services/api/tests/moderation_linked_content.rs`).
+- `AccountDeletion::new()`: identity's deletion step (ADR 0023), registered in `services/api/src/state.rs`: deletes the deleting account's `linked_content` rows except those of nights and events, which keep a `NULL` author (SR-22, #424 review).
 - `ModerationCounts::new(db)`: users' reports for the admin statistics; implements `identity::StatsSource`, registered in `services/api/src/state.rs` (FR-04.7, ADR 0026; `tests/counts.rs`).
 
 ## Web screens

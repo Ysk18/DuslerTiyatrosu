@@ -3,8 +3,9 @@ Feature: Forgotten password
   (FR-01.12; M-AUTH-07 → M-AUTH-03 in the app, W-AUTH-05 → W-AUTH-04 → W-AUTH-08 on the web). The
   answer is the same whether or not the address has an account. The link itself only arrives by
   e-mail, so a scenario cannot open a valid one: the reset page is checked with a link that is not
-  valid, which answers like an expired or used one. Uses the seeded demo account (yarn db:reset);
-  nothing here changes it.
+  valid, which answers like an expired or used one. The page checks the link when it opens
+  (BG-ID-03), so the new-password form and its rules are covered by the web unit tests
+  (`LinkPages.test.tsx`). Uses the seeded demo account (yarn db:reset); nothing here changes it.
 
   @web @FR-01.12
   Scenario Outline: Asking for a reset link always says to check the inbox (<account>)
@@ -34,22 +35,10 @@ Feature: Forgotten password
   Scenario: A reset link that is not valid offers a new one
     Given I open "/reset-password#token=acceptance-not-a-real-token"
     Then I should be on "ResetPasswordPage" page
-    When I send "${signup.password}" to "NEW_PASSWORD"
-    And I tap on "SAVE_PASSWORD"
-    Then I verify page for following items
+    And I verify page for following items
       | SEND_NEW_LINK |
     When I tap on "SEND_NEW_LINK"
     Then I should be on "ForgotPasswordPage" page
-
-  @web @FR-01.12 @FR-01.17
-  Scenario: A new password that is too short is explained and keeps the link usable
-    Given I open "/reset-password#token=acceptance-not-a-real-token"
-    Then I should be on "ResetPasswordPage" page
-    When I send "${signup.shortPassword}" to "NEW_PASSWORD"
-    And I tap on "SAVE_PASSWORD"
-    Then I verify page for following items
-      | NEW_PASSWORD_ERROR |
-      | SAVE_PASSWORD      |
 
   @web @FR-01.12
   Scenario: The reset address without a link says the link has expired

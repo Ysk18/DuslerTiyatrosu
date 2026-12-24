@@ -1,21 +1,11 @@
-import { Link, useRouteError } from 'react-router';
+import { useRouteError } from 'react-router';
+import { ErrorState } from '../design/index.ts';
 
 /**
- * Shown when a page throws while rendering or loading. The error itself is logged by React and
- * is never shown to the user, because it may contain internal details.
+ * W-SYSTEM-02: shown when a page throws while rendering or loading. The error itself is logged
+ * by React and never shown, since it may contain internal details. Try again reloads the page.
  */
 export default function ErrorPage() {
   useRouteError();
-  return (
-    <section
-      role="alert"
-      className="flex min-h-[50vh] flex-1 flex-col items-center justify-center gap-4 px-4 py-16 text-center"
-    >
-      <h1 className="text-3xl font-bold">Something went wrong</h1>
-      <p className="text-neutral-400">Please try again. If it keeps happening, tell us.</p>
-      <Link to="/" className="underline underline-offset-4 hover:text-neutral-300">
-        Back to the lobby
-      </Link>
-    </section>
-  );
+  return <ErrorState variant="page" onRetry={() => window.location.reload()} />;
 }

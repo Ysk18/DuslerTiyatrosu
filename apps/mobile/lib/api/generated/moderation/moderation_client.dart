@@ -18,6 +18,9 @@ import 'models/new_report.dart' as models show NewReport;
 import 'models/new_word.dart' as models show NewWord;
 import 'models/queue_item_detail.dart' as models show QueueItemDetail;
 import 'models/queue_page.dart' as models show QueuePage;
+import 'models/queue_source.dart' as models show QueueSource;
+import 'models/reason.dart' as models show Reason;
+import 'models/report_reason.dart' as models show ReportReason;
 import 'models/settings_change.dart' as models show SettingsChange;
 import 'models/word_change.dart' as models show WordChange;
 import 'models/word_entry.dart' as models show WordEntry;
@@ -79,6 +82,46 @@ class ModerationClient {
     return (response.data as List<Object?>)
         .map((item) => models.ItemHistory.fromJson(item as Map<String, Object?>))
         .toList();
+  }
+
+  /// Undoes a removal: the content is shown again and the decision records who restored it
+  /// (SR-19). Admins only.
+  Future<models.Decision> restore({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Decision id
+    required String id,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(id))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/moderation/decisions/" + Uri.encodeComponent(id) + "/restore",
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.Decision.fromJson(response.data as Map<String, Object?>);
   }
 
   /// Every blocked domain, newest first (W-MOD-07). Moderators and Admins only.
@@ -216,6 +259,15 @@ class ModerationClient {
 
     /// The id of the last item of the previous page.
     String? after,
+
+    /// Only items with at least one signal of this source.
+    models.QueueSource? source,
+
+    /// Only items with at least one report of this reason.
+    models.ReportReason? reportReason,
+
+    /// Only items with at least one filter flag of this reason.
+    models.Reason? filterReason,
   }) async {
     final _options = (options ?? Options()).copyWith(
       method: "GET",
@@ -230,6 +282,9 @@ class ModerationClient {
       queryParameters: <String, Object?>{
         if (kind != null) "kind": kind.toJson(),
         if (after != null) "after": after,
+        if (source != null) "source": source.toJson(),
+        if (reportReason != null) "report_reason": reportReason.toJson(),
+        if (filterReason != null) "filter_reason": filterReason.toJson(),
       },
       cancelToken: cancelToken,
     );

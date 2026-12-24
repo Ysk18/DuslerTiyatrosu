@@ -1,14 +1,16 @@
 # Staging / production stack on the VM (docs/deployment.md). The deploy workflow copies this
 # file to /opt/solaris on the server and runs `docker compose pull && docker compose up -d`.
+# IMAGE_TAG (`sha-<commit>`) has no default: a command without it stops instead of running an
+# image nobody chose.
 # PostgreSQL and file storage are on Supabase (ADR 0004), so nothing here keeps app data.
 #
 # Settings and secrets come from /opt/solaris/.env on the server (see .env.example); never
-# commit that file.
+# commit that file. The migrations' own database login is in /opt/solaris/.env.migrate.
 name: solaris
 
 services:
   api:
-    image: ghcr.io/ysk18/duslertiyatrosu/api:${IMAGE_TAG:-develop}
+    image: ghcr.io/ysk18/duslertiyatrosu/api:${IMAGE_TAG:?set IMAGE_TAG to sha-<commit>}
     restart: unless-stopped
     env_file: .env
     environment:
@@ -17,8 +19,18 @@ services:
     networks: [solaris]
     # No published port: the API is reached only through Caddy.
 
+  # Run by the deploy before the new version starts (`docker compose run --rm migrate`), never by
+  # `up`. It logs in to the database as the role that owns the tables; that password is only in
+  # .env.migrate, which the api service does not get (SEC-OPS-02, ADR 0033).
+  migrate:
+    image: ghcr.io/ysk18/duslertiyatrosu/api:${IMAGE_TAG:?set IMAGE_TAG to sha-<commit>}
+    command: ['/usr/local/bin/migrate']
+    profiles: [migrate]
+    env_file: .env.migrate
+    networks: [solaris]
+
   web:
-    image: ghcr.io/ysk18/duslertiyatrosu/web:${IMAGE_TAG:-develop}
+    image: ghcr.io/ysk18/duslertiyatrosu/web:${IMAGE_TAG:?set IMAGE_TAG to sha-<commit>}
     restart: unless-stopped
     environment:
       SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}

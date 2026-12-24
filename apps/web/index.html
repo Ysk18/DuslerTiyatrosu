@@ -8,6 +8,14 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- The Solaris mark while the app starts: src/app/splash.ts takes it away. -->
+    <div id="splash" aria-hidden="true">
+      <svg width="72" height="72" viewBox="0 0 32 32">
+        <circle cx="16" cy="16" r="16" class="fill-accent-fill" />
+        <circle cx="12.5" cy="12.5" r="6.5" class="splash-sun fill-accent-on-fill" />
+        <rect x="4" y="23" width="24" height="2" class="fill-surface-0" />
+      </svg>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

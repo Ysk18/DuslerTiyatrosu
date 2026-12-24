@@ -3,7 +3,17 @@
 /// A review on the film page. With `spoiler`, show the text only after the reader chooses to.
 class FilmReviewDto {
   const FilmReviewDto({
+    /// The author's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report address
+    /// them by it.
+    required this.authorId,
+
+    /// The author's display name; `null` when unset or their profile is hidden from the caller.
+    this.displayName,
     required this.id,
+
+    /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    this.photoVersion,
 
     /// The rating given in that log, in stars; `null` when not rated, or when the caller may
     /// not see the author's diary.
@@ -17,6 +27,9 @@ class FilmReviewDto {
     /// The author; their cinema is `GET /api/profiles/{username}`.
     required this.username,
 
+    /// The author is verified (blue tick).
+    required this.verified,
+
     /// The viewing the review belongs to; `null` when the caller may not see the author's
     /// diary (the date is diary data). The author always gets it.
     this.watchedOn,
@@ -24,12 +37,16 @@ class FilmReviewDto {
   });
 
   factory FilmReviewDto.fromJson(Map<String, Object?> json) => FilmReviewDto(
+    authorId: json["author_id"] as String,
+    displayName: json.containsKey("display_name") ? json["display_name"] as String? : null,
     id: json["id"] as String,
+    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
     rewatch: json.containsKey("rewatch") ? json["rewatch"] as bool? : null,
     spoiler: json["spoiler"] as bool,
     text: json["text"] as String,
     username: json["username"] as String,
+    verified: json["verified"] as bool,
     watchedOn: json.containsKey("watched_on") ? json["watched_on"] as String? : null,
     additionalProperties: {
       for (final entry in json.entries)
@@ -37,7 +54,18 @@ class FilmReviewDto {
     },
   );
 
+  /// The author's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report address
+  /// them by it.
+  final String authorId;
+
+  /// The author's display name; `null` when unset or their profile is hidden from the caller.
+  final String? displayName;
+
   final String id;
+
+  /// The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+  /// without a photo or when their profile is hidden from the caller.
+  final String? photoVersion;
 
   /// The rating given in that log, in stars; `null` when not rated, or when the caller may
   /// not see the author's diary.
@@ -53,17 +81,24 @@ class FilmReviewDto {
   /// The author; their cinema is `GET /api/profiles/{username}`.
   final String username;
 
+  /// The author is verified (blue tick).
+  final bool verified;
+
   /// The viewing the review belongs to; `null` when the caller may not see the author's
   /// diary (the date is diary data). The author always gets it.
   final String? watchedOn;
 
   static const _knownKeys = <String>{
+    "author_id",
+    "display_name",
     "id",
+    "photo_version",
     "rating",
     "rewatch",
     "spoiler",
     "text",
     "username",
+    "verified",
     "watched_on",
   };
 
@@ -72,12 +107,16 @@ class FilmReviewDto {
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "author_id": this.authorId,
+    if (this.displayName != null) "display_name": this.displayName,
     "id": this.id,
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     if (this.rating != null) "rating": this.rating,
     if (this.rewatch != null) "rewatch": this.rewatch,
     "spoiler": this.spoiler,
     "text": this.text,
     "username": this.username,
+    "verified": this.verified,
     if (this.watchedOn != null) "watched_on": this.watchedOn,
   };
 }

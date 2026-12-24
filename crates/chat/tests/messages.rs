@@ -72,7 +72,7 @@ async fn the_live_message_names_its_author_like_the_history(db: PgPool) {
         serde_json::json!({
             "id": sent.id,
             "room": room,
-            "author": {"id": ada.id, "username": "ada", "verified": false},
+            "author": {"id": ada.id, "username": "ada", "verified": false, "photo_version": null},
             "created_at": sent.created_at,
             "kind": "text",
             "body": "Friday at nine?",
@@ -129,6 +129,25 @@ async fn empty_and_too_long_messages_are_refused(db: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
+async fn a_sent_message_is_stored_without_trailing_space(db: PgPool) {
+    let h = harness(&db);
+    let ada = user(&db).await;
+    let room = private_room(&h.chat, &ada, &[]).await;
+
+    h.chat.send(&ada, room, text("hello  \n")).await.unwrap();
+
+    let history = h.chat.history(&ada, room, None).await.unwrap();
+    assert_eq!(
+        history[0].content,
+        ItemContent::Text {
+            body: "hello".into(),
+            spoiler: None,
+            marked: false,
+        }
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
 async fn a_blocked_text_is_refused_and_nothing_is_stored_or_announced(db: PgPool) {
     let mut h = harness(&db);
     let ada = user(&db).await;
@@ -171,6 +190,7 @@ async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
                 spoiler: Some(Spoiler {
                     film: Some(arrival),
                 }),
+                reply_to: None,
             },
         )
         .await
@@ -183,6 +203,7 @@ async fn a_spoiler_keeps_its_tag_and_film(db: PgPool) {
             NewMessage {
                 text: "The ending!".into(),
                 spoiler: Some(Spoiler { film: None }),
+                reply_to: None,
             },
         )
         .await
@@ -217,6 +238,7 @@ async fn a_spoiler_about_an_unknown_film_is_refused(db: PgPool) {
                 spoiler: Some(Spoiler {
                     film: Some(FilmId(999_999_999)),
                 }),
+                reply_to: None,
             },
         )
         .await;

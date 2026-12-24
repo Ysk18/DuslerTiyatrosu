@@ -300,7 +300,7 @@
     "/api/admin/users/{id}/role": {
       "put": {
         "tags": ["admin"],
-        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Giving the role they\nalready have changes nothing and is also `204`.",
+        "summary": "Gives another user a role (FR-04.3). It applies from their next request. Every change is\nconfirmed in the same request with the acting Admin's password (or, without one, a fresh\nGoogle ID token), and afterwards every Admin and the user get the e-mail \"A staff role\nchanged on Solaris\" (ADR 0037). Giving the role they already have changes nothing, sends\nnothing and is also `204`.",
         "operationId": "change_role",
         "parameters": [
           {
@@ -341,10 +341,10 @@
             "description": "`conflict`: a staff role for a suspended user"
           },
           "422": {
-            "description": "`validation`: unknown role or malformed body"
+            "description": "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"
           },
           "429": {
-            "description": "`rate_limited`, with `Retry-After`"
+            "description": "`rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes"
           }
         },
         "security": [
@@ -752,7 +752,7 @@
             "description": "`not_found`: Google sign-in is not configured"
           },
           "409": {
-            "description": "`conflict`: an account with this e-mail exists and cannot be linked automatically (it has another Google account, or Google does not vouch for the address); log in with the e-mail"
+            "description": "`conflict`: Google does not vouch for the address (a Google account may sign in with it only through a link made in Account), or the account with this e-mail has another Google account; log in or sign up with the e-mail"
           },
           "422": {
             "description": "`validation`: no ID token"
@@ -809,11 +809,11 @@
       },
       "delete": {
         "tags": ["auth"],
-        "summary": "Removes the caller's Google account. Needs a password, so the user can still log in.",
+        "summary": "Removes the caller's Google account and ends every other session of the account (this one\nstays). Needs a password, so the user can still log in.",
         "operationId": "unlink_google",
         "responses": {
           "204": {
-            "description": "Unlinked (also when nothing was linked)"
+            "description": "Unlinked and every other session ended (also when nothing was linked; then no session ends)"
           },
           "401": {
             "description": "`unauthorized`"
@@ -969,6 +969,41 @@
         ]
       }
     },
+    "/api/auth/password-strength": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "How strong a password is, judged exactly as register, reset and change judge it (W-AUTH-03,\nW-AUTH-08, W-ACCOUNT-01; BG-ID-02). Nothing is stored; the body is never logged.",
+        "operationId": "password_strength",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordStrengthRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The score and whether it would be accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordStrength"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`validation`: e-mail over 254 or username over 30 characters"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
     "/api/auth/password/change": {
       "post": {
         "tags": ["auth"],
@@ -1008,7 +1043,7 @@
     "/api/auth/password/forgot": {
       "post": {
         "tags": ["auth"],
-        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). Always `202`, also over the limit (nothing is sent then).",
+        "summary": "E-mails a 30-minute reset link if the account exists (also to a Google-only account, to set\nits first password). `202`, also over the e-mail's limit (nothing is sent then); `429` over\nthe address's limit.",
         "operationId": "forgot_password",
         "requestBody": {
           "content": {
@@ -1026,6 +1061,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }
@@ -1051,6 +1089,34 @@
           },
           "422": {
             "description": "`validation`: invalid, used or expired link, or weak password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
+    "/api/auth/password/reset/check": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Whether a reset link can still be used, before the form is filled (W-AUTH-08; BG-ID-03). The\ntoken travels in the body, never in the URL; it is not used up or extended.",
+        "operationId": "check_reset_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The link is valid now"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -1134,10 +1200,58 @@
         }
       }
     },
+    "/api/auth/suspension": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "The reason and the end of the caller's suspension, after any `account_suspended` answer\n(W-AUTH-09, M-AUTH-08; BG-ID-04). No bearer: the web's refresh cookie (with `Origin`), the\napp's refresh token, or the e-mail and password or Google ID token just used to sign in is the\nproof. Never issues tokens or touches a session; the body is never logged.",
+        "operationId": "suspension_notice",
+        "requestBody": {
+          "description": "None from the web (the cookie is the proof); exactly one proof otherwise",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SuspensionProofRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The active suspension",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspensionNotice"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: the proof fails (also a cookie with a foreign `Origin`)"
+          },
+          "404": {
+            "description": "`not_found`: the account is not suspended now"
+          },
+          "422": {
+            "description": "`validation`: no proof, or more than one kind"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
+      }
+    },
     "/api/auth/verify-email": {
       "post": {
         "tags": ["auth"],
-        "summary": "Verifies the e-mail address with the token from the link.",
+        "summary": "Verifies the e-mail address with the token from the link and the account's password, so\nwhoever verifies holds both the mailbox and the credential (ADR 0037). Opening the link does\nnothing by itself: the page asks for the password first.",
         "operationId": "verify_email",
         "requestBody": {
           "content": {
@@ -1153,8 +1267,49 @@
           "204": {
             "description": "Verified; the user can log in"
           },
+          "401": {
+            "description": "`unauthorized`: wrong password; the link stays usable"
+          },
+          "422": {
+            "description": "`validation`: invalid, used or expired link, or no password"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After` (login's limits: 30 failures a minute per IP, 5 wrong passwords per e-mail and address in 15 minutes, 50 an hour per e-mail)"
+          }
+        }
+      }
+    },
+    "/api/auth/verify-email/check": {
+      "post": {
+        "tags": ["auth"],
+        "summary": "Whose account a verification link verifies: the username and when it was created, nothing\nelse. The token travels in the body, never in the URL; the link is not used up and nothing is\nverified (ADR 0037).",
+        "operationId": "check_verify_link",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VerifyCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The link is valid now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerifyCheckResponse"
+                }
+              }
+            }
+          },
           "422": {
             "description": "`validation`: invalid, used or expired link"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
           }
         }
       }
@@ -1162,7 +1317,7 @@
     "/api/auth/verify-email/resend": {
       "post": {
         "tags": ["auth"],
-        "summary": "Sends a new verification link if the account exists and is not verified. Always `202`.",
+        "summary": "Sends a new verification link if the account exists and is not verified. `202`, also over\nthe e-mail's limit (nothing is sent then); `429` over the address's limit.",
         "operationId": "resend_verification",
         "requestBody": {
           "content": {
@@ -1180,6 +1335,9 @@
           },
           "422": {
             "description": "`validation`: malformed e-mail"
+          },
+          "429": {
+            "description": "`rate_limited`: over the address's budget, with `Retry-After`; the e-mail's budget is silent (`202`)"
           }
         }
       }
@@ -1223,7 +1381,7 @@
     "/api/auth/web-handoff/redeem": {
       "post": {
         "tags": ["auth"],
-        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site.",
+        "summary": "The web page exchanges a hand-off code for its own session (refresh cookie). Requires\n`Origin` to be this site. A browser that is logged in sends its bearer: a code of another user\nis then `401` and the browser keeps its session; a code of the same user starts no second\nsession and answers a new access token for the bearer's own session, without a cookie (SR-09).",
         "operationId": "redeem_web_handoff",
         "requestBody": {
           "content": {
@@ -1237,7 +1395,7 @@
         },
         "responses": {
           "200": {
-            "description": "Logged in on the web",
+            "description": "Logged in on the web (cookie); with the bearer of the code's user, that session stays and only a new access token comes back (no cookie)",
             "content": {
               "application/json": {
                 "schema": {
@@ -1247,7 +1405,7 @@
             }
           },
           "401": {
-            "description": "`unauthorized`: unknown, used or expired code, or foreign `Origin`"
+            "description": "`unauthorized`: unknown, used or expired code, a code of another user than the bearer's, an invalid bearer, or foreign `Origin`"
           },
           "403": {
             "description": "`account_suspended`"
@@ -1294,7 +1452,7 @@
     "/api/conversations": {
       "post": {
         "tags": ["chat"],
-        "summary": "Opens the private conversation with a match (\"Message\"): the existing one (`200`), or a new\none with both users as members (`201`). The same room from either side.",
+        "summary": "Opens the private conversation with a match (\"Message\"): the existing one, or a new one with\nboth users as members (`created: true`). The same room from either side.",
         "operationId": "open_conversation",
         "requestBody": {
           "content": {
@@ -1308,21 +1466,11 @@
         },
         "responses": {
           "200": {
-            "description": "The existing conversation",
+            "description": "The conversation; `created` says whether this call made it",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Membership"
-                }
-              }
-            }
-          },
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Membership"
+                  "$ref": "#/components/schemas/OpenedConversationView"
                 }
               }
             }
@@ -1334,7 +1482,7 @@
             "description": "`not_found`: no match with this user, or the user is hidden"
           },
           "409": {
-            "description": "`conflict`: either user is in 100 rooms"
+            "description": "`conflict`: either user already has 200 private conversations"
           },
           "422": {
             "description": "`validation`: the caller's own id, or a malformed body"
@@ -1394,6 +1542,41 @@
       }
     },
     "/api/diary/{entry_id}": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "One diary entry by id, as the caller may see it (BG-PROF-15). Login is optional.",
+        "operationId": "entry_view",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entry and its owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryEntryViewDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such entry, or the owner's diary is hidden"
+          }
+        }
+      },
       "put": {
         "tags": ["profile"],
         "summary": "Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change.",
@@ -1445,7 +1628,7 @@
       },
       "delete": {
         "tags": ["profile"],
-        "summary": "Deletes one of the caller's diary entries (FR-08.4); the current rating stays.",
+        "summary": "Deletes one of the caller's diary entries (FR-08.4); the current rating stays. Undo with\n`POST …/restore` within 10 minutes.",
         "operationId": "delete_entry",
         "parameters": [
           {
@@ -1468,6 +1651,44 @@
           },
           "404": {
             "description": "`not_found`: no such entry of the caller"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/diary/{entry_id}/restore": {
+      "post": {
+        "tags": ["profile"],
+        "summary": "Brings back one of the caller's diary entries deleted in the last 10 minutes, with the same id\nand its review (W-DIARY-03, M-DIARY-04; BG-PROF-14).",
+        "operationId": "restore_entry",
+        "parameters": [
+          {
+            "name": "entry_id",
+            "in": "path",
+            "description": "Diary entry id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Restored"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no entry of the caller deleted in the last 10 minutes"
           },
           "429": {
             "description": "`rate_limited`"
@@ -1613,6 +1834,49 @@
         ]
       }
     },
+    "/api/film-events/mine": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One page of the Film Events the caller is going to, across the rooms they can open: not\ncancelled or removed, starting later or at most 36 hours ago, soonest first; 20 a page\n(W-HOME-01, M-HOME-01; BG-SCR-02).",
+        "operationId": "my_events",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmEventPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/film-events/tickets": {
       "get": {
         "tags": ["screenings"],
@@ -1747,7 +2011,7 @@
     "/api/film-events/{id}/cancel": {
       "post": {
         "tags": ["screenings"],
-        "summary": "Cancels a Film Event before it starts (FR-14.6).",
+        "summary": "Cancels a Film Event before it starts (FR-14.6), with an optional note. The body is required:\nsend `{}` for no note.",
         "operationId": "cancel_event",
         "parameters": [
           {
@@ -1761,6 +2025,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Cancelled",
@@ -1783,6 +2057,9 @@
           },
           "409": {
             "description": "`conflict`: started or already cancelled"
+          },
+          "422": {
+            "description": "`validation`: a malformed body, or the note is too long or blocked by the content filter"
           }
         },
         "security": [
@@ -1958,7 +2235,16 @@
           {
             "name": "genre",
             "in": "query",
-            "description": "Genre id; repeat or comma-separate to require several",
+            "description": "Genre id; repeat or comma-separate to combine several (see `genre_match`)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "genre_match",
+            "in": "query",
+            "description": "`any` (default) or `all`: how several genres combine",
             "required": false,
             "schema": {
               "type": "string"
@@ -2002,6 +2288,15 @@
             "schema": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`relevance` (default), `newest` or `rating`",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -2410,6 +2705,58 @@
       }
     },
     "/api/lists/{list_id}/films": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Replaces the films of one of the caller's lists in one call: adds, removes and orders at once\n(W-LISTS-04, M-LISTS-03; BG-PROF-11). An empty list clears it.",
+        "operationId": "replace_list_films",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListFilmsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list, or a film not in the catalogue"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "422": {
+            "description": "`validation`: more than 500 films, or a film twice"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
       "post": {
         "tags": ["profile"],
         "summary": "Adds a film at the end of one of the caller's lists; a film already on it is refused.",
@@ -2514,6 +2861,70 @@
         ]
       }
     },
+    "/api/lists/{list_id}/films/{film_id}/position": {
+      "put": {
+        "tags": ["profile"],
+        "summary": "Moves one film of one of the caller's lists to a new position (M-LISTS-03, W-LISTS-04;\nBG-PROF-12). Moving to the same place changes nothing.",
+        "operationId": "move_list_film",
+        "parameters": [
+          {
+            "name": "list_id",
+            "in": "path",
+            "description": "List id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "film_id",
+            "in": "path",
+            "description": "TMDB movie id",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ListPositionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Moved"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not the caller's list, or the film is not on it"
+          },
+          "409": {
+            "description": "`conflict`: the list was removed"
+          },
+          "422": {
+            "description": "`validation`: position 0 or beyond the end"
+          },
+          "429": {
+            "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/lists/{list_id}/order": {
       "put": {
         "tags": ["profile"],
@@ -2586,6 +2997,51 @@
           },
           "401": {
             "description": "`unauthorized`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/matches/relation/{user_id}": {
+      "get": {
+        "tags": ["matches"],
+        "summary": "Where the caller stands with one user (FR-09.4): the relation button on a profile\n(W-PROFILE-01, M-PROFILE-01). Exact for any visible user, also beyond the lengths of the\nrequest and match lists.",
+        "operationId": "relation",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Any other user",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The relation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RelationView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or hidden from the caller"
+          },
+          "422": {
+            "description": "`validation`: the caller's own id"
           }
         },
         "security": [
@@ -2903,6 +3359,54 @@
         ]
       }
     },
+    "/api/moderation/decisions/{id}/restore": {
+      "post": {
+        "tags": ["moderation"],
+        "summary": "Undoes a removal: the content is shown again and the decision records who restored it\n(SR-19). Admins only.",
+        "operationId": "restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Decision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The decision, now with `restored_at`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Decision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not an Admin"
+          },
+          "404": {
+            "description": "`not_found`"
+          },
+          "409": {
+            "description": "`conflict`: a dismissal, or restored already"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/moderation/domains": {
       "get": {
         "tags": ["moderation"],
@@ -3035,6 +3539,33 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "source",
+            "in": "query",
+            "description": "Only items with at least one signal of this source.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/QueueSource"
+            }
+          },
+          {
+            "name": "report_reason",
+            "in": "query",
+            "description": "Only items with at least one report of this reason.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReportReason"
+            }
+          },
+          {
+            "name": "filter_reason",
+            "in": "query",
+            "description": "Only items with at least one filter flag of this reason.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Reason"
+            }
           }
         ],
         "responses": {
@@ -3055,7 +3586,7 @@
             "description": "`forbidden`: not a Moderator or Admin"
           },
           "422": {
-            "description": "`validation`: unknown `kind` or an `after` that is not an id"
+            "description": "`validation`: unknown `kind`, `source`, `report_reason` or `filter_reason`, or an `after` that is not an id"
           }
         },
         "security": [
@@ -3521,6 +4052,49 @@
         ]
       }
     },
+    "/api/movie-nights/mine": {
+      "get": {
+        "tags": ["screenings"],
+        "summary": "One page of the open Movie Nights the caller takes part in, across the rooms they can open:\nlive first, then by the voting deadline or the start, soonest first; 20 a page (W-HOME-01,\nM-HOME-01; BG-SCR-01).",
+        "operationId": "my_nights",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "description": "1 to 1000; 1 when left out. 20 a page.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's nights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MovieNightPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/movie-nights/{id}": {
       "get": {
         "tags": ["screenings"],
@@ -3625,7 +4199,7 @@
     "/api/movie-nights/{id}/cancel": {
       "post": {
         "tags": ["screenings"],
-        "summary": "Cancels a Movie Night that is not live or over (FR-13.10).",
+        "summary": "Cancels a Movie Night that is not live or over (FR-13.10), with an optional note. The body is\nrequired: send `{}` for no note.",
         "operationId": "cancel_night",
         "parameters": [
           {
@@ -3639,6 +4213,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelInput"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Cancelled",
@@ -3661,6 +4245,9 @@
           },
           "409": {
             "description": "`conflict`: live, ended or already cancelled"
+          },
+          "422": {
+            "description": "`validation`: a malformed body, or the note is too long or blocked by the content filter"
           }
         },
         "security": [
@@ -4054,7 +4641,7 @@
     "/api/people": {
       "get": {
         "tags": ["catalog"],
-        "summary": "People whose name matches, at most 20 (FR-05.5).",
+        "summary": "People whose name matches, at most 20 (FR-05.5); with `role` only those credited as that in\nthe catalogue, for the Director and Actor filters (FR-05.6).",
         "operationId": "search_people",
         "parameters": [
           {
@@ -4062,6 +4649,15 @@
             "in": "query",
             "description": "Name search, 1 to 100 characters",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "role",
+            "in": "query",
+            "description": "`director` or `actor`; everyone without it",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4203,6 +4799,47 @@
         ]
       }
     },
+    "/api/profiles/me/films": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The caller's state of many films at once, for search results, a filmography and Coming Soon\n(SEARCH-02, PERSON-01, SOON-01; BG-PROF-09). Ids that are not films answer empty states.",
+        "operationId": "film_states",
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "description": "Comma-separated TMDB ids, 1–100 of them, each a positive whole number.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's state of each film",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FilmStatesDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: missing, empty, more than 100, non-numeric or non-positive ids"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/profiles/me/films/{film_id}": {
       "get": {
         "tags": ["profile"],
@@ -4278,7 +4915,7 @@
             "description": "`validation`: over 5 MB, not a JPEG, PNG or WebP, animated, or more than 4096 pixels on a side"
           },
           "429": {
-            "description": "`rate_limited`: too many writes, or more than 10 photos in an hour"
+            "description": "`rate_limited`: too many writes, more than 10 photos in an hour, or too many uploads on the server at once (retry after a second)"
           }
         },
         "security": [
@@ -4300,6 +4937,47 @@
           },
           "429": {
             "description": "`rate_limited`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/profiles/me/watched": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "Which of the given films the caller watched (rated or logged), for the marks on a person's\nfilmography.",
+        "operationId": "watched_films",
+        "parameters": [
+          {
+            "name": "films",
+            "in": "query",
+            "description": "TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The watched ones",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WatchedFilmsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "422": {
+            "description": "`validation`: no film ids, a bad one, or too many"
           }
         },
         "security": [
@@ -4412,6 +5090,55 @@
           },
           "422": {
             "description": "`validation`: bad year, month or page"
+          }
+        }
+      }
+    },
+    "/api/profiles/{username}/diary/months": {
+      "get": {
+        "tags": ["profile"],
+        "summary": "The diary's viewings per month of a year, for the month filter (W-DIARY-03, M-DIARY-04;\nBG-PROF-13). It follows the diary's privacy level, not the statistics'. Login is optional.",
+        "operationId": "diary_months",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "path",
+            "description": "Any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "year",
+            "in": "query",
+            "description": "Required, 1–9999.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Twelve months of the year",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiaryMonthsDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "404": {
+            "description": "`not_found`: no such user, or the diary is hidden"
+          },
+          "422": {
+            "description": "`validation`: no year, or a year outside 1–9999"
           }
         }
       }
@@ -4645,7 +5372,7 @@
     "/api/profiles/{username}/watchlist": {
       "get": {
         "tags": ["profile"],
-        "summary": "The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.",
+        "summary": "The watchlist of a cinema (FR-07.5, FR-08.6). Login is optional.",
         "operationId": "watchlist",
         "parameters": [
           {
@@ -4658,9 +5385,27 @@
             }
           },
           {
+            "name": "sort",
+            "in": "query",
+            "description": "`added` (default, most recently added first) or `release` (soonest release first, films\nwithout a date last).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "unreleased",
+            "in": "query",
+            "description": "`true`: only films whose release date (Turkish, else worldwide) is after today in\nIstanbul. Default `false`.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
-            "description": "1–100, default 1; 30 items per page.",
+            "description": "1–100, default 1; 30 films per page.",
             "required": false,
             "schema": {
               "type": "integer",
@@ -4687,7 +5432,7 @@
             "description": "`not_found`: no such user, or the watchlist is hidden"
           },
           "422": {
-            "description": "`validation`: bad page"
+            "description": "`validation`: bad sort or page"
           }
         }
       }
@@ -4879,7 +5624,7 @@
     "/api/releases/upcoming": {
       "get": {
         "tags": ["catalog"],
-        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, nearest first, 20 per page\n(FR-06.2–FR-06.5).",
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date\n(Turkish when known, else worldwide), month by month; in each month the films with a Turkish\ndate first, then nearest first, then by popularity (UI-053). The films without a poster yet\ncome after all the others, in the same order.",
         "operationId": "upcoming",
         "parameters": [
           {
@@ -4917,6 +5662,28 @@
           },
           "422": {
             "description": "`validation`"
+          }
+        }
+      }
+    },
+    "/api/releases/upcoming/genres": {
+      "get": {
+        "tags": ["catalog"],
+        "summary": "The genres \"Coming Soon\" has films for, by name (FR-06.4).",
+        "operationId": "upcoming_genres",
+        "responses": {
+          "200": {
+            "description": "Genres",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GenreDto"
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -5233,6 +6000,54 @@
         ]
       }
     },
+    "/api/rooms/{room}/earlier-invites": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "The room's invite codes that no longer work, revoked or expired within the last 30 days,\nnewest first, at most 20 (BG-CHAT-08). Owner and room moderators. A public room has none.",
+        "operationId": "earlier_invites",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The earlier codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EarlierInvite"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`forbidden`: not the owner or a room moderator"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/rooms/{room}/film-events": {
       "get": {
         "tags": ["screenings"],
@@ -5490,7 +6305,7 @@
     "/api/rooms/{room}/leave": {
       "post": {
         "tags": ["chat"],
-        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; the last member's leaving closes it. A private conversation cannot be left.",
+        "summary": "Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or\nmember; a public room only to a verified one, and with none it becomes private (design D18).\nThe last member's leaving closes it. A private conversation cannot be left.",
         "operationId": "leave_room",
         "parameters": [
           {
@@ -5528,7 +6343,7 @@
     "/api/rooms/{room}/members": {
       "get": {
         "tags": ["chat"],
-        "summary": "The members and their roles, longest-standing first (FR-11.16). At most 100.",
+        "summary": "The members and their roles, longest-standing first (`joined_at`, then user id: the same order\nthe ownership hand-over uses; FR-11.16). At most 100.",
         "operationId": "members",
         "parameters": [
           {
@@ -5783,7 +6598,7 @@
             "description": "`not_found`"
           },
           "422": {
-            "description": "`validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter"
+            "description": "`validation`: 1 to 2,000 characters, unknown film, blocked by the content filter, or the message to reply to cannot be replied to"
           },
           "429": {
             "description": "`rate_limited`, with `Retry-After`"
@@ -5889,6 +6704,9 @@
           },
           "422": {
             "description": "`validation`: one's own message, a card, a deleted message, or one the author already tagged"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [
@@ -5935,6 +6753,9 @@
           },
           "404": {
             "description": "`not_found`"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"
           }
         },
         "security": [
@@ -5991,6 +6812,116 @@
           },
           "422": {
             "description": "`validation`: a page outside 1 to 1000"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/mute": {
+      "put": {
+        "tags": ["chat"],
+        "summary": "Mutes the room's counters for the caller (BG-CHAT-12): its unread count stays out of every\ntotal, and a muted private conversation causes no message notice. Twice is fine.",
+        "operationId": "mute_room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Muted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": ["chat"],
+        "summary": "Unmutes the room's counters for the caller (BG-CHAT-12). Unmuting an unmuted room is fine.",
+        "operationId": "unmute_room",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unmuted"
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/rooms/{room}/preview": {
+      "get": {
+        "tags": ["chat"],
+        "summary": "An open public room as Discover shows it, for any logged-in user, member or not: name,\ndescription, owner and member count, never messages or members (BG-CHAT-09). Every other room\nis `404`.",
+        "operationId": "room_preview",
+        "parameters": [
+          {
+            "name": "room",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room as Discover shows it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicRoomView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "404": {
+            "description": "`not_found`: not an open public room"
           }
         },
         "security": [
@@ -6071,7 +7002,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ChatUser"
+                    "$ref": "#/components/schemas/RemovalView"
                   }
                 }
               }
@@ -6143,6 +7074,28 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/users/countries": {
+      "get": {
+        "tags": ["users"],
+        "summary": "Every country of \"Where to watch\" a user can choose, sorted by name (W-SETTINGS-01,\nM-SETTINGS-01; BG-ID-07). Anonymous.",
+        "operationId": "countries",
+        "responses": {
+          "200": {
+            "description": "The countries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Country"
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/users/me/blocks": {
@@ -6292,7 +7245,7 @@
             "description": "`unauthorized`"
           },
           "422": {
-            "description": "`validation`: not a supported country"
+            "description": "`validation`: not one of `GET /api/users/countries`"
           }
         },
         "security": [
@@ -6370,6 +7323,52 @@
         ]
       }
     },
+    "/api/users/me/privacy/preview": {
+      "get": {
+        "tags": ["users"],
+        "summary": "Which parts of the caller's cinema a kind of viewer would see now (W-PRIVACY-01,\nM-PRIVACY-02; BG-ID-06). The same rule as every visiting read.",
+        "operationId": "privacy_preview",
+        "parameters": [
+          {
+            "name": "viewer",
+            "in": "query",
+            "description": "`visitor`, `logged_in` or `match`.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Who the privacy preview pretends to be (BG-ID-06, W-PRIVACY-01, M-PRIVACY-02).",
+              "enum": ["visitor", "logged_in", "match"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What that viewer would see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`"
+          },
+          "403": {
+            "description": "`account_suspended`"
+          },
+          "422": {
+            "description": "`validation`: missing or unknown `viewer`"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/users/me/username": {
       "patch": {
         "tags": ["users"],
@@ -6399,6 +7398,9 @@
           "401": {
             "description": "`unauthorized`"
           },
+          "403": {
+            "description": "`forbidden`: a verified account keeps its username (SR-34)"
+          },
           "409": {
             "description": "`conflict`: the username is taken"
           },
@@ -6414,6 +7416,45 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/users/username-available": {
+      "get": {
+        "tags": ["users"],
+        "summary": "Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01; BG-ID-01). Login is optional: a\nlogged-in caller's own current name is available. Same format and reserved-name rules as\nregistration; a problem answers `available: false` with the reason.",
+        "operationId": "username_available",
+        "parameters": [
+          {
+            "name": "username",
+            "in": "query",
+            "description": "The username to check, as typed (case does not matter).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsernameAvailability"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "`unauthorized`: an invalid token (no token is fine)"
+          },
+          "422": {
+            "description": "`validation`: the `username` parameter is missing"
+          },
+          "429": {
+            "description": "`rate_limited`, with `Retry-After`"
+          }
+        }
       }
     },
     "/api/verification/applications": {
@@ -6449,7 +7490,7 @@
             "description": "`conflict`: already verified, or an application is pending"
           },
           "422": {
-            "description": "`validation`: a field is invalid; the message names it"
+            "description": "`validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458)"
           },
           "429": {
             "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
@@ -6568,29 +7609,27 @@
     "schemas": {
       "AboutDto": {
         "type": "object",
-        "required": ["display_name"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
             "description": "`null`: no bio."
           },
           "display_name": {
-            "type": "string",
-            "description": "As stored: without surrounding spaces."
+            "type": ["string", "null"],
+            "description": "As stored: without surrounding spaces; `null`: no display name (show the username)."
           }
         }
       },
       "AboutRequest": {
         "type": "object",
-        "required": ["display_name"],
         "properties": {
           "bio": {
             "type": ["string", "null"],
             "description": "At most 300 characters, line breaks allowed; `null` or blank removes the bio."
           },
           "display_name": {
-            "type": "string",
-            "description": "1–50 characters on one line, after surrounding spaces are removed."
+            "type": ["string", "null"],
+            "description": "1–50 characters on one line after trimming; `null` or blank removes it."
           }
         }
       },
@@ -6784,11 +7823,19 @@
           "description": {
             "type": "string"
           },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "The applicant's display name; `null` when they have none or their profile is hidden from\nthis Admin (show `@username`). Admin answers only (BG-STAFF-02)."
+          },
           "id": {
             "$ref": "#/components/schemas/ApplicationId"
           },
           "link": {
             "type": "string"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The applicant's photo version (`GET /api/profiles/{username}/photo?v=…`); `null`: no\nphoto, or hidden from this Admin."
           },
           "registered_at": {
             "type": "string",
@@ -6831,7 +7878,7 @@
           },
           "description": {
             "type": "string",
-            "description": "Who the account is and why it should be verified; 20–1000 characters."
+            "description": "Who the account is and why it should be verified; 20–500 characters after trimming."
           },
           "link": {
             "type": "string",
@@ -6949,6 +7996,16 @@
           }
         }
       },
+      "CancelInput": {
+        "type": "object",
+        "description": "The optional note shown with a cancelled night or event (M-NIGHT-08, M-EVENT-03; BG-SCR-06).",
+        "properties": {
+          "note": {
+            "type": ["string", "null"],
+            "description": "At most 200 characters; trimmed; empty means none. Passes the content filter."
+          }
+        }
+      },
       "Candidate": {
         "type": "object",
         "description": "One candidate film. Votes stay private: only the caller's own vote is shown (V2).",
@@ -7020,7 +8077,7 @@
         "properties": {
           "country": {
             "type": "string",
-            "description": "One of DE, ES, FR, GB, IT, NL, TR, US; case and surrounding spaces do not matter.",
+            "description": "One of `GET /api/users/countries`; case and surrounding spaces do not matter.",
             "example": "DE"
           }
         }
@@ -7039,9 +8096,17 @@
       },
       "ChangeRoleRequest": {
         "type": "object",
-        "description": "The role to give.",
+        "description": "The role to give, confirmed like account deletion (ADR 0037).",
         "required": ["role"],
         "properties": {
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "A Google ID token of the acting Admin's own Google account, issued within the last 10\nminutes, for an Admin without a password: sign in with Google again to confirm."
+          },
+          "password": {
+            "type": ["string", "null"],
+            "description": "The acting Admin's current password (Admins with a password)."
+          },
           "role": {
             "$ref": "#/components/schemas/UserRole"
           }
@@ -7065,6 +8130,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule)."
           },
           "username": {
             "type": "string"
@@ -7090,6 +8159,84 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ContentKind"
+          }
+        }
+      },
+      "ContextMessage": {
+        "type": "object",
+        "description": "A message around the reported one.",
+        "required": ["id", "sent_at", "deleted", "removed", "target"],
+        "properties": {
+          "author_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`null`: a card whose creator deleted their account."
+          },
+          "author_name": {
+            "type": ["string", "null"],
+            "description": "Current username; `null` with `author_id`."
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "target": {
+            "type": "boolean",
+            "description": "The reported message."
+          },
+          "text": {
+            "type": ["string", "null"],
+            "description": "Plain text; `null` for a card or a deleted message."
+          }
+        }
+      },
+      "ContextRoomKind": {
+        "type": "string",
+        "description": "What kind of room a context room is.",
+        "enum": ["public", "private", "direct"]
+      },
+      "ContextRoomView": {
+        "type": "object",
+        "description": "The room of a message or room item.",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ContextRoomKind"
+          },
+          "name": {
+            "type": ["string", "null"],
+            "description": "`null` for a private conversation."
+          }
+        }
+      },
+      "Country": {
+        "type": "object",
+        "description": "A country of \"Where to watch\" a user can choose (BG-ID-07, W-SETTINGS-01, M-SETTINGS-01).",
+        "required": ["code", "name"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "ISO 3166-1 alpha-2.",
+            "example": "TR"
+          },
+          "name": {
+            "type": "string",
+            "description": "The English name.",
+            "example": "Turkey"
           }
         }
       },
@@ -7175,6 +8322,15 @@
               }
             ]
           },
+          "restored_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "Set once an Admin restored the removed content (SR-19); `null` otherwise."
+          },
+          "restored_by_name": {
+            "type": ["string", "null"],
+            "description": "The Admin who restored it, kept after their account is deleted (ADR 0020)."
+          },
           "suspended_until": {
             "type": ["string", "null"],
             "format": "date-time"
@@ -7241,7 +8397,7 @@
       "DecisionPage": {
         "type": "object",
         "description": "One page of a user's history, newest first.",
-        "required": ["decisions"],
+        "required": ["decisions", "user"],
         "properties": {
           "decisions": {
             "type": "array",
@@ -7253,6 +8409,10 @@
             "type": ["string", "null"],
             "format": "uuid",
             "description": "Pass as `before` for the next (older) page; `null` on the last page."
+          },
+          "user": {
+            "$ref": "#/components/schemas/ModeratedUser",
+            "description": "The user whose history this is (W-MOD-04 header). `removals` counts all removal\ndecisions."
           }
         }
       },
@@ -7310,9 +8470,45 @@
           }
         }
       },
+      "DiaryEntryViewDto": {
+        "type": "object",
+        "description": "One diary entry with its owner (M-DIARY-03, M-DIARY-02, W-DIARY-03; BG-PROF-15).",
+        "required": ["owner_id", "username", "entry"],
+        "properties": {
+          "entry": {
+            "$ref": "#/components/schemas/DiaryEntryDto"
+          },
+          "owner_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The diary's owner; their cinema is `GET /api/profiles/{username}`."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "DiaryMonthsDto": {
+        "type": "object",
+        "description": "Viewings per month of one year of a diary.",
+        "required": ["year", "months"],
+        "properties": {
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCountDto"
+            },
+            "description": "Twelve months, January first."
+          },
+          "year": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DiaryPageDto": {
         "type": "object",
-        "required": ["entries", "page", "has_more"],
+        "required": ["entries", "page", "has_more", "total"],
         "properties": {
           "entries": {
             "type": "array",
@@ -7327,6 +8523,12 @@
           "page": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items matching the request's filters, over all pages.",
             "minimum": 0
           }
         }
@@ -7360,6 +8562,27 @@
           },
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "EarlierInvite": {
+        "type": "object",
+        "description": "An invite code that no longer works: revoked or expired (BG-CHAT-08).",
+        "required": ["code", "room", "ended", "ended_at"],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "ended": {
+            "$ref": "#/components/schemas/InviteEnd"
+          },
+          "ended_at": {
+            "type": "string",
+            "description": "RFC 3339 UTC: when it was revoked, or when it expired."
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },
@@ -7442,8 +8665,15 @@
       "FilmCardDto": {
         "type": "object",
         "description": "A film in a list. Image paths are TMDB paths (`/abc.jpg`); clients build the CDN URL.",
-        "required": ["id", "title", "original_title", "genres"],
+        "required": ["id", "title", "original_title", "genres", "directors"],
         "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DirectorDto"
+            },
+            "description": "In credit order; empty when the film's details are not stored."
+          },
           "genres": {
             "type": "array",
             "items": {
@@ -7471,7 +8701,7 @@
       },
       "FilmCardsDto": {
         "type": "object",
-        "required": ["films", "page", "has_more"],
+        "required": ["films", "page", "has_more", "total"],
         "properties": {
           "films": {
             "type": "array",
@@ -7487,12 +8717,18 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Films matching the search and filters, all pages together (only the first 50 pages can be\nread).",
+            "minimum": 0
           }
         }
       },
       "FilmDetailsDto": {
         "type": "object",
-        "required": ["overview", "cast", "platforms"],
+        "required": ["overview", "directors", "cast", "platforms"],
         "properties": {
           "backdrop_path": {
             "type": ["string", "null"]
@@ -7504,6 +8740,13 @@
             },
             "description": "Main cast in billing order, at most 15."
           },
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CastMemberDto"
+            },
+            "description": "The directors with their photos, in credit order (`character` is `null`). The film's\n`directors` carry no photo; the film page shows these first in its cast row."
+          },
           "overview": {
             "type": "string"
           },
@@ -7512,7 +8755,7 @@
             "items": {
               "$ref": "#/components/schemas/PlatformDto"
             },
-            "description": "Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
+            "description": "Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide\n\"Where to watch\" (FR-05.11)."
           }
         }
       },
@@ -7533,6 +8776,10 @@
           "me"
         ],
         "properties": {
+          "cancel_note": {
+            "type": ["string", "null"],
+            "description": "The canceller's note; `None` without one or when the canceller is hidden from the caller."
+          },
           "cancelled": {
             "oneOf": [
               {
@@ -7542,6 +8789,20 @@
                 "type": "null"
               }
             ]
+          },
+          "cancelled_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a\ndeleted account (then `cancelled_by_name` stays) or a user hidden from the caller (A2,\nthen the name and the note are `None` too)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelled_by_name": {
+            "type": ["string", "null"]
           },
           "changed": {
             "type": "boolean",
@@ -7588,6 +8849,11 @@
           },
           "note": {
             "type": ["string", "null"]
+          },
+          "previous_starts_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The start before the latest change that moved it (\"Was 19:30\"); `None` if the start\nnever moved."
           },
           "room": {
             "type": "string",
@@ -7658,7 +8924,15 @@
       },
       "FilmInfoDto": {
         "type": "object",
-        "required": ["id", "title", "original_title", "genres", "directors"],
+        "required": [
+          "id",
+          "title",
+          "original_title",
+          "genres",
+          "directors",
+          "turkish_date",
+          "upcoming"
+        ],
         "properties": {
           "directors": {
             "type": "array",
@@ -7682,6 +8956,11 @@
           "poster_path": {
             "type": ["string", "null"]
           },
+          "release_date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the Turkish release date when known, else TMDB's primary date; `null` when\nTMDB has neither. Same rule as Coming Soon."
+          },
           "release_year": {
             "type": ["integer", "null"],
             "format": "int32"
@@ -7692,6 +8971,14 @@
           },
           "title": {
             "type": "string"
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish release date (else show \"worldwide date\")."
+          },
+          "upcoming": {
+            "type": "boolean",
+            "description": "`release_date` is after today in Istanbul: show the \"Releases in Turkey on …\" banner."
           }
         }
       },
@@ -7713,17 +9000,41 @@
           },
           "film": {
             "$ref": "#/components/schemas/FilmInfoDto"
+          },
+          "upcoming": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UpcomingReleaseDto",
+                "description": "The release still ahead; `null` for a film that is out."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
       "FilmReviewDto": {
         "type": "object",
         "description": "A review on the film page. With `spoiler`, show the text only after the reader chooses to.",
-        "required": ["id", "username", "text", "spoiler"],
+        "required": ["id", "author_id", "username", "verified", "text", "spoiler"],
         "properties": {
+          "author_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The author's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report address\nthem by it."
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "The author's display name; `null` when unset or their profile is hidden from the caller."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The author's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`\nwithout a photo or when their profile is hidden from the caller."
           },
           "rating": {
             "type": ["number", "null"],
@@ -7744,6 +9055,10 @@
             "type": "string",
             "description": "The author; their cinema is `GET /api/profiles/{username}`."
           },
+          "verified": {
+            "type": "boolean",
+            "description": "The author is verified (blue tick)."
+          },
           "watched_on": {
             "type": ["string", "null"],
             "format": "date",
@@ -7753,7 +9068,7 @@
       },
       "FilmReviewsDto": {
         "type": "object",
-        "required": ["rating_count", "reviews", "page", "has_more"],
+        "required": ["rating_distribution", "rating_count", "reviews", "page", "has_more"],
         "properties": {
           "average_rating": {
             "type": ["number", "null"],
@@ -7773,6 +9088,13 @@
             "format": "int64",
             "description": "The ratings in the average."
           },
+          "rating_distribution": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RatingBucketDto"
+            },
+            "description": "Ten half-star steps from 0.5 to 5, each with the ratings in the average."
+          },
           "reviews": {
             "type": "array",
             "items": {
@@ -7784,8 +9106,26 @@
       },
       "FilmStateDto": {
         "type": "object",
-        "required": ["on_watchlist", "logged"],
+        "required": ["on_watchlist", "logged", "viewings", "lists"],
         "properties": {
+          "last_entry_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The diary entry of that latest viewing (diary order); `null` without viewings."
+          },
+          "last_watched": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "The latest watch date (`YYYY-MM-DD`); `null` without viewings."
+          },
+          "lists": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The caller's lists (not removed by moderation) that hold the film, newest list first."
+          },
           "logged": {
             "type": "boolean",
             "description": "The caller has logged this film before: a new log is a rewatch (UC-08.1 A2)."
@@ -7797,6 +9137,82 @@
             "type": ["number", "null"],
             "format": "float",
             "description": "The caller's current rating in stars."
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries of this film.",
+            "minimum": 0
+          }
+        }
+      },
+      "FilmStateItemDto": {
+        "type": "object",
+        "description": "The caller's state of one of many films.",
+        "required": ["film_id", "on_watchlist", "viewings", "watched"],
+        "properties": {
+          "film_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "on_watchlist": {
+            "type": "boolean"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "The caller's current rating in stars."
+          },
+          "viewings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Diary entries of this film (\"Watched 2×\").",
+            "minimum": 0
+          },
+          "watched": {
+            "type": "boolean",
+            "description": "Rated or logged: what \"watched\" means everywhere (recommender D10)."
+          }
+        }
+      },
+      "FilmStatesDto": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FilmStateItemDto"
+            },
+            "description": "One item per distinct requested id, in the request's order."
+          }
+        }
+      },
+      "FlagMatch": {
+        "type": "object",
+        "description": "The word list entry a filter flag matched, as it was when the flag was made (#467). Stored\nwith the flag, so a later change of the list does not rewrite it.",
+        "required": ["entry", "how", "action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "entry": {
+            "type": "string",
+            "description": "The entry as it is written on the list."
+          },
+          "how": {
+            "$ref": "#/components/schemas/MatchHow"
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WordList",
+                "description": "`null` for a filter built without lists (tests)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8032,6 +9448,58 @@
           }
         }
       },
+      "InviteEnd": {
+        "type": "string",
+        "description": "How an earlier invite code ended.",
+        "enum": ["revoked", "expired"]
+      },
+      "ItemContext": {
+        "type": "object",
+        "description": "What surrounds an open item's content (W-MOD-01 panel; BG-STAFF-05).",
+        "required": ["around"],
+        "properties": {
+          "around": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContextMessage"
+            },
+            "description": "Messages: oldest first, the reported one marked `target`. Empty otherwise."
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReviewContext",
+                "description": "Reviews."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "room": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContextRoomView",
+                "description": "Messages and rooms."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screening": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningContext",
+                "description": "Movie Nights and Film Events (#468): when it takes place and how many take part. `null` in\na private conversation, whose room is named only by its kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ItemHistory": {
         "type": "object",
         "description": "One queue item of a content item, open or closed, with its decision (W-MOD-05).",
@@ -8072,6 +9540,60 @@
           }
         }
       },
+      "LastMessageView": {
+        "type": "object",
+        "description": "The newest item of a room as the room list shows it (BG-CHAT-10).",
+        "required": ["id", "created_at", "kind"],
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "`null` only for a card whose creator deleted their account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "card": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RoomCard"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "description": "RFC 3339 UTC."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ItemKind"
+          },
+          "preview": {
+            "type": ["string", "null"],
+            "description": "A text message that is not a spoiler: its first 140 characters, line breaks as spaces."
+          },
+          "spoiler": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Spoiler",
+                "description": "As in `MessageView`: the author's tag or a room moderator's mark; no preview then."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "LiftSuspensionRequest": {
         "type": "object",
         "description": "Why an Admin lifts a suspension (W-ADMIN-06).",
@@ -8086,7 +9608,7 @@
       },
       "ListDto": {
         "type": "object",
-        "required": ["id", "username", "title", "films", "page", "has_more"],
+        "required": ["id", "username", "owner", "title", "updated_at", "films", "page", "has_more"],
         "properties": {
           "description": {
             "type": ["string", "null"]
@@ -8105,6 +9627,9 @@
             "type": "string",
             "format": "uuid"
           },
+          "owner": {
+            "$ref": "#/components/schemas/ListOwnerDto"
+          },
           "page": {
             "type": "integer",
             "format": "int32",
@@ -8113,9 +9638,28 @@
           "title": {
             "type": "string"
           },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last change of the texts or the films (RFC 3339)."
+          },
           "username": {
             "type": "string",
-            "description": "The owner."
+            "description": "The owner's username (the same as `owner.username`)."
+          }
+        }
+      },
+      "ListFilmsRequest": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The whole list in its new order: at most 500 films, none twice."
           }
         }
       },
@@ -8130,6 +9674,42 @@
               "format": "int64"
             },
             "description": "Every film of the list exactly once, in the new order."
+          }
+        }
+      },
+      "ListOwnerDto": {
+        "type": "object",
+        "description": "The owner of a list, as their lobby shows them to the caller.",
+        "required": ["id", "username", "verified"],
+        "properties": {
+          "display_name": {
+            "type": ["string", "null"]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "As the lobby's: the photo is at `GET /api/profiles/{username}/photo?v=…`."
+          },
+          "username": {
+            "type": "string"
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ListPositionRequest": {
+        "type": "object",
+        "required": ["position"],
+        "properties": {
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "1 = first; at most the number of films on the list.",
+            "minimum": 0
           }
         }
       },
@@ -8176,7 +9756,7 @@
       },
       "ListsPageDto": {
         "type": "object",
-        "required": ["lists", "page", "has_more"],
+        "required": ["lists", "page", "has_more", "total"],
         "properties": {
           "has_more": {
             "type": "boolean"
@@ -8192,13 +9772,30 @@
             "type": "integer",
             "format": "int32",
             "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items matching the request's filters, over all pages.",
+            "minimum": 0
           }
         }
       },
       "LobbyDto": {
         "type": "object",
-        "required": ["id", "username", "favorites", "verified"],
+        "required": ["id", "username", "favorites", "verified", "sections"],
         "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "The blue tick's account type; `null` unless `verified`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "bio": {
             "type": ["string", "null"],
             "description": "`null`: no bio. May hold line breaks."
@@ -8214,14 +9811,35 @@
             },
             "description": "At most four, in the owner's order."
           },
+          "film_count": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Different films in the diary; `null` when `sections.diary` is false.",
+            "minimum": 0
+          },
           "id": {
             "type": "string",
             "format": "uuid",
             "description": "The owner's user id: block (`PUT /api/users/me/blocks/{user_id}`) and report (target\n`user`) address them by it (FR-02.6, FR-02.8)."
           },
+          "list_count": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Lists not removed by moderation; `null` when `sections.lists` is false.",
+            "minimum": 0
+          },
           "photo_version": {
             "type": ["string", "null"],
             "description": "`null`: no photo, show the default image. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}`; the value changes with every new\nphoto, so the URL can be cached."
+          },
+          "review_count": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Reviews not removed by moderation; `null` when `sections.reviews` is false.",
+            "minimum": 0
+          },
+          "sections": {
+            "$ref": "#/components/schemas/LobbySectionsDto"
           },
           "username": {
             "type": "string"
@@ -8229,6 +9847,29 @@
           "verified": {
             "type": "boolean",
             "description": "A verified account (FR-03.4): show the blue tick after the @username."
+          }
+        }
+      },
+      "LobbySectionsDto": {
+        "type": "object",
+        "description": "Which sections of this cinema the caller may open (FR-02.3, FR-07.8). A `false` section is\nleft out of the page with no lock or placeholder (SC-02.1).",
+        "required": ["diary", "reviews", "lists", "watchlist", "stats"],
+        "properties": {
+          "diary": {
+            "type": "boolean",
+            "description": "The diary, the Watched shelf and individual ratings."
+          },
+          "lists": {
+            "type": "boolean"
+          },
+          "reviews": {
+            "type": "boolean"
+          },
+          "stats": {
+            "type": "boolean"
+          },
+          "watchlist": {
+            "type": "boolean"
           }
         }
       },
@@ -8283,6 +9924,12 @@
         "description": "A match on the Matches tab.",
         "required": ["user", "matched_at"],
         "properties": {
+          "match_percent": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "`round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user\nhas too few ratings, no shared taste, or the other user turned off \"Use my ratings for film\ntwins\").",
+            "minimum": 0
+          },
           "matched_at": {
             "type": "string",
             "format": "date-time"
@@ -8291,6 +9938,11 @@
             "$ref": "#/components/schemas/UserCard"
           }
         }
+      },
+      "MatchHow": {
+        "type": "string",
+        "description": "How a word list entry matched a text (#467): a single word as a whole word, or a phrase as\nconsecutive whole words (W2).",
+        "enum": ["whole_word", "phrase"]
       },
       "MatchList": {
         "type": "object",
@@ -8387,7 +10039,12 @@
           "passkey_count": {
             "type": "integer",
             "format": "int64",
-            "description": "Always `0` until auth-passkey."
+            "description": "Always `0`: passkeys are not built (ADR 0032)."
+          },
+          "password_changed_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the password was last set (register, change, reset). `null`: no password (Google-only)\nor set before this was recorded (2026-12)."
           },
           "role": {
             "$ref": "#/components/schemas/UserRole"
@@ -8402,6 +10059,11 @@
         "description": "`chat.member_left`: `user` left or was removed. Sent before that user's own sockets leave the\nroom, so their other devices and the removed user learn it too (FR-11.5).",
         "required": ["room", "user"],
         "properties": {
+          "owner": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The new owner when the owner left; otherwise `null`."
+          },
           "room": {
             "type": "string",
             "format": "uuid"
@@ -8415,8 +10077,12 @@
       "MemberView": {
         "type": "object",
         "description": "A member and their role (FR-11.16).",
-        "required": ["user", "role"],
+        "required": ["user", "role", "joined_at"],
         "properties": {
+          "joined_at": {
+            "type": "string",
+            "description": "RFC 3339 UTC: when the member joined the room."
+          },
           "role": {
             "$ref": "#/components/schemas/RoomRole"
           },
@@ -8490,6 +10156,10 @@
             "type": "string",
             "description": "RFC 3339 UTC."
           },
+          "from_blocked": {
+            "type": "boolean",
+            "description": "The reader blocked the author and sees it only because they own or moderate the room\n(SR-16): the apps show it collapsed, with the room's actions. Absent otherwise, also when\nthe author blocked the reader."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -8500,6 +10170,17 @@
           "removed": {
             "type": "boolean",
             "description": "Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6)."
+          },
+          "reply_to": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReplyView",
+                "description": "The message this one answers, as the reader may see it now (BG-CHAT-11)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "room": {
             "type": "string",
@@ -8519,6 +10200,57 @@
           "spoiler_marked": {
             "type": "boolean",
             "description": "The owner or a room moderator marked it as a spoiler (FR-11.17): show \"Marked as\nspoiler\". Only they can remove the mark, not the author."
+          }
+        }
+      },
+      "ModeratedUser": {
+        "type": "object",
+        "description": "A user as the moderation tools show them (W-MOD-01 panel, W-MOD-04 header; BG-STAFF-04,\nBG-STAFF-07).",
+        "required": [
+          "id",
+          "username",
+          "role",
+          "joined_at",
+          "removals",
+          "suspensions",
+          "suspended_now"
+        ],
+        "properties": {
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "`null`: no display name set, or the profile is hidden from this staff viewer."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "joined_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, or hidden from this staff viewer."
+          },
+          "removals": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Removal decisions about this user's content; on a queue item, the item itself is not\ncounted."
+          },
+          "role": {
+            "$ref": "#/components/schemas/UserRole"
+          },
+          "suspended_now": {
+            "type": "boolean"
+          },
+          "suspensions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Suspensions ever given (from identity)."
+          },
+          "username": {
+            "type": "string",
+            "description": "Current username."
           }
         }
       },
@@ -8573,10 +10305,15 @@
           "participant_count",
           "participants",
           "finished_voters",
+          "finished_voter_ids",
           "candidates",
           "me"
         ],
         "properties": {
+          "cancel_note": {
+            "type": ["string", "null"],
+            "description": "The canceller's note; `None` without one or when the canceller is hidden from the caller."
+          },
           "cancelled": {
             "oneOf": [
               {
@@ -8586,6 +10323,20 @@
                 "type": "null"
               }
             ]
+          },
+          "cancelled_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningUser",
+                "description": "Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a\ndeleted account (then `cancelled_by_name` stays) or a user hidden from the caller (A2,\nthen the name and the note are `None` too)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelled_by_name": {
+            "type": ["string", "null"]
           },
           "candidates": {
             "type": "array",
@@ -8608,9 +10359,29 @@
           "created_by_name": {
             "type": "string"
           },
+          "decision": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NightDecision",
+                "description": "How the winner was decided; `None` while there is no winner."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "ends_at": {
             "type": ["string", "null"],
-            "format": "date-time"
+            "format": "date-time",
+            "description": "Set exactly when `winner` is set, so always set in the `scheduled`, `live` and `ended`\nstates; `null` while voting or without a pick (BG-CAT-11)."
+          },
+          "finished_voter_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The shown participants (`participants`) who voted on every current candidate (V2): a mark\nnext to each. Never says what anyone voted. Users hidden from the caller are left out,\nlike in `participants`; `finished_voters` still counts everyone."
           },
           "finished_voters": {
             "type": "integer",
@@ -8635,6 +10406,11 @@
               "$ref": "#/components/schemas/ScreeningUser"
             },
             "description": "Participants in the order they joined, without users blocked with the caller or\nsuspended (FR-13.11)."
+          },
+          "previous_starts_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "The start before the latest change that moved it (\"Was 19:30\"); `None` if the start\nnever moved."
           },
           "room": {
             "type": "string",
@@ -8667,6 +10443,11 @@
                 "type": "null"
               }
             ]
+          },
+          "winner_yes": {
+            "type": ["integer", "null"],
+            "format": "int64",
+            "description": "\"Yes\" votes of the winner when it was decided; `None` while there is no winner."
           }
         }
       },
@@ -8739,8 +10520,12 @@
       "MyAttendance": {
         "type": "object",
         "description": "The caller's own part in an event, and what they may do with it.",
-        "required": ["going", "has_ticket", "can_manage", "can_report"],
+        "required": ["going", "has_ticket", "can_manage", "can_edit_texts", "can_report"],
         "properties": {
+          "can_edit_texts": {
+            "type": "boolean",
+            "description": "May change its venue, address, links and note (SR-24, #440): only its creator, while\n`can_manage`. A room moderator moves or cancels it, and the apps show them those fields\nread-only."
+          },
           "can_manage": {
             "type": "boolean",
             "description": "May change or cancel (E4): the creator or a room moderator, before the start of an\nevent that is not cancelled."
@@ -8828,7 +10613,7 @@
       "MyRoomView": {
         "type": "object",
         "description": "A row of the caller's own room list, with the unread counter (FR-11.14, FR-11.16).",
-        "required": ["id", "kind", "role", "members", "unread"],
+        "required": ["id", "kind", "role", "members", "unread", "muted"],
         "properties": {
           "id": {
             "type": "string",
@@ -8837,9 +10622,24 @@
           "kind": {
             "$ref": "#/components/schemas/RoomKind"
           },
+          "last_message": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LastMessageView",
+                "description": "The newest item of the room the caller can see; `null` for a room without one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "members": {
             "type": "integer",
             "format": "int64"
+          },
+          "muted": {
+            "type": "boolean",
+            "description": "The caller muted this room's counters: leave it out of every total."
           },
           "name": {
             "type": ["string", "null"],
@@ -8942,6 +10742,11 @@
         "description": "A message to send (FR-11.8, FR-11.11).",
         "required": ["text"],
         "properties": {
+          "reply_to": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "The message this one answers: a visible text message of the same room (BG-CHAT-11)."
+          },
           "spoiler": {
             "oneOf": [
               {
@@ -9041,6 +10846,11 @@
           "moderation"
         ]
       },
+      "NightDecision": {
+        "type": "string",
+        "description": "How a Movie Night's film was chosen (V3–V5; BG-SCR-04).",
+        "enum": ["votes", "tie_break", "pick"]
+      },
       "NightState": {
         "type": "string",
         "description": "The stored state of a Movie Night (section 4 of the design).",
@@ -9081,7 +10891,7 @@
       },
       "NotificationFrame": {
         "type": "object",
-        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",
+        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one, or an unread removal notice that took the reason\nof a later removal, #465), sent to `Topic::User` (FR-12.3).",
         "required": ["notification", "unread"],
         "properties": {
           "notification": {
@@ -9118,7 +10928,8 @@
           "verification_revoked",
           "release_reminder",
           "report_reviewed",
-          "spoiler_marked"
+          "spoiler_marked",
+          "room_owner"
         ]
       },
       "NotificationPage": {
@@ -9163,14 +10974,42 @@
           }
         }
       },
+      "NotificationTextPart": {
+        "type": "object",
+        "description": "A run of the notification text; `strong` runs are the key part (bold in the apps).",
+        "required": ["text", "strong"],
+        "properties": {
+          "strong": {
+            "type": "boolean"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
       "NotificationUser": {
         "type": "object",
         "description": "The user who caused a notification, with the blue tick (FR-03.4).",
         "required": ["id", "username", "verified"],
         "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "The blue tick's account type; `null` unless `verified`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485)."
           },
           "username": {
             "type": "string"
@@ -9183,7 +11022,17 @@
       "NotificationView": {
         "type": "object",
         "description": "One notification as the list and the live frames show it (FR-12.2).",
-        "required": ["id", "kind", "text", "target_kind", "target_id", "count", "read", "time"],
+        "required": [
+          "id",
+          "kind",
+          "text",
+          "parts",
+          "target_kind",
+          "target_id",
+          "count",
+          "read",
+          "time"
+        ],
         "properties": {
           "actor": {
             "oneOf": [
@@ -9204,7 +11053,7 @@
           "film": {
             "type": "integer",
             "format": "int64",
-            "description": "The film of a release reminder (`target_kind` `film`): it opens the film's page."
+            "description": "The film the notice names: a release reminder's (`target_kind` `film`, it opens the\nfilm's page), and, once BG-SOC-08 lands, a night's winner, an event's film or a removed\nreview's film, for the poster."
           },
           "id": {
             "type": "string",
@@ -9212,6 +11061,17 @@
           },
           "kind": {
             "$ref": "#/components/schemas/NotificationKind"
+          },
+          "parts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationTextPart"
+            },
+            "description": "`text` in runs: their texts joined are exactly `text`."
+          },
+          "poster_path": {
+            "type": ["string", "null"],
+            "description": "TMDB image path of `film`'s poster; `null` without a film or a poster."
           },
           "read": {
             "type": "boolean"
@@ -9236,7 +11096,7 @@
           "time": {
             "type": "string",
             "format": "date-time",
-            "description": "When it was created, or when the last message was combined into it."
+            "description": "When it was created, when the last message was combined into it, or when a later\nremoval gave an unread `content_removed` notice its new reason."
           }
         }
       },
@@ -9251,10 +11111,72 @@
           }
         }
       },
+      "OpenedConversationView": {
+        "type": "object",
+        "description": "The caller's membership of the private conversation, and whether this call created it.",
+        "required": ["room", "kind", "role", "created"],
+        "properties": {
+          "created": {
+            "type": "boolean",
+            "description": "`true`: this call created the conversation; `false`: it existed."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoomKind",
+            "description": "Always `direct`."
+          },
+          "role": {
+            "$ref": "#/components/schemas/RoomRole",
+            "description": "Always `member`."
+          },
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PasswordStrength": {
+        "type": "object",
+        "description": "The strength preview of a password (W-AUTH-03, W-AUTH-08, W-ACCOUNT-01).",
+        "required": ["score", "ok"],
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "The password would be accepted by register, reset and change: 10–128 characters and a\nscore of at least 3 with these hints."
+          },
+          "reason": {
+            "type": ["string", "null"],
+            "description": "The same message the server's `422` would give; `null` when `ok`."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "zxcvbn's score, 0 (weakest) to 4.",
+            "maximum": 4,
+            "minimum": 0
+          }
+        }
+      },
+      "PasswordStrengthRequest": {
+        "type": "object",
+        "required": ["password"],
+        "properties": {
+          "email": {
+            "type": ["string", "null"],
+            "description": "The e-mail being registered (or the account's own); used only as a zxcvbn hint."
+          },
+          "password": {
+            "type": "string"
+          },
+          "username": {
+            "type": ["string", "null"],
+            "description": "The username being registered (or the account's own); a zxcvbn hint only."
+          }
+        }
+      },
       "PendingApplications": {
         "type": "object",
         "description": "One page of pending applications, oldest first.",
-        "required": ["applications", "page_size"],
+        "required": ["applications", "page_size", "total"],
         "properties": {
           "applications": {
             "type": "array",
@@ -9266,6 +11188,12 @@
             "type": "integer",
             "format": "int32",
             "description": "Applications per page; a shorter page is the last one.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pending applications in all, all pages together.",
             "minimum": 0
           }
         }
@@ -9292,7 +11220,7 @@
       },
       "PersonPageDto": {
         "type": "object",
-        "description": "The person page. The filmography lists only films whose details are stored.",
+        "description": "The person page. The filmography lists every film of the catalogue the person directed or\nacted in, newest first, at most 300 each.",
         "required": ["id", "name", "biography", "directed", "acted"],
         "properties": {
           "acted": {
@@ -9324,6 +11252,10 @@
             "type": "integer",
             "format": "int64"
           },
+          "known_for_department": {
+            "type": ["string", "null"],
+            "description": "TMDB's department, for example `Directing` or `Acting`; `null` when TMDB gives none."
+          },
           "name": {
             "type": "string"
           },
@@ -9348,11 +11280,22 @@
       },
       "PlatformDto": {
         "type": "object",
-        "required": ["key", "name", "search_url"],
+        "required": ["key", "name", "search_url", "kinds"],
         "properties": {
           "key": {
             "type": "string",
-            "description": "`netflix`, `prime_video`, `disney_plus`, `apple_tv` or `hbo_max`: picks the icon."
+            "description": "`netflix`, `prime_video`, `disney_plus`, `apple_tv`, `hbo_max` or `mubi`: picks the icon."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchKind"
+            },
+            "description": "How the film is offered on this platform in the country, in the order stream, rent, buy; at\nleast one. Group the icons by it (a platform can appear in several groups)."
+          },
+          "logo_path": {
+            "type": ["string", "null"],
+            "description": "TMDB logo path (`/abc.png`) of the platform's main provider in this country; `null`: use the\nclient's own icon for `key`."
           },
           "name": {
             "type": "string"
@@ -9419,6 +11362,11 @@
             "minimum": 0
           }
         }
+      },
+      "PreviewViewer": {
+        "type": "string",
+        "description": "Who the privacy preview pretends to be (BG-ID-06, W-PRIVACY-01, M-PRIVACY-02).",
+        "enum": ["visitor", "logged_in", "match"]
       },
       "PrivacyChange": {
         "type": "object",
@@ -9495,6 +11443,35 @@
         "description": "Who may see a section: everyone (guests included), the owner and their mutual matches, or\nthe owner only. Ordered from the most open to the strictest, so `max` is the stricter.",
         "enum": ["public", "matches_only", "private"]
       },
+      "PrivacyPreview": {
+        "type": "object",
+        "description": "What that viewer would see of the caller's cinema now. `profile: false` means the whole cinema\nanswers \"not found\" (every section is then `false` too).",
+        "required": ["viewer", "profile", "diary", "reviews", "lists", "watchlist", "stats"],
+        "properties": {
+          "diary": {
+            "type": "boolean"
+          },
+          "lists": {
+            "type": "boolean"
+          },
+          "profile": {
+            "type": "boolean",
+            "description": "The lobby: name, photo, bio, favorites."
+          },
+          "reviews": {
+            "type": "boolean"
+          },
+          "stats": {
+            "type": "boolean"
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/PreviewViewer"
+          },
+          "watchlist": {
+            "type": "boolean"
+          }
+        }
+      },
       "PrivacySettings": {
         "type": "object",
         "description": "Who may see the profile and each of its sections, and whether the user's ratings make them\nvisible to others as a film twin. The stricter of a section's level and `profile` applies.",
@@ -9537,8 +11514,15 @@
       "ProfileFilmCard": {
         "type": "object",
         "description": "A film in a profile list: enough for a poster card.",
-        "required": ["id", "title"],
+        "required": ["id", "title", "turkish_date", "directors"],
         "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProfilePersonDto"
+            },
+            "description": "Directors in credit order; empty when the film's details are not stored."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
@@ -9547,11 +11531,35 @@
             "type": ["string", "null"],
             "description": "TMDB image path (`/abc.jpg`); clients build the image URL."
           },
+          "release_date": {
+            "type": ["string", "null"],
+            "format": "date",
+            "description": "`YYYY-MM-DD`: the Turkish release date when known, else the primary release date; `null`\nwhen the catalogue has none."
+          },
           "release_year": {
             "type": ["integer", "null"],
             "format": "int32"
           },
           "title": {
+            "type": "string"
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish date; `false` when it is the worldwide date or absent."
+          }
+        }
+      },
+      "ProfilePersonDto": {
+        "type": "object",
+        "description": "A person of a film.",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Catalog's person id (`GET /api/people/{id}`)."
+          },
+          "name": {
             "type": "string"
           }
         }
@@ -9590,11 +11598,18 @@
       },
       "QueueFlag": {
         "type": "object",
-        "required": ["reasons", "text", "created_at"],
+        "required": ["reasons", "text", "matches", "created_at"],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlagMatch"
+            },
+            "description": "The word list entries it matched, as they were then (#467). Empty for a flag of links\nor spam patterns only, and for flags stored before matches were kept."
           },
           "reasons": {
             "type": "array",
@@ -9633,6 +11648,15 @@
           "author_name": {
             "type": "string"
           },
+          "author_username": {
+            "type": ["string", "null"],
+            "description": "The author's current username, for links; `null` after the account was deleted."
+          },
+          "diary_entry_id": {
+            "type": ["string", "null"],
+            "format": "uuid",
+            "description": "`review` items: the diary entry the review belongs to; `null` for other kinds or when\ngone."
+          },
           "filter_reasons": {
             "type": "array",
             "items": {
@@ -9663,6 +11687,17 @@
             },
             "description": "Distinct, in the order they first arrived."
           },
+          "room": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContextRoomView",
+                "description": "`message` and `room` items: the room; `null` for other kinds or when it is gone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "spoiler_mark_count": {
             "type": "integer",
             "format": "int64",
@@ -9687,6 +11722,28 @@
         "description": "A queue item with its reports, flags and spoiler marks, oldest first. Reporters and room\nmoderators are shown only here, on a staff route (FR-02.8, FR-15.12).",
         "required": ["item", "reports", "flags", "spoiler_marks"],
         "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ModeratedUser",
+                "description": "The author now; `null` after the account was deleted (`item.author_name` stays)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "context": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ItemContext",
+                "description": "What surrounds the content, while the item is open: `null` for closed items and for\nkinds without context (users, lists)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "flags": {
             "type": "array",
             "items": {
@@ -9714,7 +11771,7 @@
       "QueuePage": {
         "type": "object",
         "description": "One page of open items, oldest first.",
-        "required": ["items"],
+        "required": ["items", "total"],
         "properties": {
           "items": {
             "type": "array",
@@ -9726,6 +11783,12 @@
             "type": ["string", "null"],
             "format": "uuid",
             "description": "Pass as `after` for the next page; `null` on the last page."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Open items matching `kind`, `source` and the reasons, all pages together.",
+            "minimum": 0
           }
         }
       },
@@ -9757,6 +11820,11 @@
             "description": "The content as the reporter saw it."
           }
         }
+      },
+      "QueueSource": {
+        "type": "string",
+        "description": "Where a queue item's signals come from (W-MOD-01 Source menu; BG-STAFF-03).",
+        "enum": ["reports", "filter", "spoiler_marks"]
       },
       "QueueSpoilerMark": {
         "type": "object",
@@ -9802,6 +11870,22 @@
             "format": "float",
             "description": "0.5 to 5 in half-star steps.",
             "example": 4.5
+          }
+        }
+      },
+      "RatingBucketDto": {
+        "type": "object",
+        "description": "The ratings of one half-star step.",
+        "required": ["stars", "ratings"],
+        "properties": {
+          "ratings": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stars": {
+            "type": "number",
+            "format": "float",
+            "description": "0.5–5."
           }
         }
       },
@@ -9952,6 +12036,83 @@
         "description": "One user's view of their relation to another user.",
         "enum": ["none", "request_sent", "request_received", "matched"]
       },
+      "RelationView": {
+        "type": "object",
+        "description": "Answer of `GET /api/matches/relation/{user_id}`.",
+        "required": ["relation"],
+        "properties": {
+          "relation": {
+            "$ref": "#/components/schemas/Relation"
+          }
+        }
+      },
+      "RemovalView": {
+        "type": "object",
+        "description": "A user removed from the room (FR-11.5; BG-CHAT-07).",
+        "required": ["user", "removed_at"],
+        "properties": {
+          "removed_at": {
+            "type": "string",
+            "description": "RFC 3339 UTC."
+          },
+          "removed_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "Who removed them; `null` after that account was deleted (then `removed_by_name` stays)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removed_by_name": {
+            "type": ["string", "null"],
+            "description": "The remover's username when they removed them (ADR 0020 snapshot); `null` only for\nremovals made before this field existed whose remover's account was already gone."
+          },
+          "user": {
+            "$ref": "#/components/schemas/ChatUser"
+          }
+        }
+      },
+      "ReplyState": {
+        "type": "string",
+        "description": "How a quoted message reads.",
+        "enum": ["text", "deleted", "unavailable"]
+      },
+      "ReplyView": {
+        "type": "object",
+        "description": "The message a reply quotes, as the reader may see it now (BG-CHAT-11).",
+        "required": ["id", "state"],
+        "properties": {
+          "author": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "`null` unless `state` is `text`, and for a card's creator who deleted their account."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "preview": {
+            "type": ["string", "null"],
+            "description": "`text` only and not a spoiler: the first 140 characters (as `LastMessageView`)."
+          },
+          "spoiler": {
+            "type": "boolean",
+            "description": "The quoted text is a spoiler (tag or mark): show \"Spoiler\", no preview."
+          },
+          "state": {
+            "$ref": "#/components/schemas/ReplyState"
+          }
+        }
+      },
       "ReportReason": {
         "type": "string",
         "description": "Why a user reports something.",
@@ -9967,6 +12128,12 @@
         "description": "A match request on the Requests tab.",
         "required": ["user", "sent_at"],
         "properties": {
+          "match_percent": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "`round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user\nhas too few ratings, no shared taste, or the other user turned off \"Use my ratings for film\ntwins\").",
+            "minimum": 0
+          },
           "sent_at": {
             "type": "string",
             "format": "date-time"
@@ -9985,6 +12152,16 @@
           }
         }
       },
+      "ResetCheckRequest": {
+        "type": "object",
+        "required": ["token"],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
       "ResetPasswordRequest": {
         "type": "object",
         "required": ["token", "new_password"],
@@ -9995,6 +12172,40 @@
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "ReviewContext": {
+        "type": "object",
+        "description": "The film, rating and spoiler mark of a reported review.",
+        "required": ["diary_entry_id", "film_id", "film_title", "spoiler", "watched_on"],
+        "properties": {
+          "diary_entry_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "film_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "film_title": {
+            "type": "string"
+          },
+          "rating": {
+            "type": ["number", "null"],
+            "format": "float",
+            "description": "Stars of that log (half steps); `null`: not rated."
+          },
+          "release_year": {
+            "type": ["integer", "null"],
+            "format": "int32"
+          },
+          "spoiler": {
+            "type": "boolean"
+          },
+          "watched_on": {
+            "type": "string",
+            "format": "date"
           }
         }
       },
@@ -10058,6 +12269,17 @@
         "type": "string",
         "enum": ["movie_night", "film_event"]
       },
+      "RoomChangedFrame": {
+        "type": "object",
+        "description": "`chat.room_changed`: somebody joined, a member's room role changed, or the room got a new\nname or description (#466); to the two sides of a new block only, for the rooms they share\n(SEC-CHAT-16). It names nothing else, so it shows no member more than the member list does\n(SR-45) and does not tell a block: read the room, and an open member list, again.",
+        "required": ["room"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
       "RoomClosedFrame": {
         "type": "object",
         "description": "`chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6).",
@@ -10072,7 +12294,7 @@
       "RoomDetails": {
         "type": "object",
         "description": "A room as its members see it.",
-        "required": ["id", "kind", "members", "role"],
+        "required": ["id", "kind", "members", "role", "muted"],
         "properties": {
           "description": {
             "type": ["string", "null"]
@@ -10088,13 +12310,39 @@
             "type": "integer",
             "format": "int64"
           },
+          "muted": {
+            "type": "boolean",
+            "description": "The caller muted this room's counters."
+          },
           "name": {
             "type": ["string", "null"],
             "description": "`None` for a direct room."
           },
+          "other": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "The other member of a private conversation; `null` for a group room, or when the other\naccount is being deleted."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "role": {
             "$ref": "#/components/schemas/RoomRole",
             "description": "The viewer's role."
+          },
+          "successor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChatUser",
+                "description": "Only for the owner of a group room with other members: who becomes the owner if the\nowner leaves now (the longest-standing room moderator, otherwise the longest-standing\nmember; of a public room only a verified one, and with none the room becomes private,\ndesign D18). `null` for everyone else, in a private conversation and for a lone owner."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -10108,17 +12356,47 @@
         "description": "A member's role inside one room (FR-11.6). It is separate from the platform role\n(`kernel::Role`). Direct rooms have two `Member`s and no owner.",
         "enum": ["owner", "moderator", "member"]
       },
+      "ScreeningContext": {
+        "type": "object",
+        "description": "When a reported Movie Night or Film Event takes place (W-MOD-01, #468).",
+        "required": ["starts_at", "participants"],
+        "properties": {
+          "participants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A night's participants, an event's people going."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ScreeningFilm": {
         "type": "object",
         "description": "A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the\ncatalogue's summaries. `runtime_minutes` is `None` until the film's details are stored\n(FR-05.14); the overview is on the film page (`GET /api/films/{id}`).",
-        "required": ["id", "title", "original_title"],
+        "required": ["id", "title", "original_title", "directors", "platforms"],
         "properties": {
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreeningPerson"
+            },
+            "description": "Directors in credit order; empty until catalog stored the film's details."
+          },
           "id": {
             "type": "integer",
             "format": "int64"
           },
           "original_title": {
             "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScreeningPlatform"
+            },
+            "description": "\"Where to watch\" in the viewer's country (`Me.country`, set in Settings), in catalog's\nplatform order; empty when unknown."
           },
           "poster_path": {
             "type": ["string", "null"],
@@ -10137,6 +12415,49 @@
           }
         }
       },
+      "ScreeningPerson": {
+        "type": "object",
+        "description": "A person of a film (catalog's id, `GET /api/people/{id}`).",
+        "required": ["id", "name"],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ScreeningPlatform": {
+        "type": "object",
+        "description": "A platform that offers the film (the same fields as catalog's `PlatformDto`; BG-SCR-07).",
+        "required": ["key", "name", "search_url", "kinds"],
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "catalog's platform key (`netflix`, `prime_video`, ..., `mubi`): picks the icon."
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WatchKind"
+            },
+            "description": "Stream, rent, buy (catalog BG-CAT-08), at least one."
+          },
+          "logo_path": {
+            "type": ["string", "null"],
+            "description": "TMDB logo path; `null`: the client's own icon for `key`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "search_url": {
+            "type": "string",
+            "description": "The platform's search for the film."
+          }
+        }
+      },
       "ScreeningUser": {
         "type": "object",
         "description": "A user as a night or event shows them: a creator, a participant, someone going or who added\na candidate. The blue tick shows wherever the name does (FR-03.4).",
@@ -10145,6 +12466,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule)."
           },
           "username": {
             "type": "string"
@@ -10196,7 +12521,7 @@
       },
       "ShelvesPageDto": {
         "type": "object",
-        "required": ["films", "page", "has_more"],
+        "required": ["films", "page", "has_more", "total"],
         "properties": {
           "films": {
             "type": "array",
@@ -10210,6 +12535,12 @@
           "page": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items matching the request's filters, over all pages.",
             "minimum": 0
           }
         }
@@ -10259,10 +12590,51 @@
         },
         "additionalProperties": false
       },
+      "SuspensionNotice": {
+        "type": "object",
+        "description": "The suspension the caller is under (FR-02.10).",
+        "required": ["reason", "starts_at"],
+        "properties": {
+          "ends_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "`null`: no end date (only an Admin can give one)."
+          },
+          "reason": {
+            "type": "string",
+            "description": "The reason staff gave (1–1000 characters). Plain text."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "SuspensionOrigin": {
         "type": "string",
         "description": "Where a suspension was given (W-ADMIN-03: \"from the moderation queue\").",
         "enum": ["moderation_queue", "admin_panel"]
+      },
+      "SuspensionProofRequest": {
+        "type": "object",
+        "description": "Exactly one proof. The web sends no body: its refresh cookie is the proof (with `Origin`).",
+        "properties": {
+          "email": {
+            "type": ["string", "null"],
+            "description": "After a login answered `account_suspended`: the same e-mail and password."
+          },
+          "google_id_token": {
+            "type": ["string", "null"],
+            "description": "After a Google sign-in answered `account_suspended`: the same ID token."
+          },
+          "password": {
+            "type": ["string", "null"]
+          },
+          "refresh_token": {
+            "type": ["string", "null"],
+            "description": "The app's refresh token (`X-Client: mobile` sessions)."
+          }
+        }
       },
       "SuspensionSummary": {
         "type": "object",
@@ -10298,6 +12670,21 @@
           },
           "user": {
             "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "TopRatedFilmDto": {
+        "type": "object",
+        "description": "One of the year's best-rated films.",
+        "required": ["film", "rating"],
+        "properties": {
+          "film": {
+            "$ref": "#/components/schemas/ProfileFilmCard"
+          },
+          "rating": {
+            "type": "number",
+            "format": "float",
+            "description": "Current rating in stars."
           }
         }
       },
@@ -10350,6 +12737,18 @@
           "films_hidden"
         ],
         "properties": {
+          "agreed": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.",
+            "minimum": 0
+          },
+          "both_rated": {
+            "type": ["integer", "null"],
+            "format": "int32",
+            "description": "Films both users rated; `null` when `films_hidden`.",
+            "minimum": 0
+          },
           "films_hidden": {
             "type": "boolean",
             "description": "The twin's privacy level hides their diary from the actor: both lists are empty."
@@ -10475,14 +12874,52 @@
           }
         }
       },
+      "UpcomingReleaseDto": {
+        "type": "object",
+        "description": "Show `release_date` as \"Releases in Turkey on …\" when `turkish_date` (FR-06.3).",
+        "required": ["release_date", "turkish_date", "released"],
+        "properties": {
+          "release_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`"
+          },
+          "released": {
+            "type": "boolean",
+            "description": "Already out in another country: it can be logged and rated. `false`: it cannot yet."
+          },
+          "turkish_date": {
+            "type": "boolean",
+            "description": "`release_date` is the Turkish release date, else the primary one."
+          }
+        }
+      },
       "UserCard": {
         "type": "object",
         "description": "A user as every match screen shows them (`C-USER-CHIP`).",
         "required": ["id", "username", "verified"],
         "properties": {
+          "account_type": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountType",
+                "description": "The blue tick's account type; `null` unless `verified`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "display_name": {
+            "type": ["string", "null"],
+            "description": "The user's display name; `null` when unset or when their profile is hidden from the\ncaller (then show the username)."
+          },
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`\nwithout a photo or when their profile is hidden from the caller."
           },
           "username": {
             "type": "string"
@@ -10547,15 +12984,70 @@
           }
         }
       },
+      "UsernameAvailability": {
+        "type": "object",
+        "description": "Whether a username can be taken now (W-AUTH-03, W-ACCOUNT-01).",
+        "required": ["available"],
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UsernameProblem",
+                "description": "Why not; `null` when `available`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "UsernameProblem": {
+        "type": "string",
+        "description": "Why a username cannot be taken.",
+        "enum": ["invalid_format", "reserved", "taken"]
+      },
       "VerificationStatus": {
         "type": "string",
         "description": "The status of an application as the applicant and the admin see it (FR-03.2, V6).",
         "enum": ["pending", "approved", "rejected", "revoked"]
       },
-      "VerifyEmailRequest": {
+      "VerifyCheckRequest": {
         "type": "object",
         "required": ["token"],
         "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the link's fragment (`#token=…`)."
+          }
+        }
+      },
+      "VerifyCheckResponse": {
+        "type": "object",
+        "description": "The account a verification link is for (W-AUTH-07 shows it before asking for the password).",
+        "required": ["username", "created_at"],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the account was created (RFC 3339)."
+          },
+          "username": {
+            "type": "string"
+          }
+        }
+      },
+      "VerifyEmailRequest": {
+        "type": "object",
+        "required": ["token", "password"],
+        "properties": {
+          "password": {
+            "type": "string",
+            "description": "The account's password, as set at registration (ADR 0037)."
+          },
           "token": {
             "type": "string",
             "description": "The token from the link's fragment (`#token=…`)."
@@ -10572,16 +13064,35 @@
           }
         }
       },
+      "WatchKind": {
+        "type": "string",
+        "description": "How a platform offers a film (FR-05.7; BG-CAT-08). TMDB's \"free\" and \"ads\" count as stream.",
+        "enum": ["stream", "rent", "buy"]
+      },
+      "WatchedFilmsDto": {
+        "type": "object",
+        "required": ["films"],
+        "properties": {
+          "films": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "The films asked about that the caller rated or logged."
+          }
+        }
+      },
       "WatchlistPageDto": {
         "type": "object",
-        "required": ["films", "page", "has_more"],
+        "required": ["films", "page", "has_more", "total"],
         "properties": {
           "films": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProfileFilmCard"
             },
-            "description": "Most recently added first."
+            "description": "In the requested order (most recently added first by default)."
           },
           "has_more": {
             "type": "boolean"
@@ -10589,6 +13100,12 @@
           "page": {
             "type": "integer",
             "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Items matching the request's filters, over all pages (with `sort=release` or\n`unreleased=true`, of the 3000 most recently added films at most).",
             "minimum": 0
           }
         }
@@ -10744,6 +13261,13 @@
               "$ref": "#/components/schemas/RatingCountDto"
             },
             "description": "Ten half-star steps from 0.5 to 5, each with the films of the year that have that\ncurrent rating."
+          },
+          "top_rated": {
+            "type": ["array", "null"],
+            "items": {
+              "$ref": "#/components/schemas/TopRatedFilmDto"
+            },
+            "description": "The year's best-rated films by current rating, at most 6; `null` when the caller may see\nthe statistics but not the diary (individual ratings are diary data)."
           },
           "unrated_films": {
             "type": "integer",

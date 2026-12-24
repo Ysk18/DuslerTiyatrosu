@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSockets } from '../test/fakeSocket.ts';
-import { type LiveFrame, listen } from './live.ts';
-import { getAccessToken, getSession, signIn, signOutLocally } from './session.ts';
+import { type LiveFrame, listen, liveStatus, onLiveStatus } from './live.ts';
+import {
+  endingSessionHere,
+  endSession,
+  getAccessToken,
+  getSession,
+  signIn,
+  signOutLocally,
+} from './session.ts';
 
 type Handler = () => Response | Promise<Response>;
 
@@ -172,6 +179,37 @@ describe('closing', () => {
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(getSession().status).toBe('anonymous');
+    expect(sockets.all()).toHaveLength(1);
+  });
+
+  test('4001 from outside this tab says why the session ended (WID-001)', async () => {
+    ticketRoute(ticket('t-1'));
+    const sockets = fakeSockets();
+    screen();
+    await settle();
+
+    sockets.last().open();
+    sockets.last().serverClose(4001);
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'elsewhere' });
+  });
+
+  test('4001 for the end this tab asked for leaves it to the caller, without a reason (WID-001)', async () => {
+    ticketRoute(ticket('t-1'));
+    const sockets = fakeSockets();
+    screen();
+    await settle();
+    sockets.last().open();
+
+    // The server closes the connection before it answers the request that ended the session.
+    await endingSessionHere(async () => {
+      sockets.last().serverClose(4001);
+      expect(getSession().status).toBe('authenticated');
+    });
+    endSession();
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(sockets.all()).toHaveLength(1);
   });
 
@@ -355,5 +393,34 @@ describe('listeners', () => {
     expect(other.frames).toEqual([{ type: 'chat.message', data: { id: 'm-1' } }]);
     expect(shown).toHaveBeenCalledTimes(2);
     shown.mockRestore();
+  });
+});
+
+describe('status', () => {
+  test('connecting, open, reconnecting after a drop, open again; idle when nobody listens', async () => {
+    ticketRoute(ticket('t-1'), ticket('t-2'));
+    const sockets = fakeSockets();
+    const seen: string[] = [];
+    const stopWatching = onLiveStatus(() => seen.push(liveStatus()));
+    expect(liveStatus()).toBe('idle');
+
+    const rooms = screen();
+    expect(liveStatus()).toBe('connecting');
+    await settle();
+    sockets.last().open();
+    expect(liveStatus()).toBe('open');
+
+    sockets.last().serverClose(1006);
+    expect(liveStatus()).toBe('reconnecting');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(liveStatus()).toBe('reconnecting');
+    sockets.last().open();
+    expect(liveStatus()).toBe('open');
+
+    rooms.stop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(liveStatus()).toBe('idle');
+    stopWatching();
+    expect(seen).toEqual(['connecting', 'open', 'reconnecting', 'open', 'idle']);
   });
 });

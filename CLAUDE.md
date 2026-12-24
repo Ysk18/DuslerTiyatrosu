@@ -95,6 +95,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `yarn dev`                                     | API (watchexec hot reload) + web (Vite) behind Caddy on http://localhost:8080 |
 | `yarn db:reset`                                | recreate the local database: migrations + `db/seed/*.sql`                     |
 | `yarn api:generate`                            | regenerate `contracts/openapi.json`, `packages/api-types` and the Dart client |
+| `yarn tokens:generate`                         | write `apps/web/src/design/tokens.css` from `design/tokens` (web theme)       |
 | `yarn admin:grant <email>`                     | first Admin on a server database (FR-04.9); no route grants Admin             |
 | `flutter test` / `flutter analyze`             | mobile tests and lints, run in `apps/mobile` (`apps/mobile/CLAUDE.md`)        |
 | `scripts/mobile-release.sh android\|ios <url>` | signed release builds on the host (`apps/mobile/CLAUDE.md`, WBS-16.8)         |
@@ -103,6 +104,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
+| `scripts/check-workflows.sh`                   | actions pinned to a commit SHA, read-only token, deploy only from `main`      |
 | `scripts/check-caddy-headers.sh apps/web/dist` | production security headers (CSP, COOP, ...) with Caddy's image, no browser   |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
 | `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
@@ -113,7 +115,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Workflow rules
 
 - **Task and part branches (ADR 0012).** `develop` is the reviewed integration branch before
-  `main`; `main` only receives `develop` at milestones. Every task gets a branch from `develop`:
+  `main`; `main` only receives `develop` at milestones, and every push to it deploys the site
+  (ADR 0039). Every task gets a branch from `develop`:
   `<type>/<task>` (`feat/identity-auth-core`). Each part of the task gets a branch from the task
   branch: `<type>/<task>--<part>` (`feat/identity-auth-core--tokens`). When a part passes the
   checks below, merge it into the task branch with `git merge --no-ff` (default message, no PR),
@@ -142,10 +145,19 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 - Keep changes inside the area you were asked to work on. A change to `kernel`, the layer
   graph, another area's public service, or the API contract needs the owner's review: say so in
   the PR.
-- **UI work starts from `design/`** (ADR 0019, rules in `design/CLAUDE.md`): find the screen in
-  `design/screen-map.md`, build it from the tokens and components, use the texts in
-  `design/copy.md`, and cite its frozen ID (`W-CHAT-03`) in the PR. The repository's copy of the
-  design is the source (ADR 0029): draw a UI change in the `design/` pages in the same PR.
+- **UI work copies `design/`** (ADR 0019, rules in `design/CLAUDE.md`). The design is the target, not
+  an inspiration; do not invent a layout, and do not copy an existing screen that differs from it:
+  1. Find the screen in `design/screen-map.md`, open its frame in a browser and look at it **before**
+     writing code. Read sizes, spacing and colours from the frame, texts from `design/copy.md`.
+  2. Build the same screen from the tokens and the shared components (web: `apps/web/src/design/`,
+     app: `apps/mobile/lib/theme/`), for every width and state the frames show.
+  3. Run the app, put its screenshot next to the frame at the same size, and fix what differs.
+  4. Put that side-by-side picture in the PR with the frozen ID (`W-CHAT-03`). A reviewer does not
+     approve a screen that does not match its frame.
+- **Never change the design to match the code.** The frames change only when the team decided
+  something new (ADR 0029): say who decided it in the PR. If a frame is missing, contradicts another
+  one or needs data the API does not have, build the rest, and list the gap in the PR and in
+  `design/open-questions.md`.
 - The kernel is closed (ADR 0016): apart from a new `DomainEvent` variant or id type, a kernel
   change needs an ADR first.
 
@@ -167,8 +179,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Security and secrets
 
 - No secrets in the repository or in prompts to AI tools (plan NFR "No secrets are shared with
-  AI tools"). `.env` files are git-ignored; a `.claude/settings.json` that blocks them for
-  Claude is still to be added (SEC-104, #322).
+  AI tools"). `.env` files are git-ignored and blocked for Claude in `.claude/settings.json`;
+  add any new `.env.<name>` there too.
 - Production secrets (Supabase `DATABASE_URL`, storage keys, TMDB key, Google OAuth, e-mail
   provider) live in GitHub Actions secrets and the server environment only.
 - Never log passwords, tokens or full request bodies of auth routes.

@@ -16,9 +16,9 @@ public class ConversationPage {
     public static final Locator NAME = Locator.testId("W-CHAT-07.room-name");
 
     public static final Locator COMPOSER =
-            Locator.testId("M-CHAT-09.composer").web(Locator.testId("W-CHAT-07.composer"));
+            Locator.testId("M-CHAT-09.composer.field").web(Locator.testId("W-CHAT-07.composer"));
 
-    public static final Locator SEND = Locator.testId("M-CHAT-09.send").web(Locator.testId("W-CHAT-07.send"));
+    public static final Locator SEND = Locator.testId("M-CHAT-09.composer.send").web(Locator.testId("W-CHAT-07.send"));
 
     /** The first message: the seeded matches have none, so it is the one the scenario sends. */
     public static final Locator FIRST_MESSAGE = Locator.androidUiAutomator(

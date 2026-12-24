@@ -5,9 +5,11 @@ use kernel::{MessageId, RoomId};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
-use crate::domain::{ChatUser, MyRoom, PublicRoom, RoomKind, RoomRole};
+use crate::domain::{
+    ChatUser, MyRoom, PublicRoom, RoomCard, RoomKind, RoomRole, Spoiler, TimelineItem,
+};
 use crate::service::People;
-pub(crate) use crate::service::{ItemKind, MessageView};
+pub(crate) use crate::service::{ItemKind, MessageView, ReplyState, ReplyView};
 
 /// A row of the public room list (FR-11.2), most members first.
 #[derive(Serialize, ToSchema)]
@@ -46,6 +48,55 @@ pub(crate) struct MyRoomView {
     role: RoomRole,
     members: i64,
     unread: i64,
+    /// The newest item of the room the caller can see; `null` for a room without one.
+    last_message: Option<LastMessageView>,
+    /// The caller muted this room's counters: leave it out of every total.
+    muted: bool,
+}
+
+/// The newest item of a room as the room list shows it (BG-CHAT-10).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct LastMessageView {
+    #[schema(value_type = uuid::Uuid)]
+    id: MessageId,
+    /// `null` only for a card whose creator deleted their account.
+    author: Option<ChatUser>,
+    /// RFC 3339 UTC.
+    created_at: String,
+    kind: ItemKind,
+    /// A text message that is not a spoiler: its first 140 characters, line breaks as spaces.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview: Option<String>,
+    /// As in `MessageView`: the author's tag or a room moderator's mark; no preview then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    spoiler: Option<Spoiler>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<crate::domain::RoomCardSchema>)]
+    card: Option<RoomCard>,
+}
+
+impl LastMessageView {
+    fn new(item: TimelineItem, people: &People) -> Self {
+        let preview = item.content.preview();
+        // The row shows no quote, so there are no hidden authors to keep out of it.
+        let item = MessageView::new(
+            TimelineItem {
+                reply: None,
+                ..item
+            },
+            people,
+            &[],
+        );
+        Self {
+            id: item.id,
+            author: item.author,
+            created_at: item.created_at,
+            kind: item.kind,
+            preview,
+            spoiler: item.spoiler,
+            card: item.card,
+        }
+    }
 }
 
 impl MyRoomView {
@@ -58,6 +109,8 @@ impl MyRoomView {
             role: room.role,
             members: room.members,
             unread: room.unread,
+            last_message: room.last.map(|item| LastMessageView::new(item, people)),
+            muted: room.muted,
         }
     }
 }
@@ -67,6 +120,34 @@ impl MyRoomView {
 pub(crate) struct MemberView {
     pub(super) user: ChatUser,
     pub(super) role: RoomRole,
+    /// RFC 3339 UTC: when the member joined the room.
+    pub(super) joined_at: String,
+}
+
+/// A user removed from the room (FR-11.5; BG-CHAT-07).
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RemovalView {
+    pub(super) user: ChatUser,
+    /// RFC 3339 UTC.
+    pub(super) removed_at: String,
+    /// Who removed them; `null` after that account was deleted (then `removed_by_name` stays).
+    pub(super) removed_by: Option<ChatUser>,
+    /// The remover's username when they removed them (ADR 0020 snapshot); `null` only for
+    /// removals made before this field existed whose remover's account was already gone.
+    pub(super) removed_by_name: Option<String>,
+}
+
+/// The caller's membership of the private conversation, and whether this call created it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct OpenedConversationView {
+    #[schema(value_type = uuid::Uuid)]
+    pub(super) room: RoomId,
+    /// Always `direct`.
+    pub(super) kind: RoomKind,
+    /// Always `member`.
+    pub(super) role: RoomRole,
+    /// `true`: this call created the conversation; `false`: it existed.
+    pub(super) created: bool,
 }
 
 #[derive(Deserialize, ToSchema)]

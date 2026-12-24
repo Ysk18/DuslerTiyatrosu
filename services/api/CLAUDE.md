@@ -6,7 +6,7 @@ types and forward the call, with no rules of their own.
 
 ## Files
 
-- `src/main.rs`: config, connection pool, migrations on startup, moderation's stored word lists
+- `src/main.rs`: config, the schema (`schema::prepare`), connection pool, moderation's stored word lists
   (`load_filter`), server, graceful shutdown.
 - `src/config.rs`: environment variables, read with `Config::from_vars` (tests pass a map):
   `DATABASE_URL`, `API_PORT` (= 3000), `JWT_SECRET` (≥ 32 bytes), `PUBLIC_BASE_URL`, `SMTP_URL`,
@@ -16,8 +16,10 @@ types and forward the call, with no rules of their own.
   `TMDB_ACCESS_TOKEN`, secret, read by the catalog jobs and by `main.rs` for the film and
   person pages; optional for the server: without it those pages show only stored details;
   `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` (the
-  profile photo bucket, `Config::photo_store`: all or none, no defaults; none set keeps photos in
-  memory and `main.rs` logs a warning). Dev values in
+  profile photo bucket, `Config::photo_store`: all five, no defaults; none set keeps photos in
+  memory, allowed only when `PUBLIC_BASE_URL` is on localhost). `database_options` builds the
+  connection: use it (or `database_from_env` in a command), never `.connect(url)`, so a remote
+  database must show a valid certificate (SEC-OPS-01). Dev values in
   `.devcontainer/compose.yaml`. List and rules: identity auth spec, section 14.
 - `src/state.rs`: `AppState::new(db, identity_config, mailer)` builds every service in
   dependency order (tests: `identity::testing::test_config()` and `MemoryMailer`);
@@ -28,7 +30,7 @@ types and forward the call, with no rules of their own.
   It also builds the one `realtime::Hub` (`state.realtime`), shares it and the recommender
   (matches, for private conversations) with `chat`, and
   registers chat's `MessageSource` and `RoomSource` and screenings' `MovieNightSource` and
-  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's `AccountDeletion`
+  `FilmEventSource` (over `chat::RoomAccess`) with moderation, and chat's and moderation's `AccountDeletion`
   with identity (`with_deletion_step`, ADR 0023; every clone of `IdentityService`, such as
   moderation's, runs it). It binds `recommender.match_lookup()` into identity
   (`bind_relationships`) for the `matches_only` privacy level; `tests/match_privacy.rs` checks
@@ -39,20 +41,32 @@ types and forward the call, with no rules of their own.
   keeps the state alive; `tests/state_drop.rs`, dev log 2026-11-22).
 - `src/adapters.rs`: ports of one crate implemented with the service of another crate in the
   same layer (ADR 0017). Today: `ModerationTextScreen` (`profile::TextScreen` over
-  `ModerationService`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
+  `ModerationService`), `ModerationFilmScreen` (`catalog::FilmTextScreen` over
+  `moderation::TextCheck`, not the service: a reference cycle, `tests/state_drop.rs`) and `ProfileAboutSource` / `ProfileReviewSource` / `ProfileListSource` (moderation's
   `ContentSource` for profiles, reviews and lists over `profile::AboutSource` / `ReviewSource` /
-  `ListSource`). Each adapter has a test in `tests/adapters.rs`.
+  `ListSource`, `restore` included, SR-19), and `MetInChatOrMatches` (moderation's `Encounters` over chat's `SharedRooms` and
+  recommender's `MatchLookup`, pool-only, SR-20). Each adapter has a test in `tests/adapters.rs`.
 - `src/lib.rs`: `app()` merges `routes::router()` (system routes), `openapi::router()` and every
   area crate's `router()` under `/api`, plus `/ws` outside it; an unknown `/api` path answers
   `404 not_found` in the error contract. `limits::apply` wraps `/api` and `/ws` together, and the
   `TrustedProxies` extension is added outside it, so both key by the visitor behind Caddy (a
   layer on the `/api` router alone never reaches `/ws`). `MIGRATOR` embeds `db/migrations`.
+  `api_pool()` is the running API's pool: PostgreSQL ends a query after `REQUEST_TIMEOUT`;
+  `schema::prepare` uses a connection without that limit.
+- `src/schema.rs` (ADR 0033, SEC-OPS-02): a program that starts calls `schema::prepare`: it migrates a
+  local database and only checks any other. On a server the API's role can read and write rows, no
+  more, so never call `MIGRATOR.run` or change the schema from the API or an operator command.
+  `src/bin/migrate.rs` migrates a server (run by the deploy; `MIGRATION_DATABASE_URL`, never in the
+  API's environment) and gives the API's role its rights. Tests: `tests/database_roles.rs`, which
+  runs the SQL of `infra/deploy/database/`.
 - `src/limits.rs` (ADR 0028): limits for every request, on top of the areas' own. A budget per
-  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp`; `429`),
+  client IP (1200 a minute, IPv6 per /64; identity's `KeyedLimit` + `ClientIp::limit_key`, the key of identity's per-IP rules too; `429`), a
+  smaller one for `limits::SEARCH_ROUTES` (600 a minute),
   request bodies up to 64 KiB (`413 payload_too_large`, also for bodies sent without
   `Content-Length`; a route's own `DefaultBodyLimit` wins), 30 s per request (`REQUEST_TIMEOUT`,
   `503 timeout`), 120 s for the upload routes of `limits::UPLOAD_ROUTES` (the profile photo;
-  `UPLOAD_TIMEOUT`, ADR 0030). `AppState.request_limits` holds the
+  `UPLOAD_TIMEOUT`, ADR 0030). It also adds `catalog::FetchClient` (the same key) to every
+  request, catalog's share of on-demand TMDB fetches. `AppState.request_limits` holds the
   counters; `main.rs` sets the configured ones and forgets idle addresses every minute. Tests:
   `tests/request_limits.rs` (set a tight budget with `state.request_limits =
 RequestLimits::new(..)`; `limits::apply` also wraps a test router).
@@ -62,7 +76,7 @@ RequestLimits::new(..)`; `limits::apply` also wraps a test router).
   events) and runs the scheduled jobs (recommender twin recompute every 15 minutes,
   screenings' Movie Night steps every minute; moderation's linked content scan every five
   minutes; every hour, catalog's upcoming sync (runs once a day) and the release reminders of
-  the day). `close_ended_connections` is the hub's own event
+  the day, and catalog's clean-up of film details (30 days without a view, or over the cap)). `close_ended_connections` is the hub's own event
   subscription and `notify_from_events` is notification's. `state.rs` gives catalog and
   verification the shared bus (`with_events`); `tests/catalog_events.rs` and
   `tests/verification_http.rs` check it.

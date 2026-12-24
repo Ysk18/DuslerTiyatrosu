@@ -1,6 +1,7 @@
 # 0025. Staging runs on an Azure VM, paid as you go
 
-- **Status:** Accepted, amended by [0031](0031-staging-size-and-region.md) (size, region, price);
+- **Status:** Accepted, amended by [0031](0031-staging-size-and-region.md) (size, region, price)
+  and by [0039](0039-the-site-runs-main.md) (the server is production and runs `main`);
   its host name note on passkeys no longer applies ([0032](0032-passkeys-not-built.md))
 - **Date:** 2026-12-02
 - **Deciders:** @akifdundar (deployment owner, issue #65)
@@ -34,7 +35,8 @@ plan), was chosen.
 - **Production** (WBS-16.7, `main`) is decided with WBS-16.7: either this VM also serves
   `main` or a second VM is made with the same script (about the same price again).
 - **Cost control:** a budget alert on the subscription (`docs/deployment.md`). After the demo,
-  deleting the resource group removes everything and stops the cost.
+  deleting the resource group removes everything and stops the cost, after the steps of
+  `docs/deployment.md`, "Taking staging down" (SEC-OPS-13).
 
 ## Consequences
 
@@ -44,6 +46,11 @@ plan), was chosen.
   Stopping it from the portal ("deallocate") stops the VM cost but takes the site down.
 - Azure blocks outgoing port 25 on such subscriptions. `SMTP_URL` must use port 465 or 587
   (ADR 0014 already uses `smtps://…:465`).
+- The free host name is shared ground (added 2026-12-15, SR-51, SR-52). `azure.com` names of
+  other customers count as the same site, so `SameSite=Strict` does not keep them out; the
+  `Origin` check on refresh and logout does (SEC-100), and the `__Host-` prefix keeps them from
+  planting the refresh cookie (ADR 0034). And the name is free for anyone once the
+  server is deleted. Production needs a bought domain for both reasons.
 - Port 22 is open to everyone, because GitHub's runners have no fixed addresses. Passwords and
   root login are off and only keys log in (SEC-OPS-08).
 

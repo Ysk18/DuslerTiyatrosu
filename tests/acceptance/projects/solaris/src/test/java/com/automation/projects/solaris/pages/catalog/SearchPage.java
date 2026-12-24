@@ -32,9 +32,15 @@ public class SearchPage {
     /** Web only: "No films match", when the filters leave no film. */
     public static final Locator NO_FILM_MATCHES = Locator.testId("W-SEARCH-02.no-film-matches");
 
-    /** Web only: the Drama genre (18) in the filter panel; Inception is not a drama. */
+    /** Web only: "Filters · n" in the toolbar; opens the filters in a dialog at every width. */
+    public static final Locator FILTERS = Locator.testId("W-SEARCH-02.filters");
+
+    /** Web only: the ✕ of the filter dialog. */
+    public static final Locator FILTERS_CLOSE = Locator.testId("W-SEARCH-02.filter-sheet.close");
+
+    /** Web only: the Drama genre (18) in the filter dialog; Inception is not a drama. */
     public static final Locator GENRE_DRAMA = Locator.testId("W-SEARCH-02.genre.18");
 
-    /** Web only: the Science Fiction genre (878) in the filter panel; Inception is one. */
+    /** Web only: the Science Fiction genre (878) in the filter dialog; Inception is one. */
     public static final Locator GENRE_SCIENCE_FICTION = Locator.testId("W-SEARCH-02.genre.878");
 }

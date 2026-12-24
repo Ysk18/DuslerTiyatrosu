@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Checks the security headers of the production Caddyfile without a browser (SEC-OPS-04,
 # SEC-OPS-06): runs Caddy's image with infra/caddy/Caddyfile and SITE_ADDRESS=:80, asks it for
-# the web app and for the API docs page, and checks the answers' headers. Needs Docker and
-# openssl. No bind mount and no published port: the files are copied into the container and the
+# the web app and for the API docs page, and checks the answers' headers, also the ones that keep
+# a browser from starting an old page after a deploy. Needs Docker and openssl. No bind mount and no published port: the files are copied into the container and the
 # requests are made inside it, so it also works in the dev container, whose Docker is the host's.
 #
 #   scripts/check-caddy-headers.sh                 # serves a one-line page
 #   scripts/check-caddy-headers.sh apps/web/dist   # serves the built web app and also checks
 #                                                  # that its HTML has no inline script or style
 #
-# CADDY_IMAGE (default caddy:2-alpine, as infra/docker/web.Dockerfile) can be overridden.
+# CADDY_IMAGE (default caddy:2-alpine, the released image; infra/docker/web.Dockerfile rebuilds
+# its binary) can be overridden, e.g. with a locally built web image.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -29,7 +30,8 @@ fail() {
   failures=$((failures + 1))
 }
 
-# --- The built app: the policy allows no inline script and no inline style. -----------------
+# --- The built app: no inline script or style in our own HTML (the policy allows inline styles
+# --- only for Google's button, #432). ---------------------------------------------------------
 if [ -n "$dist" ]; then
   dist="$(cd "$dist" && pwd)"
   [ -f "$dist/index.html" ] || {
@@ -49,8 +51,9 @@ if [ -n "$dist" ]; then
   srv="$dist"
 else
   srv="$work/srv"
-  mkdir -p "$srv"
+  mkdir -p "$srv/assets"
   echo '<!doctype html><title>check</title>' >"$srv/index.html"
+  echo 'export {};' >"$srv/assets/index-check.js"
 fi
 
 # --- Run Caddy with the production Caddyfile. -------------------------------------------------
@@ -119,17 +122,20 @@ if [ -z "$csp" ]; then
 else
   expect_sources "$csp" "web app" default-src "'self'"
   expect_sources "$csp" "web app" script-src "'self'" "https://accounts.google.com/gsi/client"
-  expect_sources "$csp" "web app" style-src "'self'" "https://accounts.google.com/gsi/style"
-  expect_sources "$csp" "web app" img-src "'self'" "blob:" "https://image.tmdb.org"
+  # Google's button sets inline styles and a data: logo (#432); scripts stay without them.
+  expect_sources "$csp" "web app" style-src "'self'" "'unsafe-inline'" "https://accounts.google.com/gsi/style"
+  expect_sources "$csp" "web app" img-src "'self'" "blob:" "data:" "https://image.tmdb.org"
   expect_sources "$csp" "web app" connect-src "'self'" "wss://$host" "https://accounts.google.com/gsi/"
   expect_sources "$csp" "web app" frame-src "https://accounts.google.com/gsi/"
   expect_sources "$csp" "web app" object-src "'none'"
   expect_sources "$csp" "web app" base-uri "'none'"
   expect_sources "$csp" "web app" frame-ancestors "'none'"
   expect_sources "$csp" "web app" form-action "'self'"
-  for kind in default-src script-src style-src; do
+  for kind in default-src script-src; do
     refuse_sources "$csp" "web app" "$kind" "'unsafe-inline'" "'unsafe-eval'" "*" "data:" "http:" "https:"
   done
+  refuse_sources "$csp" "web app" style-src "'unsafe-eval'" "*" "data:" "http:" "https:"
+  refuse_sources "$csp" "web app" img-src "*" "http:" "https:"
 fi
 [ "$(header "$app" Cross-Origin-Opener-Policy)" = "same-origin-allow-popups" ] ||
   fail "web app: Cross-Origin-Opener-Policy is not same-origin-allow-popups"
@@ -138,6 +144,26 @@ fi
 [ -n "$(header "$app" Strict-Transport-Security)" ] || fail "web app: no Strict-Transport-Security"
 [ -n "$(header "$app" Referrer-Policy)" ] || fail "web app: no Referrer-Policy"
 [ -z "$(header "$app" Server)" ] || fail "web app: the Server header is sent"
+
+# --- The browser's cache. After a deploy the old files in /assets are gone. A browser that starts
+# --- a page it kept then asks for one of them, and the visitor sees an empty page. -------------
+status() { # header dump
+  head -n 1 <<<"$1" | cut -d' ' -f2
+}
+for path in / /coming-soon /favicon.svg; do
+  [ "$(header "$(headers_of "$path")" Cache-Control)" = "no-cache" ] ||
+    fail "$path: Cache-Control is not no-cache, so a browser may show it without asking"
+done
+asset="/assets/$(cd "$srv/assets" && find . -name '*.js' | head -n 1 | cut -c3-)"
+kept="$(headers_of "$asset")"
+[ "$(status "$kept")" = 200 ] || fail "$asset: status $(status "$kept") (expected 200)"
+[ "$(header "$kept" Cache-Control)" = "public, max-age=31536000, immutable" ] ||
+  fail "$asset: a file with its hash in its name is not kept by the browser"
+gone="$(headers_of /assets/index-gone.js)"
+[ "$(status "$gone")" = 404 ] ||
+  fail "a missing file in /assets: status $(status "$gone") (expected 404, not the page)"
+[ "$(header "$gone" Cache-Control)" = "no-store" ] || fail "a missing file in /assets may be kept"
+one_policy "$gone" "a missing file in /assets"
 
 # --- The API docs page (Swagger UI from unpkg and one inline script, served by the API). ------
 # No API runs here, so Caddy answers 502; the headers are what is checked.

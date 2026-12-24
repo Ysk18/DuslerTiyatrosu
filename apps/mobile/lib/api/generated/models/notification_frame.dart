@@ -3,7 +3,8 @@
 import '../notification/models/notification_view.dart';
 
 /// The data of `notification.created` (a new notification) and `notification.updated` (a
-/// private message combined into an unread one), sent to `Topic::User` (FR-12.3).
+/// private message combined into an unread one, or an unread removal notice that took the reason
+/// of a later removal, #465), sent to `Topic::User` (FR-12.3).
 class NotificationFrame {
   const NotificationFrame({
     /// One notification as the list and the live frames show it (FR-12.2).

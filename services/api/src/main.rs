@@ -3,7 +3,6 @@ use std::{net::SocketAddr, sync::Arc};
 use anyhow::Context;
 use api::{AppState, config::Config};
 use identity::mail::SmtpMailer;
-use sqlx::postgres::PgPoolOptions;
 use tokio::net::TcpListener;
 use tracing_subscriber::EnvFilter;
 
@@ -18,16 +17,11 @@ async fn main() -> anyhow::Result<()> {
 
     let config = Config::from_env()?;
 
-    let db = PgPoolOptions::new()
-        .max_connections(api::API_MAX_CONNECTIONS)
-        .connect(&config.database_url)
+    api::schema::prepare(&config.database).await?;
+    let db = api::api_pool()
+        .connect_with(config.database)
         .await
         .context("failed to connect to the database")?;
-
-    api::MIGRATOR
-        .run(&db)
-        .await
-        .context("failed to run database migrations")?;
 
     let addr = SocketAddr::from(([0, 0, 0, 0], config.port));
     let listener = TcpListener::bind(addr).await?;
@@ -120,6 +114,12 @@ fn spawn_hourly_jobs(state: &AppState) {
             match profile.sweep_photos().await {
                 Ok(removed) => tracing::info!(removed, "profile photo clean-up"),
                 Err(error) => tracing::warn!(%error, "profile photo clean-up failed"),
+            }
+            // Deleted diary entries past the undo window (BG-PROF-14).
+            match profile.purge_deleted_entries().await {
+                Ok(0) => {}
+                Ok(purged) => tracing::info!(purged, "deleted diary entries purged"),
+                Err(error) => tracing::warn!(%error, "deleted diary entry purge failed"),
             }
         }
     });

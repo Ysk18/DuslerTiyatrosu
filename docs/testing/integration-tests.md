@@ -96,15 +96,22 @@ All added tests, and `integration_admin.rs` of #148, are in `services/api/tests/
   - "watched" is read live (D10): a film whose diary entry is deleted comes back into `for-you`
     without a refit;
   - after a rating is removed and the user has too few ratings, `for-you` falls back to popular
-    films, without the films the user rated.
+    films, without the films the user rated;
+  - after a long rating history (120 films each), the twin list shows the users of the same
+    taste in percent order, with the same percent from both sides; a newcomer's ratings over
+    HTTP change their twin list at once, without a refit (fold-in); a block hides a twin both
+    ways and an unblock brings them back with the same percent (FR-09.1, FR-09.2, FR-09.6).
 - **Tests:**
   - added: `integration_ratings_recommender.rs::ratings_and_diary_logs_over_http_publish_rating_logged`,
-    `::the_recommender_learns_from_ratings_logged_over_http`
+    `::the_recommender_learns_from_ratings_logged_over_http`;
+    `integration_twins_recommender.rs::after_a_long_history_the_twin_list_shows_the_same_taste_in_score_order`,
+    `::a_newcomers_ratings_over_http_change_their_twins_before_any_refit`,
+    `::a_block_hides_a_twin_both_ways_and_an_unblock_brings_them_back`
   - covered: `adapters.rs::the_recommender_reads_ratings_and_watched_films_from_profile`;
     `recommendations_http.rs::for_you_without_a_model_answers_popular_films`;
     `crates/recommender/src/jobs.rs` unit tests (`RatingLogged` marks the model dirty)
-- **Status:** covered + added. **Later (#94):** a new rating changes the user's twin list at
-  once, without a refit (fold-in).
+- **Status:** covered + added; the fold-in case, left for #94, is added with
+  `integration_twins_recommender.rs`.
 - **Owner to confirm:** @Ysk18
 
 ### F2. Profile content reaches moderation
@@ -283,8 +290,8 @@ All added tests, and `integration_admin.rs` of #148, are in `services/api/tests/
 - **Trigger:** an Admin changes a role over `PUT /api/admin/users/{id}/role` (#148).
 - **Areas:** identity → moderation (queue, reports of hidden content), profile (browsing).
 - **Expected:**
-  - from the next request, with the same token, a new Moderator reaches the queue and may
-    report content hidden from users, whose text reaches the queue;
+  - from the next request, with the same token, a new Moderator reaches the queue; a report
+    stays a user's act, so content hidden from them while browsing is still `404` (SR-19);
   - browsing follows the same rules as before (FR-02.4); demoting takes the tools away;
   - a suspended user cannot be given a staff role; a Moderator cannot be suspended.
 - **Tests:**

@@ -12,7 +12,9 @@
   [0016](../../decisions/0016-closed-kernel.md) (kernel changes need an ADR),
   [0020](../../decisions/0020-account-deletion.md) (account deletion),
   [0021](../../decisions/0021-auth-additions.md) (first Admin, web hand-off code, privacy
-  additions; amends 0013)
+  additions; amends 0013), [0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md)
+  (hand-off sessions end with the app session, a link never switches a logged-in browser, a
+  deleted account's e-mail and username wait 30 days; amends 0020 and 0021; section 32)
 - **Security register:** every measure below is listed in [`docs/security.md`](../../security.md)
 - **Passkeys are not built** ([ADR 0032](../../decisions/0032-passkeys-not-built.md), section 31):
   everything below about passkeys describes FR-01.16 (a Could) as designed, not as built.
@@ -119,6 +121,8 @@ Two outcomes matter:
 | D18 | First Admin           | Operator runs `yarn admin:grant <email>` (`services/api --bin grant_admin`) on the server; idempotent; verified e-mail required; no HTTP route grants Admin except an Admin's (ADR 0021).                                                                    |
 | D19 | Web hand-off code     | The app gets a single-use 60-second code (Bearer) and opens `/stats#code=…`; the web page redeems it for a new web session. Hashed, in memory, never logged (ADR 0021).                                                                                      |
 
+Since ADR 0034 (SR-51) the web's refresh cookie is `__Host-solaris_refresh` with `Path=/`: read `solaris_refresh` and `Path=/api/auth` below as that.
+
 ## 5. Data model (schema `identity`)
 
 Migrations are named `<UTC timestamp>_identity_<description>.sql` (see `db/CLAUDE.md`). Primary
@@ -172,7 +176,10 @@ storing personal data).
 
 **E-mail** (D1): trimmed, at most 254 characters, exactly one `@`, non-empty local part, domain
 containing a dot, no whitespace. Stored as entered (citext compares case-insensitively). A pure
-function in `domain.rs`, no extra crate _(designer's call)_.
+function in `domain.rs`, no extra crate _(designer's call)_. Only a bare address (addr-spec): no
+control characters and none of `<>()[],;:\"`, a local part of at most 64 characters, and lettre
+must read it as an address; mail goes to exactly that address, never to a mailbox parsed from it
+(SR-32, #285).
 
 **Username** (D1): 3–30 characters of `[a-z0-9_]`, stored lowercase. Reserved names are
 rejected: `admin`, `administrator`, `api`, `auth`, `me`, `mod`, `moderator`, `root`, `settings`,
@@ -212,22 +219,29 @@ whether an account exists.
   someone's address cannot flood their inbox _(designer's call)_.
 - E-mail belongs to an **unverified** account → that pending account is deleted and replaced by
   the new registration (unverified accounts hold no data), and a new verification link is sent.
+  Its mail, like that of a new e-mail, spends the resend budget of the address (3 per hour); over
+  it the answer is the same `202` and nothing changes (SR-32, #285).
 - Username taken by another account → `409 conflict`. Usernames are public, so this leaks nothing.
   A username held by the pending account that this registration replaces counts as free (the
   user lost the first mail and registers again) _(designer's call)_.
 
-**Verification:** `POST /api/auth/verify-email {token}` sets `email_verified_at`, marks the token
-used, answers `204`; the user then logs in (the link may be opened on another device than the
-one that registered). Invalid, used or expired token → `422 validation` ("invalid or expired
-link"). `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
+**Verification** (ADR 0037, SR-04): `POST /api/auth/verify-email {token, password}` sets
+`email_verified_at`, marks the token used, answers `204`; the user then logs in (the link may be
+opened on another device than the one that registered). The password must be the account's: it is
+checked like a login and spends login's limits (30 failures a minute per IP, 5 wrong per e-mail and
+address in 15 minutes, 50 an hour per e-mail; ADR 0035); wrong → `401` and the link stays usable. Invalid, used or expired token → `422
+validation` ("invalid or expired link"). Opening the link verifies nothing: the page asks
+`POST /api/auth/verify-email/check {token}` for the username and the creation time (`200`; same
+`422`; the 30-a-minute per-IP budget of the reset check), shows them and asks for the password. `POST /api/auth/verify-email/resend {email}` always answers `202` and sends a new link
 only when the account exists and is unverified (older `verify_email` tokens of that user are
 invalidated). A job deletes accounts still unverified after 7 days, so nobody can squat an
 e-mail or username.
 
-**Residual risk accepted:** someone registers with another person's e-mail and that person
-clicks the unexpected verification link. The verification e-mail says "if you did not create
-this account, ignore this e-mail"; the real owner can always take the account over with a
-password reset.
+**Pre-registration (SR-04, ADR 0037):** someone registers with another person's e-mail. Opening
+the link, by the person or by a mail scanner, no longer verifies it: verifying needs the password
+the registrant chose, so a verified account's password was always given by someone holding the
+mailbox. The verification e-mail says "if you did not create this account, ignore this e-mail";
+the account is deleted after 7 days. Google auto-link (D8) therefore needs no extra step.
 
 ### 6.1 Account deletion (FR-01.19, UC-01.6; ADR 0020)
 
@@ -239,8 +253,9 @@ google_id_token?: string }` → `204`, and the refresh cookie is cleared. (Until
   second field was `username`; it is still accepted and ignored, marked deprecated in the contract,
   until every client is past this change.)
 - **Order of checks:**
-  1. Rate limit `AccountDeletePerUser` (5 attempts per 15 minutes per user, #67). Every attempt
-     counts, successful or not.
+  1. No rate limit of its own since ADR 0038 (until then `AccountDeletePerUser`, 5 attempts per
+     15 minutes per user, #67, which another session of the account could use up: SR-01). Wrong
+     confirmations count in step 3.
   2. An account with the Admin role → `409 conflict` ("an Admin account cannot be deleted;
      another Admin must remove the role first"). This comes before the confirmation, as in UC-01.6
      E2.
@@ -251,7 +266,9 @@ google_id_token?: string }` → `204`, and the refresh cookie is cleared. (Until
        10 minutes ago. The client gets it by signing in with Google again. Google not configured
        → `422` ("Google is not available; set a password first").
      - A missing or wrong value → `422 validation` ("wrong password" / "couldn't confirm with
-       Google").
+       Google"). Counted before the check and given back when it is right: 5 failures per 15
+       minutes per session, shared with the password change and the staff role change, and 50
+       an hour per user from all sessions (section 12, ADR 0038); over them `429`.
      - **Residual risk closed by auth-google (section 27):** the username used to confirm a
        Google-only account, and it is public, so a stolen access token was enough. Now a stolen
        access token alone deletes nothing. FR-01.19's wording ("confirms with the password, or
@@ -280,7 +297,8 @@ failed` with the step's name only; the account and its sessions stay, and the us
   - Records about other people keep a name snapshot and `SET NULL` (section 5): moderation's
     report snapshots, #66's verification decisions, `suspended_by`, `lifted_by`, `changed_by`.
     They show "<name> (deleted)".
-  - The e-mail address and username are free at once.
+  - The e-mail address and username wait 30 days (ADR 0036, section 32; until 2026-12 they were
+    free at once): the transaction stores a tombstone of their hashes and the deletion time.
 - **After commit:** publish `SessionsRevoked { user, sessions }`. The hub closes the sockets.
   Then run the steps' `AfterCommit` work (their frames and events), in registration order.
   Open ws tickets and hand-off codes die, because redemption re-checks the session (sections
@@ -378,8 +396,8 @@ request.
   no grace window; clients must make refreshes single-flight (section 20).
 - **Refresh also checks** the session is alive and the user is not suspended (`403
 account_suspended`) and still verified.
-- **Logout** revokes the session the refresh token belongs to (idempotent: `204` even without a
-  valid token) and clears the cookie. **Log out of all devices** revokes every session of the
+- **Logout** revokes the session the refresh token belongs to, and the web sessions its hand-off
+  codes made (section 8.6; idempotent: `204` even without a valid token), and clears the cookie. **Log out of all devices** revokes every session of the
   user. **Password reset** revokes every session. **Password change** revokes every session
   except the current one _(designer's call: the user stays logged in where they changed it)_;
   the current session is `actor.session`.
@@ -395,6 +413,8 @@ account_suspended`) and still verified.
 | ----------------------------------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
 | Web (no `X-Client` header)                | JSON body → kept **in memory** (JS variable) | `Set-Cookie: solaris_refresh=…; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=2592000`; never in the body; JS cannot read it |
 | Mobile (`X-Client: mobile` on auth calls) | JSON body → secure storage                   | JSON body (`refresh_token`) → `flutter_secure_storage`; sent back in the body of `refresh` / `logout`                                     |
+
+Since ADR 0034 (SR-51) the web's refresh cookie is `__Host-solaris_refresh` with `Path=/`: read `solaris_refresh` and `Path=/api/auth` below as that.
 
 - When a request to `refresh` or `logout` uses the cookie, the API also requires the `Origin`
   header to equal the origin of `PUBLIC_BASE_URL` (defence in depth on top of `SameSite`).
@@ -429,9 +449,12 @@ sequenceDiagram
         A-->>W: 202
     end
     U->>W: opens the link
-    W->>A: POST /api/auth/verify-email {token}
-    A->>DB: token valid, unused, not expired → mark used, set email_verified_at
-    A-->>W: 204, user logs in
+    W->>A: POST /api/auth/verify-email/check {token}
+    A-->>W: 200 {username, created_at} (nothing verified)
+    U->>W: password, Verify
+    W->>A: POST /api/auth/verify-email {token, password}
+    A->>DB: token valid, unused, not expired; password right → mark used, set email_verified_at
+    A-->>W: 204, user logs in (wrong password: 401, the link stays usable)
 ```
 
 ### 8.2 Login, using the API, refresh
@@ -480,10 +503,10 @@ sequenceDiagram
     A->>A: verify RS256, iss, aud ∈ GOOGLE_CLIENT_IDS, exp, email_verified
     alt (google, sub) known
         A->>DB: load user
-    else e-mail of a verified account, Google authoritative for it
+    else Google not authoritative for the e-mail (with or without an account)
+        A-->>C: 409 (log in or sign up with the e-mail), nothing written
+    else e-mail of a verified account
         A->>DB: link (google, sub) to that account
-    else e-mail of a verified account, Google not authoritative
-        A-->>C: 409 (log in with the e-mail)
     else e-mail of an unverified account
         A->>DB: delete the pending account, create a verified Google account
     else new
@@ -504,11 +527,11 @@ How the token is checked (`crates/identity/src/google.rs`, section 27 for the re
   with 60 seconds of leeway; `email_verified` is `true` (a boolean or the string `"true"`);
   `email` is not empty. Google is **authoritative** for the address when it is a `gmail.com`
   address or `hd` (a Workspace domain) equals its domain; only then does the e-mail auto-link
-  to an existing account.
+  to an existing account or make a new one (SR-33, ADR 0035).
 - Every invalid token is `401` on `POST /auth/google`; a failure to fetch the keys is `500`.
 - A known `sub` keeps its account; its stored Google address is updated, the account e-mail is
-  not. A new account gets a generated username (the e-mail's local part with other characters
-  as `_`, then `name2`, `name3`, …, then a random number; section 27) and no password.
+  not. A new account gets a generated neutral username (`cinema_` and eight random digits,
+  nothing of the e-mail; section 27) and no password.
 - Link (`POST /auth/google/link`) and the deletion confirmation use the same check, but a bad
   token is `422`, never `401` (section 27). Link asks for no password; every new link, and
   every auto-link above, sends the notice e-mail E-05 after commit (section 27,
@@ -563,7 +586,7 @@ sequenceDiagram
     participant A as API
     participant M as Mailer
     C->>A: POST /api/auth/password/forgot {email}
-    A->>A: rate limit (IP, e-mail) — over the limit still answers 202, sends nothing
+    A->>A: rate limit (IP: over it 429; e-mail: over it still 202, sends nothing)
     opt account exists
         A->>M: link PUBLIC_BASE_URL/reset-password#token=… (30 min)
     end
@@ -590,9 +613,11 @@ sequenceDiagram
     A-->>App: {code, expires_in: 60}
     App->>B: open PUBLIC_BASE_URL/stats#code=…
     B->>B: read code from location.hash, remove it from the address
-    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked)
-    alt unknown / used / expired
-        A-->>B: 401 → the page shows "log in first" (W-STATS-01)
+    B->>A: POST /api/auth/web-handoff/redeem {code} (Origin checked; Bearer if logged in)
+    alt unknown / used / expired, or another user than the Bearer's
+        A-->>B: 401 → "log in first" (W-STATS-01), or a logged-in browser's own statistics
+    else the Bearer's own code
+        A-->>B: 200 TokenResponse, no cookie (a new access token for the Bearer's own session)
     else suspended
         A-->>B: 403 account_suspended
     else ok
@@ -606,7 +631,9 @@ sequenceDiagram
   `Actor` and its expiry. Redeeming removes it.
 - **Redemption** re-checks that the issuing session is alive and the user not suspended. It then
   creates a **new** session, because the browser is another device; the web session never shares
-  the app's refresh family.
+  the app's refresh family. **The new session's parent is the issuing app session** (ADR 0036,
+  section 32): it ends when the app session is revoked (logout, refresh reuse, logout-all,
+  reset, deletion) or reaches its end, and `session_access` treats it as ended from then on.
 - **Where the code travels:** only in the URL fragment and a POST body. It never reaches server
   or proxy logs or the `Referer`. It is never logged (SEC-ID-05).
 - **Only the app's sessions issue codes** (fixes the known vulnerability of the auth-core
@@ -619,7 +646,14 @@ sequenceDiagram
 - **Redeem route:**
   - It is for the web only. It answers the web transport (cookie, no `refresh_token` in the
     body) and requires `Origin` = `PUBLIC_BASE_URL`, like a cookie refresh, so a foreign page
-    cannot plant a session.
+    cannot redeem a code itself. That alone does not stop a foreign page from **sending the
+    browser to** `/stats#code=<its own code>`, which the site's page redeems (login CSRF, SR-09).
+    So a logged-in browser sends its Bearer with the redeem: a code of another user is `401`
+    (used up; the browser keeps its session and its cookie), the same user's code starts no
+    second session and answers `200` with a new access token for the Bearer's session and no
+    cookie (ADR 0036; one success status per route, `services/api/tests/openapi.rs`). The page never logs out before redeeming. A browser
+    that is not logged in can still be signed in to the link's account (accepted: it has no
+    session to lose).
   - Limit: `RefreshPerIp`-style, 30 per minute per IP.
 - **Issue route:** Bearer, limit `WebHandoffPerUser`, 10 per minute per user _(designer's
   call)_.
@@ -669,7 +703,8 @@ Confirmed with the web shell (#46, Q4/Q5):
 | Route                                              | Auth                        | Request                                      | Success                                   | Errors                                                                                       | Session           |
 | -------------------------------------------------- | --------------------------- | -------------------------------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------- | ----------------- |
 | `POST /auth/register`                              | —                           | `{email, username, password}`                | `202`                                     | `409` username taken, `422`, `429`                                                           | auth-core         |
-| `POST /auth/verify-email`                          | —                           | `{token}`                                    | `204`                                     | `422` invalid/expired                                                                        | auth-core         |
+| `POST /auth/verify-email`                          | —                           | `{token, password}` (ADR 0037)               | `204`                                     | `401` wrong password, `422` invalid/expired, `429`                                           | auth-core         |
+| `POST /auth/verify-email/check`                    | —                           | `{token}`                                    | `200 {username, created_at}`              | `422` invalid/expired, `429`                                                                 | ADR 0037          |
 | `POST /auth/verify-email/resend`                   | —                           | `{email}`                                    | `202` always                              | `422` malformed e-mail                                                                       | auth-core         |
 | `POST /auth/login`                                 | —                           | `{email, password}`                          | `200 TokenResponse` (+ cookie)            | `401`, `403 email_not_verified`, `403 account_suspended`, `429`                              | auth-core         |
 | `POST /auth/refresh`                               | cookie or `{refresh_token}` | —                                            | `200 TokenResponse` (+ cookie)            | `401`, `403 account_suspended`, `429`                                                        | auth-core         |
@@ -677,7 +712,7 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `POST /auth/logout-all`                            | Bearer                      | —                                            | `204`                                     | `401`                                                                                        | auth-core         |
 | `GET /auth/me`                                     | Bearer                      | —                                            | `200 Me`                                  | `401`, `403 account_suspended`                                                               | auth-core         |
 | `POST /auth/password/change`                       | Bearer                      | `{current_password, new_password}`           | `204`                                     | `401` wrong current password, `422`, `429`                                                   | auth-core         |
-| `PATCH /users/me/username`                         | Bearer                      | `{username}`                                 | `200 Me`                                  | `409`, `422`, `429`                                                                          | auth-core         |
+| `PATCH /users/me/username`                         | Bearer                      | `{username}`                                 | `200 Me`                                  | `403` (verified, V11), `409`, `422`, `429`                                                   | auth-core         |
 | `PATCH /users/me/country`                          | Bearer                      | `{country}`                                  | `200 Me`                                  | `422`, `429`                                                                                 | identity-requests |
 | `POST /auth/ws-ticket`                             | Bearer                      | —                                            | `200 WsTicket`                            | `401`, `403`, `429`                                                                          | auth-core         |
 | `DELETE /auth/account`                             | Bearer                      | `DeleteAccountRequest`                       | `204` (clears cookie)                     | `401`, `409` Admin, `422` wrong confirmation, `429`                                          | auth-core         |
@@ -693,7 +728,7 @@ Confirmed with the web shell (#46, Q4/Q5):
 | `GET /auth/passkeys`, `DELETE /auth/passkeys/{id}` | Bearer                      | —                                            | list / `204`                              | `401`, `404`                                                                                 | auth-passkey      |
 | `GET /admin/users`                                 | Bearer, Admin               | `?q&role&verified&status&sort&page&per_page` | `200 UserPage`                            | `401`, `403`, `422`                                                                          | admin-api         |
 | `GET /admin/users/{id}`                            | Bearer, Admin               | —                                            | `200 AdminUserDetail`                     | `401`, `403`, `404`                                                                          | admin-api         |
-| `PUT /admin/users/{id}/role`                       | Bearer, Admin               | `{role}`                                     | `204`                                     | `401`, `403` own role, `404`, `409` staff for a suspended user, `422`, `429`                 | admin-api         |
+| `PUT /admin/users/{id}/role`                       | Bearer, Admin               | `{role, password \| google_id_token}`        | `204`                                     | `401`, `403` own role, `404`, `409` staff for a suspended user, `422`, `429`                 | admin-api         |
 | `POST /admin/users/{id}/suspension`                | Bearer, Admin               | `{reason, ends_at}` (`null`: until lifted)   | `204`                                     | `401`, `403` oneself or staff, `404`, `409` already, `422`, `429`                            | admin-api         |
 | `DELETE /admin/users/{id}/suspension`              | Bearer, Admin               | `{reason}`                                   | `204`                                     | `401`, `403`, `404`, `409` not suspended, `422`, `429`                                       | admin-api         |
 | `GET /admin/users/{id}/history`                    | Bearer, Admin               | `?page`                                      | `200 HistoryPage`                         | `401`, `403`, `404`, `422`                                                                   | admin-api         |
@@ -984,30 +1019,47 @@ Other crates add `identity = { workspace = true, features = ["test-util"] }` und
 window (the timestamps of the last attempts per key; ADR 0021 explains why not `governor`). A use
 case calls `limits.check(Rule::LoginPerIp, ip)?` at its start; on refusal it returns
 `AppError::RateLimited { retry_after_secs }` (rounded up). Keys are normalised (lowercased
-e-mail); only a well-formed e-mail becomes a key, and `peek` never stores one, so junk input
+e-mail; an IP through `ip_limit_key`, which counts an IPv6 client by its /64 as the budget for
+every request does, SR-35); only a well-formed e-mail becomes a key, and `peek` never stores one, so junk input
 cannot grow memory. The hourly job calls `retain_recent()` to drop idle keys.
 
 | Rule                           | Key           | Limit                                                                                                                                                     |
 | ------------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| login per IP                   | IP            | 10 / minute                                                                                                                                               |
-| login failures per e-mail      | e-mail        | 5 failed attempts / 15 minutes (counted before verifying, refunded after correct credentials; only failures consume) — throttles, never locks the account |
-| register                       | IP            | 5 / hour                                                                                                                                                  |
-| forgot / resend                | e-mail and IP | 3 / hour per e-mail, 10 / hour per IP, a separate budget each; over the limit still `202`, nothing is sent                                                |
+| login per IP                   | IP            | 30 failed attempts / minute (only failures count: counted and refunded with the rules below; ADR 0035, SR-07)                                             |
+| login failures per e-mail + IP | e-mail and IP | 5 failed attempts / 15 minutes per e-mail and IP together (counted before verifying, refunded after correct credentials; only failures consume), ADR 0035 |
+| login failures per e-mail      | e-mail        | 50 failed attempts / hour from all IPs together, the ceiling across addresses; counted and refunded like the rule above (ADR 0035)                        |
+| register                       | IP            | 30 / hour (classroom-sized, SR-07); over it `429`                                                                                                         |
+| forgot / resend                | e-mail and IP | 3 / hour per e-mail (over it still `202`, nothing is sent); 30 / hour per IP (over it `429` with `Retry-After`, SR-07); a separate budget each            |
 | password reset                 | IP            | 30 / minute (auth-recovery, section 22)                                                                                                                   |
-| refresh, google, passkey login | IP            | 30 / minute                                                                                                                                               |
+| google, passkey login          | IP            | 30 / minute                                                                                                                                               |
+| refresh                        | IP            | 30 failed refreshes / minute (counted before the token lookup, refunded after a rotation; ADR 0035, SR-07)                                                |
 | web hand-off redeem            | IP            | 30 / minute                                                                                                                                               |
 | WebSocket ticket               | user          | 30 / minute (review of auth-core)                                                                                                                         |
 | web hand-off issue             | user          | 10 / minute _(designer's call)_                                                                                                                           |
 | "attempt" notice (E-02)        | e-mail        | shares the resend budget, 3 / hour, silent                                                                                                                |
-| password change                | user          | 5 / 15 minutes                                                                                                                                            |
+| password change                | user          | 5 changes / 15 minutes, counted once the current password is right (each mails E-04); wrong ones count below                                              |
 | username change                | user          | 5 / day                                                                                                                                                   |
-| account deletion               | user          | 5 attempts / 15 minutes (#67)                                                                                                                             |
-| Google link and unlink         | user          | 10 / hour, both together (auth-google)                                                                                                                    |
+| account deletion               | -             | none of its own since ADR 0038; wrong confirmations count below                                                                                           |
+| wrong confirmations            | session       | 5 / 15 minutes: password change, deletion and staff role change together (SR-01, ADR 0038)                                                                |
+| wrong confirmations, ceiling   | user          | 50 / hour from all sessions; both counted before the check, refunded when it is right                                                                     |
+| Google link                    | session       | 10 attempts / hour, every attempt (SR-01, ADR 0038)                                                                                                       |
+| Google new link                | user          | 10 / hour, counted just before the link is written, refunded if that fails; bounds E-05                                                                   |
+| Google unlink                  | -             | none of its own (one row; section 28's budget per IP applies), so link attempts can't hold it                                                             |
+
+**No cheap lockout** (ADR 0035, SR-10): login failures count per e-mail and IP together, so
+failures from another address never refuse the owner's password; only the ceiling of 50 an hour
+per e-mail, which needs several addresses, throttles an e-mail everywhere. A refused attempt
+counts in none of the login rules (`RateLimiter::check_all`). The same holds for a logged-in
+account (ADR 0038, SR-01): wrong confirmations count per session, so a session someone else
+holds cannot keep the owner from changing the password, deleting the account or disconnecting
+Google; only the ceiling of 50 an hour, which needs several sessions, throttles the account, and
+the password reset is never affected.
 
 **Limits for every request** (authz-hardening, section 28, ADR 0028): on top of the rules above,
 `services/api` gives every client IP a budget of 1200 requests a minute for all of `/api` and the
 `/ws` upgrade (IPv6 per /64), limits request bodies to 64 KiB (`413`) and ends a request after 30 s
-(`503`). The per-route rules stay as they are.
+(`503`). The per-route rules stay; since ADR 0035 the per-IP auth rules count only failures or are
+classroom-sized (SR-07), so a class behind one address does not hit them.
 
 **Client IP:** Caddy sets `header_up X-Real-IP {remote_host}` on `/api/*` and `/ws`, which
 overwrites any value the client sent. The API reads `X-Real-IP` only when the TCP peer
@@ -1390,7 +1442,7 @@ Choices made in authz-policy from the requirements, section 11.2 and Emre's deci
 | Blocking yourself is `422`; only an unknown or unverified account is `404`. Any other account answers `204` and stores my own direction, whatever it is to me (it blocked me, is private or suspended); both directions stay independent and each unblock removes only its own | The route must never reveal a block (FR-02.5, FR-02.6; review of #145): a `404` for "blocked me" told the user they were blocked. Every existing target takes the same two statements, so neither answer nor cost differs |
 | A user I blocked stays in my blocked list while suspended, so I can unblock them                                                                                                                                                                                               | The list is the blocker's own data; hiding it would make a block impossible to undo                                                                                                                                       |
 | Unverified accounts do not exist for the policy (`NotFound`, left out of `visible_owners`, also in the tools)                                                                                                                                                                  | One answer to "does this user exist" for the policy and for blocking; unverified accounts have no content                                                                                                                 |
-| Moderation's sources check `ensure_can_view_in_tools`; they are called when a report is filed, so staff may report content hidden from them while browsing (also content of a user who blocked them)                                                                           | Decision 6 names reported-content snapshots a tool; the queue reads moderation's stored copy (Emre agreed, 2026-12-03)                                                                                                    |
+| Moderation's sources check `ensure_can_view_in_tools`; a staff member's own report asks them as a user, so staff cannot report content hidden from them while browsing (amended 2026-12-22, SR-19, #425)                                                                       | Decision 6 named reported-content snapshots a tool; SR-19 replaced that accepted risk: a report is a user's act. The queue still reads moderation's stored copy (Emre agreed, 2026-12-03)                                 |
 | Blocks are rate-limited to 30 per hour per user; privacy changes to 60 per hour                                                                                                                                                                                                | Blocking writes a row and fans out an event; neither is a hot path for a real user                                                                                                                                        |
 | The blocked list is 50 per page, newest first, pages 1–1000                                                                                                                                                                                                                    | Same paging rules as other identity lists; the page cap bounds `OFFSET`                                                                                                                                                   |
 | No privacy row means all defaults; `PATCH` upserts only the fields given; unknown fields and levels are `422`                                                                                                                                                                  | No back-fill migration; partial updates from the Privacy screen                                                                                                                                                           |
@@ -1435,18 +1487,20 @@ admin-web (#150) keep their numbers when they merge._
 | The token check is our own (`jsonwebtoken`, RS256 only, Google's JWKS cached per `Cache-Control`, an unknown `kid` refetches at most once a minute, failed fetches included; keys fetched in the last 24 hours keep working while Google is unreachable; 60 s leeway on `exp` and on an `iat` in the future, `email_verified` as `true` or `"true"`, `hd` read)                                                                                                                                                                                        | No Google SDK for Rust; the rules are the ones Google documents. The refetch limit keeps a stream of forged `kid`s from hammering Google, also during an outage; Google publishes keys well before use and keeps them for days, so a day of stale keys is safe and keeps sign-in up; an `iat` in the future would stretch the 10-minute deletion confirmation (review of auth-google) |
 | `azp` is not checked; `aud` must be one of `GOOGLE_CLIENT_IDS` (the web and iOS ids)                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | Google documents `aud` as the check; on Android the token's `aud` is the web id (`serverClientId`) while `azp` is the Android client, so an `azp` check would need the Android id after all                                                                                                                                                                                           |
 | Every invalid token is `401` on sign-in; a failure to fetch Google's keys is `500`; tokens and bodies are never logged                                                                                                                                                                                                                                                                                                                                                                                                                                 | The client can only retry or use e-mail; a key outage is ours, not the user's (SEC-ID-15)                                                                                                                                                                                                                                                                                             |
-| Auto-link only to a **verified** account with the Google e-mail, and only when Google is authoritative for the address: a `gmail.com` address, or an `hd` claim equal to the address's domain (a Workspace account). Otherwise `409`: "log in with your e-mail and connect Google in Account". Checked before suspension, so a refusal tells nothing about the account. An unverified (pending) account with that e-mail is deleted and replaced by the Google account; its username counts as free; a new account may use any verified Google address | D8 and Google's rule: for other addresses `email_verified` only says the address was checked once, when the Google account was made; the address may have changed hands since (an expired domain, a reused work address), and auto-link would hand over the account, staff accounts included. A pending account holds no data (as a new registration, section 6)                      |
+| Auto-link to a **verified** account with the Google e-mail, and a new account, only when Google is authoritative for the address: a `gmail.com` address, or an `hd` claim equal to the address's domain (a Workspace account). Otherwise `409` (log in or sign up with your e-mail, then connect Google in Account), the same with or without an account, checked before suspension and nothing deleted (SR-33). A pending account with that e-mail is deleted and replaced by the Google account; its username counts as free (as for a registration) | D8 and Google's rule: for other addresses `email_verified` only says the address was checked once; it may have changed hands since (an expired domain, a reused work address): auto-link would hand over the account, and a new account would be one the owner later resets and shares with the former holder (SR-33). A pending account holds no data                                |
 | A suspended account is refused before anything is written (no link, no Google address update)                                                                                                                                                                                                                                                                                                                                                                                                                                                          | A refusal changes nothing                                                                                                                                                                                                                                                                                                                                                             |
 | An account already linked to another Google account answers `409` on sign-in with this Google e-mail                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `UNIQUE (user_id, provider)`: one Google account per user; the user logs in with e-mail instead                                                                                                                                                                                                                                                                                       |
 | A known Google account keeps its user; the stored Google address follows Google's, the account e-mail never does. `Me.google_email` shows it                                                                                                                                                                                                                                                                                                                                                                                                           | The account e-mail can't be changed (FR-01); the settings show "Connected · address"                                                                                                                                                                                                                                                                                                  |
-| The generated username: the e-mail's local part, lowercased, other characters as `_` (runs collapsed, trimmed), cut to 30, padded with `_` to 3, `user` when empty; then `name2` … `name100`, then a random number (10 tries; each group looked up in one query, so at most two); two first sign-ins racing on one name retry once                                                                                                                                                                                                                     | Readable names that the user can keep (W-AUTH-06 / M-AUTH-06); `UNIQUE` decides races                                                                                                                                                                                                                                                                                                 |
+| The generated username (SR-28, ADR 0035): `cinema_` and eight random digits (10000000–99999999), nothing of the e-mail; ten candidates are looked up in one query and the first free one is taken; two first sign-ins racing on one name retry once                                                                                                                                                                                                                                                                                                    | The local part was public: a handle plus `@gmail.com` gave the login address away (SR-28). The user picks a readable name on W-AUTH-06 / M-AUTH-06; `UNIQUE` decides races                                                                                                                                                                                                            |
 | A Google sign-in's new session re-checks the link under the user row lock (`SessionProof::GoogleLink`), like a password change re-checks the password                                                                                                                                                                                                                                                                                                                                                                                                  | An unlink racing a sign-in cannot leave a session that came from a removed link; one lock order (user → sessions → tokens)                                                                                                                                                                                                                                                            |
 | A Google sign-in records the client like a login (`google_sign_in_from`, `X-Client: mobile` → an app session)                                                                                                                                                                                                                                                                                                                                                                                                                                          | Only an app session may issue a web hand-off code (SEC-ID-05, section 28); without it, "Stats on web" would fail after a Google sign-in in the app                                                                                                                                                                                                                                    |
-| Rate limits: sign-in 30 / minute per IP (the shared "refresh, google, passkey login" rule); link and unlink together 10 / hour per user                                                                                                                                                                                                                                                                                                                                                                                                                | Section 12; link and unlink write rows and need a Google round trip                                                                                                                                                                                                                                                                                                                   |
-| Link asks for **no password** (`id_token` only; a body with another field, such as `password`, is `422`) and takes any Google account (also one with another address); the same one again is `204` and sends nothing; one linked elsewhere, or a second one, is `409` (an account without a password always has its Google account). Web: Google's button in the CONNECTED ACCOUNTS row; app: Connect opens Google's picker                                                                                                                            | [ADR 0027](../../decisions/0027-link-google-without-password.md) (Emre, 2026-12-03), replacing the password step the review of auth-google had added: the design's one-step Connect, and the notice e-mail E-05 makes a link by a stolen access token visible; disconnect plus a password change undo it (SEC-ID-21, accepted residual)                                               |
+| Rate limits: sign-in 30 / minute per IP (the "google, passkey login" rule; refresh counts only failures since ADR 0035); link 10 attempts / hour per session and 10 new links / hour per user (a repeated or refused link counts only per session); unlink has no rule of its own (ADR 0038)                                                                                                                                                                                                                                                           | Section 12; a link writes a row, needs a Google round trip and a new one sends E-05. Until ADR 0038 link and unlink shared 10 / hour per user, counted before the token check: any session of the account could hold Disconnect at `429` (SR-01)                                                                                                                                      |
+| Link asks for **no password** (`id_token` only; a body with another field, such as `password`, is `422`) and takes any Google account (also one with another address); the same one again is `204` and sends nothing; one linked elsewhere, or a second one, is `409` (an account without a password always has its Google account). Web: Google's button in the CONNECTED ACCOUNTS row; app: Connect opens Google's picker                                                                                                                            | [ADR 0027](../../decisions/0027-link-google-without-password.md) (Emre, 2026-12-03), replacing the password step the review of auth-google had added: the design's one-step Connect, and the notice e-mail E-05 makes a link by a stolen access token visible; Disconnect (ends other sessions) or a reset (removes the link) undoes it (ADR 0038, SEC-ID-21)                         |
 | A bad Google token on link and on the deletion confirmation is **`422`, not `401`** (deviation from the route table as first written)                                                                                                                                                                                                                                                                                                                                                                                                                  | These are Bearer routes: both clients treat `401` as "the session ended", refresh and may log the user out. The session is fine; the confirmation failed                                                                                                                                                                                                                              |
 | Sign-in and link answer `404` when Google is not configured; unlink keeps working                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | A user can always leave Google, even after it was switched off                                                                                                                                                                                                                                                                                                                        |
-| Unlink needs a password (`409` otherwise) and is `204` also when nothing is linked                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Without a password the user could not log in any more (design: Disconnect disabled with the reason)                                                                                                                                                                                                                                                                                   |
+| Unlink needs a password (`409` otherwise) and is `204` also when nothing is linked. It ends every other session of the user in the same transaction (`SessionsRevoked` after commit); the caller's stays, with the app session a hand-off browser came from; nothing ends when nothing was linked (ADR 0038)                                                                                                                                                                                                                                           | Without a password the user could not log in any more (design: Disconnect disabled with the reason). A link the owner did not make came from a session that is not theirs; keeping the hand-off parent keeps the browser that pressed Disconnect (ADR 0036) (SR-01)                                                                                                                   |
+| Link and unlink check the caller's session again under the user row lock (`session_access`); a session ended meanwhile is `401`                                                                                                                                                                                                                                                                                                                                                                                                                        | A thief's request resolved before the owner's Disconnect or reset cannot link again after it (SR-01, ADR 0038); as the password change (SR-31)                                                                                                                                                                                                                                        |
+| A password reset removes the user's Google link in the transaction that revokes every session, also for an account made with Google that sets its first password this way (it connects Google again, or a Gmail or Workspace address auto-links again, with E-05)                                                                                                                                                                                                                                                                                      | The reset link proves the inbox, which outranks any session: a link someone else made would sign them in again at once (SR-01, ADR 0038). Password change keeps the link: changing the password for another reason should not drop Google                                                                                                                                             |
 | A Google-only account confirms deletion with a Google ID token of **its own** linked Google account issued within 10 minutes; the username no longer confirms (the field is ignored, deprecated)                                                                                                                                                                                                                                                                                                                                                       | Closes the residual risk of section 6.1: the username is public                                                                                                                                                                                                                                                                                                                       |
 | After an unlink, a Google sign-in with the account's verified e-mail links it again (and sends E-05 again)                                                                                                                                                                                                                                                                                                                                                                                                                                             | D8 auto-link; unlink is "stop using this Google account", not a block. Noted, not changed                                                                                                                                                                                                                                                                                             |
 | Every new link sends E-05 "Google was connected to your Solaris account" to the account's address after commit: a manual link and an auto-link. Not sent for an account created with Google, the same Google account linked again, a sign-in through an existing link, or a refused link. A mail failure keeps the link and is logged with the template and the recipient's domain only                                                                                                                                                                | [ADR 0027](../../decisions/0027-link-google-without-password.md); SEC-ID-24. It names the Google address and the way back (disconnect Google in Account settings, then change the password; or reset it)                                                                                                                                                                              |
@@ -1509,7 +1563,9 @@ as `AppState::admin`. FR-04.6 (verification decisions) stays with T-03's routes 
 | The same role again: `204` and no `role_changes` row                                                                                                                                                                                  | Idempotent like the block routes; the history shows only real changes (`CHECK (old_role <> new_role)`)                                                                                                      |
 | A role change, a suspension and a lift lock the decider's and the target's rows in id order and read the decider's role again under the lock                                                                                          | Two Admins demoting each other at once would otherwise leave none; id order avoids a deadlock between the two transactions                                                                                  |
 | A staff role for a user with an active suspension is `409`; the operator's `grant_admin` refuses a suspended account too                                                                                                              | `suspend` never makes a suspended Moderator (§25); promotion must not either. Lift first                                                                                                                    |
-| 30 role changes and 60 suspensions or lifts per hour per Admin, refused ones included                                                                                                                                                 | FR-02.9 asks every write to be limited; an Admin changes a few roles a day                                                                                                                                  |
+| 10 role changes and 60 suspensions or lifts per hour per Admin, refused ones included                                                                                                                                                 | FR-02.9 asks every write to be limited; an Admin changes a few roles a day                                                                                                                                  |
+| Every role change carries the acting Admin's `password`, or `google_id_token` for an Admin without one (deletion's check, `422 wrong password`); 5 wrong ones per 15 minutes per session, 50 an hour per Admin (ADR 0038)             | SR-08, ADR 0037: a stolen access token alone must not make or remove staff, as it cannot delete an account (SEC-ID-03)                                                                                      |
+| After the commit, E-06 "A staff role changed on Solaris" goes to every Admin and to the user; nothing on a refused or unchanged request                                                                                               | SR-08, ADR 0037: every Admin learns of a change at once, outside the session that made it                                                                                                                   |
 | `IdentityService::suspend` stays the moderation queue's door; `AdminService::suspend` shares its rules. Each suspension records `origin` and the decider's role                                                                       | The history shows "by Deniz · Moderator · from the moderation queue" (W-ADMIN-03); no change to #124's call                                                                                                 |
 | The admin panel has no Moderator powers: suspend and lift are Admin-only; Moderators suspend from the queue (≤ 30 days)                                                                                                               | FR-04.4 gives Moderators only FR-15.7's suspension                                                                                                                                                          |
 | Lifting: `DELETE …/suspension`, `204`; `409` when there is no active suspension (never, lifted, or ended by itself). No event                                                                                                         | A stale page learns the suspension already ended; every request reads the suspension, and the kernel has no lift event (ADR 0016)                                                                           |
@@ -1565,3 +1621,20 @@ this design that stay unbuilt:
 The design frames stay (W-AUTH-02's passkey button and `.passkey-not-recognised`, W-ACCOUNT-01's
 passkey row and `.google-only-no-passkeys`, W-ACCOUNT-03); `design/screen-map.md` marks them
 "not built (ADR 0032)".
+
+## 32. Hand-off sessions and the security review (2026-12-21)
+
+[ADR 0036](../../decisions/0036-handoff-sessions-and-deletion-cooling-off.md), from the 2026-12
+security review.
+
+| Choice                                                                                                                                                                                                                                                                                                  | Why                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A redeemed code's web session stores the issuing app session as `sessions.parent_id`; revoking one session revokes its children in the same statement and the same `SessionsRevoked` event (SR-27, #280)                                                                                                | Logging out of the app on a shared phone left that phone's browser logged in for up to 90 days, and nothing lists sessions                                                                                                                            |
+| `session_access` treats a session as ended while its parent is revoked, past its end or deleted                                                                                                                                                                                                         | An app session that expires is never revoked; the one check of every credential covers it, so resolver, refresh, `/ws` and the suspension notice agree                                                                                                |
+| A password change made in the browser detaches its session from the parent (the change ends the app's session)                                                                                                                                                                                          | The browser proved the password, as a login does; without this the change would log the browser out at its next refresh                                                                                                                               |
+| The redeem takes the browser's Bearer (`Option<Actor>`): another user's code is `401`; the same user's starts no second session (`HandoffRedeemed::Kept`: `200` with a new access token for the Bearer's session, no cookie); the web no longer logs out before redeeming (SR-09, #262)                 | A page could send a logged-in victim to `/stats#code=<attacker's code>`: the victim was logged out and then signed in to the attacker's account, where everything they did was readable                                                               |
+| `redeemHandoffCode()` refreshes an access token that expires within a minute before the redeem; `/stats` sends a logged-in browser whose code was refused to its own statistics                                                                                                                         | A stale Bearer would be a `401` that looks like an expired code; there is no new text for the refusal (the login page would only send the user back)                                                                                                  |
+| Deletion stores a tombstone (`identity.deletion_tombstones`): HMAC-SHA-256 of the lowercased e-mail and username under a key derived from `JWT_SECRET` (label `solaris/identity/deletion-tombstone/v1`), and the time; nothing else (SR-29, #282)                                                       | A reported user deleted the account and registered again minutes later as the same address and name, without the blocks and the history; a keyed hash, so a copy of the table alone cannot be checked against a list of addresses, with no new secret |
+| For 30 days: register with the address answers `202` and creates and sends nothing; a Google sign-up with it is `409 conflict` (`NOT_VOUCHED`); the username is `taken` for the availability check, register (`409`), a username change (`409`) and a Google sign-up's generated name (the next number) | The answers an existing account gets, so nothing new is revealed; no mail, because "you already have an account" would be wrong                                                                                                                       |
+| The hourly clean-up deletes tombstones older than 30 days (`CleanupReport::tombstones`); the review's sanction summary is not built                                                                                                                                                                     | Nothing personal is kept longer than the hold needs                                                                                                                                                                                                   |
+| Logout locks the user row, then the session, before it revokes the session and its children                                                                                                                                                                                                             | The order of a refresh and of a reuse revocation (parent before children), so a logout racing a reuse of the same session waits instead of deadlocking                                                                                                |

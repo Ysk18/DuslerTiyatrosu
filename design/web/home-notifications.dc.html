@@ -107,7 +107,7 @@ const av = h => `oklch(0.52 0.1 ${h})`;
 const RING = '0 0 0 2px #0D0A0A,0 0 0 4px #FF6A63';
 const NAV = sel => [['home','Home'],['search','Search'],['forum','Rooms',2],['person','Profile']].map(([i,l,b]) => { const on = l===sel; return {i,l,cur:on?'page':'false',f:on?1:0,bg:on?'#2A201F':'transparent',c:on?'#F5EDE7':'#C5B7AF',mc:on?'#F5EDE7':'#9A8B84',bar:on?'#B3202B':'transparent',hasB:!!b,b:b||''}; });
 // blocks
-const HELLO = (t,fs) => ({isHello:true,t:t||'Good evening, Ece',fs:fs||'36px'});
+const HELLO = (t,fs) => ({isHello:true,t:t||'Welcome back, Ece',fs:fs||'36px'});
 const SEC = (t,o={}) => ({isSec:true,t,fs:o.fs||'26px',sub:o.sub||'',hasSub:!!o.sub,link:o.link||'',hasLink:!!o.link,arrows:!!o.arrows});
 const TICKETS = (o={}) => ({isTickets:true,cut:o.cut||'#0D0A0A',items:[{ey:'TOMORROW · FILM EVENT',eyC:'#FF6A63',t:'Kairo · 4K',venue:'Kadıköy Sineması, Hall 1',wd:'SUN',d:'15',time:'21:00',bg:'#1F1817',ring:'none',aria:'Ticket: Kairo, Sunday 15 November 21:00, Kadıköy Sineması'},{ey:'FILM EVENT',eyC:'#F0B44C',t:'Close-Up',venue:'Beyoğlu Sineması',wd:'THU',d:'26',time:'19:30',bg:'#1F1817',ring:'none',aria:'Ticket: Close-Up, Thursday 26 November 19:30, Beyoğlu Sineması'}].slice(0,o.n||2)});
 const NIGHTS = (cols,o={}) => ({isNights:true,cols,items:[

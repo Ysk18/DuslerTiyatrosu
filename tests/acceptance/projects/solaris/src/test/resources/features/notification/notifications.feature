@@ -3,7 +3,7 @@ Feature: Notifications
   them all read and opens one where it can be acted on (FR-12.1, FR-12.4, FR-12.9; W-NOTIF-01 and
   W-NOTIF-02 on the web, M-HOME-01's bell and M-NOTIF-01 in the app). Uses the unread notices of
   db/seed/096_notification_demo_acceptance.sql: firat on the web and baran in the app each moderate
-  a chat acceptance room and have "You are now a moderator of a room" and a removed review. The
+  a chat acceptance room and have "You're now a room moderator in a room" and a removed review. The
   scenarios mark them read, so run yarn db:reset before running them again.
 
   @web @FR-12.1 @FR-12.4 @FR-12.9

@@ -17,9 +17,15 @@ pub struct Row {
     pub target_id: Uuid,
     pub room_id: Option<Uuid>,
     pub detail: Option<String>,
+    pub subject: Option<String>,
+    pub film_id: Option<i64>,
+    pub poster_path: Option<String>,
     pub count: i32,
     pub read: bool,
     pub updated_at: OffsetDateTime,
+    /// `insert` stored a new row, rather than changing an unread one; `false` elsewhere.
+    #[sqlx(default)]
+    pub created: bool,
 }
 
 /// A notification to store.
@@ -31,30 +37,52 @@ pub struct NewRow<'a> {
     pub target_id: Uuid,
     pub room: Option<Uuid>,
     pub detail: Option<&'a str>,
+    /// What the notice is about, as it was called when the notice was made (BG-SOC-07).
+    pub subject: Option<&'a str>,
+    /// The film it names and its poster (BG-SOC-08).
+    pub film: Option<i64>,
+    pub poster_path: Option<&'a str>,
     pub event_key: &'a str,
     pub source: &'a str,
     /// Add to the unread notice with the same key instead of ignoring the event (FR-12.7).
     pub combine: bool,
+    /// Give the unread notice with the same key this `detail`, subject and time when its
+    /// `detail` differs, instead of ignoring the event: a second removal names its own reason.
+    pub refresh: bool,
 }
 
-const COLUMNS: &str = "id, kind, actor_id, target_kind, target_id, room_id, detail, count, \
-                       read_at IS NOT NULL AS read, updated_at";
+/// The key of `film_id`, to tell a missing film from a missing user.
+pub const FILM_KEY: &str = "notifications_film_id_fkey";
+
+const COLUMNS: &str = "id, kind, actor_id, target_kind, target_id, room_id, detail, subject, \
+                       film_id, poster_path, count, read_at IS NOT NULL AS read, updated_at";
 
 /// Stores `new` and returns the stored row, or `None` when an unread notice with the same key
 /// already has this event (FR-12.6). When `combine` is set, a new event adds 1 to the unread
-/// notice's counter and moves its time instead (FR-12.7); `count == 1` means a new row.
+/// notice's counter and moves its time instead (FR-12.7). When `refresh` is set, another
+/// `detail` replaces the unread notice's detail and subject and moves its time; the same
+/// `detail` again changes nothing. `Row::created` tells a new row from a changed one.
 pub async fn insert(db: &PgPool, new: &NewRow<'_>) -> sqlx::Result<Option<Row>> {
     let sql = format!(
         "INSERT INTO notification.notifications
                 (id, recipient_id, kind, actor_id, target_kind, target_id, room_id, detail,
-                 event_key, source)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                 event_key, source, subject, film_id, poster_path)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $12, $13, $14)
          ON CONFLICT (recipient_id, event_key) WHERE read_at IS NULL
-         DO UPDATE SET count = notification.notifications.count + 1,
+         DO UPDATE SET count = notification.notifications.count + CASE WHEN $11 THEN 1 ELSE 0 END,
                        source = EXCLUDED.source,
+                       detail = CASE WHEN $15 THEN EXCLUDED.detail
+                                     ELSE notification.notifications.detail END,
+                       subject = CASE WHEN $15 THEN EXCLUDED.subject
+                                      ELSE notification.notifications.subject END,
+                       film_id = CASE WHEN $15 THEN EXCLUDED.film_id
+                                      ELSE notification.notifications.film_id END,
+                       poster_path = CASE WHEN $15 THEN EXCLUDED.poster_path
+                                          ELSE notification.notifications.poster_path END,
                        updated_at = now()
-               WHERE $11 AND notification.notifications.source <> EXCLUDED.source
-         RETURNING {COLUMNS}"
+               WHERE ($11 AND notification.notifications.source <> EXCLUDED.source)
+                  OR ($15 AND notification.notifications.detail IS DISTINCT FROM EXCLUDED.detail)
+         RETURNING {COLUMNS}, (xmax = 0) AS created"
     );
     sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(Uuid::now_v7())
@@ -68,6 +96,10 @@ pub async fn insert(db: &PgPool, new: &NewRow<'_>) -> sqlx::Result<Option<Row>> 
         .bind(new.event_key)
         .bind(new.source)
         .bind(new.combine)
+        .bind(new.subject)
+        .bind(new.film)
+        .bind(new.poster_path)
+        .bind(new.refresh)
         .fetch_optional(db)
         .await
 }
@@ -144,6 +176,29 @@ pub async fn mark_all_read(db: &PgPool, recipient: Uuid) -> sqlx::Result<()> {
     .execute(db)
     .await?;
     Ok(())
+}
+
+/// Marks `recipient`'s unread message notices of the private conversation `room` read, without
+/// those caused by `hidden` (as `mark_read`); returns their ids (normally one: unread messages
+/// combine into one notice).
+pub async fn mark_read_of_room(
+    db: &PgPool,
+    recipient: Uuid,
+    room: Uuid,
+    hidden: &[Uuid],
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE notification.notifications SET read_at = now()
+          WHERE recipient_id = $1 AND room_id = $2
+            AND kind = 'direct_message' AND read_at IS NULL
+            AND (actor_id IS NULL OR actor_id <> ALL($3))
+      RETURNING id",
+    )
+    .bind(recipient)
+    .bind(room)
+    .bind(hidden)
+    .fetch_all(db)
+    .await
 }
 
 /// A deleted notification: its id and who it was for, so their open clients can be told.
@@ -225,6 +280,25 @@ pub async fn delete_unread_match_request(
          RETURNING id, recipient_id",
     )
     .bind(target)
+    .bind(requester)
+    .fetch_all(db)
+    .await
+}
+
+/// `recipient` answered `requester`'s match request (BG-SOC-05): their unread "Match request
+/// from …" notice is read. Returns its id (at most one: one unread notice per pair).
+pub async fn mark_read_match_request(
+    db: &PgPool,
+    recipient: Uuid,
+    requester: Uuid,
+) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "UPDATE notification.notifications SET read_at = now()
+          WHERE recipient_id = $1 AND kind = 'match_requested' AND actor_id = $2
+            AND read_at IS NULL
+         RETURNING id",
+    )
+    .bind(recipient)
     .bind(requester)
     .fetch_all(db)
     .await

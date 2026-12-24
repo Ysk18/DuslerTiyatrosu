@@ -10,31 +10,45 @@
 
 One row per recipient in `notification.notifications`:
 
-| Column                                | Meaning                                                                                            |
-| ------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| `id`                                  | `Uuid::now_v7()`                                                                                   |
-| `recipient_id`                        | who sees it (`identity.users`, `ON DELETE CASCADE`)                                                |
-| `kind`                                | the type (section 3), checked by a `CHECK` list                                                    |
-| `actor_id`                            | the user who caused it, if any (`ON DELETE CASCADE`, see below)                                    |
-| `target_kind`                         | what the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event` or a content kind |
-| `target_id`                           | its id                                                                                             |
-| `room_id`                             | the room it belongs to, if any; used to hide it when the recipient leaves (B2)                     |
-| `detail`                              | the removal reason of `content_removed`; nothing else                                              |
-| `count`                               | how many private messages it combines (FR-12.7), otherwise 1                                       |
-| `event_key`                           | what makes two events "the same" (FR-12.6)                                                         |
-| `source`                              | the id of the last event folded in (the message id for `direct_message`)                           |
-| `created_at`, `updated_at`, `read_at` | the time shown is `updated_at`; unread while `read_at` is null                                     |
+| Column                                | Meaning                                                                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `id`                                  | `Uuid::now_v7()`                                                                                              |
+| `recipient_id`                        | who sees it (`identity.users`, `ON DELETE CASCADE`)                                                           |
+| `kind`                                | the type (section 3), checked by a `CHECK` list                                                               |
+| `actor_id`                            | the user who caused it, if any (`ON DELETE CASCADE`, see below)                                               |
+| `target_kind`                         | what the link opens: `user`, `conversation`, `room`, `movie_night`, `film_event` or a content kind            |
+| `target_id`                           | its id                                                                                                        |
+| `room_id`                             | the room it belongs to, if any; used to hide it when the recipient leaves (B2)                                |
+| `detail`                              | the removal reason of `content_removed`, the note of a verification decision, the title of a release reminder |
+| `subject`                             | the name of what it is about when it was made (a room, a night, a film, a list); null for older rows          |
+| `film_id`, `poster_path`              | the film it names and its poster (BG-SOC-08)                                                                  |
+| `count`                               | how many private messages it combines (FR-12.7), otherwise 1                                                  |
+| `event_key`                           | what makes two events "the same" (FR-12.6)                                                                    |
+| `source`                              | the id of the last event folded in (the message id for `direct_message`)                                      |
+| `created_at`, `updated_at`, `read_at` | the time shown is `updated_at`; unread while `read_at` is null                                                |
 
 - **`actor_id` cascades:** what the actor did (a message, a match request) is deleted with
   their account (ADR 0020), so a notification about it has nothing left to open.
 - **No text column (B3):** the text is written when the list is read, from the kind, the
-  actor's current username and `count` (`domain::text`). A renamed user shows the new name.
+  actor's current username, `count` and `subject` (`domain::parts`). A renamed user shows the new
+  name.
   The wording follows `design/copy.md` (NOTIFICATIONS, #56 question 30), for example "Match
   request from {name}" and "Your review was removed because it broke the community rules.",
-  followed by moderation's reason. Rows that name a room, night or event there say "a room",
-  "a Movie Night" here, because the events carry no names (section 3).
-- **No IP, no message body:** a notification stores ids only, plus the removal reason the
-  author must see (NFR-12).
+  followed by moderation's reason. The answer has the text also in runs (`parts`), with the key
+  part marked.
+- **A snapshot of the subject (B3, changed by BG-SOC-07):** the events carry no names (section 3),
+  so when a notice is made the service asks the `NoticeSubjects` port once per event what the
+  room, night, event, review or list is called and keeps that in `subject`, with the film and its
+  poster. The list read stays one query plus identity, a removed or cancelled thing still has a
+  name, and the recipient could see the name at that moment. The cost: a later rename does not
+  reach an older notice. Older rows and failed lookups have no subject and read with a generic
+  text ("a room", "a Movie Night").
+- **The actor's photo (#485):** unlike the subject, the photo is not kept: every list read and
+  live notice asks the `NotificationPhotos` port for the `photo_version` the reader may see now
+  (profile's lobby rule: privacy, blocks, suspension), so a photo hidden later is not shown. A
+  page names at most 20 users; a failed lookup sends the notices with initials.
+- **No IP, no message body:** a notification stores ids, the removal reason the author must see
+  and the subject's name and poster (NFR-12).
 
 ## 2. Creating one (UC-12.1)
 
@@ -49,6 +63,13 @@ read_at IS NULL`. A partial unique index allows one unread row per key:
    - `direct_message`: the conflict adds 1 to `count`, moves `updated_at` and sets `source`,
      unless `source` is already this message (the same event twice). After the notification is
      read, the next message starts a new one.
+   - `content_removed`: a different `detail` replaces the unread notice's reason, subject and
+     poster and moves `updated_at`, so a second removal after a restore names its own reason
+     (#465); the same reason again changes nothing (the same event twice). The live frame is
+     `notification.updated`; `count` stays 1. Only the reason stored now is compared: if the
+     first removal were delivered again after the second, its old reason would come back. The
+     in-process bus delivers every event once, so this cannot happen today; a bus that
+     redelivers would need the event's own id in this check.
    - Every other kind: the conflict does nothing. An event without its own id (an
      appointment, a screening notice) that repeats while the first notification is unread is
      the same news; once read, a new one is created. This is intended: a second
@@ -58,7 +79,7 @@ read_at IS NULL`. A partial unique index allows one unread row per key:
      (FR-12.6), and the notice only opens the night, which shows its current time. Moving
      `updated_at` like `direct_message` would need an id in the event.
 3. **Deliver (FR-12.3):** after the insert, publish to `Topic::User(recipient)`:
-   `notification.created` (or `notification.updated` when combined) with
+   `notification.created` (or `notification.updated` when combined or refreshed) with
    `{ "notification": NotificationView, "unread": n }`. An offline user finds it in the list.
 
 A lagged subscription loses the events it missed (logged). The in-process bus has no outbox;
@@ -104,8 +125,7 @@ ScreeningNotice { kind: &'static str, room: RoomId, target: Uuid, recipients: Ve
   agreed), so a typo in screenings only shows as a warning in the log here. A small
   `kernel::ScreeningNoticeKind` enum would catch it at compile time; worth doing before more
   kinds are added.
-- **Room names are not in the events,** so the texts say "a room" and the client shows the
-  room once the link opens it.
+- **Room names are not in the events;** the service asks for them when it makes the notice (B3).
 
 ## 4. Hiding (FR-12.5, B2)
 

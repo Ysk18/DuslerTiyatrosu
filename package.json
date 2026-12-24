@@ -20,6 +20,7 @@
     "catalog:import": "cargo run -p api --bin catalog_import",
     "admin:grant": "cargo run -q -p api --bin grant_admin --",
     "dev:web": "yarn workspace @solaris/web dev",
+    "tokens:generate": "node scripts/generate-web-tokens.mjs",
     "lint": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run lint",
     "typecheck": "yarn workspaces foreach --all --parallel --exclude dusler-tiyatrosu run typecheck",
     "logs:db": "docker logs --follow --tail 100 dusler-tiyatrosu-postgres-1",

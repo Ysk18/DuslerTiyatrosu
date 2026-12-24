@@ -10,10 +10,10 @@ use crate::{
     domain::{check_password, parse_email, parse_username},
     mail::{password_changed_mail, reset_password_mail},
     password::hash_password,
-    rate_limit::Rule,
+    rate_limit::{Rule, ip_limit_key},
     store::{
         email_tokens::{self, Kind},
-        sessions, users,
+        oauth, sessions, users,
     },
     tokens::{hash_opaque, new_opaque_token},
 };
@@ -21,21 +21,22 @@ use crate::{
 /// Reset links work for 30 minutes.
 pub(crate) const RESET_LINK_LIFETIME: Duration = Duration::minutes(30);
 
-fn invalid_link() -> AppError {
+pub(super) fn invalid_link() -> AppError {
     AppError::Validation("invalid or expired link".to_owned())
 }
 
 impl IdentityService {
-    /// Always `Ok` for a well-formed e-mail (no enumeration); `Validation` only for a malformed
-    /// one. Sends a reset link (E-03) to any existing account, verified or not, with or without
-    /// a password, within the limits (silent when over them). A new link invalidates the older
-    /// ones.
+    /// `Ok` for a well-formed e-mail (no enumeration); `Validation` only for a malformed one,
+    /// `RateLimited` over the IP's budget. Sends a reset link (E-03) to any existing account,
+    /// verified or not, with or without a password, within the e-mail's budget (silent when over
+    /// it). A new link invalidates the older ones.
     pub async fn forgot_password(&self, email: &str, ip: IpAddr) -> Result<(), AppError> {
         let email = parse_email(email)?;
         let limits = &self.inner.limits;
-        if limits.check(Rule::ForgotPerIp, &ip.to_string()).is_err()
-            || limits.check(Rule::ForgotPerEmail, &email.key()).is_err()
-        {
+        // The address's budget says so (`429`, SR-07); only the e-mail's stays silent, so the
+        // answer never tells whether an account exists.
+        limits.check(Rule::ForgotPerIp, &ip_limit_key(ip))?;
+        if limits.check(Rule::ForgotPerEmail, &email.key()).is_err() {
             return Ok(());
         }
         let now = self.now();
@@ -67,15 +68,19 @@ impl IdentityService {
     /// Sets a new password with a reset link: `Validation` for an unknown, used or expired link
     /// or a weak password (the link stays usable then). In one transaction: uses up the link and
     /// any other reset link of the user, stores the hash, marks the e-mail verified (the link
-    /// proves the address) and revokes every session. Then publishes `SessionsRevoked` and sends
-    /// the "password changed" mail (E-04).
+    /// proves the address), removes the Google link and revokes every session. The link goes
+    /// because the inbox is the proof that outranks a session: one someone else made with a
+    /// session would otherwise sign them in again at once (SR-01, ADR 0038). Then publishes
+    /// `SessionsRevoked` and sends the "password changed" mail (E-04).
     pub async fn reset_password(
         &self,
         token: &str,
         new_password: String,
         ip: IpAddr,
     ) -> Result<(), AppError> {
-        self.inner.limits.check(Rule::ResetPerIp, &ip.to_string())?;
+        self.inner
+            .limits
+            .check(Rule::ResetPerIp, &ip_limit_key(ip))?;
         let hash = hash_opaque(token);
         let user = {
             let mut conn = self.inner.db.acquire().await?;
@@ -103,8 +108,14 @@ impl IdentityService {
         email_tokens::invalidate(&mut tx, user.id, Kind::ResetPassword, now).await?;
         users::set_password_hash(&mut tx, user.id, &password_hash, now).await?;
         users::mark_verified(&mut tx, user.id, now).await?;
+        // After the user row lock, as unlink does; a Google sign-in's new session re-checks the
+        // link under that lock, so none can start from the removed link.
+        let unlinked = oauth::delete_for_user(&mut tx, user.id).await?;
         let revoked = sessions::revoke_all(&mut tx, user.id, "password_reset", now, None).await?;
         tx.commit().await?;
+        if unlinked {
+            tracing::info!(user = %user.id, "Google account unlinked by a password reset");
+        }
         if !revoked.is_empty() {
             self.publish_revoked(user.user_id(), revoked);
         }

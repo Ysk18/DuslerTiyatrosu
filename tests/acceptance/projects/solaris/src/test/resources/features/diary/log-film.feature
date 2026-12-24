@@ -93,8 +93,7 @@ Feature: Log a film
     When I tap on "CLOSE"
     Then I should be on "DiaryPage" page
 
-  # Needs #161 (web: "Log this film" on the film page).
-  @web @pending @FR-08.1 @FR-08.2
+  @web @FR-08.1 @FR-08.2
   Scenario: A film logged from its page has the film already chosen
     Given I open "/login"
     Then I should be on "LogInPage" page
@@ -107,8 +106,10 @@ Feature: Log a film
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     And I verify page for following items
-      | CHANGE_FILM |
-      | DATE        |
+      | DIARY_FILM |
+      | DATE       |
+    And "FILM_SEARCH" should not be visible
+    And "CHANGE_FILM" should not be visible
     When I tap on "RATING_4"
     And I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
@@ -141,14 +142,17 @@ Feature: Log a film
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     And I verify page for following items
-      | DATE    |
-      | RATING  |
-      | REWATCH |
-      | REVIEW  |
-      | SPOILER |
+      | DATE       |
+      | RATING     |
+      | REWATCH    |
+      | ADD_REVIEW |
     When I tap on "RATING_4"
-    And I send "${diary.review}" to "REVIEW"
+    And I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     And I verify page for following items
       | AVERAGE       |
@@ -158,6 +162,9 @@ Feature: Log a film
     Then I should be on "DiaryPage" page
     And I verify page for following items
       | FOUR_STARS  |
+      | REVIEW_TEXT |
+    When I tap on "ENTRY_MORE"
+    Then I verify page for following items
       | EDIT_REVIEW |
     When I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
@@ -180,8 +187,12 @@ Feature: Log a film
     Then I should be on "FilmDiaryPage" page
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
-    When I send "${diary.review}" to "REVIEW"
+    When I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
@@ -193,11 +204,13 @@ Feature: Log a film
     And I tap on "SAVE"
     Then I should be on "DiaryPage" page
     And I verify page for following items
-      | EDIT_ENTRY   |
+      | ENTRY_MORE   |
       | REWATCH_MARK |
-    When I tap on "DELETE_ENTRY"
+    When I tap on "ENTRY_MORE"
+    And I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page
-    When I tap on "DELETE_ENTRY"
+    When I tap on "ENTRY_MORE"
+    And I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

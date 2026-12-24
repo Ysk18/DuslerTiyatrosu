@@ -18,7 +18,13 @@ public class LogInPage {
 
     /** "E-mail or password is incorrect." under the password (M-AUTH-04.wrong-e-mail-or-password). */
     public static final Locator PASSWORD_ERROR =
-            Locator.testId("M-AUTH-04.password-error").web(Locator.testId("W-AUTH-02.password-error"));
+            Locator.testId("M-AUTH-04.password.error").web(Locator.testId("W-AUTH-02.password-error"));
+
+    /**
+     * Mobile only: "You've been logged out" after a session that ended elsewhere
+     * (M-AUTH-04.session-expired); never after the user's own logout.
+     */
+    public static final Locator SESSION_EXPIRED = Locator.testId("M-AUTH-04.session-expired");
 
     /** Web only: session ended, not verified, too many attempts, no connection. */
     public static final Locator BANNER = Locator.testId("W-AUTH-02.banner");

@@ -83,7 +83,43 @@ pub struct PrivacyChange {
     pub use_ratings_for_twins: Option<bool>,
 }
 
+/// Who the privacy preview pretends to be (BG-ID-06, W-PRIVACY-01, M-PRIVACY-02).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviewViewer {
+    /// Not logged in.
+    Visitor,
+    /// Logged in, not a mutual match, no block either way.
+    LoggedIn,
+    /// A mutual match (film twins approved both ways), no block.
+    Match,
+}
+
+/// What that viewer would see of the caller's cinema now. `profile: false` means the whole cinema
+/// answers "not found" (every section is then `false` too).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+pub struct PrivacyPreview {
+    pub viewer: PreviewViewer,
+    /// The lobby: name, photo, bio, favorites.
+    pub profile: bool,
+    pub diary: bool,
+    pub reviews: bool,
+    pub lists: bool,
+    pub watchlist: bool,
+    pub stats: bool,
+}
+
 impl IdentityService {
+    /// What `viewer` would see of the actor's cinema under their current settings (BG-ID-06),
+    /// from the same rule `AccessPolicy` applies. Only the actor's own settings are read.
+    pub async fn privacy_preview(
+        &self,
+        actor: &Actor,
+        viewer: PreviewViewer,
+    ) -> Result<PrivacyPreview, AppError> {
+        Ok(crate::domain::preview(&self.privacy(actor).await?, viewer))
+    }
+
     /// The actor's privacy settings; the defaults until the first change.
     pub async fn privacy(&self, actor: &Actor) -> Result<PrivacySettings, AppError> {
         let mut conn = self.inner.db.acquire().await?;

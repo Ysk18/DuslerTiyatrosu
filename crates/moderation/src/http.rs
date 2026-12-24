@@ -14,12 +14,13 @@ use kernel::{Actor, AppError, JsonBody, Role};
 use uuid::Uuid;
 
 use crate::{
-    BlockedDomain, BlockedDomainList, ContentKind, ContentRef, Decision, DecisionAction,
-    DecisionEntry, DecisionInput, DecisionPage, HistoryQuery, ItemHistory, ModerationService,
+    BlockedDomain, BlockedDomainList, ContentKind, ContentRef, ContextMessage, ContextRoomKind,
+    ContextRoomView, Decision, DecisionAction, DecisionEntry, DecisionInput, DecisionPage,
+    FlagMatch, HistoryQuery, ItemContext, ItemHistory, MatchHow, ModeratedUser, ModerationService,
     ModerationSettings, MyReport, MyReportPage, NewBlockedDomain, NewReport, NewWord, QueueFlag,
-    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSpoilerMark, Reason,
-    ReportReason, ReportStatus, SettingsChange, WordAction, WordChange, WordEntry, WordList,
-    WordListPage, WordListQuery,
+    QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource, QueueSpoilerMark,
+    Reason, ReportReason, ReportStatus, ReviewContext, ScreeningContext, SettingsChange,
+    WordAction, WordChange, WordEntry, WordList, WordListPage, WordListQuery,
 };
 
 /// OpenAPI description of the moderation routes. List every handler under `paths(...)` and every
@@ -32,6 +33,7 @@ use crate::{
         queue,
         queue_item,
         decide,
+        restore,
         user_history,
         content_history,
         word_list,
@@ -51,10 +53,20 @@ use crate::{
         ReportReason,
         Reason,
         QueuePage,
+        QueueSource,
         QueueItem,
         QueueItemDetail,
+        ModeratedUser,
+        ItemContext,
+        ContextRoomView,
+        ContextRoomKind,
+        ContextMessage,
+        ReviewContext,
+        ScreeningContext,
         QueueReport,
         QueueFlag,
+        FlagMatch,
+        MatchHow,
         QueueSpoilerMark,
         DecisionInput,
         DecisionAction,
@@ -90,6 +102,7 @@ pub fn router(service: ModerationService) -> Router {
         .route("/moderation/queue", get(queue))
         .route("/moderation/queue/{id}", get(queue_item))
         .route("/moderation/queue/{id}/decision", post(decide))
+        .route("/moderation/decisions/{id}/restore", post(restore))
         .route("/moderation/users/{id}/decisions", get(user_history))
         .route(
             "/moderation/content/{kind}/{id}/history",
@@ -149,7 +162,7 @@ pub(crate) async fn report(
         (status = 200, description = "One page of open items", body = QueuePage),
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not a Moderator or Admin"),
-        (status = 422, description = "`validation`: unknown `kind` or an `after` that is not an id"),
+        (status = 422, description = "`validation`: unknown `kind`, `source`, `report_reason` or `filter_reason`, or an `after` that is not an id"),
     )
 )]
 pub(crate) async fn queue(
@@ -161,7 +174,7 @@ pub(crate) async fn queue(
     actor.require(kernel::Role::Moderator)?;
     let Query(query) = query.map_err(|_| {
         AppError::Validation(
-            "Use a content kind such as `message` for `kind`, and an item id for `after`.".into(),
+            "Use a content kind for `kind`, `reports`, `filter` or `spoiler_marks` for `source`, a report reason for `report_reason`, a filter reason for `filter_reason`, and an item id for `after`.".into(),
         )
     })?;
     Ok(Json(service.queue(&actor, query).await?))
@@ -220,6 +233,32 @@ pub(crate) async fn decide(
     let Path(id) = id.map_err(|_| AppError::NotFound)?;
     let JsonBody(input) = body?;
     Ok(Json(service.decide(&actor, id, input).await?))
+}
+
+/// Undoes a removal: the content is shown again and the decision records who restored it
+/// (SR-19). Admins only.
+#[utoipa::path(
+    post,
+    path = "/api/moderation/decisions/{id}/restore",
+    tag = "moderation",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Decision id")),
+    responses(
+        (status = 200, description = "The decision, now with `restored_at`", body = Decision),
+        (status = 401, description = "`unauthorized`"),
+        (status = 403, description = "`forbidden`: not an Admin"),
+        (status = 404, description = "`not_found`"),
+        (status = 409, description = "`conflict`: a dismissal, or restored already"),
+    )
+)]
+pub(crate) async fn restore(
+    State(service): State<ModerationService>,
+    actor: Actor,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Result<Json<Decision>, AppError> {
+    actor.require(kernel::Role::Admin)?;
+    let Path(id) = id.map_err(|_| AppError::NotFound)?;
+    Ok(Json(service.restore(&actor, id).await?))
 }
 
 const BEFORE_HINT: &str = "Use the `next` id of the previous page for `before`.";

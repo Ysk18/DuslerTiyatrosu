@@ -11,6 +11,9 @@ public class VerificationStatusPage {
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("M-VERIFIED-04").web(Locator.testId("W-VERIFIED-03"));
 
+    /** App only: the app bar's Back (SolarisAppBar), back to Settings after applying (#453). */
+    public static final Locator BACK = Locator.accessibilityId("Back");
+
     public static final Locator PENDING =
             Locator.testId("M-VERIFIED-04.pending").web(Locator.testId("W-VERIFIED-03.pending"));
     public static final Locator APPROVED =

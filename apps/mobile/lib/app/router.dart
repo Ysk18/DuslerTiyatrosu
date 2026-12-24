@@ -1,83 +1,96 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
 import '../core/session/session_controller.dart';
-import '../api/generated/solaris_api.dart';
-import '../features/account/account_screen.dart';
-import '../features/account/change_password_screen.dart';
-import '../features/account/change_username_screen.dart';
-import '../features/account/region_screen.dart';
-import '../features/account/set_password_screen.dart';
-import '../features/account/settings_screen.dart';
-import '../features/auth/check_inbox_screen.dart';
-import '../features/auth/choose_username_screen.dart';
-import '../features/auth/create_account_screen.dart';
-import '../features/auth/forgot_password_screen.dart';
-import '../features/auth/log_in_screen.dart';
-import '../features/auth/suspended_screen.dart';
-import '../features/screenings/screenings_routes.dart';
-import '../features/auth/welcome_screen.dart';
-import '../features/catalog/coming_soon_screen.dart';
-import '../features/catalog/film_screen.dart';
-import '../features/catalog/person_screen.dart';
-import '../features/catalog/search_screen.dart';
-import '../features/chat/create_room_screen.dart';
-import '../features/chat/discover_screen.dart';
-import '../features/chat/invites_screen.dart';
-import '../features/chat/join_with_code_screen.dart';
-import '../features/chat/members_screen.dart';
-import '../features/chat/room_info_screen.dart';
-import '../features/chat/room_screen.dart';
-import '../features/chat/rooms_screen.dart';
-import '../features/diary/diary_screen.dart';
-import '../features/diary/log_film_screen.dart';
-import '../features/home/home_screen.dart';
-import '../features/privacy/privacy_preview_screen.dart';
-import '../features/privacy/privacy_screen.dart';
-import '../features/notification/notifications_screen.dart';
-import '../features/profile/my_cinema_screen.dart';
-import '../features/profile/profile_routes.dart';
-import '../features/safety/blocked_users_screen.dart';
-import '../features/system/launch_screen.dart';
-import '../features/system/not_found_screen.dart';
-import '../features/twins/twins_screen.dart';
-import '../features/verification/verified_screen.dart';
+import '../features/chat/routes.dart';
+import '../features/discovery/routes.dart';
+import '../features/identity/routes.dart';
+import '../features/profile/routes.dart';
+import '../features/screenings/routes.dart';
+import '../features/social/routes.dart';
 import 'app_shell.dart';
-import 'routes.dart';
+import 'launch_screen.dart';
+import 'not_found_screen.dart';
+import 'paths.dart';
 
-/// Where the session sends a user who asks for [path], or `null` to let them stay. After a
-/// session [ended] on the server (expired, or "log out of all devices") a signed-out user goes to
-/// Log in; otherwise to Welcome. A signed-in user [choosingUsername] (first Google sign-in) stays
-/// on M-AUTH-06; nobody else opens it.
+/// Where the session sends the user, or `null` to stay on [path]:
+///
+/// - while the stored session is checked, the launch screen;
+/// - a suspended account sees only the suspended screen;
+/// - signed out, only the public screens: an expired session or "log out everywhere" goes to
+///   Log in, anything else to Welcome;
+/// - signed in, never the public screens: [returnTo] (the screen a signed-out user was sent
+///   away from, UI-171) or Home (or Choose username first, for a new Google account).
 String? redirectFor(
   SessionStatus status,
   String path, {
   SessionEnd? ended,
   bool choosingUsername = false,
+  String? returnTo,
 }) => switch (status) {
   SessionStatus.signedIn when choosingUsername =>
-    path == Routes.chooseUsername ? null : Routes.chooseUsername,
-  SessionStatus.signedIn when path == Routes.chooseUsername => Routes.home,
-  SessionStatus.loading => path == Routes.launch ? null : Routes.launch,
-  SessionStatus.suspended => path == Routes.suspended ? null : Routes.suspended,
+    path == Paths.chooseUsername ? null : Paths.chooseUsername,
+  SessionStatus.signedIn when path == Paths.chooseUsername =>
+    returnTo ?? Paths.home,
+  SessionStatus.loading => path == Paths.launch ? null : Paths.launch,
+  SessionStatus.suspended => path == Paths.suspended ? null : Paths.suspended,
   SessionStatus.signedOut =>
-    Routes.public.contains(path)
+    Paths.public.contains(path)
         ? null
         : switch (ended) {
-            SessionEnd.expired ||
-            SessionEnd.loggedOutEverywhere => Routes.logIn,
-            _ => Routes.welcome,
+            SessionEnd.expired || SessionEnd.loggedOutEverywhere => Paths.logIn,
+            _ => Paths.welcome,
           },
   SessionStatus.signedIn =>
-    Routes.public.contains(path) ||
-            path == Routes.launch ||
-            path == Routes.suspended
-        ? Routes.home
+    Paths.public.contains(path) ||
+            path == Paths.launch ||
+            path == Paths.suspended
+        ? returnTo ?? Paths.home
         : null,
 };
 
+/// The screen to come back to after logging in (UI-171), when a signed-out user is sent away
+/// from [location] (path and query): after the session ended (expired, logged out everywhere)
+/// or for a link opened while signed out. Not after logging out on purpose or deleting the
+/// account, and only the app's own member screens: no public, launch or suspended screen, no
+/// Home, nothing that is not a plain path of this app.
+String? returnLocation(
+  SessionStatus status,
+  String location, {
+  SessionEnd? ended,
+}) {
+  if (status != SessionStatus.signedOut) return null;
+  if (ended == SessionEnd.loggedOut || ended == SessionEnd.deleted) return null;
+  if (!location.startsWith('/') || location.startsWith('//')) return null;
+  final Uri uri;
+  try {
+    uri = Uri.parse(location);
+  } on FormatException {
+    return null;
+  }
+  if (uri.hasScheme || uri.hasAuthority) return null;
+  final path = uri.path;
+  if (Paths.public.contains(path) ||
+      path == Paths.launch ||
+      path == Paths.suspended ||
+      path == Paths.chooseUsername ||
+      path == Paths.home) {
+    return null;
+  }
+  return location;
+}
+
+const _tabRoots = {Paths.home, Paths.searchPattern, Paths.rooms, Paths.profile};
+
 /// The app's routes. The router listens to [session], so signing in, out or a suspension moves
 /// the user at once.
+///
+/// Every area adds its routes in `lib/features/<area>/routes.dart`; the four tab roots
+/// ([homeTab], [searchTab], [roomsTab], [profileTab]) are the shell's branches, every other
+/// route is pushed over the tabs on the root navigator. An address that matches nothing shows
+/// M-SYSTEM-01.
 GoRouter buildRouter(SessionController session) {
   final root = GlobalKey<NavigatorState>(debugLabel: 'root');
 
@@ -97,210 +110,86 @@ GoRouter buildRouter(SessionController session) {
     ),
   );
 
-  GoRoute above(String path, Widget Function() screen) => GoRoute(
-    path: path,
-    parentNavigatorKey: root,
-    builder: (context, state) => screen(),
-  );
+  // The member screen a signed-out user was sent away from, until they are in again (UI-171).
+  // Memory only: a restart starts at Home. It belongs to the account whose session ended
+  // ([returnFor]): somebody else who logs in on this phone starts at Home, not on that person's
+  // screen. A link opened while nobody was signed in belongs to whoever logs in.
+  String? returnTo;
+  String? returnFor;
 
-  return GoRouter(
+  late final GoRouter router;
+  return router = GoRouter(
     navigatorKey: root,
-    initialLocation: Routes.launch,
+    initialLocation: Paths.launch,
     refreshListenable: routing,
-    redirect: (context, state) => redirectFor(
-      session.status,
-      state.uri.path,
-      ended: session.ended,
-      choosingUsername: session.choosingUsername,
-    ),
+    redirect: (context, state) {
+      final status = session.status;
+      final ended = session.ended;
+      if (status == SessionStatus.signedOut) {
+        if (ended == SessionEnd.loggedOut || ended == SessionEnd.deleted) {
+          returnTo = null;
+        }
+        final location = returnLocation(
+          status,
+          state.uri.toString(),
+          ended: ended,
+        );
+        // Without the account of the ended session, nobody can be recognised: forget it.
+        if (location != null) {
+          returnFor = ended == null ? null : session.lastAccountId;
+          returnTo = ended != null && returnFor == null ? null : location;
+        }
+      }
+      if (status == SessionStatus.signedIn &&
+          returnFor != null &&
+          session.me?.id != returnFor) {
+        returnTo = null;
+      }
+      final back = returnTo;
+      final isTab = back != null && _tabRoots.contains(Uri.parse(back).path);
+      final target = redirectFor(
+        status,
+        state.uri.path,
+        ended: ended,
+        choosingUsername: session.choosingUsername,
+        returnTo: isTab ? back : null,
+      );
+      // Used once: the next public screen while signed in goes Home.
+      if (status == SessionStatus.signedIn &&
+          !session.choosingUsername &&
+          target != null) {
+        returnTo = null;
+        // The screen goes over Home, so it has a way back.
+        if (back != null && !isTab) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (root.currentContext != null &&
+                session.status == SessionStatus.signedIn) {
+              unawaited(router.push(back));
+            }
+          });
+        }
+      }
+      return target;
+    },
     errorBuilder: (context, state) => const NotFoundScreen(),
     routes: [
       GoRoute(
-        path: Routes.launch,
+        path: Paths.launch,
         builder: (context, state) => const LaunchScreen(),
       ),
-      GoRoute(
-        path: Routes.welcome,
-        builder: (context, state) => WelcomeScreen(session: session),
-      ),
-      GoRoute(
-        path: Routes.logIn,
-        builder: (context, state) => LogInScreen(session: session),
-      ),
-      GoRoute(
-        path: Routes.chooseUsername,
-        builder: (context, state) => ChooseUsernameScreen(session: session),
-      ),
-      GoRoute(
-        path: Routes.forgotPassword,
-        builder: (context, state) =>
-            ForgotPasswordScreen(email: state.extra as String? ?? ''),
-      ),
-      GoRoute(
-        path: Routes.createAccount,
-        builder: (context, state) => const CreateAccountScreen(),
-      ),
-      GoRoute(
-        path: Routes.checkInbox,
-        // Only reachable with the address the link went to.
-        redirect: (context, state) =>
-            state.extra is CheckInbox ? null : Routes.welcome,
-        builder: (context, state) =>
-            CheckInboxScreen(inbox: state.extra! as CheckInbox),
-      ),
-      GoRoute(
-        path: Routes.suspended,
-        builder: (context, state) => SuspendedScreen(session: session),
-      ),
-      GoRoute(
-        path: Routes.twins,
-        parentNavigatorKey: root,
-        // `?tab=requests` or `?tab=matches` opens that tab (match notifications, as on the web).
-        builder: (context, state) => TwinsScreen(
-          initialTab: TwinsTab.fromQuery(state.uri.queryParameters['tab']),
-        ),
-      ),
-      GoRoute(
-        path: Routes.notifications,
-        parentNavigatorKey: root,
-        builder: (context, state) => const NotificationsScreen(),
-      ),
-      above(Routes.settings, SettingsScreen.new),
-      above(Routes.account, AccountScreen.new),
-      above(Routes.changeUsername, ChangeUsernameScreen.new),
-      above(Routes.changePassword, ChangePasswordScreen.new),
-      above(Routes.setPassword, SetPasswordScreen.new),
-      above(Routes.region, RegionScreen.new),
-      above(Routes.privacy, PrivacyScreen.new),
-      above(Routes.blockedUsers, BlockedUsersScreen.new),
-      GoRoute(
-        path: Routes.privacyPreview,
-        parentNavigatorKey: root,
-        // Only reachable from Privacy, with the settings it shows.
-        redirect: (context, state) =>
-            state.extra is PrivacyPreview ? null : Routes.privacy,
-        builder: (context, state) =>
-            PrivacyPreviewScreen(preview: state.extra! as PrivacyPreview),
-      ),
-      GoRoute(
-        path: Routes.logFilm,
-        parentNavigatorKey: root,
-        builder: (context, state) => LogFilmScreen(
-          film: state.extra is FilmCardDto ? state.extra! as FilmCardDto : null,
-        ),
-      ),
-      GoRoute(
-        path: Routes.diary,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            DiaryScreen(username: state.uri.queryParameters['user']),
-      ),
-      GoRoute(
-        path: Routes.film,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            FilmScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.person,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            PersonScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      // The chat screens above the tabs (M-CHAT-02 to M-CHAT-10); the fixed paths come before
-      // the room id.
-      GoRoute(
-        path: Routes.discoverRooms,
-        parentNavigatorKey: root,
-        builder: (context, state) => const DiscoverScreen(),
-      ),
-      GoRoute(
-        path: Routes.createRoom,
-        parentNavigatorKey: root,
-        builder: (context, state) => const CreateRoomScreen(),
-      ),
-      GoRoute(
-        path: Routes.joinWithCode,
-        parentNavigatorKey: root,
-        builder: (context, state) => const JoinWithCodeScreen(),
-      ),
-      GoRoute(
-        path: Routes.room,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            RoomScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.roomInfo,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            RoomInfoScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.roomMembers,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            MembersScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.removedUsers,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            RemovedUsersScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.roomInvites,
-        parentNavigatorKey: root,
-        builder: (context, state) =>
-            InvitesScreen(id: state.pathParameters['id'] ?? ''),
-      ),
-      GoRoute(
-        path: Routes.comingSoon,
-        parentNavigatorKey: root,
-        builder: (context, state) => const ComingSoonScreen(),
-      ),
-      ...profileRoutes(root: root),
-      ...screeningsRoutes(root: root),
-      GoRoute(
-        path: Routes.verified,
-        parentNavigatorKey: root,
-        builder: (context, state) => const VerifiedScreen(),
-      ),
+      ...identityRoutes,
+      ...discoveryRoutes,
+      ...profileRoutes,
+      ...socialRoutes,
+      ...chatRoutes,
+      ...screeningsRoutes,
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => AppShell(shell: shell),
         branches: [
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: Routes.home,
-                builder: (context, state) => const HomeScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: Routes.search,
-                builder: (context, state) => const SearchScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: Routes.rooms,
-                builder: (context, state) => const RoomsScreen(),
-              ),
-            ],
-          ),
-          StatefulShellBranch(
-            routes: [
-              GoRoute(
-                path: Routes.profile,
-                builder: (context, state) => const MyCinemaScreen(),
-              ),
-            ],
-          ),
+          StatefulShellBranch(routes: [homeTab]),
+          StatefulShellBranch(routes: [searchTab]),
+          StatefulShellBranch(routes: [roomsTab]),
+          StatefulShellBranch(routes: [profileTab]),
         ],
       ),
     ],

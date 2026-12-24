@@ -14,7 +14,12 @@ use crate::{
     IdentityService, IssuedTokens, Me, SessionClient, service::sessions::REFRESH_LIFETIME,
 };
 
-pub(crate) const REFRESH_COOKIE: &str = "solaris_refresh";
+/// The web's refresh cookie. `__Host-` makes the browser refuse it from any other host and
+/// with a `Domain`, so a sibling host under a shared parent domain (staging's free
+/// `*.cloudapp.azure.com` name, which is not on the Public Suffix List) cannot plant or shadow it
+/// (SR-51, ADR 0034). The prefix needs `Path=/`; only the refresh, logout and suspension-notice
+/// routes read it.
+pub(crate) const REFRESH_COOKIE: &str = "__Host-solaris_refresh";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Transport {
@@ -94,6 +99,19 @@ pub(crate) fn google_token_response(
     with_cookie(Json(body).into_response(), cookie)
 }
 
+/// A [`TokenResponse`] with a new access token for a session that keeps its refresh token (no
+/// cookie, no `refresh_token`): a hand-off code redeemed by its own user's browser (SR-09).
+pub(crate) fn access_only_response(access_token: String, expires_in: i64, user: Me) -> Response {
+    Json(TokenResponse {
+        access_token,
+        token_type: "Bearer".to_owned(),
+        expires_in,
+        refresh_token: None,
+        user,
+    })
+    .into_response()
+}
+
 /// The JSON part and, for the web, the refresh cookie.
 fn split(tokens: IssuedTokens, transport: Transport) -> (TokenResponse, Option<HeaderValue>) {
     let (refresh_token, cookie) = match transport {
@@ -117,19 +135,31 @@ fn with_cookie(mut response: Response, cookie: Option<HeaderValue>) -> Response 
     response
 }
 
-/// `HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=2592000` (30 days).
+/// `HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=2592000` (30 days).
 pub(crate) fn set_refresh_cookie(token: &str) -> HeaderValue {
     let max_age = REFRESH_LIFETIME.whole_seconds();
     HeaderValue::from_str(&format!(
-        "{REFRESH_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age={max_age}"
+        "{REFRESH_COOKIE}={token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age={max_age}"
     ))
     .expect("base64url tokens are valid header values")
 }
 
-pub(crate) fn clear_refresh_cookie() -> HeaderValue {
-    HeaderValue::from_static(
-        "solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=0",
-    )
+/// Expires the refresh cookie, and the cookie of its old name (`solaris_refresh`,
+/// `Path=/api/auth`, before ADR 0034), which may still hold a working token.
+pub(crate) fn clear_refresh_cookies(response: &mut Response) {
+    let headers = response.headers_mut();
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            "__Host-solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0",
+        ),
+    );
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
+            "solaris_refresh=; HttpOnly; Secure; SameSite=Strict; Path=/api/auth; Max-Age=0",
+        ),
+    );
 }
 
 /// Body of `refresh` and `logout` for the mobile app.
@@ -175,7 +205,7 @@ pub(crate) fn refresh_token_from(
     Ok(Some((request.refresh_token, Transport::Mobile)))
 }
 
-fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(crate) fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     headers
         .get_all(header::COOKIE)
         .iter()

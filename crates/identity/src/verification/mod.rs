@@ -11,3 +11,12 @@ mod store;
 
 pub use domain::{AccountType, ApplicationForm, VerificationStatus};
 pub use service::{Application, ApplicationId, LinkCheck, PENDING_PAGE_SIZE, VerificationService};
+
+use kernel::UserId;
+use sqlx::PgPool;
+
+/// Whether `user` holds the blue tick now, for identity's own rules: a verified account keeps
+/// its username (SR-34, #287).
+pub(crate) async fn is_verified(db: &PgPool, user: UserId) -> sqlx::Result<bool> {
+    Ok(!store::verified_among(db, &[user]).await?.is_empty())
+}

@@ -39,6 +39,33 @@ public class FilmTwinsPage {
     /** Web only: what went wrong under the button. */
     public static final Locator RELATION_ERROR = Locator.testId("C-RELATION-BUTTON.error");
 
+    /**
+     * Web only: the blue tick of a verified twin (the first one on the page; FR-03.4). The app's
+     * twin row is one node for screen readers, whose label says "Verified …", so its tick has no id.
+     */
+    public static final Locator TWIN_VERIFIED = Locator.testId("W-TWINS-02.verified");
+
+    /**
+     * Web only: the cards of two seeded demo users (db/seed, fixed ids), for the block and opt-out
+     * scenarios that check one person leaves the list and comes back.
+     */
+    public static final Locator TWIN_DEMO17 =
+            Locator.testId("W-TWINS-02.card.01900000-0000-7000-8000-000000000117");
+    public static final Locator TWIN_DEMO19 =
+            Locator.testId("W-TWINS-02.card.01900000-0000-7000-8000-000000000119");
+
+    /** "You're matched with {name}" after an Accept (M-TWINS-02.accepted-matched-moment). */
+    public static final Locator MATCHED = Locator.testId("M-TWINS-02.matched").web(Locator.testId("W-TWINS-02.matched"));
+    /** The matched moment's "Message": opens the private conversation. */
+    public static final Locator MATCHED_MESSAGE =
+            Locator.testId("M-TWINS-02.matched.message").web(Locator.testId("W-TWINS-02.matched.message"));
+
+    /** "Decline {name}'s request?" (M-TWINS-02.decline-confirmation). */
+    public static final Locator DECLINE_CONFIRMATION = Locator.testId("M-TWINS-02.decline-confirmation")
+            .web(Locator.testId("W-TWINS-02.decline-confirmation"));
+    public static final Locator DECLINE_CONFIRM = Locator.testId("M-TWINS-02.decline-confirmation.confirm")
+            .web(Locator.testId("W-TWINS-02.decline-confirmation.confirm"));
+
     /** "Withdraw your request?" (M-TWINS-02.withdraw-confirmation; a sheet in the app, a dialog on the web). */
     public static final Locator WITHDRAW_CONFIRMATION = Locator.testId("M-TWINS-02.withdraw-confirmation")
             .web(Locator.testId("W-TWINS-02.withdraw-confirmation"));

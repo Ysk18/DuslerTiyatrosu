@@ -8,7 +8,7 @@
 -- 9100001 The Lantern Keeper: Horror, Turkish date in 12 days (its worldwide date is in 10).
 -- 9100002 Paper Comets: Animation and Family, no Turkish date (shows "Worldwide date"), in 20.
 -- 9100003 Harbour of Echoes: Drama, Turkish date in 45 days.
--- No upcoming film is a Western (37), so that genre shows the empty state.
+-- No upcoming film is a Western (37), so that genre has no chip (its address shows the empty state).
 
 INSERT INTO catalog.films (id, title, original_title, release_date, genre_ids) VALUES
     (9100001, 'The Lantern Keeper', 'The Lantern Keeper', current_date + 10, '{27}'),

@@ -9,13 +9,18 @@ import 'models/about_dto.dart' as models show AboutDto;
 import 'models/about_request.dart' as models show AboutRequest;
 import 'models/add_film_request.dart' as models show AddFilmRequest;
 import 'models/created_list.dart' as models show CreatedList;
+import 'models/diary_entry_view_dto.dart' as models show DiaryEntryViewDto;
+import 'models/diary_months_dto.dart' as models show DiaryMonthsDto;
 import 'models/diary_page_dto.dart' as models show DiaryPageDto;
 import 'models/edit_entry_request.dart' as models show EditEntryRequest;
 import 'models/favorites_request.dart' as models show FavoritesRequest;
 import 'models/film_reviews_dto.dart' as models show FilmReviewsDto;
 import 'models/film_state_dto.dart' as models show FilmStateDto;
+import 'models/film_states_dto.dart' as models show FilmStatesDto;
 import 'models/list_dto.dart' as models show ListDto;
+import 'models/list_films_request.dart' as models show ListFilmsRequest;
 import 'models/list_order_request.dart' as models show ListOrderRequest;
+import 'models/list_position_request.dart' as models show ListPositionRequest;
 import 'models/list_request.dart' as models show ListRequest;
 import 'models/lists_page_dto.dart' as models show ListsPageDto;
 import 'models/lobby_dto.dart' as models show LobbyDto;
@@ -25,6 +30,7 @@ import 'models/photo_saved.dart' as models show PhotoSaved;
 import 'models/rate_request.dart' as models show RateRequest;
 import 'models/review_request.dart' as models show ReviewRequest;
 import 'models/shelves_page_dto.dart' as models show ShelvesPageDto;
+import 'models/watched_films_dto.dart' as models show WatchedFilmsDto;
 import 'models/watchlist_page_dto.dart' as models show WatchlistPageDto;
 import 'models/year_stats_dto.dart' as models show YearStatsDto;
 
@@ -73,6 +79,33 @@ class ProfileClient {
     return models.LoggedEntry.fromJson(response.data as Map<String, Object?>);
   }
 
+  /// One diary entry by id, as the caller may see it (BG-PROF-15). Login is optional.
+  Future<models.DiaryEntryViewDto> entryView({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Diary entry id
+    required String entryId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(entryId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/diary/" + Uri.encodeComponent(entryId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+    return models.DiaryEntryViewDto.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// Changes one of the caller's diary entries (FR-08.4). The film of an entry does not change.
   Future<void> editEntry({
     Map<String, Object?> extra = const {
@@ -118,7 +151,8 @@ class ProfileClient {
     );
   }
 
-  /// Deletes one of the caller's diary entries (FR-08.4); the current rating stays.
+  /// Deletes one of the caller's diary entries (FR-08.4); the current rating stays. Undo with
+  /// `POST …/restore` within 10 minutes.
   Future<void> deleteEntry({
     Map<String, Object?> extra = const {
       "openapi.security": [
@@ -151,6 +185,45 @@ class ProfileClient {
     );
     await _transport.request<dynamic>(
       "/api/diary/" + Uri.encodeComponent(entryId),
+      options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Brings back one of the caller's diary entries deleted in the last 10 minutes, with the same id
+  /// and its review (W-DIARY-03, M-DIARY-04; BG-PROF-14).
+  Future<void> restoreEntry({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Diary entry id
+    required String entryId,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(entryId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "POST",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/diary/" + Uri.encodeComponent(entryId) + "/restore",
       options: _options,
       cancelToken: cancelToken,
     );
@@ -425,6 +498,52 @@ class ProfileClient {
     );
   }
 
+  /// Replaces the films of one of the caller's lists in one call: adds, removes and orders at once
+  /// (W-LISTS-04, M-LISTS-03; BG-PROF-11). An empty list clears it.
+  Future<void> replaceListFilms({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+    required models.ListFilmsRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" + Uri.encodeComponent(listId) + "/films",
+      options: _options,
+      data: convert.jsonEncode(body),
+      cancelToken: cancelToken,
+    );
+  }
+
   /// Adds a film at the end of one of the caller's lists; a film already on it is refused.
   Future<void> addToList({
     Map<String, Object?> extra = const {
@@ -513,6 +632,62 @@ class ProfileClient {
           "/films/" +
           Uri.encodeComponent(filmId.toString()),
       options: _options,
+      cancelToken: cancelToken,
+    );
+  }
+
+  /// Moves one film of one of the caller's lists to a new position (M-LISTS-03, W-LISTS-04;
+  /// BG-PROF-12). Moving to the same place changes nothing.
+  Future<void> moveListFilm({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// List id
+    required String listId,
+
+    /// TMDB movie id
+    required int filmId,
+    required models.ListPositionRequest body,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(listId))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(filmId.toString()))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "PUT",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      contentType: "application/json",
+      headers: {
+        for (final entry in (options?.headers ?? const <String, Object?>{}).entries)
+          if (entry.key.toLowerCase() != 'content-type') entry.key: entry.value,
+        'Accept': "application/json",
+      },
+      validateStatus: (status) => status != null && (status == 204),
+    );
+    await _transport.request<dynamic>(
+      "/api/lists/" +
+          Uri.encodeComponent(listId) +
+          "/films/" +
+          Uri.encodeComponent(filmId.toString()) +
+          "/position",
+      options: _options,
+      data: convert.jsonEncode(body),
       cancelToken: cancelToken,
     );
   }
@@ -642,6 +817,44 @@ class ProfileClient {
     );
   }
 
+  /// The caller's state of many films at once, for search results, a filmography and Coming Soon
+  /// (SEARCH-02, PERSON-01, SOON-01; BG-PROF-09). Ids that are not films answer empty states.
+  Future<models.FilmStatesDto> filmStates({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Comma-separated TMDB ids, 1–100 of them, each a positive whole number.
+    String? ids,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/me/films",
+      options: _options,
+      queryParameters: <String, Object?>{if (ids != null) "ids": ids},
+      cancelToken: cancelToken,
+    );
+    return models.FilmStatesDto.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// The caller's rating of a film, whether it is on their watchlist and whether they logged it
   /// before, for a film page and the Log dialog.
   Future<models.FilmStateDto> filmState({
@@ -756,6 +969,44 @@ class ProfileClient {
     );
   }
 
+  /// Which of the given films the caller watched (rated or logged), for the marks on a person's
+  /// filmography.
+  Future<models.WatchedFilmsDto> watchedFilms({
+    Map<String, Object?> extra = const {
+      "openapi.security": [
+        {"bearer": []},
+      ],
+      "openapi.securitySchemes": {
+        "bearer": {
+          "type": "http",
+          "scheme": "bearer",
+          "bearerFormat": "JWT",
+          "description": "Access token from login or refresh (15 minutes).",
+        },
+      },
+    },
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// TMDB movie ids, comma-separated (`27205,157336`), 1 to 600.
+    String? films,
+  }) async {
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/me/watched",
+      options: _options,
+      queryParameters: <String, Object?>{if (films != null) "films": films},
+      cancelToken: cancelToken,
+    );
+    return models.WatchedFilmsDto.fromJson(response.data as Map<String, Object?>);
+  }
+
   /// The lobby of a cinema (FR-07.1, FR-07.8). Login is optional.
   Future<models.LobbyDto> lobby({
     Map<String, Object?> extra = const {},
@@ -822,6 +1073,38 @@ class ProfileClient {
       cancelToken: cancelToken,
     );
     return models.DiaryPageDto.fromJson(response.data as Map<String, Object?>);
+  }
+
+  /// The diary's viewings per month of a year, for the month filter (W-DIARY-03, M-DIARY-04;
+  /// BG-PROF-13). It follows the diary's privacy level, not the statistics'. Login is optional.
+  Future<models.DiaryMonthsDto> diaryMonths({
+    Map<String, Object?> extra = const {},
+    CancelToken? cancelToken,
+    Options? options,
+
+    /// Any case
+    required String username,
+
+    /// Required, 1–9999.
+    int? year,
+  }) async {
+    if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
+      throw ArgumentError('Invalid path segment.');
+    }
+    final _options = (options ?? Options()).copyWith(
+      method: "GET",
+      responseType: ResponseType.json,
+      extra: {...?options?.extra, ...extra},
+      headers: {...?options?.headers, 'Accept': "application/json"},
+      validateStatus: (status) => status != null && (status == 200),
+    );
+    final response = await _transport.request<dynamic>(
+      "/api/profiles/" + Uri.encodeComponent(username) + "/diary/months",
+      options: _options,
+      queryParameters: <String, Object?>{if (year != null) "year": year},
+      cancelToken: cancelToken,
+    );
+    return models.DiaryMonthsDto.fromJson(response.data as Map<String, Object?>);
   }
 
   /// The lists of a cinema (FR-07.7, FR-07.8), newest first. Login is optional.
@@ -963,7 +1246,7 @@ class ProfileClient {
     return models.YearStatsDto.fromJson(response.data as Map<String, Object?>);
   }
 
-  /// The watchlist of a cinema (FR-07.5, FR-08.6), most recently added first. Login is optional.
+  /// The watchlist of a cinema (FR-07.5, FR-08.6). Login is optional.
   Future<models.WatchlistPageDto> watchlist({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,
@@ -972,7 +1255,15 @@ class ProfileClient {
     /// Any case
     required String username,
 
-    /// 1–100, default 1; 30 items per page.
+    /// `added` (default, most recently added first) or `release` (soonest release first, films
+    /// without a date last).
+    String? sort,
+
+    /// `true`: only films whose release date (Turkish, else worldwide) is after today in
+    /// Istanbul. Default `false`.
+    bool? unreleased,
+
+    /// 1–100, default 1; 30 films per page.
     int? page,
   }) async {
     if (const {'', '.', '..'}.contains(Uri.encodeComponent(username))) {
@@ -988,7 +1279,11 @@ class ProfileClient {
     final response = await _transport.request<dynamic>(
       "/api/profiles/" + Uri.encodeComponent(username) + "/watchlist",
       options: _options,
-      queryParameters: <String, Object?>{if (page != null) "page": page},
+      queryParameters: <String, Object?>{
+        if (sort != null) "sort": sort,
+        if (unreleased != null) "unreleased": unreleased,
+        if (page != null) "page": page,
+      },
       cancelToken: cancelToken,
     );
     return models.WatchlistPageDto.fromJson(response.data as Map<String, Object?>);

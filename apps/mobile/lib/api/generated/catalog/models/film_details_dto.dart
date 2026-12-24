@@ -9,9 +9,13 @@ class FilmDetailsDto {
 
     /// Main cast in billing order, at most 15.
     required this.cast,
+
+    /// The directors with their photos, in credit order (`character` is `null`). The film's
+    /// `directors` carry no photo; the film page shows these first in its cast row.
+    required this.directors,
     required this.overview,
 
-    /// Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+    /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
     /// "Where to watch" (FR-05.11).
     required this.platforms,
     this.additionalProperties = const {},
@@ -20,6 +24,9 @@ class FilmDetailsDto {
   factory FilmDetailsDto.fromJson(Map<String, Object?> json) => FilmDetailsDto(
     backdropPath: json.containsKey("backdrop_path") ? json["backdrop_path"] as String? : null,
     cast: (json["cast"] as List<Object?>)
+        .map((item) => CastMemberDto.fromJson(item as Map<String, Object?>))
+        .toList(),
+    directors: (json["directors"] as List<Object?>)
         .map((item) => CastMemberDto.fromJson(item as Map<String, Object?>))
         .toList(),
     overview: json["overview"] as String,
@@ -37,13 +44,17 @@ class FilmDetailsDto {
   /// Main cast in billing order, at most 15.
   final List<CastMemberDto> cast;
 
+  /// The directors with their photos, in credit order (`character` is `null`). The film's
+  /// `directors` carry no photo; the film page shows these first in its cast row.
+  final List<CastMemberDto> directors;
+
   final String overview;
 
-  /// Netflix, Prime Video, Disney+, Apple TV and HBO Max only, in that order; empty: hide
+  /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
   /// "Where to watch" (FR-05.11).
   final List<PlatformDto> platforms;
 
-  static const _knownKeys = <String>{"backdrop_path", "cast", "overview", "platforms"};
+  static const _knownKeys = <String>{"backdrop_path", "cast", "directors", "overview", "platforms"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -52,6 +63,7 @@ class FilmDetailsDto {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.backdropPath != null) "backdrop_path": this.backdropPath,
     "cast": this.cast.map((item) => item.toJson()).toList(),
+    "directors": this.directors.map((item) => item.toJson()).toList(),
     "overview": this.overview,
     "platforms": this.platforms.map((item) => item.toJson()).toList(),
   };

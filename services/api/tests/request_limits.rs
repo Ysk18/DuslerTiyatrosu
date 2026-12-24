@@ -90,6 +90,49 @@ async fn the_per_ip_limit_answers_429_with_retry_after(db: PgPool) {
     assert_eq!(status, StatusCode::OK);
 }
 
+/// The accepted residual of SEC-OPS-09 (SR-54, #307): the budget is taken before the login is
+/// checked, so a signed-in user is refused once someone else behind the same address used it up.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_signed_in_user_behind_an_exhausted_address_gets_429(db: PgPool) {
+    let mut config = testing::test_config();
+    config.trusted_proxies = parse_trusted_proxies(None).unwrap();
+    let mailer = Arc::new(MemoryMailer::default());
+    let mut state = AppState::new(db, config, mailer.clone());
+    state.request_limits = RequestLimits::new(tight());
+    testing::register_and_verify(
+        &state.identity,
+        &mailer,
+        "ada@solaris.test",
+        "ada",
+        PASSWORD,
+    )
+    .await;
+    let app = api::app(state);
+    let (ada, neighbour) = ("198.51.100.7:4000", "198.51.100.7:5000");
+    let login = Request::post("/api/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-client", "mobile");
+    let credentials = json!({"email": "ada@solaris.test", "password": PASSWORD}).to_string();
+    let (status, _, tokens) = send(&app, login, ada, Body::from(credentials)).await;
+    assert_eq!(status, StatusCode::OK, "{tokens}");
+    let bearer = format!("Bearer {}", tokens["access_token"].as_str().unwrap());
+    let me = async |peer: &str| {
+        let request = Request::get("/api/auth/me").header(header::AUTHORIZATION, &bearer);
+        send(&app, request, peer, Body::empty()).await
+    };
+
+    let (status, _, body) = me(ada).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // Someone else behind the address, without a login, takes the last request of the budget.
+    let (status, _, _) = health(&app, neighbour, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, headers, body) = me(ada).await;
+    assert_rate_limited(status, &headers, &body);
+    // The same login still works from another address.
+    let (status, _, body) = me("198.51.100.8:4000").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
 #[sqlx::test(migrator = "api::MIGRATOR")]
 async fn a_spoofed_x_real_ip_from_an_untrusted_peer_gets_no_fresh_budget(db: PgPool) {
     let app = api::app(state(db, None, tight()));
@@ -136,6 +179,76 @@ async fn addresses_of_one_ipv6_64_share_a_budget(db: PgPool) {
     }
     let (status, _, _) = health(&app, "[::ffff:198.51.100.7]:4000", None).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+}
+
+/// Searches cost more than other requests, so they have a smaller budget of their own (SR-26).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn searches_have_their_own_smaller_budget(db: PgPool) {
+    let settings = RequestLimitSettings {
+        searches_per_ip_per_minute: 2,
+        ..RequestLimitSettings::default()
+    };
+    let app = api::app(state(db, None, settings));
+    let get =
+        async |uri: &str, peer: &str| send(&app, Request::get(uri), peer, Body::empty()).await;
+    let (ada, ben) = ("198.51.100.7:4000", "198.51.100.8:4000");
+
+    // Film and people searches share it.
+    assert_eq!(get("/api/films?q=dune", ada).await.0, StatusCode::OK);
+    assert_eq!(get("/api/people?q=nolan", ada).await.0, StatusCode::OK);
+    for uri in ["/api/films?q=dune", "/api/films", "/api/people?q=nolan"] {
+        let (status, headers, body) = get(uri, ada).await;
+        assert_rate_limited(status, &headers, &body);
+    }
+    // Film pages and the rest are not searches, and another address has its own budget.
+    assert_eq!(get("/api/films/1", ada).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(get("/api/genres", ada).await.0, StatusCode::OK);
+    assert_eq!(get("/api/films?q=dune", ben).await.0, StatusCode::OK);
+}
+
+/// Catalog's on-demand TMDB fetches (SEC-CAT-01) are shared out by the same key as the budget.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn on_demand_film_fetches_are_limited_per_visitor(db: PgPool) {
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title)
+         VALUES (1, 'Film', 'Film'), (2, 'Film', 'Film');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let tmdb = wiremock::MockServer::start().await;
+    for film in [1, 2] {
+        wiremock::Mock::given(wiremock::matchers::path(format!("/movie/{film}")))
+            .respond_with(
+                wiremock::ResponseTemplate::new(200).set_body_json(
+                    json!({ "id": film, "title": "Film", "original_title": "Film" }),
+                ),
+            )
+            .mount(&tmdb)
+            .await;
+    }
+    let mut config = catalog::TmdbConfig::new("test-token");
+    config.base_url = tmdb.uri();
+    let mut state = state(db, Some("10.0.0.0/8"), RequestLimitSettings::default());
+    state.catalog = state.catalog.with_tmdb(
+        catalog::TmdbClient::new(config).unwrap(),
+        catalog::OnDemandFetch {
+            per_client: 1,
+            ..catalog::OnDemandFetch::default()
+        },
+    );
+    let app = api::app(state);
+    let open = async |film: i64, visitor: &str| {
+        let request = Request::get(format!("/api/films/{film}")).header("x-real-ip", visitor);
+        let (status, _, body) = send(&app, request, "10.0.0.2:4000", Body::empty()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body["details"].is_object()
+    };
+
+    assert!(open(1, "2001:db8:1:2::1").await);
+    // The same /64 is the same visitor; another one has its own share.
+    assert!(!open(2, "2001:db8:1:2::9").await);
+    assert!(open(2, "203.0.113.2").await);
 }
 
 #[sqlx::test(migrator = "api::MIGRATOR")]

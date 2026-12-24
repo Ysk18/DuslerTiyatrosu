@@ -13,10 +13,13 @@ use crate::{
 
 pub(crate) mod accounts;
 mod blocks;
+mod checks;
 mod codes;
+mod confirm;
 mod delete;
 mod google;
 mod lookup;
+mod notice;
 mod privacy;
 mod recovery;
 pub(crate) mod resolver;
@@ -25,13 +28,18 @@ mod settings;
 mod suspend;
 mod ws;
 
-pub use accounts::RegisterInput;
+pub use accounts::{RegisterInput, VerifyEmailInput, VerifyLink};
 pub use blocks::{BLOCKED_PAGE_SIZE, BlockedPage, BlockedUser};
+pub use checks::{PasswordStrength, PasswordStrengthInput, UsernameAvailability, UsernameProblem};
+pub use confirm::Confirmation;
 pub use delete::DeleteAccountInput;
 pub use google::{GoogleSignIn, GoogleSignInInput};
-pub use privacy::{PrivacyChange, PrivacySettings};
+pub use lookup::StaffUserCard;
+pub use notice::{SuspensionNotice, SuspensionProof};
+pub use privacy::{PreviewViewer, PrivacyChange, PrivacyPreview, PrivacySettings};
 pub use sessions::{IssuedTokens, LoginInput, Me, SessionClient, UserRole};
-pub use ws::{WebHandoff, WsTicket};
+pub use settings::Country;
+pub use ws::{HandoffRedeemed, WebHandoff, WsTicket};
 
 /// Use cases of the identity area. Other crates reach identity data only through this type.
 #[derive(Clone)]

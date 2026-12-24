@@ -55,6 +55,20 @@ async fn say(h: &Harness, room: &Room, body: &str) -> MessageId {
         .id
 }
 
+/// `by` marks a message of the author in a new room of `by`'s. The marks of one room count once
+/// a day (SR-43), so tests that need several counted marks on one day spread them over rooms.
+async fn mark_elsewhere(h: &Harness, room: &Room, by: &Actor, body: &str) -> (RoomId, MessageId) {
+    let other = private_room(&h.chat, by, &[&room.author]).await;
+    let message = h
+        .chat
+        .send(&room.author, other, text(body))
+        .await
+        .unwrap()
+        .id;
+    h.chat.mark_spoiler(by, other, message).await.unwrap();
+    (other, message)
+}
+
 /// Moves the mark on `message` `days` days back.
 async fn age(db: &PgPool, message: MessageId, days: i32) {
     sqlx::query(
@@ -77,7 +91,7 @@ async fn user_items(h: &Harness, db: &PgPool) -> Vec<QueueItemDetail> {
             &moderator,
             QueueQuery {
                 kind: Some(ContentKind::User),
-                after: None,
+                ..QueueQuery::default()
             },
         )
         .await
@@ -286,6 +300,7 @@ async fn only_other_members_text_messages_can_be_marked(db: PgPool) {
             chat::NewMessage {
                 text: "tagged by the author".into(),
                 spoiler: Some(Spoiler { film: None }),
+                reply_to: None,
             },
         )
         .await
@@ -389,11 +404,13 @@ async fn the_third_counted_mark_puts_the_author_in_the_queue_with_the_marks(db: 
         .mark_spoiler(&room.owner, room.id, first)
         .await
         .unwrap();
+    age(&db, first, 2).await;
     h.chat
         .mark_spoiler(&room.moderator, room.id, second)
         .await
         .unwrap();
-    // Two moderators count twice: not yet.
+    age(&db, second, 1).await;
+    // Two days count twice: not yet.
     assert_eq!(user_items(&h, &db).await, vec![]);
     h.chat
         .mark_spoiler(&room.second_moderator, room.id, third)
@@ -429,6 +446,24 @@ async fn the_third_counted_mark_puts_the_author_in_the_queue_with_the_marks(db: 
             .iter()
             .all(|mark| mark.marked_by_name.starts_with("t_"))
     );
+}
+
+/// SR-43: the owner appoints room moderators freely, so the marks of one room count once a day,
+/// whoever made them.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn three_room_moderators_of_one_room_count_once_a_day(db: PgPool) {
+    let h = harness(&db);
+    let room = room(&h, &db).await;
+    for (body, by) in ["one", "two", "three"].into_iter().zip([
+        &room.owner,
+        &room.moderator,
+        &room.second_moderator,
+    ]) {
+        let message = say(&h, &room, body).await;
+        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
+    }
+
+    assert_eq!(user_items(&h, &db).await, vec![]);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -495,16 +530,16 @@ async fn a_fourth_counted_mark_joins_the_open_item(db: PgPool) {
         say(&h, &room, "three").await,
         say(&h, &room, "four").await,
     ];
-    for (message, by) in
-        messages[..3]
-            .iter()
-            .zip([&room.owner, &room.moderator, &room.second_moderator])
+    for ((message, by), days) in messages[..3]
+        .iter()
+        .zip([&room.owner, &room.moderator, &room.second_moderator])
+        .zip([3, 2, 1])
     {
         h.chat.mark_spoiler(by, room.id, *message).await.unwrap();
+        age(&db, *message, days).await;
     }
     let opened = user_items(&h, &db).await[0].item.id;
-    // The owner's first mark was yesterday, so their next one counts.
-    age(&db, messages[0], 1).await;
+    // Today has no counted mark of this room yet, so the next one counts.
 
     h.chat
         .mark_spoiler(&room.owner, room.id, messages[3])
@@ -521,11 +556,13 @@ async fn a_fourth_counted_mark_joins_the_open_item(db: PgPool) {
 async fn after_a_dismissed_item_the_old_marks_no_longer_count(db: PgPool) {
     let h = harness(&db);
     let room = room(&h, &db).await;
-    let markers = [&room.owner, &room.moderator, &room.second_moderator];
-    for (body, by) in ["one", "two", "three"].into_iter().zip(markers) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    let one = say(&h, &room, "one").await;
+    h.chat
+        .mark_spoiler(&room.owner, room.id, one)
+        .await
+        .unwrap();
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
     let first_item = user_items(&h, &db).await[0].item.id;
     dismiss(&h, &db, first_item).await;
     // The marks stay on the messages.
@@ -545,10 +582,8 @@ async fn after_a_dismissed_item_the_old_marks_no_longer_count(db: PgPool) {
         "one new mark opens nothing"
     );
 
-    for (body, by) in ["five", "six"].into_iter().zip(&markers[1..]) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "five").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "six").await;
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1, "three new marks open a new item");
     assert_ne!(items[0].item.id, first_item);
@@ -581,13 +616,8 @@ async fn an_item_closed_for_reports_alone_does_not_reset_the_count(db: PgPool) {
     .await
     .unwrap();
 
-    for (body, by) in ["two", "three"]
-        .into_iter()
-        .zip([&room.moderator, &room.second_moderator])
-    {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1);
@@ -608,13 +638,8 @@ async fn a_deleted_marked_message_is_still_shown_to_the_moderator(db: PgPool) {
         .delete_message(&room.author, room.id, first)
         .await
         .unwrap();
-    for (body, by) in ["two", "three"]
-        .into_iter()
-        .zip([&room.moderator, &room.second_moderator])
-    {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-    }
+    mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     let items = user_items(&h, &db).await;
     assert_eq!(items.len(), 1);
@@ -654,16 +679,16 @@ async fn a_removed_mark_is_not_counted(db: PgPool) {
 async fn a_mark_removed_later_leaves_the_open_item(db: PgPool) {
     let h = harness(&db);
     let room = room(&h, &db).await;
-    let markers = [&room.owner, &room.moderator, &room.second_moderator];
-    let mut messages = Vec::new();
-    for (body, by) in ["one", "two", "three"].into_iter().zip(markers) {
-        let message = say(&h, &room, body).await;
-        h.chat.mark_spoiler(by, room.id, message).await.unwrap();
-        messages.push(message);
-    }
+    let one = say(&h, &room, "one").await;
+    h.chat
+        .mark_spoiler(&room.owner, room.id, one)
+        .await
+        .unwrap();
+    let (second_room, two) = mark_elsewhere(&h, &room, &room.moderator, "two").await;
+    mark_elsewhere(&h, &room, &room.second_moderator, "three").await;
 
     h.chat
-        .unmark_spoiler(&room.owner, room.id, messages[1])
+        .unmark_spoiler(&room.moderator, second_room, two)
         .await
         .unwrap();
 

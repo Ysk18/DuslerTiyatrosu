@@ -8,7 +8,7 @@ use axum::{
         rejection::{PathRejection, QueryRejection},
     },
     http::StatusCode,
-    routing::{get, post},
+    routing::{get, post, put},
 };
 use kernel::{Actor, AppError, JsonBody, RoomId};
 
@@ -26,6 +26,8 @@ pub(super) fn router() -> Router<ChatService> {
         .route("/rooms/{room}/join", post(join_public_room))
         .route("/rooms/{room}/leave", post(leave_room))
         .route("/rooms/{room}/read", post(mark_read))
+        .route("/rooms/{room}/preview", get(room_preview))
+        .route("/rooms/{room}/mute", put(mute_room).delete(unmute_room))
 }
 
 /// Creates a room; the caller is its owner (FR-11.1). Public rooms only for verified users
@@ -72,7 +74,13 @@ pub(crate) async fn my_rooms(
 ) -> Result<Json<Vec<MyRoomView>>, AppError> {
     let rooms = service.my_rooms(&actor).await?;
     let people = service
-        .people(rooms.iter().filter_map(|room| room.other))
+        .people(
+            Some(&actor),
+            rooms.iter().flat_map(|room| {
+                let author = room.last.as_ref().and_then(|item| item.author);
+                room.other.into_iter().chain(author)
+            }),
+        )
         .await?;
     Ok(Json(
         rooms
@@ -97,14 +105,16 @@ pub(crate) async fn my_rooms(
 )]
 pub(crate) async fn public_rooms(
     State(service): State<ChatService>,
-    _actor: Actor,
+    actor: Actor,
     params: Result<Query<PublicRoomsQuery>, QueryRejection>,
 ) -> Result<Json<Vec<PublicRoomView>>, AppError> {
     let params = query(params)?;
     let rooms = service
         .public_rooms(params.search.as_deref(), params.page.unwrap_or(0))
         .await?;
-    let people = service.people(rooms.iter().map(|room| room.owner)).await?;
+    let people = service
+        .people(Some(&actor), rooms.iter().map(|room| room.owner))
+        .await?;
     Ok(Json(
         rooms
             .into_iter()
@@ -189,7 +199,8 @@ pub(crate) async fn join_public_room(
 }
 
 /// Leaves a room (FR-11.7): an owner's room passes to the longest-standing room moderator, or
-/// member; the last member's leaving closes it. A private conversation cannot be left.
+/// member; a public room only to a verified one, and with none it becomes private (design D18).
+/// The last member's leaving closes it. A private conversation cannot be left.
 #[utoipa::path(
     post,
     path = "/api/rooms/{room}/leave",
@@ -233,5 +244,77 @@ pub(crate) async fn mark_read(
     room: Result<Path<RoomId>, PathRejection>,
 ) -> Result<StatusCode, AppError> {
     service.mark_read(&actor, path(room)?).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// An open public room as Discover shows it, for any logged-in user, member or not: name,
+/// description, owner and member count, never messages or members (BG-CHAT-09). Every other room
+/// is `404`.
+#[utoipa::path(
+    get,
+    path = "/api/rooms/{room}/preview",
+    tag = "chat",
+    security(("bearer" = [])),
+    params(("room" = Uuid, Path, description = "Room id")),
+    responses(
+        (status = 200, description = "The room as Discover shows it", body = PublicRoomView),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`: not an open public room"),
+    )
+)]
+pub(crate) async fn room_preview(
+    State(service): State<ChatService>,
+    actor: Actor,
+    room: Result<Path<RoomId>, PathRejection>,
+) -> Result<Json<PublicRoomView>, AppError> {
+    let room = service.public_room(path(room)?).await?;
+    let people = service.people(Some(&actor), [room.owner]).await?;
+    Ok(Json(PublicRoomView::new(room, &people)))
+}
+
+/// Mutes the room's counters for the caller (BG-CHAT-12): its unread count stays out of every
+/// total, and a muted private conversation causes no message notice. Twice is fine.
+#[utoipa::path(
+    put,
+    path = "/api/rooms/{room}/mute",
+    operation_id = "mute_room",
+    tag = "chat",
+    security(("bearer" = [])),
+    params(("room" = Uuid, Path, description = "Room id")),
+    responses(
+        (status = 204, description = "Muted"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`"),
+    )
+)]
+pub(crate) async fn mute_room(
+    State(service): State<ChatService>,
+    actor: Actor,
+    room: Result<Path<RoomId>, PathRejection>,
+) -> Result<StatusCode, AppError> {
+    service.set_muted(&actor, path(room)?, true).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Unmutes the room's counters for the caller (BG-CHAT-12). Unmuting an unmuted room is fine.
+#[utoipa::path(
+    delete,
+    path = "/api/rooms/{room}/mute",
+    operation_id = "unmute_room",
+    tag = "chat",
+    security(("bearer" = [])),
+    params(("room" = Uuid, Path, description = "Room id")),
+    responses(
+        (status = 204, description = "Unmuted"),
+        (status = 401, description = "`unauthorized`"),
+        (status = 404, description = "`not_found`"),
+    )
+)]
+pub(crate) async fn unmute_room(
+    State(service): State<ChatService>,
+    actor: Actor,
+    room: Result<Path<RoomId>, PathRejection>,
+) -> Result<StatusCode, AppError> {
+    service.set_muted(&actor, path(room)?, false).await?;
     Ok(StatusCode::NO_CONTENT)
 }

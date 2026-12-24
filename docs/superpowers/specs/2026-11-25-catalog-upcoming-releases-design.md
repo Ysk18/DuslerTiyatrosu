@@ -185,8 +185,15 @@ Answer `{ films: [UpcomingFilm], page, has_more }`. `UpcomingFilm`: `id`, `title
 the date is the Turkish release date, `false` when it is the primary date, FR-06.3).
 
 Only listed films whose date (Turkish date, else primary date) is today or later (FR-06.5: a
-film is listed on its release day and gone the next day), nearest first, then the most popular.
+film is listed on its release day and gone the next day), month by month. In a month the films
+with a Turkish date come first, so worldwide releases do not bury them (UI-053, 2026-12-15); then
+nearest first, then the most popular. The films without a poster yet come after all the others,
+in the same order, so the page and the Home shelf open on posters; the clients show them in a
+last "Posters to come" group (#501, 2026-12-24).
 It reads only the database, so it works while TMDB is down (NFR-21).
+
+`GET /api/releases/upcoming/genres` answers `[{ id, name }]`: only the genres this list has films
+for, for the genre chips (UI-115, UI-118).
 
 ## 8. Running the jobs
 
@@ -210,9 +217,14 @@ whatever we send, so they cannot catch a wrong name.
 - **Input:** `genre` and `page` validated in `domain.rs` like the search; SQL only with bound
   parameters.
 - **Access:** public catalogue data; nothing depends on the viewer.
-- **Abuse:** pages capped (50 × 20); the jobs take no user input; TMDB is called only from the
+- **Abuse:** pages capped (50 × 20); TMDB is called only from the
   jobs, through `tmdb.rs` with the bearer token (SEC-82). The route has the same missing per-IP
   limit as the other catalogue routes (SEC-CAT-03, planned for WBS-16.2).
+- **Untrusted text (amended 2026-12-15, SR-36):** anyone with a TMDB account can add a film and
+  a Turkish date, and the Turkish list has no vote threshold. So the sync checks titles and
+  overviews with moderation's filter (`FilmTextScreen`, SEC-CAT-06). A film it blocks is not
+  listed and its text is not stored; a flagged word lets it pass, since there is no author to
+  review.
 - **Data integrity:** the clean-up can delete only rows the sync created, and the database
   refuses to delete a film another area uses (`RESTRICT`), proven by a test.
 - **Data:** no personal data; the event carries only the film id.

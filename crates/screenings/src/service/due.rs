@@ -7,6 +7,7 @@ use kernel::{AppError, FilmEventId, FilmId, MovieNightId, RoomId, UserId};
 use time::OffsetDateTime;
 
 use super::ScreeningsService;
+use super::nights::NightDecision;
 use super::notices::kind;
 use crate::domain::{self, Leaders, NightState, Step, Tallied};
 use crate::store;
@@ -194,7 +195,7 @@ impl ScreeningsService {
         let tally = tally(&mut *self.db.acquire().await?, id).await?;
         let winner = match domain::leaders(&tally) {
             Leaders::NoYes => None,
-            Leaders::Winner(film) => Some(film),
+            Leaders::Winner(film) => Some((film, NightDecision::Votes)),
             Leaders::Tie(tied) => {
                 let group = self.group(id).await?;
                 let films: Vec<FilmId> = tied.iter().map(|t| t.film).collect();
@@ -206,14 +207,20 @@ impl ScreeningsService {
                     .inspect_err(|error| tracing::warn!(%error, "group scores unavailable"))
                     .ok()
                     .flatten();
-                Some(domain::break_tie(&tied, scores.as_ref()))
+                Some((
+                    domain::break_tie(&tied, scores.as_ref()),
+                    NightDecision::TieBreak,
+                ))
             }
         };
         let outcome = match winner {
             None => Outcome::AwaitPick,
-            Some(film) => Outcome::Winner {
+            Some((film, decision)) => Outcome::Winner {
                 film,
                 runtime: self.runtime_of(film).await?,
+                // The winner's count in the tally it was decided on (BG-SCR-04).
+                yes: tally.iter().find(|t| t.film == film).map_or(0, |t| t.yes),
+                decision,
             },
         };
         Ok(Closing { tally, outcome })
@@ -236,11 +243,24 @@ impl ScreeningsService {
             Outcome::AwaitPick => store::nights::advance(tx, id.0, "voting", "awaiting_pick")
                 .await?
                 .then_some(Done::AwaitingPick),
-            Outcome::Winner { film, runtime } => {
+            Outcome::Winner {
+                film,
+                runtime,
+                yes,
+                decision,
+            } => {
                 let ends_at = domain::ends_at(starts_at, runtime);
-                store::nights::decide(tx, id.0, "voting", film.0, ends_at)
-                    .await?
-                    .then_some(Done::Decided)
+                store::nights::decide(
+                    tx,
+                    id.0,
+                    "voting",
+                    film.0,
+                    ends_at,
+                    i32::try_from(yes).unwrap_or(i32::MAX),
+                    decision.as_str(),
+                )
+                .await?
+                .then_some(Done::Decided)
             }
         })
     }
@@ -293,8 +313,13 @@ struct Closing {
 enum Outcome {
     /// No "yes" vote: the night waits for a pick (V5).
     AwaitPick,
-    /// The winner and its runtime (V3, V4, V6).
-    Winner { film: FilmId, runtime: Option<u32> },
+    /// The winner, its runtime (V3, V4, V6), its "yes" votes and how it won (BG-SCR-04).
+    Winner {
+        film: FilmId,
+        runtime: Option<u32>,
+        yes: u32,
+        decision: NightDecision,
+    },
 }
 
 /// A step that was done, for the report.

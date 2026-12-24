@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 
 use async_trait::async_trait;
-use catalog::{CatalogService, FilmSummary};
-use kernel::{AppError, FilmId, UserId};
+use catalog::{CatalogService, FilmSummary, PlatformLink};
+use kernel::{AppError, FilmId, PersonId, UserId};
 use recommender::RecommenderService;
 
 use crate::domain::TieScore;
@@ -90,6 +90,33 @@ pub struct ScreeningFilm {
     /// TMDB image path (`/abc.jpg`); clients build the image URL.
     pub poster_path: Option<String>,
     pub runtime_minutes: Option<i32>,
+    /// Directors in credit order; empty until catalog stored the film's details.
+    pub directors: Vec<ScreeningPerson>,
+    /// "Where to watch" in the viewer's country (`Me.country`, set in Settings), in catalog's
+    /// platform order; empty when unknown.
+    pub platforms: Vec<ScreeningPlatform>,
+}
+
+/// A person of a film (catalog's id, `GET /api/people/{id}`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreeningPerson {
+    #[schema(value_type = i64)]
+    pub id: PersonId,
+    pub name: String,
+}
+
+/// A platform that offers the film (the same fields as catalog's `PlatformDto`; BG-SCR-07).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ScreeningPlatform {
+    /// catalog's platform key (`netflix`, `prime_video`, ..., `mubi`): picks the icon.
+    pub key: String,
+    pub name: String,
+    /// The platform's search for the film.
+    pub search_url: String,
+    /// Stream, rent, buy (catalog BG-CAT-08), at least one.
+    pub kinds: Vec<catalog::WatchKind>,
+    /// TMDB logo path; `null`: the client's own icon for `key`.
+    pub logo_path: Option<String>,
 }
 
 impl From<FilmSummary> for ScreeningFilm {
@@ -101,29 +128,65 @@ impl From<FilmSummary> for ScreeningFilm {
             release_year: film.release_year,
             poster_path: film.poster_path,
             runtime_minutes: film.runtime_minutes,
+            directors: film
+                .directors
+                .into_iter()
+                .map(|director| ScreeningPerson {
+                    id: director.id,
+                    name: director.name,
+                })
+                .collect(),
+            // Filled in by `FilmCards::get` from catalog's `platform_links` (BG-SCR-07).
+            platforms: Vec::new(),
         }
     }
 }
 
-/// The cards of `films` from the catalogue, in one lookup.
-pub(crate) struct FilmCards(HashMap<FilmId, FilmSummary>);
+/// The cards of `films` from the catalogue: their summaries and their platforms in `country`,
+/// one lookup each (BG-SCR-07). Called outside every transaction (#174).
+pub(crate) struct FilmCards {
+    summaries: HashMap<FilmId, FilmSummary>,
+    platforms: HashMap<FilmId, Vec<PlatformLink>>,
+}
 
 impl FilmCards {
+    /// `country` is the viewer's "Where to watch" country (`Me.country`, plan decision R4).
     pub(crate) async fn of(
         catalog: &CatalogService,
         films: impl IntoIterator<Item = FilmId>,
+        country: &str,
     ) -> Result<Self, AppError> {
-        let films: Vec<FilmId> = films.into_iter().collect();
-        Ok(Self(catalog.summaries(&films).await?))
+        let mut films: Vec<FilmId> = films.into_iter().collect();
+        films.sort_by_key(|film| film.0);
+        films.dedup();
+        Ok(Self {
+            summaries: catalog.summaries(&films).await?,
+            platforms: catalog.platform_links(&films, Some(country)).await?,
+        })
     }
 
     /// The card of `film`. Every film of a night or an event is in the catalogue (its foreign
-    /// key is `ON DELETE RESTRICT`), so a missing one is a bug.
+    /// key is `ON DELETE RESTRICT`), so a missing one is a bug. A film without stored details
+    /// has no directors and no platforms.
     pub(crate) fn get(&self, film: FilmId) -> Result<ScreeningFilm, AppError> {
-        self.0
-            .get(&film)
-            .cloned()
-            .map(ScreeningFilm::from)
-            .ok_or_else(|| AppError::internal(format!("film {} is not in the catalogue", film.0)))
+        let summary = self.summaries.get(&film).cloned().ok_or_else(|| {
+            AppError::internal(format!("film {} is not in the catalogue", film.0))
+        })?;
+        Ok(ScreeningFilm {
+            platforms: self
+                .platforms
+                .get(&film)
+                .into_iter()
+                .flatten()
+                .map(|link| ScreeningPlatform {
+                    key: link.platform.key().to_owned(),
+                    name: link.platform.name().to_owned(),
+                    search_url: link.search_url.clone(),
+                    kinds: link.kinds.clone(),
+                    logo_path: link.logo_path.clone(),
+                })
+                .collect(),
+            ..ScreeningFilm::from(summary)
+        })
     }
 }

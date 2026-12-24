@@ -22,6 +22,23 @@ public class AppShell {
     // TODO(locator): no test id in SearchBox.tsx; ask for data-testid="W-SEARCH-01.field" on the <input>.
     public static final Locator SEARCH = Locator.css("header input[aria-label='Search films and people']");
 
+    /**
+     * The sidebar's Search link: the way to search on the pages the design draws without the top bar
+     * and its search field (the settings, W-ACCOUNT-01).
+     */
+    public static final Locator SIDEBAR_SEARCH =
+            Locator.css("[data-testid='W-SYSTEM-05.sidebar'] a[href='/search']");
+
+    /**
+     * A guest's phone header has no search field: Search and Coming soon are icon links there
+     * (RR-003, {@code GuestTopBar} in Shell.tsx), found by their accessible names.
+     */
+    public static final Locator PHONE_SEARCH =
+            Locator.css("[data-testid='W-SYSTEM-05.header'] a[aria-label='Search']");
+
+    public static final Locator PHONE_COMING_SOON =
+            Locator.css("[data-testid='W-SYSTEM-05.header'] a[aria-label='Coming soon']");
+
     /** Guest account corner: "Log in" and "Create account" (AccountMenu.tsx). */
     public static final Locator LOG_IN = Locator.testId("W-SYSTEM-05.log-in");
 

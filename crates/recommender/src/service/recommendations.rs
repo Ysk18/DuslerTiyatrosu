@@ -4,9 +4,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use kernel::{Actor, AppError, FilmId, UserId};
+use identity::Scope;
+use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use serde::Serialize;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 use super::RecommenderService;
 use super::match_views::{FilmCard, pick};
@@ -126,13 +128,32 @@ fn one_decimal(rating: f32) -> f32 {
     (rating * 10.0).round() / 10.0
 }
 
+/// `user` as the viewer of an access check: a member browsing, so staff follow the same rules
+/// (identity's policy rule 2); the session plays no part in the check.
+fn as_viewer(user: UserId) -> Actor {
+    Actor {
+        id: user,
+        role: Role::User,
+        session: SessionId(Uuid::nil()),
+    }
+}
+
 impl RecommenderService {
     /// The actor's "For you" list (FR-10.1, UC-10.1): films they have not watched, by their
     /// predicted rating, at most `FOR_YOU_LEN`. With fewer than `MIN_RATINGS` ratings the model
     /// knows, or when the engine cannot answer, popular films they have not watched (FR-10.4,
     /// D8). Only a failure of the popular list itself is an error (NFR-22).
     pub async fn for_you(&self, actor: &Actor) -> Result<ForYou, AppError> {
-        let mut watched = HashSet::new();
+        self.for_you_without(actor, HashSet::new()).await
+    }
+
+    /// [`Self::for_you`] without the films of `skip`; the next ones take their places.
+    async fn for_you_without(
+        &self,
+        actor: &Actor,
+        skip: HashSet<FilmId>,
+    ) -> Result<ForYou, AppError> {
+        let mut watched = skip;
         let mut ratings = 0;
         let (fallback, ratings_needed) = match self
             .personal_for_you(actor, &mut watched, &mut ratings)
@@ -170,7 +191,8 @@ impl RecommenderService {
         })
     }
 
-    /// The personal list, or why there is none. Fills `watched` for the fallback and `ratings`
+    /// The personal list, or why there is none; no film of `watched`. Adds the actor's watched
+    /// films to `watched` for the fallback and `ratings`
     /// with how many films the actor rated.
     async fn personal_for_you(
         &self,
@@ -209,9 +231,24 @@ impl RecommenderService {
 
     /// [`Self::for_you`] with a card per film, for the screens (WBS-10.2, WBS-10.3). A film the
     /// catalog does not know is left out; without [`Self::with_film_summaries`] the list is
-    /// empty.
+    /// empty. Films of the shelf under it, [`Self::because_you_liked`], are left to that shelf, so
+    /// Home shows no film twice: nearly all of them would be here too, and dropping them there
+    /// would empty it. Only when that leaves nothing here does this list keep them.
     pub async fn for_you_films(&self, actor: &Actor) -> Result<RecommendedFilms, AppError> {
-        let list = self.for_you(actor).await?;
+        // The other shelf is not worth an error here: without it nothing repeats.
+        let other_shelf = match self.because_you_liked(actor).await {
+            Ok(shelf) => shelf.map(|(_, films)| films).unwrap_or_default(),
+            Err(error) => {
+                tracing::warn!(%error, "\"also liked\" shelf unavailable");
+                Vec::new()
+            }
+        };
+        let mut list = self
+            .for_you_without(actor, other_shelf.into_iter().collect())
+            .await?;
+        if list.films.is_empty() {
+            list = self.for_you(actor).await?;
+        }
         let cards = self.film_cards(&list.films).await?;
         let films = list
             .films
@@ -331,13 +368,15 @@ impl RecommenderService {
     }
 
     /// Up to `limit` (at most 100) films for a Movie Night of `participants`, best first
-    /// (FR-10.3, UC-10.2, FR-13.4): no film any participant watched and none of `exclude` (films
-    /// already on the night), ranked by [`GroupScore`] over the participants with at least
-    /// `MIN_RATINGS` ratings (D3, D4). Without such a participant, or when the engine cannot
-    /// answer, popular films nobody watched (D8).
+    /// (FR-10.3, UC-10.2, FR-13.4): none of `exclude` (films already on the night) and no film
+    /// watched by a participant whose diary every other participant may see, ranked by
+    /// [`GroupScore`] over the participants with at least `MIN_RATINGS` ratings (D3, D4).
+    /// Without such a participant, or when the engine cannot answer, popular films under the
+    /// same rule (D8). A private diary's films are not left out: leaving them out would tell the
+    /// others what was watched (choice 76, SR-15).
     ///
-    /// `screenings` passes participants it has checked (membership, blocks); no access check
-    /// here, and the answer holds films only.
+    /// `screenings` passes participants it has checked (membership, blocks); the answer holds
+    /// films only.
     pub async fn group_suggestions(
         &self,
         participants: &[UserId],
@@ -396,14 +435,26 @@ impl RecommenderService {
             .flatten())
     }
 
-    /// The group list, or why there is none. Adds every participant's watched films to `skip`.
+    /// The group list, or why there is none. Adds to `skip` the watched films of the
+    /// participants whose diary the others may see ([`Self::open_diaries`]).
     async fn personal_group(
         &self,
         participants: &[UserId],
         skip: &mut HashSet<FilmId>,
         limit: usize,
     ) -> Result<Personal, AppError> {
-        let ratings = self.read_watched(participants, skip).await?;
+        let open = self.open_diaries(participants).await?;
+        let ratings = self.ratings.ratings_of(participants).await?;
+        for (user, mine) in &ratings {
+            if open.contains(user) {
+                skip.extend(mine.keys().copied());
+            }
+        }
+        for (user, films) in self.ratings.watched_films(&open).await? {
+            if open.contains(&user) {
+                skip.extend(films);
+            }
+        }
         if !self.ensure_engine().await? {
             return Ok(Personal::Fallback(FallbackReason::Unavailable));
         }
@@ -416,6 +467,35 @@ impl RecommenderService {
             }
         });
         Ok(computed.unwrap_or(Personal::Fallback(FallbackReason::Unavailable)))
+    }
+
+    /// The participants whose diary every other participant may see (`Scope::Diary`): only their
+    /// watched films may be left out of a group list (choice 76, SR-15). A participant alone
+    /// counts as open. Every participant without identity (engine-only crate tests).
+    async fn open_diaries(&self, participants: &[UserId]) -> Result<Vec<UserId>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(participants.to_vec());
+        };
+        let policy = people.identity.policy();
+        let mut open: HashSet<UserId> = participants.iter().copied().collect();
+        for &viewer in participants {
+            if open.is_empty() {
+                break;
+            }
+            let others: Vec<UserId> = open.iter().copied().filter(|u| *u != viewer).collect();
+            if others.is_empty() {
+                continue;
+            }
+            let seen = policy
+                .visible_owners(Some(&as_viewer(viewer)), &others, Scope::Diary)
+                .await?;
+            open.retain(|u| *u == viewer || seen.contains(u));
+        }
+        Ok(participants
+            .iter()
+            .copied()
+            .filter(|u| open.contains(u))
+            .collect())
     }
 
     /// Current ratings of `users`; adds every film they rated or logged (D10) to `watched`.
