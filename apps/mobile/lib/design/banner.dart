@@ -6,7 +6,7 @@ import 'ids.dart';
 
 /// The kinds of C-BANNER.
 enum BannerKind {
-  /// "You're offline. Showing saved content." (`warning`).
+  /// "You're offline. Some things may not load." (`warning`).
   offline,
 
   /// "Reconnecting…" with a spinner (`surface.2`).

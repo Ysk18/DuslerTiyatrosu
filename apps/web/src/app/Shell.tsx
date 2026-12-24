@@ -287,7 +287,7 @@ export default function Shell() {
 
   const banner = !online ? (
     <Banner kind="offline" testId="W-SYSTEM-03">
-      You're offline. Showing saved content.
+      You're offline. Some things may not load.
     </Banner>
   ) : session.status === 'unknown' && session.retrying ? (
     <Banner kind="reconnecting" testId="W-SYSTEM-05.reconnecting">

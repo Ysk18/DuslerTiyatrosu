@@ -558,7 +558,7 @@ export default function DesignPage() {
             <Banner variant="inline" tone="warning" title="Too many attempts">
               Try again in 15 minutes.
             </Banner>
-            <Banner kind="offline">You're offline. Showing saved content.</Banner>
+            <Banner kind="offline">You're offline. Some things may not load.</Banner>
             <Banner kind="reconnecting">Reconnecting…</Banner>
             <Banner kind="online">Back online, 3 new messages</Banner>
             <Banner

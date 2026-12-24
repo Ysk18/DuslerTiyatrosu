@@ -419,7 +419,7 @@ List<Widget> _states() => [
   _Section('C-BANNER', const [
     SolarisBanner(
       kind: BannerKind.offline,
-      text: "You're offline. Showing saved content.",
+      text: "You're offline. Some things may not load.",
     ),
     SolarisBanner(kind: BannerKind.reconnecting, text: 'Reconnecting…'),
     SolarisBanner(kind: BannerKind.backOnline, text: 'Back online'),
