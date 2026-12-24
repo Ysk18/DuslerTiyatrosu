@@ -97,8 +97,10 @@ class _HomeScreenState extends State<HomeScreen>
   void _tick() {
     // Nothing to draw under another screen or tab; Home reads the clock when it is back.
     if (_away) return;
+    final before = _pick?.id;
     _set(() => _now = discoveryClock());
-    unawaited(_loadPick());
+    // Another day, another film; a failed read waits for the next read of Home.
+    if (_pick?.id != before) unawaited(_loadPick());
   }
 
   void _statesChanged() => _set(() {});
@@ -705,13 +707,16 @@ class _Tickets extends StatelessWidget {
                   ? 'FILM EVENT · TODAY'
                   : 'FILM EVENT',
               title: ticket.film.title,
-              leading: PosterImage(
-                posterUrl: tmdbImage(
-                  ticket.film.posterPath,
-                  size: TmdbSize.w154,
-                ),
-                width: 48,
-              ),
+              // With very large text the words need the poster's place.
+              leading: MediaQuery.textScalerOf(context).scale(1) > 1.5
+                  ? null
+                  : PosterImage(
+                      posterUrl: tmdbImage(
+                        ticket.film.posterPath,
+                        size: TmdbSize.w154,
+                      ),
+                      width: 48,
+                    ),
               venue: ticket.venueName,
               weekday: weekdayShort(ticket.startsAt.toLocal()).toUpperCase(),
               day: '${ticket.startsAt.toLocal().day}',

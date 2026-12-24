@@ -109,7 +109,7 @@ export default function HomeScreen() {
     tickets.status === 'error' ? (
       <FailedBlock id="tickets" title="Your tickets" onRetry={retryTickets} />
     ) : (
-      ticketList.length > 0 && <Tickets tickets={ticketList} now={now} titled={wide} />
+      ticketList.length > 0 && <Tickets tickets={ticketList} now={now} />
     );
   const requestsBlock =
     requests.status === 'error' ? (
@@ -311,7 +311,7 @@ function Welcome({ name, needed }: { name: string; needed: number }) {
   );
 }
 
-function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; titled: boolean }) {
+function Tickets({ tickets, now }: { tickets: Ticket[]; now: Date }) {
   const shown = tickets.slice(0, TICKETS_SHOWN);
   return (
     <section
@@ -319,9 +319,7 @@ function Tickets({ tickets, now, titled }: { tickets: Ticket[]; now: Date; title
       data-testid="W-HOME-01.tickets"
       className="flex flex-col gap-3"
     >
-      <span className={cx(!titled && 'sr-only')}>
-        <SectionTitle id="home-tickets">Your tickets</SectionTitle>
-      </span>
+      <SectionTitle id="home-tickets">Your tickets</SectionTitle>
       <ul className="flex flex-col gap-3">
         {shown.map((ticket, index) => {
           const start = new Date(ticket.starts_at);
