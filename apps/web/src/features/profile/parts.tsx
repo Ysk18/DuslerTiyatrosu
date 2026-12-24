@@ -8,6 +8,7 @@ import {
   type MenuEntry,
   PersonLink,
   tmdbImage,
+  fadeInImage,
 } from '../../design/index.ts';
 import type { FilmCard, ListSummary } from './data.ts';
 
@@ -107,7 +108,9 @@ export function Thumb({
         className,
       )}
     >
-      {src && <img src={src} alt="" loading="lazy" className="size-full object-cover" />}
+      {src && (
+        <img ref={fadeInImage} src={src} alt="" loading="lazy" className="size-full object-cover" />
+      )}
     </span>
   );
 }

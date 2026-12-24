@@ -32,6 +32,12 @@ export type MenuEntry =
     }
   | { kind: 'separator'; key: string };
 
+/** An opening menu grows from the corner at its button. */
+const MENU_ORIGIN = {
+  below: { start: 'origin-top-left', end: 'origin-top-right' },
+  above: { start: 'origin-bottom-left', end: 'origin-bottom-right' },
+} as const;
+
 /**
  * A button that opens a `role="menu"` list (the avatar menu, C-SAFETY-MENU): the first entry
  * gets the focus; arrows, Home and End move; Escape closes with the focus back on the button;
@@ -138,9 +144,10 @@ export function Menu({
           aria-labelledby={buttonId}
           onKeyDown={onKeyDown}
           className={cx(
-            'absolute z-40 flex w-56 flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 py-1.5 shadow-2',
+            'absolute z-40 flex w-56 enter-menu flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 py-1.5 shadow-2',
             align === 'end' ? 'right-0' : 'left-0',
             placement === 'below' ? 'top-full mt-2' : 'bottom-full mb-2',
+            MENU_ORIGIN[placement][align],
             menuClassName,
           )}
         >
@@ -222,7 +229,8 @@ export function ContextMenu({
   useLayoutEffect(() => {
     const menu = box.current;
     if (!menu) return;
-    const { width, height } = menu.getBoundingClientRect();
+    // The layout size: the rectangle on screen is still growing (`enter-menu`).
+    const { offsetWidth: width, offsetHeight: height } = menu;
     setPlace({
       left: Math.max(8, Math.min(at.x, window.innerWidth - width - 8)),
       top: Math.max(8, Math.min(at.y, window.innerHeight - height - 8)),
@@ -275,7 +283,7 @@ export function ContextMenu({
       data-testid={testId}
       onKeyDown={onKeyDown}
       style={{ left: place.left, top: place.top }}
-      className="fixed z-50 flex min-w-56 flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 py-1.5 shadow-2"
+      className="fixed z-50 flex min-w-56 origin-top-left enter-menu flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 py-1.5 shadow-2"
     >
       {entries.map((entry) => {
         if (entry.kind === 'separator') {

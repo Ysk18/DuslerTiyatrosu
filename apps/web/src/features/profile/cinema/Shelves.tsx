@@ -80,7 +80,7 @@ function Row({
   return (
     <div
       ref={scroller?.setRow}
-      className="relative -mx-1 flex scroll-smooth gap-4 overflow-x-auto px-1 pt-1 pb-3 [scrollbar-width:thin]"
+      className="relative -mx-1 flex scroll-smooth gap-4 overflow-x-auto overflow-y-hidden px-1 pt-1 pb-3 [scrollbar-width:thin]"
     >
       {children}
     </div>

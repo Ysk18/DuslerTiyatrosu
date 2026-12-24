@@ -14,6 +14,7 @@ import {
   Skeleton,
   tmdbImage,
   useLayout,
+  fadeInImage,
 } from '../../design/index.ts';
 import {
   calendarDate,
@@ -139,7 +140,14 @@ function Film({
           aria-hidden="true"
           className="absolute inset-x-0 top-0 -z-10 h-72 overflow-hidden bg-surface-1 tablet:h-96"
         >
-          {backdrop && <img src={backdrop} alt="" className="size-full object-cover opacity-60" />}
+          {backdrop && (
+            <img
+              ref={fadeInImage}
+              src={backdrop}
+              alt=""
+              className="size-full object-cover opacity-60"
+            />
+          )}
           <span className="absolute inset-0 bg-(image:--gradient-scrim-poster)" />
           <span className="absolute inset-x-0 bottom-0 h-24 bg-linear-to-b from-transparent to-surface-0" />
         </div>
@@ -147,7 +155,12 @@ function Film({
         <div className="mx-auto flex w-full max-w-300 items-end gap-4 px-4 pt-28 tablet:gap-6 tablet:px-8 tablet:pt-44 laptop-compact:pt-36">
           <div className="relative w-28 shrink-0 overflow-hidden rounded-poster bg-surface-2 shadow-2 tablet:w-44 laptop-compact:w-52">
             {poster ? (
-              <img src={poster} alt="" className="aspect-poster w-full object-cover" />
+              <img
+                ref={fadeInImage}
+                src={poster}
+                alt=""
+                className="aspect-poster w-full object-cover"
+              />
             ) : (
               <span className="grid aspect-poster w-full place-items-center bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_8px,var(--color-surface-1)_8px_16px)] text-text-tertiary">
                 <Icon name="movie" size={40} />
@@ -333,7 +346,13 @@ function CastCard({
     >
       <span className="block aspect-poster w-full overflow-hidden rounded-poster bg-surface-2 shadow-1">
         {photo ? (
-          <img src={photo} alt="" loading="lazy" className="size-full object-cover" />
+          <img
+            ref={fadeInImage}
+            src={photo}
+            alt=""
+            loading="lazy"
+            className="size-full object-cover"
+          />
         ) : (
           <span className="grid size-full place-items-center bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_8px,var(--color-surface-1)_8px_16px)] type-display-s text-text-tertiary">
             {personInitials(person.name)}

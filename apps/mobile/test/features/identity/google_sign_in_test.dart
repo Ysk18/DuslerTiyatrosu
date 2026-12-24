@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:solaris/app/router.dart';
 import 'package:solaris/app/paths.dart';
@@ -40,6 +41,53 @@ Future<void> _tap(WidgetTester tester, String id) async {
 }
 
 void main() {
+  group('M-AUTH-01 Welcome, the house lights', () {
+    double darkness(WidgetTester tester) => tester
+        .widgetList<FadeTransition>(
+          find.descendant(
+            of: byId(_welcome),
+            matching: find.byWidgetPredicate(
+              (widget) =>
+                  widget is FadeTransition && widget.child is ColoredBox,
+            ),
+          ),
+        )
+        .single
+        .opacity
+        .value;
+
+    testWidgets('come up over the poster wall, then all is still', (
+      tester,
+    ) async {
+      final app = await TestApp.pump(tester, handler: api());
+      expect(darkness(tester), 0);
+
+      await app.go(tester, Paths.logIn);
+      GoRouter.of(tester.element(find.byType(Scaffold).first))
+          .go(Paths.welcome);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(darkness(tester), greaterThan(0.3));
+      await tester.pumpAndSettle();
+      expect(darkness(tester), 0);
+    });
+
+    testWidgets('are up from the start under reduced motion', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final app = await TestApp.pump(tester, handler: api());
+      await app.go(tester, Paths.logIn);
+      GoRouter.of(tester.element(find.byType(Scaffold).first))
+          .go(Paths.welcome);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(darkness(tester), 0);
+    });
+  });
+
   group('M-AUTH-01 Welcome with Google', () {
     testWidgets('without Google there is no Google button', (tester) async {
       await TestApp.pump(tester, handler: api());

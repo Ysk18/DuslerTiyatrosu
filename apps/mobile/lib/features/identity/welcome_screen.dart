@@ -140,9 +140,46 @@ class _WelcomeScreenState extends State<WelcomeScreen>
 }
 
 /// The poster wall behind the wordmark: a tilted grid of empty poster frames in the theme's
-/// container colours (no images), fading into the page towards the buttons. Decorative.
-class _PosterWall extends StatelessWidget {
+/// container colours (no images), fading into the page towards the buttons. On opening, the
+/// house lights come up (a dark layer goes from 40% to 0 in 1.2 s) while the wall drifts up to its
+/// place, then everything is still; under reduced motion it is still from the start. Decorative.
+class _PosterWall extends StatefulWidget {
   const _PosterWall();
+
+  @override
+  State<_PosterWall> createState() => _PosterWallState();
+}
+
+class _PosterWallState extends State<_PosterWall>
+    with SingleTickerProviderStateMixin {
+  static const _darkness = 0.4;
+
+  /// How far under its place the wall starts: about 8 dp a second, as the design draws it.
+  static const _drift = 10.0;
+
+  late final AnimationController _lights = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 1200),
+  );
+  late final Animation<double> _up = _lights.drive(
+    CurveTween(curve: Curves.easeOut),
+  );
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (context.reduceMotion) {
+      _lights.value = 1;
+    } else if (_lights.isDismissed) {
+      _lights.forward();
+    }
+  }
+
+  @override
+  void dispose() {
+    _lights.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -174,44 +211,57 @@ class _PosterWall extends StatelessWidget {
                 Positioned(
                   left: -posterWidth * 0.55,
                   top: -posterHeight * 0.35,
-                  child: Transform.rotate(
-                    angle: -0.06,
-                    alignment: Alignment.topLeft,
-                    child: Column(
-                      children: [
-                        for (var row = 0; row < 4; row++)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: gap),
-                            child: Row(
-                              children: [
-                                for (var col = 0; col < 4; col++)
-                                  Container(
-                                    width: posterWidth,
-                                    height: posterHeight,
-                                    margin: const EdgeInsets.only(right: gap),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(
-                                        SolarisRadius.s,
-                                      ),
-                                      gradient: LinearGradient(
-                                        begin: Alignment.topLeft,
-                                        end: Alignment.bottomRight,
-                                        colors: [
-                                          tints[(row * 4 + col + row) %
-                                              tints.length],
-                                          colors.surface1,
-                                        ],
+                  child: AnimatedBuilder(
+                    animation: _up,
+                    builder: (context, wall) => Transform.translate(
+                      offset: Offset(0, _drift * (1 - _up.value)),
+                      child: wall,
+                    ),
+                    child: Transform.rotate(
+                      angle: -0.06,
+                      alignment: Alignment.topLeft,
+                      child: Column(
+                        children: [
+                          for (var row = 0; row < 4; row++)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: gap),
+                              child: Row(
+                                children: [
+                                  for (var col = 0; col < 4; col++)
+                                    Container(
+                                      width: posterWidth,
+                                      height: posterHeight,
+                                      margin: const EdgeInsets.only(right: gap),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(
+                                          SolarisRadius.s,
+                                        ),
+                                        gradient: LinearGradient(
+                                          begin: Alignment.topLeft,
+                                          end: Alignment.bottomRight,
+                                          colors: [
+                                            tints[(row * 4 + col + row) %
+                                                tints.length],
+                                            colors.surface1,
+                                          ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                              ],
+                                ],
+                              ),
                             ),
-                          ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),
-                // The house lights: the wall fades into the page under the wordmark.
+                Positioned.fill(
+                  child: FadeTransition(
+                    opacity: _up.drive(Tween(begin: _darkness, end: 0)),
+                    child: ColoredBox(color: colors.surface0),
+                  ),
+                ),
+                // The wall fades into the page under the wordmark.
                 Positioned.fill(
                   child: DecoratedBox(
                     decoration: BoxDecoration(

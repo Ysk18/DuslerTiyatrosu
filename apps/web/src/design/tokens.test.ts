@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { MOTION } from './motion.ts';
 
 const tokensCss = fileURLToPath(new URL('./tokens.css', import.meta.url));
 const generator = fileURLToPath(
@@ -56,6 +57,13 @@ describe('tokens.css, generated from design/tokens/solaris.tokens.json', () => {
     ]) {
       expect(css).toContain(name);
     }
+  });
+
+  test('has the durations and the easing that motion.ts repeats', () => {
+    const css = read();
+    expect(css).toContain(`--duration-base: ${MOTION.base}ms;`);
+    expect(css).toContain(`--duration-base: ${MOTION.reducedBase}ms;`);
+    expect(css).toContain(`--ease-standard: ${MOTION.standard};`);
   });
 
   test('running the generator again changes nothing', () => {

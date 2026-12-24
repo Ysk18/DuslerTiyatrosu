@@ -4,6 +4,7 @@ import { cx } from './cx.ts';
 import { Icon } from './Icon.tsx';
 import { type TmdbSize, tmdbImage } from './images.ts';
 import { FilmLink } from './links.tsx';
+import { fadeInImage } from './motion.ts';
 import { Skeleton } from './Skeleton.tsx';
 
 export interface PosterFilm {
@@ -62,6 +63,7 @@ export function PosterCard({
         <span className="relative block aspect-poster w-full overflow-hidden rounded-poster bg-surface-2 shadow-1 transition-transform duration-fast ease-standard group-hover:-translate-y-0.5">
           {src ? (
             <img
+              ref={fadeInImage}
               src={src}
               alt=""
               loading="lazy"

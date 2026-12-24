@@ -60,6 +60,7 @@ export { FilmLink, PersonLink, UserLink } from './links.tsx';
 export { Logo, LogoMark } from './Logo.tsx';
 export { MatchBadge } from './MatchBadge.tsx';
 export { ContextMenu, Menu, type MenuEntry } from './Menu.tsx';
+export { fadeInImage } from './motion.ts';
 export { NightCard, type NightState } from './NightCard.tsx';
 export { NotFound } from './NotFound.tsx';
 export { NotifLead, NotifRow } from './NotifRow.tsx';

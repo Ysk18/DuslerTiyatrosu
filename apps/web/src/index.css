@@ -90,3 +90,138 @@
       'opsz' 24;
   }
 }
+
+/*
+ * Motion (design/tokens: motion.*). Everything only enters; closing stays immediate. The keyframes
+ * move with `transform`, so an element placed with `translate-*` or `scale-*` (separate CSS
+ * properties) keeps its place. With reduced motion nothing moves: `enter-*` become a crossfade.
+ */
+@keyframes enter-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes enter-dialog {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+}
+
+@keyframes enter-sheet {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes enter-menu {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+
+@keyframes enter-toast {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+@utility enter-fade {
+  animation: enter-fade var(--duration-base) var(--ease-standard);
+}
+
+@utility enter-dialog {
+  animation: enter-dialog var(--duration-base) var(--ease-emphasized);
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: enter-fade;
+  }
+}
+
+@utility enter-sheet {
+  animation: enter-sheet var(--duration-base) var(--ease-emphasized);
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: enter-fade;
+  }
+}
+
+/* Grows from the button that opened it: give it an `origin-*`. */
+@utility enter-menu {
+  animation: enter-menu var(--duration-fast) var(--ease-standard);
+}
+
+@utility enter-toast {
+  animation: enter-toast var(--duration-base) var(--ease-emphasized);
+  @media (prefers-reduced-motion: reduce) {
+    animation-name: enter-fade;
+  }
+}
+
+/* A control gives way under the finger and springs back; one that can't be used does not. */
+@utility press {
+  transition-property: color, background-color, border-color, opacity, scale;
+  transition-duration: var(--duration-fast);
+  transition-timing-function: var(--ease-standard);
+  @media (prefers-reduced-motion: no-preference) {
+    &:active:not(:disabled, [aria-disabled='true']) {
+      scale: var(--press-scale, 0.97);
+      transition-duration: var(--duration-instant);
+    }
+  }
+}
+
+/*
+ * The Solaris mark while the app starts (index.html, src/app/splash.ts). A quick start never
+ * shows it: it waits 200 ms. Should the app not start at all, it goes by itself after 8 s.
+ */
+@layer components {
+  #splash {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    background-color: var(--color-surface-0);
+    pointer-events: none;
+    transition: opacity var(--duration-base) var(--ease-standard);
+    animation: splash-over 0s 8s forwards;
+  }
+
+  #splash[data-leaving] {
+    opacity: 0;
+  }
+
+  #splash svg {
+    animation: enter-dialog var(--duration-slow) var(--ease-emphasized) 200ms backwards;
+  }
+
+  .splash-sun {
+    animation: splash-rise var(--duration-reveal) var(--ease-emphasized) 200ms backwards;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #splash svg {
+      animation-name: enter-fade;
+    }
+
+    .splash-sun {
+      animation: none;
+    }
+  }
+}
+
+@keyframes splash-over {
+  to {
+    visibility: hidden;
+  }
+}
+
+/* The small sun comes up from behind the horizon line. */
+@keyframes splash-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}

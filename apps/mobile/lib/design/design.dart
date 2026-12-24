@@ -26,6 +26,7 @@ export 'ids.dart';
 export 'images.dart';
 export 'links.dart';
 export 'match_badge.dart';
+export 'motion.dart';
 export 'night_card.dart';
 export 'not_found.dart';
 export 'notif_row.dart';

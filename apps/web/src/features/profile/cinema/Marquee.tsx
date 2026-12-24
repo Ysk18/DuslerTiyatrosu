@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
-import { cx, FilmLink, Icon, Menu, tmdbImage } from '../../../design/index.ts';
+import { cx, fadeInImage, FilmLink, Icon, Menu, tmdbImage } from '../../../design/index.ts';
 import { useEntering, useFocusAfter } from '../hooks.ts';
 import type { FilmCard } from '../data.ts';
 import { FAVORITES } from './FavoritesPicker.tsx';
@@ -25,7 +25,7 @@ function Bulbs({ lit }: { lit: boolean }) {
 function Poster({ film, editing = false }: { film: FilmCard; editing?: boolean }) {
   const src = tmdbImage(film.poster_path, 'w342');
   return src ? (
-    <img src={src} alt={film.title} className="size-full object-cover" />
+    <img ref={fadeInImage} src={src} alt={film.title} className="size-full object-cover" />
   ) : (
     <span
       role="img"
