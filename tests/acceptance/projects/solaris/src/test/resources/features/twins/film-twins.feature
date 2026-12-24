@@ -199,19 +199,22 @@ Feature: Film twins
     And I tap on "LOG_IN"
     Then I should be on "FilmTwinsPage" page
     And I verify page for following items
-      | TWIN_DEMO24 |
+      | TWIN_DEMO19 |
     When I open "/u/${twins.blockedUsername}"
     Then I should be on "VisitedCinemaPage" page
     When I tap on "MORE"
     And I tap on "BLOCK"
     Then I should be on "BlockSheet" page
     When I tap on "BLOCK"
-    And I open "/twins"
+    # Their cinema is "not found" once the block is saved; only then is the list read.
+    And I open "/u/${twins.blockedUsername}"
+    Then I should be on "CinemaNotFoundPage" page
+    When I open "/twins"
     Then I should be on "FilmTwinsPage" page
     # The list is loaded before the absence is checked, which would pass at once on an empty page.
     And I verify page for following items
       | TWIN |
-    And "TWIN_DEMO24" should not be visible
+    And "TWIN_DEMO19" should not be visible
     When I open "/settings/blocked"
     Then I should be on "BlockedUsersPage" page
     When I tap on "UNBLOCK"
@@ -221,4 +224,4 @@ Feature: Film twins
     When I open "/twins"
     Then I should be on "FilmTwinsPage" page
     And I verify page for following items
-      | TWIN_DEMO24 |
+      | TWIN_DEMO19 |

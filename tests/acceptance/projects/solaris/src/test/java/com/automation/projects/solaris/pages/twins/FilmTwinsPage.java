@@ -51,8 +51,8 @@ public class FilmTwinsPage {
      */
     public static final Locator TWIN_DEMO17 =
             Locator.testId("W-TWINS-02.card.01900000-0000-7000-8000-000000000117");
-    public static final Locator TWIN_DEMO24 =
-            Locator.testId("W-TWINS-02.card.01900000-0000-7000-8000-000000000124");
+    public static final Locator TWIN_DEMO19 =
+            Locator.testId("W-TWINS-02.card.01900000-0000-7000-8000-000000000119");
 
     /** "You're matched with {name}" after an Accept (M-TWINS-02.accepted-matched-moment). */
     public static final Locator MATCHED = Locator.testId("M-TWINS-02.matched").web(Locator.testId("W-TWINS-02.matched"));
