@@ -60,7 +60,8 @@ void showToast(
       actionOverflowThreshold: 0.6,
       backgroundColor: colors.surface3,
       behavior: SnackBarBehavior.floating,
-      // Above the composer of the page, which stays free to tap (MOB-046).
+      // Above the composer or the docked buttons of the page, which stay free to tap (MOB-046,
+      // #515).
       margin: _composerHeight == 0
           ? null
           : EdgeInsets.fromLTRB(
@@ -131,18 +132,57 @@ class _BottomToast {
   }
 }
 
-/// The composer of the page on screen, and its height above the bottom inset.
+/// The bar at the bottom of the page on screen (a composer, or a screen's docked buttons), and
+/// its height above the bottom inset.
 Object? _composer;
 double _composerHeight = 0;
 
-/// A composer tells its [height] while its page is on screen, and 0 when it is not any more. A
-/// toast that is already up ("You joined the room" from the page before) moves with it.
+/// A bar at the bottom of the page (a composer, [ToastClearance]) tells its [height] while its
+/// page is on screen, and 0 when it is not any more. A toast that is already up ("You joined the
+/// room", "Username saved." from the page before) moves with it, so it never lies over the
+/// bar's buttons (MOB-046, #515).
 void keepToastsAbove(Object composer, double height) {
   if (height == 0 && _composer != composer) return;
   final moved = height != _composerHeight;
   _composer = height == 0 ? null : composer;
   _composerHeight = height;
   if (moved) _BottomToast.move();
+}
+
+/// Keeps a bottom toast above [child], a bar docked at the bottom of its page (the scaffold's
+/// `bottomAction`), while that page is the one on screen (#515).
+class ToastClearance extends StatefulWidget {
+  const ToastClearance({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<ToastClearance> createState() => _ToastClearanceState();
+}
+
+class _ToastClearanceState extends State<ToastClearance> {
+  @override
+  void dispose() {
+    // After this frame: a toast cannot move while the page is taken down.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => keepToastsAbove(this, 0),
+    );
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final onScreen =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    final inset = MediaQuery.paddingOf(context).bottom;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final height = this.context.size?.height ?? 0;
+      keepToastsAbove(this, onScreen ? height - inset : 0);
+    });
+    return widget.child;
+  }
 }
 
 (IconData, Color) _look(BuildContext context, ToastKind kind) {

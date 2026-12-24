@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/design/design.dart';
@@ -60,4 +62,60 @@ void main() {
       greaterThanOrEqualTo(136),
     );
   });
+
+  testWidgets(
+    'a toast from the page before stands above the docked button, which '
+    'stays free to tap (#515)',
+    (tester) async {
+      late BuildContext page;
+      await pumpDesign(
+        tester,
+        Builder(
+          builder: (context) {
+            page = context;
+            return const SizedBox.expand();
+          },
+        ),
+      );
+      var saved = 0;
+      showToast(page, 'Username saved.');
+      await tester.pumpAndSettle();
+      unawaited(
+        Navigator.of(page).push(
+          MaterialPageRoute<void>(
+            builder: (_) => SolarisScaffold(
+              id: 'M-TEST-01',
+              showConnection: false,
+              body: const SizedBox.shrink(),
+              bottomAction: Button.primary(
+                id: 'M-TEST-01.save',
+                label: 'Save',
+                expand: true,
+                onPressed: () => saved++,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Username saved.'), findsOneWidget);
+      expect(
+        tester.getRect(find.text('Username saved.')).bottom,
+        lessThan(tester.getRect(byId('M-TEST-01.save')).top),
+      );
+      await tester.tap(byId('M-TEST-01.save'));
+      expect(saved, 1);
+
+      // Back on a page without docked buttons it is at the bottom again.
+      Navigator.of(page).pop();
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.text('Username saved.')).bottom,
+        greaterThan(780),
+      );
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+      expect(find.text('Username saved.'), findsNothing);
+    },
+  );
 }
