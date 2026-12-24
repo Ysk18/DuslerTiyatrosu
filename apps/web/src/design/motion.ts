@@ -15,6 +15,12 @@ const SHELF_RISE = 16;
 const SHELF_STAGGER = 40;
 /** From the sixth on, posters come together, so a long shelf is not slower than a short one. */
 const SHELF_STAGGERED = 6;
+/** The part of a row that is in view when its posters start. */
+const SHELF_IN_VIEW = 0.2;
+/** A row gets ready this many pixels before it scrolls into the window, so it does not blink. */
+const SHELF_LEAD = 24;
+/** Posters are never hidden longer than this (ms), however slowly the row comes into view. */
+const SHELF_HOLD = 600;
 
 const prefersReducedMotion = () =>
   typeof window.matchMedia === 'function' &&
@@ -55,9 +61,11 @@ export function fadeInPage() {
 }
 
 /**
- * W-PROFILE-06.shelves: the posters of a row slide up and fade in, one after the other, once a
- * fifth of the row is in view. With reduced motion they are simply there. Returns the clean-up,
- * which leaves every poster shown.
+ * W-PROFILE-06.shelves: the posters of a row slide up and fade in, one after the other, when the
+ * row comes into view. Until then they are simply shown, so whatever reads the page without
+ * scrolling (a test, a screenshot of the whole page) finds them. They are hidden only from the
+ * moment the row reaches the window's edge until a fifth of it is in view, at most `SHELF_HOLD`.
+ * With reduced motion nothing moves. Returns the clean-up, which leaves every poster shown.
  */
 export function enterShelf(row: Element, onEntered?: () => void): () => void {
   if (
@@ -68,34 +76,52 @@ export function enterShelf(row: Element, onEntered?: () => void): () => void {
   ) {
     return () => {};
   }
-  const animations = [...row.children].map((poster, index) => {
-    const animation = poster.animate(
-      [
-        { opacity: 0, transform: `translateY(${SHELF_RISE}px)` },
-        { opacity: 1, transform: 'none' },
-      ],
-      {
-        duration: MOTION.base,
-        delay: Math.min(index, SHELF_STAGGERED - 1) * SHELF_STAGGER,
-        easing: MOTION.standard,
-        // Hidden while it waits; nothing is left on the poster afterwards.
-        fill: 'backwards',
-      },
-    );
-    animation.pause();
-    return animation;
-  });
+  let animations: Animation[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const play = () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const animation of animations) animation.play();
+    onEntered?.();
+  };
+  const hold = () => {
+    if (animations.length > 0) return;
+    animations = [...row.children].map((poster, index) => {
+      const animation = poster.animate(
+        [
+          { opacity: 0, transform: `translateY(${SHELF_RISE}px)` },
+          { opacity: 1, transform: 'none' },
+        ],
+        {
+          duration: MOTION.base,
+          delay: Math.min(index, SHELF_STAGGERED - 1) * SHELF_STAGGER,
+          easing: MOTION.standard,
+          // Hidden while it waits; nothing is left on the poster afterwards.
+          fill: 'backwards',
+        },
+      );
+      animation.pause();
+      return animation;
+    });
+    timer = setTimeout(play, SHELF_HOLD);
+  };
+
   const observer = new IntersectionObserver(
     (entries) => {
-      if (!entries.some((entry) => entry.isIntersecting)) return;
-      observer.disconnect();
-      for (const animation of animations) animation.play();
-      onEntered?.();
+      const entry = entries.at(-1);
+      if (!entry?.isIntersecting) return;
+      hold();
+      if (entry.intersectionRatio >= SHELF_IN_VIEW) play();
     },
-    { threshold: 0.2 },
+    { threshold: [0, SHELF_IN_VIEW], rootMargin: `0px 0px ${SHELF_LEAD}px` },
   );
+  // A row that is in the window already is held before it is painted, so it does not blink.
+  const { top, bottom } = row.getBoundingClientRect();
+  if (top < window.innerHeight && bottom > 0) hold();
   observer.observe(row);
   return () => {
+    clearTimeout(timer);
     observer.disconnect();
     for (const animation of animations) animation.cancel();
   };
