@@ -12,7 +12,8 @@ interface FakeAnimation {
   cancel: ReturnType<typeof vi.fn>;
 }
 let animations: FakeAnimation[];
-let inView: ((entries: { isIntersecting: boolean }[]) => void) | null;
+type Seen = { isIntersecting: boolean; intersectionRatio: number };
+let inView: ((entries: Seen[]) => void) | null;
 
 beforeEach(() => {
   animations = [];
@@ -96,36 +97,73 @@ describe('fadeInPage', () => {
 });
 
 describe('enterShelf (W-PROFILE-06.shelves)', () => {
-  const shelf = (posters: number) => {
+  /** A row whose top is at `top` in a window 800 px high. */
+  const shelf = (posters: number, top = 1200) => {
     const row = document.createElement('div');
     for (let i = 0; i < posters; i += 1) row.append(document.createElement('a'));
+    row.getBoundingClientRect = () => new DOMRect(0, top, 600, 250);
     return row;
   };
+  const played = () => animations.filter((a) => a.play.mock.calls.length > 0).length;
 
-  test('posters wait until the row is in view, then come 40 ms apart, at most 440 ms in all', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('innerHeight', 800);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test('Issue 505: a row further down is shown until it comes into view', () => {
+    enterShelf(shelf(4));
+    inView?.([{ isIntersecting: false, intersectionRatio: 0 }]);
+    vi.advanceTimersByTime(60_000);
+    expect(animations).toHaveLength(0);
+  });
+
+  test('its posters then come 40 ms apart, at most 440 ms in all, once a fifth is in view', () => {
     const entered = vi.fn();
     enterShelf(shelf(8), entered);
+    inView?.([{ isIntersecting: true, intersectionRatio: 0.01 }]);
     expect(animations.map((a) => a.options.delay)).toEqual([0, 40, 80, 120, 160, 200, 200, 200]);
     expect(animations.every((a) => a.pause.mock.calls.length === 1)).toBe(true);
-
-    inView?.([{ isIntersecting: false }]);
     expect(entered).not.toHaveBeenCalled();
-    inView?.([{ isIntersecting: true }]);
+
+    inView?.([{ isIntersecting: true, intersectionRatio: 0.2 }]);
+    expect(animations).toHaveLength(8);
+    expect(played()).toBe(8);
+    vi.advanceTimersByTime(60_000);
     expect(entered).toHaveBeenCalledOnce();
-    expect(animations.every((a) => a.play.mock.calls.length === 1)).toBe(true);
+  });
+
+  test('a row that stops at the edge of the window does not stay hidden', () => {
+    const entered = vi.fn();
+    enterShelf(shelf(3), entered);
+    inView?.([{ isIntersecting: true, intersectionRatio: 0.05 }]);
+    expect(played()).toBe(0);
+    vi.advanceTimersByTime(600);
+    expect(played()).toBe(3);
+    expect(entered).toHaveBeenCalledOnce();
+  });
+
+  test('a row in view from the start is held at once, and shown even if nobody reports it', () => {
+    enterShelf(shelf(3, 300));
+    expect(animations).toHaveLength(3);
+    vi.advanceTimersByTime(600);
+    expect(played()).toBe(3);
   });
 
   test('the clean-up leaves every poster shown', () => {
-    enterShelf(shelf(2))();
+    enterShelf(shelf(2, 300))();
     expect(animations.every((a) => a.cancel.mock.calls.length === 1)).toBe(true);
+    vi.advanceTimersByTime(600);
+    expect(played()).toBe(0);
   });
 
   test('with reduced motion, or without IntersectionObserver, posters are simply there', () => {
     screenIs({ reducedMotion: true });
-    enterShelf(shelf(3))();
+    enterShelf(shelf(3, 300))();
     screenIs({});
     vi.stubGlobal('IntersectionObserver', undefined);
-    enterShelf(shelf(3))();
+    enterShelf(shelf(3, 300))();
     expect(animations).toHaveLength(0);
   });
 });
