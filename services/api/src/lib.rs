@@ -4,6 +4,7 @@ pub mod jobs;
 pub mod limits;
 pub mod openapi;
 pub mod routes;
+pub mod schema;
 pub mod staging_demo;
 mod state;
 mod ws;
@@ -28,6 +29,23 @@ pub const SESSION_POOLER_MAX_CONNECTIONS: u32 = 15;
 
 /// The running API's pool (`main.rs`).
 pub const API_MAX_CONNECTIONS: u32 = 10;
+
+/// The running API's pool. PostgreSQL ends a query after [`limits::REQUEST_TIMEOUT`]: the request
+/// has been answered `503` by then, but a dropped request does not stop its query, which would
+/// keep the connection busy (SR-26). Not for migrations, which may take longer.
+pub fn api_pool() -> PgPoolOptions {
+    PgPoolOptions::new()
+        .max_connections(API_MAX_CONNECTIONS)
+        .after_connect(|connection, _| {
+            Box::pin(async move {
+                sqlx::query("SELECT set_config('statement_timeout', $1, false)")
+                    .bind(limits::REQUEST_TIMEOUT.as_millis().to_string())
+                    .execute(connection)
+                    .await
+                    .map(drop)
+            })
+        })
+}
 
 /// The pool of `catalog_import`: with the API's it leaves one connection for a `psql` check.
 pub const CATALOG_IMPORT_MAX_CONNECTIONS: u32 = 4;

@@ -146,13 +146,13 @@ async fn a_room_moderator_may_pick_once_the_creator_deleted_their_account(db: Pg
         .items;
     assert!(listed[0].me.can_pick, "the room list says the same");
     assert!(!r.seen_by(&r.cem, &night).await.me.can_pick);
-    // #211 review: moderation answers NotFound for a report with no author, so nobody gets it.
-    assert!(!seen.me.can_report, "no creator to report");
-    assert!(!listed[0].me.can_report);
+    // SR-22 (#275): the night stays moderated after its creator is gone (was #211's "nobody").
+    assert!(seen.me.can_report, "a member still reports it");
+    assert!(listed[0].me.can_report);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn nobody_may_report_an_event_whose_creator_deleted_their_account(db: PgPool) {
+async fn members_still_report_an_event_whose_creator_deleted_their_account(db: PgPool) {
     let r = Room::new(db).await;
     let screenings = &r.world.screenings;
     let event = screenings
@@ -180,7 +180,8 @@ async fn nobody_may_report_an_event_whose_creator_deleted_their_account(db: PgPo
 
     let seen = screenings.film_event(&r.cem, event.id).await.unwrap();
     assert_eq!(seen.created_by, None);
-    assert!(!seen.me.can_report, "no creator to report");
+    // SR-22 (#275): its texts and links stay moderated (was #211's "nobody").
+    assert!(seen.me.can_report, "a member still reports it");
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -239,6 +240,53 @@ async fn the_creator_and_room_moderators_may_manage_an_event_and_members_may_not
     r.world.advance(Duration::days(3) + Duration::minutes(1));
     assert!(
         !seen(&r.bob).await.me.can_manage,
+        "a started event can no longer be changed"
+    );
+}
+
+/// #440 (SR-24): only the creator changes an event's venue, address, links and note, so the edit
+/// form of a room moderator shows them read-only. `can_edit_texts` says which one the apps show.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn only_the_creator_may_edit_an_events_texts(db: PgPool) {
+    let r = Room::new(db).await;
+    let screenings = &r.world.screenings;
+    let event = screenings
+        .create_event(
+            &r.bob,
+            NewFilmEvent {
+                room: r.room,
+                film: MATRIX,
+                starts_at: NOW + Duration::days(3),
+                venue_name: "Atlas 1948".into(),
+                venue_address: "İstiklal Cd. 131".into(),
+                festival_url: None,
+                ticket_url: None,
+                note: None,
+            },
+        )
+        .await
+        .unwrap();
+    screenings.join_event(&r.cem, event.id).await.unwrap();
+    screenings.set_ticket(&r.cem, event.id, true).await.unwrap();
+
+    assert!(
+        event.me.can_edit_texts,
+        "the creator, in the answer to create"
+    );
+    let seen = async |who: &Actor| screenings.film_event(who, event.id).await.unwrap();
+    let owner = seen(&r.ada).await;
+    assert!(owner.me.can_manage, "the owner moves or cancels it");
+    assert!(!owner.me.can_edit_texts, "but does not change its texts");
+    assert!(!seen(&r.cem).await.me.can_edit_texts);
+    assert!(
+        !screenings.tickets(&r.cem).await.unwrap()[0]
+            .me
+            .can_edit_texts
+    );
+
+    r.world.advance(Duration::days(3) + Duration::minutes(1));
+    assert!(
+        !seen(&r.bob).await.me.can_edit_texts,
         "a started event can no longer be changed"
     );
 }

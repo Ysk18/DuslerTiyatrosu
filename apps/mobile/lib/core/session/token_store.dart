@@ -22,11 +22,27 @@ class Tokens {
   String toString() => 'Tokens(…)';
 }
 
-/// Where the tokens are kept between app starts.
+/// Where the tokens are kept between app starts, and whether the account was suspended
+/// (UI-162: a restart shows M-AUTH-08 again, not Welcome). The marker is a flag only, no
+/// token and no personal data.
+///
+/// It also keeps the e-mail of the signed-in account, so Log in can fill it in when the session
+/// ended while the app was closed (M-AUTH-04.session-expired). It is forgotten when the user
+/// logs out or deletes the account.
 abstract interface class TokenStore {
   Future<Tokens?> read();
   Future<void> write(Tokens tokens);
+
+  /// Forgets the tokens (the suspended marker stays).
   Future<void> clear();
+
+  Future<bool> readSuspended();
+  Future<void> writeSuspended(bool suspended);
+
+  Future<String?> readEmail();
+
+  /// `null` forgets it.
+  Future<void> writeEmail(String? email);
 }
 
 /// The device's secure storage: Keychain on iOS, Keystore-backed storage on Android
@@ -44,6 +60,8 @@ class SecureTokenStore implements TokenStore {
 
   static const _access = 'solaris.access_token';
   static const _refresh = 'solaris.refresh_token';
+  static const _suspended = 'solaris.suspended';
+  static const _email = 'solaris.email';
 
   final FlutterSecureStorage _storage;
 
@@ -66,6 +84,23 @@ class SecureTokenStore implements TokenStore {
     await _storage.delete(key: _access);
     await _storage.delete(key: _refresh);
   }
+
+  @override
+  Future<bool> readSuspended() async =>
+      await _storage.read(key: _suspended) == '1';
+
+  @override
+  Future<void> writeSuspended(bool suspended) => suspended
+      ? _storage.write(key: _suspended, value: '1')
+      : _storage.delete(key: _suspended);
+
+  @override
+  Future<String?> readEmail() => _storage.read(key: _email);
+
+  @override
+  Future<void> writeEmail(String? email) => email == null
+      ? _storage.delete(key: _email)
+      : _storage.write(key: _email, value: email);
 }
 
 /// Keeps the tokens in memory only; for tests.
@@ -73,6 +108,8 @@ class MemoryTokenStore implements TokenStore {
   MemoryTokenStore([this._tokens]);
 
   Tokens? _tokens;
+  bool _suspended = false;
+  String? _email;
 
   @override
   Future<Tokens?> read() async => _tokens;
@@ -82,4 +119,16 @@ class MemoryTokenStore implements TokenStore {
 
   @override
   Future<void> clear() async => _tokens = null;
+
+  @override
+  Future<bool> readSuspended() async => _suspended;
+
+  @override
+  Future<void> writeSuspended(bool suspended) async => _suspended = suspended;
+
+  @override
+  Future<String?> readEmail() async => _email;
+
+  @override
+  Future<void> writeEmail(String? email) async => _email = email;
 }

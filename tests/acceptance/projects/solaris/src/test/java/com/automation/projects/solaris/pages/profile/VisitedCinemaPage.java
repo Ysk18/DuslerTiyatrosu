@@ -26,6 +26,11 @@ public class VisitedCinemaPage {
     public static final Locator PHOTO = Locator.testId("M-PROFILE-01.photo")
             .web(Locator.css("[role=\"img\"][aria-label$=\" has no profile photo\"]"));
 
+    /** Web: the relation button (C-RELATION-BUTTON) of the visited cinema (FR-09.4). */
+    public static final Locator SEND_REQUEST = Locator.testId("C-RELATION-BUTTON.send");
+    /** "Request sent": also after the other user declined, which is never told (BG-SOC-05). */
+    public static final Locator WITHDRAW = Locator.testId("C-RELATION-BUTTON.withdraw");
+
     /** The blue tick of a verified account (FR-03.4). */
     public static final Locator VERIFIED =
             Locator.testId("M-PROFILE-01.verified").web(Locator.testId("W-PROFILE-01.verified"));
@@ -35,8 +40,8 @@ public class VisitedCinemaPage {
     public static final Locator WATCHED_TAB = Locator.testId("M-PROFILE-01.tab-watched").web(Locator.css("#tab-watched"));
     public static final Locator LISTS_TAB = Locator.testId("M-PROFILE-01.tab-lists").web(Locator.css("#tab-lists"));
 
-    /** Web only: the first list card of the open Lists tab. */
-    public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
+    /** Web only: the first list card of the lobby's Lists section. */
+    public static final Locator FIRST_LIST = Locator.css("[data-testid='W-PROFILE-01.lists'] a[href^=\"/lists/\"]");
 
     /**
      * The ⋯ "More options" button (W-PROFILE-01.profile-menu, C-SAFETY-MENU), for a signed-in visitor only. The app's

@@ -11,7 +11,7 @@ public class NotificationDropdown {
     @PageAnchor
     public static final Locator SCREEN = Locator.testId("W-NOTIF-01.panel");
 
-    /** "You are now a moderator of a room" (FR-12.1); opens the room. */
+    /** "You're now a room moderator in a room" (FR-12.1); opens the room. */
     public static final Locator ROOM_MODERATOR = Locator.testId("W-NOTIF-01.row.room-moderator");
     /** A removed review (FR-15.6); opens nothing. */
     public static final Locator CONTENT_REMOVED = Locator.testId("W-NOTIF-01.row.content-removed");

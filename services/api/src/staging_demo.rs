@@ -28,6 +28,30 @@ const RATINGS: &str = include_str!("../../../db/seed/050_profile_demo_ratings.sq
 const DIARY: &str = include_str!("../../../db/seed/060_profile_demo_diary.sql");
 const WATCHLIST: &str = include_str!("../../../db/seed/070_profile_demo_watchlist.sql");
 
+/// The staging server's `SITE_ADDRESS` (ADR 0025, ADR 0031). Change it here when staging moves.
+pub const STAGING_HOST: &str = "solaris-staging.swedencentral.cloudapp.azure.com";
+
+/// The seed's public password (`db/seed`): never the staging one.
+const PUBLIC_SEED_PASSWORD: &str = "solaris-demo-2026";
+
+/// Refuses every server but staging: the image is the same in production, where demo accounts
+/// are never loaded. `site` is the server's `SITE_ADDRESS`.
+pub fn check_target(site: Option<&str>) -> anyhow::Result<()> {
+    if site.map(str::trim) != Some(STAGING_HOST) {
+        bail!("refused: SITE_ADDRESS is not {STAGING_HOST}; demo accounts are for staging only");
+    }
+    Ok(())
+}
+
+/// Refuses the password that is in the repository. Its strength is checked by
+/// [`Operator::demo_password_hash`].
+pub fn check_password(password: &str) -> anyhow::Result<()> {
+    if password == PUBLIC_SEED_PASSWORD {
+        bail!("refused: DEMO_PASSWORD is the seed's public password");
+    }
+    Ok(())
+}
+
 /// The seeded staff accounts, never loaded on staging.
 const SEEDED_ADMIN: &str = "01900000-0000-7000-8000-000000000001";
 const SEEDED_MODERATOR: &str = "01900000-0000-7000-8000-000000000002";

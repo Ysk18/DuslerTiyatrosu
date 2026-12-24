@@ -125,6 +125,9 @@ pub struct RecommenderService {
 pub(crate) struct People {
     pub(crate) identity: identity::IdentityService,
     pub(crate) verification: identity::VerificationService,
+    /// Display names and photo versions on user cards (BG-SOC-02, #431); `None` until
+    /// [`RecommenderService::with_display_names`], then every card has neither.
+    pub(crate) profile: Option<profile::ProfileService>,
 }
 
 impl RecommenderService {
@@ -155,7 +158,18 @@ impl RecommenderService {
         self.people = Some(People {
             identity,
             verification,
+            profile: None,
         });
+        self
+    }
+
+    /// Sets where the display names and photo versions of user cards come from (`profile` in
+    /// `services/api`, BG-SOC-02, #431). Call it after [`Self::with_people`]; without it every
+    /// card's `display_name` and `photo_version` are `None`. Profile holds no recommender, so no reference cycle.
+    pub fn with_display_names(mut self, profile: profile::ProfileService) -> Self {
+        if let Some(people) = self.people.as_mut() {
+            people.profile = Some(profile);
+        }
         self
     }
 

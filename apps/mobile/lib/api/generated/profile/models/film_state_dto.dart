@@ -2,24 +2,49 @@
 
 class FilmStateDto {
   const FilmStateDto({
+    /// The diary entry of that latest viewing (diary order); `null` without viewings.
+    this.lastEntryId,
+
+    /// The latest watch date (`YYYY-MM-DD`); `null` without viewings.
+    this.lastWatched,
+
+    /// The caller's lists (not removed by moderation) that hold the film, newest list first.
+    required this.lists,
+
     /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
     required this.logged,
     required this.onWatchlist,
 
     /// The caller's current rating in stars.
     this.rating,
+
+    /// Diary entries of this film.
+    required this.viewings,
     this.additionalProperties = const {},
   });
 
   factory FilmStateDto.fromJson(Map<String, Object?> json) => FilmStateDto(
+    lastEntryId: json.containsKey("last_entry_id") ? json["last_entry_id"] as String? : null,
+    lastWatched: json.containsKey("last_watched") ? json["last_watched"] as String? : null,
+    lists: (json["lists"] as List<Object?>).map((item) => item as String).toList(),
     logged: json["logged"] as bool,
     onWatchlist: json["on_watchlist"] as bool,
     rating: json.containsKey("rating") ? json["rating"] as num? : null,
+    viewings: json["viewings"] as int,
     additionalProperties: {
       for (final entry in json.entries)
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
+
+  /// The diary entry of that latest viewing (diary order); `null` without viewings.
+  final String? lastEntryId;
+
+  /// The latest watch date (`YYYY-MM-DD`); `null` without viewings.
+  final String? lastWatched;
+
+  /// The caller's lists (not removed by moderation) that hold the film, newest list first.
+  final List<String> lists;
 
   /// The caller has logged this film before: a new log is a rewatch (UC-08.1 A2).
   final bool logged;
@@ -29,15 +54,30 @@ class FilmStateDto {
   /// The caller's current rating in stars.
   final num? rating;
 
-  static const _knownKeys = <String>{"logged", "on_watchlist", "rating"};
+  /// Diary entries of this film.
+  final int viewings;
+
+  static const _knownKeys = <String>{
+    "last_entry_id",
+    "last_watched",
+    "lists",
+    "logged",
+    "on_watchlist",
+    "rating",
+    "viewings",
+  };
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.lastEntryId != null) "last_entry_id": this.lastEntryId,
+    if (this.lastWatched != null) "last_watched": this.lastWatched,
+    "lists": this.lists.map((item) => item).toList(),
     "logged": this.logged,
     "on_watchlist": this.onWatchlist,
     if (this.rating != null) "rating": this.rating,
+    "viewings": this.viewings,
   };
 }

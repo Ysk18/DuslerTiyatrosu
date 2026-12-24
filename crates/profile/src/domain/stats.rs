@@ -14,7 +14,7 @@
 
 use std::collections::HashMap;
 
-use kernel::{AppError, PersonId};
+use kernel::{AppError, FilmId, PersonId};
 
 /// The years a watch date can have (`YYYY-MM-DD`).
 pub const MIN_YEAR: i32 = 1;
@@ -23,6 +23,9 @@ pub const MAX_YEAR: i32 = 9999;
 /// The most genres and directors an answer lists.
 pub const TOP_GENRES: usize = 10;
 pub const TOP_DIRECTORS: usize = 10;
+
+/// The most films in a year's "highest rated" (BG-PROF-16).
+pub const TOP_RATED: usize = 6;
 
 /// A year from [`MIN_YEAR`] to [`MAX_YEAR`]; a year without viewings is valid and counts zero.
 pub fn check_year(year: i32) -> Result<(), AppError> {
@@ -177,9 +180,48 @@ pub fn year_stats(year: i32, films: &[WatchedFilm], months: &[(i32, i64)]) -> Ye
     }
 }
 
+/// A year's best-rated films from `(film, current half stars, latest watch date in the year as
+/// YYYY-MM-DD)`: the highest rating first, then the latest watch, then the higher film id; at
+/// most [`TOP_RATED`] (BG-PROF-16).
+pub fn top_rated(rated: &[(FilmId, i16, String)]) -> Vec<(FilmId, i16)> {
+    let mut ranked: Vec<&(FilmId, i16, String)> = rated.iter().collect();
+    // YYYY-MM-DD sorts as text in date order.
+    ranked.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| b.2.cmp(&a.2))
+            .then_with(|| b.0.cmp(&a.0))
+    });
+    ranked
+        .into_iter()
+        .take(TOP_RATED)
+        .map(|(film, half_stars, _)| (*film, *half_stars))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn top_rated_orders_by_rating_then_latest_watch() {
+        let rows = [
+            (FilmId(1), 8, "2025-03-01".to_owned()),
+            (FilmId(2), 10, "2025-01-01".to_owned()),
+            (FilmId(3), 8, "2025-06-01".to_owned()),
+            (FilmId(4), 8, "2025-06-01".to_owned()),
+            (FilmId(5), 2, "2025-12-01".to_owned()),
+            (FilmId(6), 6, "2025-02-01".to_owned()),
+            (FilmId(7), 4, "2025-02-01".to_owned()),
+        ];
+        let ranked: Vec<(i64, i16)> = top_rated(&rows)
+            .into_iter()
+            .map(|(film, half_stars)| (film.0, half_stars))
+            .collect();
+        // 5 stars first; among 4 stars the latest watch, then the higher film id; at most six.
+        assert_eq!(ranked, [(2, 10), (4, 8), (3, 8), (1, 8), (6, 6), (7, 4)]);
+        assert_eq!(TOP_RATED, 6);
+        assert!(top_rated(&[]).is_empty());
+    }
 
     fn film(
         viewings: u32,

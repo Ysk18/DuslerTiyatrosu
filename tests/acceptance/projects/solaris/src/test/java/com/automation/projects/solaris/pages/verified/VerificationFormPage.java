@@ -16,6 +16,8 @@ public class VerificationFormPage {
 
     public static final Locator DESCRIPTION =
             Locator.testId("M-VERIFIED-03.description").web(Locator.testId("W-VERIFIED-02.description"));
+    /** A description under 20 characters is refused before it is sent (BG-SOC-06; the app). */
+    public static final Locator DESCRIPTION_ERROR = Locator.testId("M-VERIFIED-03.description.error");
     /** The supporting link (http or https). */
     public static final Locator LINK = Locator.testId("M-VERIFIED-03.link").web(Locator.testId("W-VERIFIED-02.link"));
     /** Sending failed (the app: also a refused field). */

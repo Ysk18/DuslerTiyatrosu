@@ -13,14 +13,14 @@ public class ChangePasswordPage {
             Locator.testId("M-ACCOUNT-03.current-password").web(Locator.testId("W-ACCOUNT-02.current-password"));
 
     /** "Your current password is incorrect." */
-    public static final Locator CURRENT_PASSWORD_ERROR = Locator.testId("M-ACCOUNT-03.current-password-error")
+    public static final Locator CURRENT_PASSWORD_ERROR = Locator.testId("M-ACCOUNT-03.current-password.error")
             .web(Locator.testId("W-ACCOUNT-02.current-password-error"));
 
     public static final Locator NEW_PASSWORD =
             Locator.testId("M-ACCOUNT-03.new-password").web(Locator.testId("W-ACCOUNT-02.new-password"));
 
     public static final Locator NEW_PASSWORD_ERROR =
-            Locator.testId("M-ACCOUNT-03.new-password-error").web(Locator.testId("W-ACCOUNT-02.new-password-error"));
+            Locator.testId("M-ACCOUNT-03.new-password.error").web(Locator.testId("W-ACCOUNT-02.new-password-error"));
 
     public static final Locator CHANGE_PASSWORD =
             Locator.testId("M-ACCOUNT-03.change-password").web(Locator.testId("W-ACCOUNT-02.change-password"));

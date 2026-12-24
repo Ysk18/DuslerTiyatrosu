@@ -2,12 +2,16 @@
 
 class VerifyEmailRequest {
   const VerifyEmailRequest({
+    /// The account's password, as set at registration (ADR 0037).
+    required this.password,
+
     /// The token from the link's fragment (`#token=…`).
     required this.token,
     this.additionalProperties = const {},
   });
 
   factory VerifyEmailRequest.fromJson(Map<String, Object?> json) => VerifyEmailRequest(
+    password: json["password"] as String,
     token: json["token"] as String,
     additionalProperties: {
       for (final entry in json.entries)
@@ -15,16 +19,20 @@ class VerifyEmailRequest {
     },
   );
 
+  /// The account's password, as set at registration (ADR 0037).
+  final String password;
+
   /// The token from the link's fragment (`#token=…`).
   final String token;
 
-  static const _knownKeys = <String>{"token"};
+  static const _knownKeys = <String>{"password", "token"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "password": this.password,
     "token": this.token,
   };
 }

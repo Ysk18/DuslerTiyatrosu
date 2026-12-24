@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 /// Shortest and longest description, in characters after trimming (V8). Provisional.
-pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=1000;
+pub(crate) const DESCRIPTION_CHARS: std::ops::RangeInclusive<usize> = 20..=500;
 
 /// Longest supporting link, in characters (V8). Provisional.
 pub(crate) const LINK_MAX_CHARS: usize = 500;
@@ -83,7 +83,7 @@ impl VerificationStatus {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 pub struct ApplicationForm {
     pub account_type: AccountType,
-    /// Who the account is and why it should be verified; 20–1000 characters.
+    /// Who the account is and why it should be verified; 20–500 characters after trimming.
     pub description: String,
     /// A page that supports the application (website, festival page, published reviews).
     pub link: String,
@@ -97,13 +97,15 @@ pub(crate) struct ValidForm {
     pub(crate) link: String,
 }
 
-/// Checks the form (V8, UC-03.1 E1). The error names the field, so the client can mark it.
+/// Checks the form (V8, UC-03.1 E1). Every refusal is a sentence that starts with the field it
+/// refuses, `Description` or `Link`: the clients mark that field by the first word and show the
+/// sentence under it (#458). Keep that first word when changing a text.
 pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
     let description = form.description.trim();
     let chars = description.chars().count();
     if !DESCRIPTION_CHARS.contains(&chars) {
         return Err(AppError::Validation(format!(
-            "description must be {}–{} characters",
+            "Description must be {}–{} characters.",
             DESCRIPTION_CHARS.start(),
             DESCRIPTION_CHARS.end()
         )));
@@ -113,14 +115,14 @@ pub(crate) fn validate(form: &ApplicationForm) -> Result<ValidForm, AppError> {
         .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
         return Err(AppError::Validation(
-            "description must not contain control characters".into(),
+            "Description can't contain special characters. Line breaks are fine.".into(),
         ));
     }
 
     let link = form.link.trim();
     if !is_web_link(link) {
         return Err(AppError::Validation(format!(
-            "link must be an https address of at most {LINK_MAX_CHARS} characters"
+            "Link must be a full https:// address of at most {LINK_MAX_CHARS} characters."
         )));
     }
 
@@ -222,9 +224,11 @@ mod tests {
     #[test]
     fn the_description_length_is_counted_in_characters_after_trimming() {
         assert!(validate(&form(&"ç".repeat(20), "https://a.org")).is_ok());
-        assert!(validate(&form(&"ç".repeat(1000), "https://a.org")).is_ok());
+        // 20–500 on every platform (BG-SOC-06, UI-151).
+        assert!(validate(&form(&"ç".repeat(500), "https://a.org")).is_ok());
+        assert!(validate(&form(&"ç".repeat(501), "https://a.org")).is_err());
         assert!(validate(&form(&format!("   {}   ", "a".repeat(19)), "https://a.org")).is_err());
-        assert!(validate(&form(&"a".repeat(1001), "https://a.org")).is_err());
+        assert!(validate(&form(&format!("  {}  ", "a".repeat(500)), "https://a.org")).is_ok());
         assert!(validate(&form("", "https://a.org")).is_err());
     }
 
@@ -263,6 +267,33 @@ mod tests {
         }
         let long = format!("https://a.org/{}", "x".repeat(LINK_MAX_CHARS));
         assert!(validate(&form(ENOUGH, &long)).is_err());
+    }
+
+    /// #458: the clients mark the field a refusal names first, and show the sentence under it.
+    #[test]
+    fn every_refusal_starts_with_the_field_it_refuses() {
+        let message = |description: &str, link: &str| match validate(&form(description, link)) {
+            Err(AppError::Validation(message)) => message,
+            other => panic!("{other:?}"),
+        };
+        for (description, link) in [
+            ("too short", "https://a.org"),
+            (&*"a".repeat(501), "https://a.org"),
+            (&*format!("{ENOUGH}\u{7}"), "https://a.org"),
+        ] {
+            let refused = message(description, link);
+            assert!(refused.starts_with("Description "), "{refused}");
+            assert!(refused.ends_with('.'), "{refused}");
+        }
+        for link in [
+            "http://kadraj.org",
+            "kadraj.org",
+            "https://kadraj.org@evil.example",
+        ] {
+            let refused = message(ENOUGH, link);
+            assert!(refused.starts_with("Link "), "{refused}");
+            assert!(refused.ends_with('.'), "{refused}");
+        }
     }
 
     #[test]

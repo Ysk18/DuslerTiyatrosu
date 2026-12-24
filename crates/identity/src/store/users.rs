@@ -18,6 +18,8 @@ pub(crate) struct UserRow {
     pub(crate) country: String,
     /// The linked Google account's address (`oauth_identities`), `None` when none is linked.
     pub(crate) google_email: Option<String>,
+    /// When the password was last set (BG-ID-05); `None` without a password or before 2026-12.
+    pub(crate) password_changed_at: Option<OffsetDateTime>,
 }
 
 impl UserRow {
@@ -40,6 +42,7 @@ pub(crate) fn role_from_db(role: &str) -> Role {
 
 const COLUMNS: &str = "id, email::text AS email, username::text AS username, password_hash, \
                        role::text AS role, email_verified_at, created_at, country, \
+                       password_changed_at, \
                        (SELECT o.email::text FROM identity.oauth_identities o \
                          WHERE o.user_id = users.id AND o.provider = 'google') AS google_email";
 
@@ -110,8 +113,9 @@ pub(crate) async fn insert(
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "INSERT INTO identity.users (id, email, username, password_hash, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $5)",
+        "INSERT INTO identity.users
+             (id, email, username, password_hash, created_at, updated_at, password_changed_at)
+         VALUES ($1, $2, $3, $4, $5, $5, $5)",
     )
     .bind(id)
     .bind(email)
@@ -233,6 +237,29 @@ pub(crate) async fn replace_password_hash(
     Ok(replaced.rows_affected() == 1)
 }
 
+/// A password change: replaces the hash only if it is still `old`, the one the change verified,
+/// and records the change time. `false` when it was not replaced (a reset or another change
+/// committed meanwhile).
+pub(crate) async fn change_password_hash(
+    conn: &mut PgConnection,
+    id: Uuid,
+    old: &str,
+    new: &str,
+    now: OffsetDateTime,
+) -> Result<bool, sqlx::Error> {
+    let replaced = sqlx::query(
+        "UPDATE identity.users SET password_hash = $3, updated_at = $4, password_changed_at = $4
+          WHERE id = $1 AND password_hash = $2",
+    )
+    .bind(id)
+    .bind(old)
+    .bind(new)
+    .bind(now)
+    .execute(conn)
+    .await?;
+    Ok(replaced.rows_affected() == 1)
+}
+
 /// Locks the user row (`FOR UPDATE`) and returns the current role; `None` when the user is
 /// already gone. Account deletion takes it before anything else (user → sessions → tokens, the
 /// order every other writer follows), so a concurrent role change cannot slip between its role
@@ -258,7 +285,8 @@ pub(crate) async fn set_demo_password_hash(
     now: OffsetDateTime,
 ) -> Result<u64, sqlx::Error> {
     let done = sqlx::query(
-        "UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = ANY($1)",
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3, password_changed_at = $3
+          WHERE id = ANY($1)",
     )
     .bind(users)
     .bind(password_hash)
@@ -288,12 +316,15 @@ pub(crate) async fn set_password_hash(
     password_hash: &str,
     now: OffsetDateTime,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query("UPDATE identity.users SET password_hash = $2, updated_at = $3 WHERE id = $1")
-        .bind(id)
-        .bind(password_hash)
-        .bind(now)
-        .execute(conn)
-        .await?;
+    sqlx::query(
+        "UPDATE identity.users SET password_hash = $2, updated_at = $3, password_changed_at = $3
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(password_hash)
+    .bind(now)
+    .execute(conn)
+    .await?;
     Ok(())
 }
 
@@ -370,6 +401,42 @@ pub(crate) async fn usernames(
         .bind(ids)
         .fetch_all(conn)
         .await
+}
+
+/// A row of [`staff_cards`].
+#[derive(sqlx::FromRow)]
+pub(crate) struct StaffCardRow {
+    pub(crate) id: Uuid,
+    pub(crate) username: String,
+    pub(crate) role: String,
+    pub(crate) created_at: OffsetDateTime,
+    pub(crate) suspensions: i64,
+    pub(crate) suspended_now: bool,
+}
+
+/// Verified accounts among `ids` with how many suspensions they ever had and whether one is
+/// active at `now` (the condition of `suspensions::is_active`), in one query.
+pub(crate) async fn staff_cards(
+    conn: &mut PgConnection,
+    ids: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<Vec<StaffCardRow>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT u.id, u.username::text AS username, u.role::text AS role, u.created_at,
+                s.total AS suspensions, s.active AS suspended_now
+           FROM identity.users u
+           LEFT JOIN LATERAL (
+               SELECT count(*) AS total,
+                      coalesce(bool_or(lifted_at IS NULL AND starts_at <= $2
+                                       AND (ends_at IS NULL OR ends_at > $2)), false) AS active
+                 FROM identity.suspensions WHERE user_id = u.id
+           ) s ON true
+          WHERE u.id = ANY($1) AND u.email_verified_at IS NOT NULL",
+    )
+    .bind(ids)
+    .bind(now)
+    .fetch_all(conn)
+    .await
 }
 
 /// The id of the verified account named `username` (compared case-insensitively). Pending

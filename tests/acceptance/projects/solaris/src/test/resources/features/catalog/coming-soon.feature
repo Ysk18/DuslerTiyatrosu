@@ -34,12 +34,13 @@ Feature: Coming Soon
       | FILM_LANTERN_KEEPER |
 
   @web @FR-06.4
-  Scenario: A genre with no upcoming film says so and leads back to all genres
-    Given I open "/coming-soon"
+  Scenario: A genre with no upcoming film is not offered, and its address leads back to all genres
+    Given I open "/coming-soon?genre=37"
     Then I should be on "ComingSoonPage" page
-    When I tap on "GENRE_WESTERN"
-    Then I verify page for following items
-      | SHOW_ALL |
+    And I verify page for following items
+      | SHOW_ALL     |
+      | GENRE_HORROR |
+    And "GENRE_WESTERN" should not be visible
     When I tap on "SHOW_ALL"
     Then I verify page for following items
       | FILM_PAPER_COMETS |
@@ -57,6 +58,7 @@ Feature: Coming Soon
     Then I should be on "ComingSoonPage" page
     When I tap on "VIEW_LIST"
     And I tap on "HARBOUR_BOOKMARK"
+    And I tap on "GUEST_PROMPT_LOG_IN"
     Then I should be on "LogInPage" page
 
   @web @FR-06.6

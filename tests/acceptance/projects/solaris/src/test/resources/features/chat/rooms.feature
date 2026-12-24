@@ -71,10 +71,10 @@ Feature: Chat rooms
     Then I should be on "CreateRoomPage" page
     When I send "${chat.publicNewRoomName}" to "NAME"
     And I tap on "PUBLIC"
-    And I tap on "CREATE"
     Then I verify page for following items
-      | ERROR  |
-      | CREATE |
+      | PUBLIC_NOT_ALLOWED |
+      | PRIVATE_CHOSEN     |
+      | GET_VERIFIED       |
 
   @android @ios @FR-11.1 @FR-11.16
   Scenario: A user creates a private room in the app

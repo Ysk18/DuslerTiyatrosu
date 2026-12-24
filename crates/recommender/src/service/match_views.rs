@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::{People, RecommenderService};
 use crate::Ratings;
-use crate::domain::favorites::{shared_favorites, their_loved_unseen};
+use crate::domain::favorites::{agreement, shared_favorites, their_loved_unseen};
 use crate::domain::relation::Relation;
 use crate::domain::visibility::Listing;
 use crate::store;
@@ -29,7 +29,9 @@ const CARD_FILMS: usize = 3;
 const DETAIL_FILMS: usize = 20;
 /// Longest received or sent request list.
 const REQUESTS_LEN: i64 = 100;
-/// Longest match list.
+/// Longest match list. Keep it at most profile's `MAX_LOOKUP_USERS` (200): the list's display
+/// names and photos come from `display_names` and `photo_versions`, which answer `Internal` above
+/// that, and the whole Matches tab would fail.
 const MATCHES_LEN: i64 = 200;
 
 /// A user as every match screen shows them (`C-USER-CHIP`).
@@ -37,8 +39,16 @@ const MATCHES_LEN: i64 = 200;
 pub struct UserCard {
     pub id: Uuid,
     pub username: String,
+    /// The user's display name; `null` when unset or when their profile is hidden from the
+    /// caller (then show the username).
+    pub display_name: Option<String>,
+    /// The user's photo: load `GET /api/profiles/{username}/photo?v={photo_version}`; `null`
+    /// without a photo or when their profile is hidden from the caller.
+    pub photo_version: Option<String>,
     /// The blue tick (FR-03.4).
     pub verified: bool,
+    /// The blue tick's account type; `null` unless `verified`.
+    pub account_type: Option<identity::AccountType>,
 }
 
 /// A film with what a poster tile needs.
@@ -98,12 +108,20 @@ pub struct TwinDetail {
     pub loved_unseen: Vec<FilmCard>,
     /// The twin's privacy level hides their diary from the actor: both lists are empty.
     pub films_hidden: bool,
+    /// Films both users rated; `null` when `films_hidden`.
+    pub both_rated: Option<u32>,
+    /// Of those, films whose two ratings are at most 1 star apart; `null` when `films_hidden`.
+    pub agreed: Option<u32>,
 }
 
 /// A match request on the Requests tab.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct RequestEntry {
     pub user: UserCard,
+    /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+    /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+    /// twins").
+    pub match_percent: Option<u8>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub sent_at: OffsetDateTime,
@@ -122,6 +140,10 @@ pub struct MatchRequests {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct MatchEntry {
     pub user: UserCard,
+    /// `round(score × 100)`, 1–100, as on twin cards; `null` when there is no score (either user
+    /// has too few ratings, no shared taste, or the other user turned off "Use my ratings for film
+    /// twins").
+    pub match_percent: Option<u8>,
     #[serde(with = "time::serde::rfc3339")]
     #[schema(value_type = String, format = DateTime)]
     pub matched_at: OffsetDateTime,
@@ -133,7 +155,7 @@ pub struct MatchList {
     pub matches: Vec<MatchEntry>,
 }
 
-/// `score` as the whole percent clients show: 1–100 (choice 66 keeps listed scores at 1 % or more).
+/// `score` as the whole percent clients show: 1–100 (choice 83 keeps listed scores at 10 % or more).
 fn match_percent(score: f32) -> u8 {
     (score * 100.0).round().clamp(1.0, 100.0) as u8
 }
@@ -160,7 +182,7 @@ impl RecommenderService {
         }
         let twins = self.twins(actor).await?;
         let ids: Vec<UserId> = twins.iter().map(|twin| twin.user).collect();
-        let users = user_cards(people, &ids).await?;
+        let users = user_cards(people, actor, &ids).await?;
         let relations = self.relations(actor, &ids).await?;
         let open = diary_visible(people, actor, &ids).await?;
         let mut asked = ids.clone();
@@ -211,7 +233,7 @@ impl RecommenderService {
             .into_iter()
             .find(|twin| twin.user == user)
             .ok_or(AppError::NotFound)?;
-        let card = user_cards(people, &[user])
+        let card = user_cards(people, actor, &[user])
             .await?
             .remove(&user)
             .ok_or(AppError::NotFound)?;
@@ -223,8 +245,8 @@ impl RecommenderService {
             .unwrap_or(Relation::None);
 
         let films_hidden = !diary_visible(people, actor, &[user]).await?.contains(&user);
-        let (shared, unseen) = if films_hidden {
-            (Vec::new(), Vec::new())
+        let (shared, unseen, counts) = if films_hidden {
+            (Vec::new(), Vec::new(), None)
         } else {
             let ratings = self.ratings.ratings_of(&[actor.id, user]).await?;
             let mine = ratings.get(&actor.id).cloned().unwrap_or_default();
@@ -239,7 +261,7 @@ impl RecommenderService {
             unseen.truncate(DETAIL_FILMS);
             let mut shared = shared_favorites(&mine, &theirs);
             shared.truncate(DETAIL_FILMS);
-            (shared, unseen)
+            (shared, unseen, Some(agreement(&mine, &theirs)))
         };
         let all: Vec<FilmId> = shared.iter().chain(&unseen).copied().collect();
         let films = self.film_cards(&all).await?;
@@ -250,6 +272,9 @@ impl RecommenderService {
             shared_favorites: pick(&films, &shared, DETAIL_FILMS),
             loved_unseen: pick(&films, &unseen, DETAIL_FILMS),
             films_hidden,
+            // Diary data, like the films (SEC-REC-06): none while the diary is hidden.
+            both_rated: counts.map(|(both, _)| both),
+            agreed: counts.map(|(_, agreed)| agreed),
         })
     }
 
@@ -259,29 +284,64 @@ impl RecommenderService {
         let sent = store::sent_requests(&self.db, actor.id, REQUESTS_LEN).await?;
         let received = self.entries(actor, received).await?;
         let sent = self.entries(actor, sent).await?;
+        let ids: Vec<UserId> = received
+            .iter()
+            .chain(&sent)
+            .map(|(user, _)| UserId(user.id))
+            .collect();
+        let scores = self.pair_scores(actor, &ids).await?;
+        let entry = |(user, sent_at): (UserCard, OffsetDateTime)| RequestEntry {
+            match_percent: scores.get(&UserId(user.id)).copied().map(match_percent),
+            user,
+            sent_at,
+        };
         Ok(MatchRequests {
-            received: received
-                .into_iter()
-                .map(|(user, sent_at)| RequestEntry { user, sent_at })
-                .collect(),
-            sent: sent
-                .into_iter()
-                .map(|(user, sent_at)| RequestEntry { user, sent_at })
-                .collect(),
+            received: received.into_iter().map(entry).collect(),
+            sent: sent.into_iter().map(entry).collect(),
         })
     }
 
     /// The Matches tab: everyone the actor is matched with, newest first.
     pub async fn match_list(&self, actor: &Actor) -> Result<MatchList, AppError> {
         let matches = store::recent_matches(&self.db, actor.id, MATCHES_LEN).await?;
+        let matches = self.entries(actor, matches).await?;
+        let ids: Vec<UserId> = matches.iter().map(|(user, _)| UserId(user.id)).collect();
+        let scores = self.pair_scores(actor, &ids).await?;
         Ok(MatchList {
-            matches: self
-                .entries(actor, matches)
-                .await?
+            matches: matches
                 .into_iter()
-                .map(|(user, matched_at)| MatchEntry { user, matched_at })
+                .map(|(user, matched_at)| MatchEntry {
+                    match_percent: scores.get(&UserId(user.id)).copied().map(match_percent),
+                    user,
+                    matched_at,
+                })
                 .collect(),
         })
+    }
+
+    /// The actor's pair score with each of `others` that has one (BG-SOC-04): the twin lists'
+    /// rule, so a percent is the same on a twin card and on a request. Users who turned off "Use
+    /// my ratings for film twins" get none (FR-02.12; one-way: the actor's own opt-out hides
+    /// nothing from them). Loads the stored model first, as the twin list does, so the percent
+    /// is there after a restart; no model: none.
+    async fn pair_scores(
+        &self,
+        actor: &Actor,
+        others: &[UserId],
+    ) -> Result<HashMap<UserId, f32>, AppError> {
+        if others.is_empty() || !self.ensure_engine().await? {
+            return Ok(HashMap::new());
+        }
+        let opted_out = match &self.people {
+            Some(people) => people.identity.policy().twin_opt_outs().await?,
+            None => HashSet::new(),
+        };
+        let counted: Vec<UserId> = others
+            .iter()
+            .copied()
+            .filter(|user| !opted_out.contains(user))
+            .collect();
+        Ok(self.pair_scores_from_index(actor.id, &counted))
     }
 
     /// `rows` (requests or matches the actor already has) with a [`UserCard`] each, leaving out
@@ -295,7 +355,7 @@ impl RecommenderService {
         let ids: Vec<UserId> = rows.iter().map(|(id, _)| *id).collect();
         let shown = self.visible_users(actor, &ids, Listing::Existing).await?;
         let shown: Vec<UserId> = ids.into_iter().filter(|id| shown.contains(id)).collect();
-        let mut cards = user_cards(people, &shown).await?;
+        let mut cards = user_cards(people, actor, &shown).await?;
         Ok(rows
             .into_iter()
             .filter_map(|(id, at)| Some((cards.remove(&id)?, at)))
@@ -341,25 +401,41 @@ impl RecommenderService {
     }
 }
 
-/// Names and blue ticks of `ids`; an id without an account is missing.
+/// Cards of `ids` for `actor`: username, display name and photo version (only where profile shows
+/// them to the actor), blue tick and its account type (BG-SOC-02). An id without an account is
+/// missing. Three batch calls besides the names, bounded by the list sizes.
 async fn user_cards(
     people: &People,
+    actor: &Actor,
     ids: &[UserId],
 ) -> Result<HashMap<UserId, UserCard>, AppError> {
     if ids.is_empty() {
         return Ok(HashMap::new());
     }
     let names = people.identity.usernames(ids).await?;
-    let verified = people.verification.is_verified(ids).await?;
+    // One answer for the tick and its type, so they never disagree (BG-SOC-01).
+    let mut types = people.verification.account_types(ids).await?;
+    // As profile gives them to the actor (`Scope::Profile`); none without the profile service.
+    let (mut display_names, mut photo_versions) = match &people.profile {
+        Some(profile) => (
+            profile.display_names(Some(actor), ids).await?,
+            profile.photo_versions(Some(actor), ids).await?,
+        ),
+        None => (HashMap::new(), HashMap::new()),
+    };
     Ok(names
         .into_iter()
         .map(|(id, username)| {
+            let account_type = types.remove(&id);
             (
                 id,
                 UserCard {
                     id: id.0,
                     username,
-                    verified: verified.contains(&id),
+                    display_name: display_names.remove(&id),
+                    photo_version: photo_versions.remove(&id),
+                    verified: account_type.is_some(),
+                    account_type,
                 },
             )
         })
@@ -398,6 +474,13 @@ pub(super) fn pick(
 #[cfg(test)]
 mod tests {
     use super::match_percent;
+    use crate::domain::thresholds::MIN_TWIN_SCORE;
+
+    /// The lowest listed score shows as 10 %, never 9 % (choice 83, review of #373).
+    #[test]
+    fn the_floor_shows_as_ten_percent() {
+        assert_eq!(match_percent(MIN_TWIN_SCORE), 10);
+    }
 
     #[test]
     fn match_percent_is_a_whole_number_from_1_to_100() {

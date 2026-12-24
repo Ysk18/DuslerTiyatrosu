@@ -6,7 +6,10 @@
 //! only then put into the index. If the store has a newer model (a refit, or another instance),
 //! the write is refused: the newer model is loaded and the fold-in done again on it.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::{PoisonError, RwLockReadGuard, RwLockWriteGuard};
+
+use identity::Scope;
 
 use kernel::{AppError, FilmId, UserId};
 
@@ -109,6 +112,24 @@ impl RecommenderService {
             .unwrap_or_default()
     }
 
+    /// The pair scores of `user` with each of `others` that has one (`TwinIndex::pair_score`),
+    /// read under one lock. Empty when there is no model.
+    pub(crate) fn pair_scores_from_index(
+        &self,
+        user: UserId,
+        others: &[UserId],
+    ) -> HashMap<UserId, f32> {
+        self.read_engine()
+            .as_ref()
+            .map(|engine| {
+                others
+                    .iter()
+                    .filter_map(|&other| Some((other, engine.index.pair_score(user, other)?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// The twin list of `user` from the index, leaving out users for whom `skip` is true.
     /// Empty when there is no model yet or the user is not listed.
     pub(crate) fn twins_from_index(
@@ -129,10 +150,18 @@ impl RecommenderService {
         if ratings.is_empty() {
             return Ok(0);
         }
+        let public = self.public_diaries(&ratings).await?;
         // The SVD takes CPU time; keep it off the threads that serve requests.
         let saved = tokio::task::spawn_blocking(move || {
             let mut saved = TasteModel::fit(&ratings).to_saved();
-            saved.also_liked = recommend::also_liked(&ratings, ALSO_LIKED_LEN);
+            let likers: HashMap<UserId, Ratings> = match public {
+                Some(public) => ratings
+                    .into_iter()
+                    .filter(|(user, _)| public.contains(user))
+                    .collect(),
+                None => ratings,
+            };
+            saved.also_liked = recommend::also_liked(&likers, ALSO_LIKED_LEN);
             saved
         })
         .await
@@ -144,6 +173,27 @@ impl RecommenderService {
             .map_err(AppError::internal)?;
         self.install(engine);
         Ok(listed)
+    }
+
+    /// The raters whose diary anyone may see (`AccessPolicy::visible_owners` for an anonymous
+    /// viewer, `Scope::Diary`): only they count for "also liked", a list anyone can read without
+    /// a login, so colluding accounts cannot use it to learn what a private user liked (SR-39,
+    /// #292, choice 78). `None` without [`RecommenderService::with_people`] (engine-only crate
+    /// tests): every rater counts. The taste model itself still learns from every rating.
+    async fn public_diaries(
+        &self,
+        ratings: &HashMap<UserId, Ratings>,
+    ) -> Result<Option<HashSet<UserId>>, AppError> {
+        let Some(people) = &self.people else {
+            return Ok(None);
+        };
+        let raters: Vec<UserId> = ratings.keys().copied().collect();
+        let public = people
+            .identity
+            .policy()
+            .visible_owners(None, &raters, Scope::Diary)
+            .await?;
+        Ok(Some(public))
     }
 
     /// Folds `users` in with their current ratings: stores each new taste vector (or removes it

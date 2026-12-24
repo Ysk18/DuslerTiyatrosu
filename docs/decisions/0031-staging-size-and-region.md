@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-07
 - **Deciders:** @akifdundar (deployment owner, issue #65)
+- **Amended by:** [0033](0033-separate-role-for-migrations.md) (the database role)
 - **Amends:** [0025](0025-staging-on-azure.md) (size, region and price)
 
 ## Context
@@ -48,7 +49,8 @@ The Supabase project was made in Stockholm (eu-north-1), next to the VM. The che
   Data is not lost: it is on Supabase.
 - Production (WBS-16.7) chooses its own size; this record covers staging.
 - A flaw in the API reaches only what `solaris_api` owns, not Supabase's own schemas or
-  roles. `solaris_api` keeps `CREATE` on the database so later migrations can add schemas.
+  roles. That is still all of Solaris' data, with the right to drop it; two roles are planned
+  (SEC-OPS-02, #306). `solaris_api` keeps `CREATE` on the database so later migrations can add schemas.
 
 ## Alternatives considered
 

@@ -1,6 +1,11 @@
 # 0027. Connecting Google asks for no password; every link sends a notice e-mail
 
-- **Status:** Accepted
+- **Status:** Accepted, amended by
+  [0037](0037-staff-role-confirmation-and-verify-with-password.md) (staff role changes need the
+  Admin's password, so a linked Google login alone changes no role) and by
+  [0038](0038-undo-an-unwanted-google-link.md), which supersedes the way back and the rate limit
+  of the Consequences: a reset removes the link, Disconnect ends every other session, and link
+  attempts no longer share a budget with unlink (SR-01)
 - **Date:** 2026-12-03
 - **Deciders:** @eemreyazc (identity owner)
 - **Amends:** [0013](0013-authentication-and-sessions.md) (how a Google account is linked)

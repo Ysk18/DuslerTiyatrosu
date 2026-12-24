@@ -28,7 +28,7 @@ public class MyCinemaPage {
 
     /** "Edit name and bio". Mobile from #164 on. */
     public static final Locator EDIT_ABOUT =
-            Locator.testId("M-PROFILE-02.edit-about").web(Locator.testId("W-PROFILE-05.edit-about"));
+            Locator.testId("M-PROFILE-02.edit-about").web(Locator.testId("W-PROFILE-05.edit-cinema"));
 
     /** The owner's photo button: the file picker on the web, the photo sheet (M-PROFILE-03) in the app. */
     public static final Locator CHANGE_PHOTO = Locator.testId("M-PROFILE-02.change-photo")
@@ -75,6 +75,6 @@ public class MyCinemaPage {
      * web statistics with a one-time code (FR-01.20, {@code year_in_film_card.dart}).
      */
     public static final Locator WEB_STATISTICS = Locator.testId("M-PROFILE-02.year-in-film");
-    /** Web only: the first list card of the open Lists tab. The app keys each card by list id (.list-<id>). */
-    public static final Locator FIRST_LIST = Locator.css("#panel-lists a[href^=\"/lists/\"]");
+    /** Web only: the first list card of the lobby's Lists section. The app keys each card by list id (.list-<id>). */
+    public static final Locator FIRST_LIST = Locator.css("[data-testid='W-PROFILE-05.lists'] a[href^=\"/lists/\"]");
 }

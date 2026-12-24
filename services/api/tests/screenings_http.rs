@@ -230,7 +230,7 @@ async fn a_member_plans_a_night_adds_a_film_votes_and_reads_it(db: PgPool) {
             Method::POST,
             &format!("/api/movie-nights/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -337,7 +337,7 @@ async fn a_member_creates_an_event_marks_a_ticket_and_sees_the_ticket_card(db: P
             Method::POST,
             &format!("/api/film-events/{id}/cancel"),
             &ada_token,
-            None,
+            Some(json!({})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -450,7 +450,7 @@ async fn errors_keep_the_error_contract(db: PgPool) {
         Method::POST,
         &format!("/api/movie-nights/{id}/cancel"),
         &ada_token,
-        None,
+        Some(json!({})),
     )
     .await;
     let response = app
@@ -538,4 +538,341 @@ async fn the_creator_picks_the_film_of_a_night_without_a_yes_vote(db: PgPool) {
         .await;
     assert_eq!(seen["state"], "scheduled");
     assert_eq!(seen["winner"]["id"], MATRIX);
+}
+
+// BG-SCR-06: the cancel body carries the creator's note (W-NIGHT-01, M-NIGHT-08)
+
+impl TestApp {
+    /// A night `creator` plans in `room`; returns its id.
+    async fn night(&self, creator_token: &str, room: RoomId) -> String {
+        let (status, night) = self
+            .call(
+                Method::POST,
+                "/api/movie-nights",
+                creator_token,
+                Some(json!({
+                    "room": room,
+                    "starts_at": in_days(2),
+                    "voting_deadline": in_days(1),
+                })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::CREATED, "{night}");
+        night["id"].as_str().unwrap().to_owned()
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn cancel_with_a_note(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, cancelled) = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &bob_token,
+            Some(json!({ "note": "Half of us are sick, next week!" })),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{cancelled}");
+    assert_eq!(cancelled["cancelled"], "creator");
+    assert_eq!(cancelled["cancelled_by_name"], "bob");
+    assert_eq!(cancelled["cancelled_by"]["username"], "bob");
+    assert_eq!(cancelled["cancel_note"], "Half of us are sick, next week!");
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_room_moderators_cancel_note_is_422(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    // Ada owns the room but did not plan the night.
+    let refused = app
+        .call(
+            Method::POST,
+            &format!("/api/movie-nights/{id}/cancel"),
+            &ada_token,
+            Some(json!({ "note": "Not tonight" })),
+        )
+        .await;
+
+    assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    let (_, night) = app
+        .call(
+            Method::GET,
+            &format!("/api/movie-nights/{id}"),
+            &ada_token,
+            None,
+        )
+        .await;
+    assert_eq!(night["state"], "voting");
+}
+
+// BG-SCR-01, BG-SCR-02: my nights and events across my rooms (W-HOME-01, M-HOME-01, UI-010)
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, _) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let id = app.night(&bob_token, room).await;
+
+    let (status, page) = app
+        .call(Method::GET, "/api/movie-nights/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["page"], 1);
+    assert_eq!(page["has_more"], false);
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], id.as_str());
+    assert_eq!(page["items"][0]["me"]["participant"], true);
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_nights_refuses_page_0(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (_, token) = app.user("ada").await;
+
+    for uri in [
+        "/api/movie-nights/mine?page=0",
+        "/api/film-events/mine?page=0",
+    ] {
+        let refused = app.call(Method::GET, uri, &token, None).await;
+        assert_error(&refused, StatusCode::UNPROCESSABLE_ENTITY, "validation");
+    }
+}
+
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_events_route_answers_a_page(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let (status, event) = app
+        .call(
+            Method::POST,
+            "/api/film-events",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "film": MATRIX,
+                "starts_at": in_days(3),
+                "venue_name": "Atlas 1948",
+                "venue_address": "İstiklal Cd. 131, Beyoğlu",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+
+    let (status, page) = app
+        .call(
+            Method::GET,
+            "/api/film-events/mine?page=1",
+            &ada_token,
+            None,
+        )
+        .await;
+    let (_, not_going) = app
+        .call(Method::GET, "/api/film-events/mine", &bob_token, None)
+        .await;
+
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(
+        (page["page"].clone(), page["has_more"].clone()),
+        (json!(1), json!(false))
+    );
+    assert_eq!(page["items"].as_array().map(Vec::len), Some(1), "{page}");
+    assert_eq!(page["items"][0]["id"], event["id"]);
+    assert_eq!(not_going["items"], json!([]), "Bob is not going");
+}
+
+impl TestApp {
+    /// `token`'s user uploads a profile photo (FR-07.4); returns its version.
+    async fn upload_photo(&self, token: &str) -> String {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/profiles/me/photo")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(profile::photo_samples::png(300, 300, "photo")))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let saved: Value = serde_json::from_slice(&bytes).unwrap();
+        saved["photo_version"].as_str().unwrap().to_owned()
+    }
+
+    async fn make_profile_private(&self, token: &str) {
+        let (status, body) = self
+            .call(
+                Method::PATCH,
+                "/api/users/me/privacy",
+                token,
+                Some(json!({"profile": "private"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
+/// The `photo_version` of each user in `people`, by username.
+fn photos_of(people: &Value) -> Vec<(String, Value)> {
+    people
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|user| {
+            (
+                user["username"].as_str().unwrap().to_owned(),
+                user["photo_version"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// #483: a Movie Night names its creator and participants with the profile photo the viewer may
+/// see (profile's lobby rule); a profile hidden from the viewer sends no photo version.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_night_shows_the_photos_the_viewer_may_see(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let ada_photo = app.upload_photo(&ada_token).await;
+    let bob_photo = app.upload_photo(&bob_token).await;
+    let (status, night) = app
+        .call(
+            Method::POST,
+            "/api/movie-nights",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "title": "Friday",
+                "starts_at": in_days(2),
+                "voting_deadline": in_days(1),
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{night}");
+    let id = night["id"].as_str().unwrap().to_owned();
+    let joined = app
+        .call(
+            Method::PUT,
+            &format!("/api/movie-nights/{id}/participation"),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(joined.0, StatusCode::NO_CONTENT, "{}", joined.1);
+    let uri = format!("/api/movie-nights/{id}");
+
+    let (status, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let mut photos = photos_of(&seen["participants"]);
+    photos.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        photos,
+        vec![
+            ("ada".to_owned(), json!(ada_photo)),
+            ("bob".to_owned(), json!(bob_photo)),
+        ]
+    );
+    let (_, seen) = app.call(Method::GET, &uri, &bob_token, None).await;
+    assert_eq!(seen["created_by"]["photo_version"], json!(ada_photo));
+
+    app.make_profile_private(&bob_token).await;
+    let (_, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    let photos = photos_of(&seen["participants"]);
+    assert!(
+        photos.contains(&("bob".to_owned(), Value::Null)),
+        "a private profile's photo is not sent: {photos:?}"
+    );
+    assert!(photos.contains(&("ada".to_owned(), json!(ada_photo))));
+
+    // The creator stays named after a block (SR-45), but without the photo.
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/users/me/blocks/{}", ada.0),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, seen) = app.call(Method::GET, &uri, &bob_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen["created_by"]["username"], json!("ada"));
+    assert_eq!(
+        seen["created_by"]["photo_version"],
+        Value::Null,
+        "a blocked creator's photo is not sent"
+    );
+}
+
+/// #483: the same for the people going to a Film Event.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_event_shows_the_photos_the_viewer_may_see(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let ada_photo = app.upload_photo(&ada_token).await;
+    let bob_photo = app.upload_photo(&bob_token).await;
+    let (status, event) = app
+        .call(
+            Method::POST,
+            "/api/film-events",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "film": MATRIX,
+                "starts_at": in_days(3),
+                "venue_name": "Atlas 1948",
+                "venue_address": "İstiklal Cd. 131, Beyoğlu",
+                "ticket_url": "https://www.biletix.com/etkinlik/atlas",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+    let id = event["id"].as_str().unwrap().to_owned();
+    let going = app
+        .call(
+            Method::PUT,
+            &format!("/api/film-events/{id}/participation"),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(going.0, StatusCode::NO_CONTENT, "{}", going.1);
+    let uri = format!("/api/film-events/{id}");
+
+    let (status, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let mut photos = photos_of(&seen["going"]);
+    photos.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        photos,
+        vec![
+            ("ada".to_owned(), json!(ada_photo)),
+            ("bob".to_owned(), json!(bob_photo)),
+        ]
+    );
+
+    app.make_profile_private(&bob_token).await;
+    let (_, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert!(
+        photos_of(&seen["going"]).contains(&("bob".to_owned(), Value::Null)),
+        "a private profile's photo is not sent: {seen}"
+    );
 }

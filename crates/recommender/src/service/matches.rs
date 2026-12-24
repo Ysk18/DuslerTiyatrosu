@@ -185,8 +185,8 @@ impl RecommenderService {
     /// asking again shows as sent, but `target` is not asked before it is over (SEC-REC-03).
     /// `NotFound` when no request to `target` shows as sent (none, or already withdrawn). Only a
     /// deleted pending request publishes `MatchRequestWithdrawn` (after the delete), so
-    /// notification takes back `target`'s notice (#136); a declined one publishes nothing, as the
-    /// decline itself did not.
+    /// notification takes back `target`'s notice (#136); a declined one publishes nothing: the
+    /// decline already published `MatchRequestDeclined` for `target`'s own notice (BG-SOC-05).
     pub async fn withdraw_request(&self, actor: &Actor, target: UserId) -> Result<(), AppError> {
         match store::withdraw_request(&self.db, actor.id, target).await? {
             store::Withdrawn::Deleted => {
@@ -213,6 +213,25 @@ impl RecommenderService {
             .into_iter()
             .map(|p| (p.other, relation(p.matched, p.sent, p.received)))
             .collect())
+    }
+
+    /// Where the actor stands with `other` (the relation button on a profile, #369 review), from
+    /// one bounded query, whoever `other` is: unlike the twin, request and match lists, it does
+    /// not stop at a list's length. `other` must be visible to the actor like a user of an
+    /// existing request or match (`Listing::Existing`): blocked, suspended, hidden or unknown is
+    /// `NotFound`, so a hidden user looks like a missing one. The actor's own id is `Validation`.
+    pub async fn relation(&self, actor: &Actor, other: UserId) -> Result<Relation, AppError> {
+        if other == actor.id {
+            return Err(AppError::Validation(
+                "you have no relation with yourself".into(),
+            ));
+        }
+        self.ensure_visible(actor, other, Listing::Existing).await?;
+        Ok(self
+            .relations(actor, &[other])
+            .await?
+            .remove(&other)
+            .unwrap_or(Relation::None))
     }
 
     /// Users whose request to the actor waits for an answer, newest first.
@@ -242,6 +261,12 @@ impl RecommenderService {
     /// user can always get rid of a request they received (see [`Self::approve`]).
     pub async fn decline(&self, actor: &Actor, requester: UserId) -> Result<(), AppError> {
         if store::decline_request(&self.db, requester, actor.id).await? {
+            // After the update: notification marks the actor's own notice read (BG-SOC-05).
+            // In-process only; the requester is never told (SEC-REC-03).
+            self.events.publish(DomainEvent::MatchRequestDeclined {
+                requester,
+                target: actor.id,
+            });
             Ok(())
         } else {
             Err(AppError::NotFound)
@@ -288,6 +313,14 @@ impl RelationshipLookup for RecommenderService {
 #[derive(Clone)]
 pub struct MatchLookup {
     db: PgPool,
+}
+
+impl MatchLookup {
+    /// Whether `a` and `b` are matched or one asked the other for a match, answered or not
+    /// (SR-20: moderation's reporting rule). Server-side only.
+    pub async fn have_met(&self, a: UserId, b: UserId) -> Result<bool, AppError> {
+        Ok(store::have_met(&self.db, a, b).await?)
+    }
 }
 
 impl RecommenderService {

@@ -52,12 +52,13 @@ pub(crate) async fn history(
     let (room, params) = (path(room)?, query(params)?);
     let items = service.history(&actor, room, params.before).await?;
     let people = service
-        .people(items.iter().filter_map(|item| item.author))
+        .people(Some(&actor), items.iter().flat_map(|item| item.people()))
         .await?;
+    let hidden = service.hidden_authors(&actor).await?;
     Ok(Json(
         items
             .into_iter()
-            .map(|item| MessageView::new(item, &people))
+            .map(|item| MessageView::new(item, &people, &hidden))
             .collect(),
     ))
 }
@@ -75,7 +76,7 @@ pub(crate) async fn history(
         (status = 201, description = "Stored and sent", body = MessageView),
         (status = 401, description = "`unauthorized`"),
         (status = 404, description = "`not_found`"),
-        (status = 422, description = "`validation`: 1 to 2,000 characters, unknown film, or blocked by the content filter"),
+        (status = 422, description = "`validation`: 1 to 2,000 characters, unknown film, blocked by the content filter, or the message to reply to cannot be replied to"),
         (status = 429, description = "`rate_limited`, with `Retry-After`"),
     )
 )]
@@ -86,8 +87,10 @@ pub(crate) async fn send(
     JsonBody(message): JsonBody<NewMessage>,
 ) -> Result<(StatusCode, Json<MessageView>), AppError> {
     let item = service.send(&actor, path(room)?, message).await?;
-    let people = service.people(item.author).await?;
-    Ok((StatusCode::CREATED, Json(MessageView::new(item, &people))))
+    let people = service.people(Some(&actor), item.people()).await?;
+    let hidden = service.hidden_authors(&actor).await?;
+    let view = MessageView::new(item, &people, &hidden);
+    Ok((StatusCode::CREATED, Json(view)))
 }
 
 /// Deletes a message: the author their own, the owner and room moderators any (FR-11.10). It
@@ -138,6 +141,7 @@ pub(crate) async fn delete_message(
         (status = 403, description = "`forbidden`: not the owner or a room moderator, or a private conversation"),
         (status = 404, description = "`not_found`"),
         (status = 422, description = "`validation`: one's own message, a card, a deleted message, or one the author already tagged"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"),
     )
 )]
 pub(crate) async fn mark_spoiler(
@@ -165,6 +169,7 @@ pub(crate) async fn mark_spoiler(
         (status = 401, description = "`unauthorized`"),
         (status = 403, description = "`forbidden`: not the owner or a room moderator, or a private conversation"),
         (status = 404, description = "`not_found`"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 30 marks set or removed an hour"),
     )
 )]
 pub(crate) async fn unmark_spoiler(

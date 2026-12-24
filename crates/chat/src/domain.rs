@@ -1,5 +1,7 @@
 //! Pure business rules of the chat area: plain Rust, no database, HTTP or async.
 
+use std::collections::HashSet;
+
 use kernel::{AppError, FilmEventId, FilmId, MessageId, MovieNightId, RoomId, UserId};
 use serde::{Deserialize, Serialize};
 use time::{Duration, OffsetDateTime, UtcOffset};
@@ -8,9 +10,13 @@ use uuid::Uuid;
 
 /// A room has at most this many members, the owner included (FR-11.4).
 pub const ROOM_MEMBER_LIMIT: i64 = 100;
-/// A user is a member of at most this many open rooms, private conversations included, so
-/// "my rooms" stays bounded (design D13).
+/// A user is a member of at most this many open public and private rooms, so "my rooms" stays
+/// bounded (design D13). Private conversations do not count: a match opens one without the
+/// other side's choice (SR-44, #297).
 pub const ROOMS_PER_USER: i64 = 100;
+/// A user has at most this many open private conversations, apart from the rooms (design D16,
+/// SR-44). One hidden by a block does not count, so a user can always free a place.
+pub const CONVERSATIONS_PER_USER: i64 = 200;
 /// A room has at most this many active invite codes (design D13).
 pub const ACTIVE_INVITES_PER_ROOM: i64 = 10;
 /// One page of a room's removals (design D13).
@@ -22,6 +28,8 @@ pub const ROOM_NAME_MAX: usize = 50;
 pub const ROOM_DESCRIPTION_MAX: usize = 300;
 /// Messages have 1 to 2,000 characters (FR-11.8).
 pub const MESSAGE_MAX: usize = 2_000;
+/// A preview of a message has at most this many characters (BG-CHAT-10).
+pub const PREVIEW_MAX: usize = 140;
 /// One history page (FR-11.9).
 pub const HISTORY_PAGE: i64 = 50;
 /// One page of the public room list (FR-11.2).
@@ -30,6 +38,10 @@ pub const PUBLIC_ROOMS_PAGE: i64 = 20;
 pub const SEARCH_MAX: usize = 100;
 /// Invite codes are valid for 7 days (FR-11.3).
 pub const INVITE_VALID_DAYS: i32 = 7;
+/// Earlier invite codes are listed for this many days after they ended (BG-CHAT-08).
+pub const EARLIER_INVITE_DAYS: i32 = 30;
+/// The list of a room's earlier invite codes holds at most this many (design D13).
+pub const EARLIER_INVITES_MAX: i64 = 20;
 /// Invite codes have 8 characters from this alphabet: letters and digits without the look-alikes
 /// `0`, `O`, `1` and `I`. 32 characters, so 5 random bits each (D4).
 pub const INVITE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -184,6 +196,16 @@ pub struct RoomDetails {
     pub members: i64,
     /// The viewer's role.
     pub role: RoomRole,
+    /// Only for the owner of a group room with other members: who becomes the owner if the
+    /// owner leaves now (the longest-standing room moderator, otherwise the longest-standing
+    /// member; of a public room only a verified one, and with none the room becomes private,
+    /// design D18). `null` for everyone else, in a private conversation and for a lone owner.
+    pub successor: Option<ChatUser>,
+    /// The other member of a private conversation; `null` for a group room, or when the other
+    /// account is being deleted.
+    pub other: Option<ChatUser>,
+    /// The caller muted this room's counters.
+    pub muted: bool,
 }
 
 /// A row of the public room list (FR-11.2).
@@ -208,6 +230,10 @@ pub struct MyRoom {
     pub role: RoomRole,
     pub members: i64,
     pub unread: i64,
+    /// The user muted this room's counters (BG-CHAT-12).
+    pub muted: bool,
+    /// The newest item of the room the user can see (BG-CHAT-10).
+    pub last: Option<TimelineItem>,
 }
 
 /// A user as the chat routes show them: the current username and the blue tick, which shows
@@ -218,13 +244,49 @@ pub struct ChatUser {
     pub id: UserId,
     pub username: String,
     pub verified: bool,
+    /// `null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule).
+    pub photo_version: Option<String>,
 }
 
 /// A member and their role, for the member list (FR-11.16).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Member {
     pub user: UserId,
     pub role: RoomRole,
+    /// RFC 3339 UTC: when the member joined the room (BG-CHAT-04).
+    pub joined_at: String,
+}
+
+/// A user removed from a room, for its owner and room moderators (FR-11.5; BG-CHAT-07).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Removal {
+    pub user: UserId,
+    /// RFC 3339 UTC.
+    pub removed_at: String,
+    /// Who removed them; `None` after that account was deleted.
+    pub removed_by: Option<UserId>,
+    /// The remover's username when they removed them (ADR 0020 snapshot).
+    pub removed_by_name: Option<String>,
+}
+
+/// An invite code that no longer works: revoked or expired (BG-CHAT-08).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct EarlierInvite {
+    pub code: String,
+    #[schema(value_type = uuid::Uuid)]
+    pub room: RoomId,
+    pub ended: InviteEnd,
+    /// RFC 3339 UTC: when it was revoked, or when it expired.
+    pub ended_at: String,
+}
+
+/// How an earlier invite code ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteEnd {
+    Revoked,
+    Expired,
 }
 
 /// An invite code of a private room (FR-11.3). Times are RFC 3339 UTC text (D9).
@@ -248,6 +310,10 @@ pub struct Spoiler {
 pub struct NewMessage {
     pub text: String,
     pub spoiler: Option<Spoiler>,
+    /// The message this one answers: a visible text message of the same room (BG-CHAT-11).
+    #[serde(default)]
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub reply_to: Option<MessageId>,
 }
 
 /// One item of the room timeline (FR-11.9, FR-11.15), as the history returns it and the
@@ -262,8 +328,38 @@ pub struct TimelineItem {
     pub created_at: String,
     #[serde(flatten)]
     pub content: ItemContent,
+    /// The message this one answers (BG-CHAT-11); `None` also after the quoted message was deleted
+    /// with its author's account.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply: Option<Reply>,
     /// Only Moderators and Admins see removed messages, with `removed: true` (FR-15.6).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
+    /// The reader blocked the author and sees the message only because they run the room
+    /// (SR-16): shown collapsed. Never set when the author blocked the reader. Set by `history`
+    /// and the live message, `false` elsewhere.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub from_blocked: bool,
+}
+
+impl TimelineItem {
+    /// Everyone an answer names for this item: its author and the author it quotes.
+    pub(crate) fn people(&self) -> impl Iterator<Item = UserId> + use<> {
+        let quoted = self.reply.as_ref().and_then(|reply| reply.author);
+        self.author.into_iter().chain(quoted)
+    }
+}
+
+/// The message a reply quotes, as stored. Nothing is hidden here: what a reader may see of it is
+/// decided when the answer is built (`ReplyView`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Reply {
+    pub id: MessageId,
+    pub author: Option<UserId>,
+    pub body: Option<String>,
+    /// The author's tag or a room moderator's mark.
+    pub spoiler: bool,
+    pub deleted: bool,
     pub removed: bool,
 }
 
@@ -285,6 +381,20 @@ pub enum ItemContent {
     Card {
         card: RoomCard,
     },
+}
+
+impl ItemContent {
+    /// What a list row shows of the text (BG-CHAT-10): nothing of a spoiler, whoever tagged it.
+    pub(crate) fn preview(&self) -> Option<String> {
+        match self {
+            Self::Text {
+                body,
+                spoiler: None,
+                marked: false,
+            } => Some(preview(body)),
+            Self::Text { .. } | Self::Deleted | Self::Card { .. } => None,
+        }
+    }
 }
 
 /// The room name, trimmed, if it has 3 to 50 characters (FR-11.1).
@@ -313,18 +423,27 @@ pub(crate) fn room_description(raw: Option<&str>) -> Result<Option<String>, AppE
     Ok(Some(description.to_owned()))
 }
 
-/// The message text as written, if it is 1 to 2,000 characters and not only white space
-/// (FR-11.8).
+/// The message text without the white space at its end (BG-CHAT-03), if that is 1 to 2,000
+/// characters and not only white space (FR-11.8). Leading white space and line breaks inside the
+/// text stay, so indented text keeps its shape.
 pub(crate) fn message_text(raw: &str) -> Result<&str, AppError> {
-    if raw.trim().is_empty() {
+    let text = raw.trim_end();
+    if text.is_empty() {
         return Err(AppError::Validation("A message cannot be empty.".into()));
     }
-    if raw.chars().count() > MESSAGE_MAX {
+    if text.chars().count() > MESSAGE_MAX {
         return Err(AppError::Validation(format!(
             "Messages can be up to {MESSAGE_MAX} characters."
         )));
     }
-    Ok(raw)
+    Ok(text)
+}
+
+/// The first [`PREVIEW_MAX`] characters of a message on one line, for a list row or a quote
+/// (BG-CHAT-10): every run of white space, line breaks included, is one space.
+pub(crate) fn preview(body: &str) -> String {
+    let line = body.split_whitespace().collect::<Vec<_>>().join(" ");
+    line.chars().take(PREVIEW_MAX).collect()
 }
 
 /// An invite code made from `random` bytes: 5 bits of each byte pick one character.
@@ -343,15 +462,45 @@ pub(crate) fn normalize_invite_code(input: &str) -> Option<String> {
     valid.then_some(code)
 }
 
-/// Who becomes the owner when the owner leaves (FR-11.7): the room moderator who has been a
-/// member longest, otherwise the member who has been a member longest. `members` are the
-/// remaining members, longest-standing first.
-pub(crate) fn next_owner(members: &[(Uuid, RoomRole)]) -> Option<Uuid> {
-    members
+/// The member who becomes the owner when the owner leaves, and whether the room becomes private
+/// on the way (FR-11.7; SR-41 #294, SR-42 #295).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Heir {
+    pub(crate) user: Uuid,
+    /// A public room whose remaining members have no blue tick becomes private (FR-03.6).
+    pub(crate) becomes_private: bool,
+}
+
+/// Who becomes the owner when the owner leaves (FR-11.7): the room moderators who have been
+/// members longest come first, then the other members, longest-standing first. A public room
+/// passes only to a verified member (SR-41, SR-42); with none, it becomes private and passes by
+/// the same order. `members` are the remaining members, longest-standing first; `None` when
+/// nobody is left.
+pub(crate) fn next_owner(
+    members: &[(Uuid, RoomRole)],
+    public: bool,
+    verified: &HashSet<Uuid>,
+) -> Option<Heir> {
+    let candidates: Vec<Uuid> = members
         .iter()
-        .find(|(_, role)| *role == RoomRole::Moderator)
-        .or_else(|| members.first())
+        .filter(|(_, role)| *role == RoomRole::Moderator)
+        .chain(
+            members
+                .iter()
+                .filter(|(_, role)| *role != RoomRole::Moderator),
+        )
         .map(|(user, _)| *user)
+        .collect();
+    if public && let Some(user) = candidates.iter().find(|user| verified.contains(user)) {
+        return Some(Heir {
+            user: *user,
+            becomes_private: false,
+        });
+    }
+    candidates.first().map(|user| Heir {
+        user: *user,
+        becomes_private: public,
+    })
 }
 
 /// The two users of a direct room in the stored order (`user_low < user_high`).
@@ -373,11 +522,10 @@ pub(crate) fn like_pattern(search: &str) -> String {
     pattern
 }
 
-/// One spoiler mark of an author, as FR-15.12 counts it. `marker` is `None` after the room
-/// moderator deleted their account.
+/// One spoiler mark of an author, as FR-15.12 counts it: the room it was made in and when.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct MarkTime {
-    pub(crate) marker: Option<UserId>,
+    pub(crate) room: Uuid,
     pub(crate) at: OffsetDateTime,
 }
 
@@ -388,14 +536,15 @@ fn istanbul_day(at: OffsetDateTime) -> time::Date {
 }
 
 /// Which of an author's marks count (FR-15.12), as indexes into `marks`, which are oldest
-/// first: a mark counts only if no counted mark from the same room moderator falls on the same
-/// day. Marks whose moderator deleted their account count together, as if from one moderator.
+/// first: a mark counts only if no counted mark of the same room falls on the same day,
+/// whichever room moderator made it. The owner appoints room moderators freely, so the
+/// markers of one room are not independent opinions (SR-43, #296).
 pub(crate) fn counted_marks(marks: &[MarkTime]) -> Vec<usize> {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     marks
         .iter()
         .enumerate()
-        .filter(|(_, mark)| seen.insert((mark.marker, istanbul_day(mark.at))))
+        .filter(|(_, mark)| seen.insert((mark.room, istanbul_day(mark.at))))
         .map(|(index, _)| index)
         .collect()
 }
@@ -410,6 +559,7 @@ pub(crate) fn reaches_mark_threshold(counted: &[OffsetDateTime], now: OffsetDate
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashSet;
 
     #[test]
     fn only_the_owner_and_room_moderators_may_moderate() {
@@ -474,12 +624,43 @@ mod tests {
     }
 
     #[test]
-    fn messages_have_1_to_2000_characters_and_keep_their_spacing() {
-        assert_eq!(message_text("  hi\n").unwrap(), "  hi\n");
+    fn messages_have_1_to_2000_characters_and_lose_trailing_space() {
+        assert_eq!(message_text("  hi\n").unwrap(), "  hi");
+        assert_eq!(message_text("a \n b \n\n").unwrap(), "a \n b");
+        assert!(message_text(&("ğ".repeat(2_000) + "   ")).is_ok());
         assert!(message_text("").is_err());
         assert!(message_text(" \n\t").is_err());
         assert!(message_text(&"ğ".repeat(2_000)).is_ok());
         assert!(message_text(&"ğ".repeat(2_001)).is_err());
+    }
+
+    #[test]
+    fn previews_cut_at_140_characters_and_flatten_lines() {
+        assert_eq!(
+            preview("Doors at nine\nBring snacks"),
+            "Doors at nine Bring snacks"
+        );
+        assert_eq!(preview("a \r\n\t b"), "a b");
+        assert_eq!(preview(&"ğ".repeat(140)), "ğ".repeat(140));
+    }
+
+    #[test]
+    fn a_spoiler_has_no_preview() {
+        let text = |spoiler, marked| ItemContent::Text {
+            body: "He was dead all along".into(),
+            spoiler,
+            marked,
+        };
+        let shown = text(None, false).preview();
+        assert_eq!(shown.as_deref(), Some("He was dead all along"));
+        assert_eq!(text(Some(Spoiler { film: None }), false).preview(), None);
+        assert_eq!(text(None, true).preview(), None, "a room moderator's mark");
+    }
+
+    #[test]
+    fn a_long_message_is_cut_to_140_characters() {
+        let cut = preview(&"ş".repeat(141));
+        assert_eq!(cut, "ş".repeat(140));
     }
 
     #[test]
@@ -512,6 +693,17 @@ mod tests {
         assert_eq!(normalize_invite_code("ABÇD2345"), None);
     }
 
+    fn heir(user: Uuid, becomes_private: bool) -> Option<Heir> {
+        Some(Heir {
+            user,
+            becomes_private,
+        })
+    }
+
+    fn none() -> HashSet<Uuid> {
+        HashSet::new()
+    }
+
     #[test]
     fn the_longest_standing_room_moderator_becomes_the_owner() {
         let (first, moderator, later) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
@@ -520,17 +712,35 @@ mod tests {
             (moderator, RoomRole::Moderator),
             (later, RoomRole::Moderator),
         ];
-        assert_eq!(next_owner(&members), Some(moderator));
+        assert_eq!(next_owner(&members, false, &none()), heir(moderator, false));
     }
 
     #[test]
     fn without_room_moderators_the_longest_standing_member_becomes_the_owner() {
         let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
-        assert_eq!(
-            next_owner(&[(first, RoomRole::Member), (second, RoomRole::Member)]),
-            Some(first)
-        );
-        assert_eq!(next_owner(&[]), None);
+        let members = [(first, RoomRole::Member), (second, RoomRole::Member)];
+        assert_eq!(next_owner(&members, false, &none()), heir(first, false));
+        assert_eq!(next_owner(&[], false, &none()), None);
+    }
+
+    #[test]
+    fn a_public_room_passes_only_to_a_verified_member() {
+        // SR-41, SR-42: the blue tick is what lets a room be public (FR-03.6).
+        let (moderator, member, verified) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let members = [
+            (moderator, RoomRole::Moderator),
+            (member, RoomRole::Member),
+            (verified, RoomRole::Member),
+        ];
+        let ticks = HashSet::from([verified]);
+        assert_eq!(next_owner(&members, true, &ticks), heir(verified, false));
+    }
+
+    #[test]
+    fn a_public_room_without_a_verified_member_becomes_private() {
+        let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
+        let members = [(member, RoomRole::Member), (moderator, RoomRole::Moderator)];
+        assert_eq!(next_owner(&members, true, &none()), heir(moderator, true));
     }
 
     #[test]
@@ -553,7 +763,9 @@ mod tests {
                 }),
                 marked: false,
             },
+            reply: None,
             removed: false,
+            from_blocked: false,
         };
         let json = serde_json::to_value(&item).unwrap();
         assert_eq!(json["kind"], "text");
@@ -576,54 +788,43 @@ mod tests {
         OffsetDateTime::parse(text, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
-    fn mark(marker: Option<UserId>, time: &str) -> MarkTime {
-        MarkTime {
-            marker,
-            at: at(time),
-        }
+    fn mark(room: Uuid, time: &str) -> MarkTime {
+        MarkTime { room, at: at(time) }
     }
 
     #[test]
-    fn one_room_moderator_counts_once_a_day() {
-        let deniz = Some(UserId(Uuid::now_v7()));
+    fn one_room_counts_once_a_day_whoever_marks() {
+        // SR-43: the owner can appoint any member as room moderator, so three markers of one
+        // room are not three independent opinions.
+        let film_club = Uuid::now_v7();
         let marks = [
-            mark(deniz, "2026-12-01T09:00:00Z"),
-            mark(deniz, "2026-12-01T12:00:00Z"),
-            mark(deniz, "2026-12-01T20:59:00Z"),
+            mark(film_club, "2026-12-01T09:00:00Z"),
+            mark(film_club, "2026-12-01T12:00:00Z"),
+            mark(film_club, "2026-12-01T20:59:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0]);
     }
 
     #[test]
     fn the_day_is_the_istanbul_day() {
-        let deniz = Some(UserId(Uuid::now_v7()));
+        let film_club = Uuid::now_v7();
         // 20:59 and 21:00 UTC are 23:59 and 00:00 in Istanbul: two days.
         let marks = [
-            mark(deniz, "2026-12-01T20:59:00Z"),
-            mark(deniz, "2026-12-01T21:00:00Z"),
+            mark(film_club, "2026-12-01T20:59:00Z"),
+            mark(film_club, "2026-12-01T21:00:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0, 1]);
     }
 
     #[test]
-    fn two_room_moderators_count_twice_on_one_day() {
-        let (deniz, ece) = (Some(UserId(Uuid::now_v7())), Some(UserId(Uuid::now_v7())));
+    fn two_rooms_count_twice_on_one_day() {
+        let (film_club, festival) = (Uuid::now_v7(), Uuid::now_v7());
         let marks = [
-            mark(deniz, "2026-12-01T09:00:00Z"),
-            mark(ece, "2026-12-01T09:05:00Z"),
-            mark(deniz, "2026-12-01T09:10:00Z"),
+            mark(film_club, "2026-12-01T09:00:00Z"),
+            mark(festival, "2026-12-01T09:05:00Z"),
+            mark(film_club, "2026-12-01T09:10:00Z"),
         ];
         assert_eq!(counted_marks(&marks), vec![0, 1]);
-    }
-
-    #[test]
-    fn marks_of_deleted_accounts_count_as_one_moderator() {
-        let marks = [
-            mark(None, "2026-12-01T09:00:00Z"),
-            mark(None, "2026-12-01T10:00:00Z"),
-            mark(None, "2026-12-02T10:00:00Z"),
-        ];
-        assert_eq!(counted_marks(&marks), vec![0, 2]);
     }
 
     #[test]

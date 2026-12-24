@@ -1,14 +1,30 @@
 import type { RouteObject } from 'react-router';
-import CreateRoomPage from './CreateRoomPage.tsx';
-import DiscoverPage from './DiscoverPage.tsx';
-import JoinWithCodePage from './JoinWithCodePage.tsx';
-import RoomsPage from './RoomsPage.tsx';
+import RequireLogin from '../../auth/RequireLogin.tsx';
+import { overRoomRoutes } from '../screenings/routes.tsx';
+import CreateRoomRoute from './CreateRoom.tsx';
+import Discover from './Discover.tsx';
+import JoinCodeRoute from './JoinCode.tsx';
+import RoomsPage, { PickRoom } from './RoomsPage.tsx';
 
-/** The chat pages (W-CHAT-01 to W-CHAT-08), owned by @tahacali. */
-export const chatRoutes: RouteObject[] = [
-  { path: 'rooms', element: <RoomsPage /> },
-  { path: 'rooms/discover', element: <DiscoverPage /> },
-  { path: 'rooms/new', element: <CreateRoomPage /> },
-  { path: 'rooms/join', element: <JoinWithCodePage /> },
-  { path: 'rooms/:roomId', element: <RoomsPage /> },
+/** Chat area (T-11, @tahacali): the rooms page, private conversations, discover, join, create. */
+export const routes: RouteObject[] = [
+  {
+    element: <RequireLogin />,
+    children: [
+      {
+        path: 'rooms',
+        element: <RoomsPage />,
+        children: [
+          { index: true, element: <PickRoom /> },
+          { path: 'discover', element: <Discover /> },
+          { path: 'new', element: <CreateRoomRoute /> },
+          { path: 'join', element: <JoinCodeRoute /> },
+          // The rooms page draws the room itself, so it stays under Create and Join code.
+          { path: ':roomId', element: null },
+          // New Movie Night and New Film Event open over their room (W-NIGHT-03, W-EVENT-01).
+          ...overRoomRoutes,
+        ],
+      },
+    ],
+  },
 ];

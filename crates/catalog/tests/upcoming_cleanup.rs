@@ -183,3 +183,53 @@ async fn deletes_its_details_and_the_people_left_without_credits(db: PgPool) {
     .unwrap();
     assert_eq!(details, 0);
 }
+
+// --- person_films (BG-CAT-07, UI-113) ------------------------------------------------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn upcoming_cleanup_still_deletes_a_film_with_person_films(db: PgPool) {
+    added(&db, 1, days_ago(40), days_ago(41), 0).await;
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title) VALUES (2, 'Other', 'Other');
+         INSERT INTO catalog.people (id, name) VALUES (11, 'Known from TMDB');
+         INSERT INTO catalog.person_films (person_id, film_id, role)
+         VALUES (11, 1, 'director'), (11, 2, 'director');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    upcoming_cleanup(&db, today()).await.unwrap();
+
+    assert!(!film_exists(&db, 1).await);
+    let rows: Vec<i64> = sqlx::query_scalar(
+        "SELECT film_id FROM catalog.person_films WHERE person_id = 11 ORDER BY film_id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    assert_eq!(rows, vec![2]);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn cleanup_keeps_a_person_who_still_has_person_films(db: PgPool) {
+    added(&db, 1, days_ago(40), days_ago(41), 0).await;
+    sqlx::raw_sql(
+        "INSERT INTO catalog.films (id, title, original_title) VALUES (2, 'Other', 'Other');
+         INSERT INTO catalog.film_details (film_id, permanent) VALUES (1, true);
+         INSERT INTO catalog.people (id, name) VALUES (10, 'Credited only in 1');
+         INSERT INTO catalog.credits (id, film_id, person_id, kind) VALUES ('a', 1, 10, 'cast');
+         INSERT INTO catalog.person_films (person_id, film_id, role) VALUES (10, 2, 'cast');",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+
+    upcoming_cleanup(&db, today()).await.unwrap();
+
+    let people: Vec<i64> = sqlx::query_scalar("SELECT id FROM catalog.people")
+        .fetch_all(&db)
+        .await
+        .unwrap();
+    assert_eq!(people, vec![10]);
+}

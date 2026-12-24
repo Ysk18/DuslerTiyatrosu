@@ -4,19 +4,31 @@ import com.automation.core.config.ConfigManager;
 import com.automation.core.config.Platform;
 import com.automation.core.driver.DriverManager;
 import com.automation.core.pages.ElementRef;
+import io.appium.java_client.HasOnScreenKeyboard;
 import io.appium.java_client.HidesKeyboard;
+import io.appium.java_client.android.nativekey.AndroidKey;
+import io.appium.java_client.android.nativekey.KeyEvent;
+import io.appium.java_client.android.nativekey.PressesKey;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.openqa.selenium.By;
+import org.openqa.selenium.Dimension;
 import org.openqa.selenium.HasCapabilities;
+import org.openqa.selenium.JavascriptExecutor;
 import org.openqa.selenium.Keys;
 import org.openqa.selenium.StaleElementReferenceException;
 import org.openqa.selenium.WebDriver;
 import org.openqa.selenium.WebDriverException;
 import org.openqa.selenium.WebElement;
 import org.openqa.selenium.interactions.Actions;
+import org.openqa.selenium.interactions.Interactive;
+import org.openqa.selenium.interactions.Pause;
+import org.openqa.selenium.interactions.PointerInput;
+import org.openqa.selenium.interactions.Sequence;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -27,6 +39,12 @@ import org.slf4j.LoggerFactory;
 public final class ElementActions {
 
     private static final Logger log = LoggerFactory.getLogger(ElementActions.class);
+
+    /** How many swipes "I scroll to" makes towards the end of a screen. */
+    private static final int SCROLL_SWIPES = 8;
+
+    /** How long a closing keyboard may take to go. */
+    private static final Duration KEYBOARD_CLOSE = Duration.ofSeconds(2);
 
     private ElementActions() {}
 
@@ -83,12 +101,32 @@ public final class ElementActions {
      * accessibility tree, so a covered field cannot be found). No keyboard shown: nothing to do.
      */
     private static void hideKeyboard() {
-        if (DriverManager.get() instanceof HidesKeyboard keyboard) {
-            try {
+        hideKeyboard(DriverManager.get());
+    }
+
+    /**
+     * Android presses Back while the keyboard is shown, which closes only the keyboard. Appium's
+     * own hideKeyboard sends Escape first, and a Flutter bottom sheet or dialog closes on Escape
+     * (found in the Android run of the rebuilt app: the delete-account sheet closed before its
+     * Delete button could be tapped). iOS has no Back key: Appium hides the keyboard there.
+     */
+    static void hideKeyboard(Object driver) {
+        try {
+            if (driver instanceof PressesKey keys && driver instanceof HasOnScreenKeyboard keyboard) {
+                if (!keyboard.isKeyboardShown()) {
+                    return;
+                }
+                keys.pressKey(new KeyEvent(AndroidKey.BACK));
+                try {
+                    Waits.until(KEYBOARD_CLOSE, () -> !keyboard.isKeyboardShown(), () -> "keyboard still shown");
+                } catch (ActionTimeoutException e) {
+                    log.debug("the keyboard is still shown: {}", e.getMessage());
+                }
+            } else if (driver instanceof HidesKeyboard keyboard) {
                 keyboard.hideKeyboard();
-            } catch (WebDriverException e) {
-                log.debug("no keyboard to hide: {}", e.getMessage());
             }
+        } catch (WebDriverException e) {
+            log.debug("no keyboard to hide: {}", e.getMessage());
         }
     }
 
@@ -136,6 +174,74 @@ public final class ElementActions {
         } catch (ActionTimeoutException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Scrolls until {@code element} is on screen. Mobile: a Flutter (or native) list leaves the rows
+     * outside the screen out of what Appium sees, so this swipes towards the end of the screen,
+     * then back towards its start, up to {@value #SCROLL_SWIPES} swipes each way, stopping at an
+     * end. Web: scrolls the element into the middle of the window.
+     */
+    public static void scrollTo(ElementRef element) {
+        By by = element.by(platform());
+        WebDriver driver = DriverManager.get();
+        if (platform() == Platform.WEB) {
+            WebElement el = Waits.until(defaultTimeout(), () -> driver.findElements(by).stream().findFirst().orElse(null),
+                    () -> describe(element) + " is not on the page");
+            ((JavascriptExecutor) driver).executeScript("arguments[0].scrollIntoView({block: 'center'})", el);
+            return;
+        }
+        log.info("Scroll to {}", element.label());
+        if (!scrollUntil(() -> firstVisible(by) != null, towardsEnd -> swipe(driver, towardsEnd), SCROLL_SWIPES)) {
+            throw new ActionTimeoutException("Cannot scroll to " + describe(element) + ": not on the screen after "
+                    + "scrolling to both of its ends", null);
+        }
+    }
+
+    /**
+     * The search behind {@link #scrollTo}; package-private for unit tests with a fake screen.
+     * {@code swipe} answers whether the screen moved: when it did not, that end is reached. Towards
+     * the start it may swipe twice as often, past the swipes made towards the end.
+     */
+    static boolean scrollUntil(BooleanSupplier shown, Predicate<Boolean> swipe, int maxSwipes) {
+        if (shown.getAsBoolean()) {
+            return true;
+        }
+        for (boolean towardsEnd : new boolean[] {true, false}) {
+            int limit = towardsEnd ? maxSwipes : 2 * maxSwipes;
+            for (int i = 0; i < limit; i++) {
+                if (!swipe.test(towardsEnd)) {
+                    break;
+                }
+                if (shown.getAsBoolean()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * One slow swipe over a third of the screen, in its middle; it rests before lifting the finger,
+     * so the list does not fling past the element. Answers whether the screen changed.
+     */
+    private static boolean swipe(WebDriver driver, boolean towardsEnd) {
+        String before = driver.getPageSource();
+        Dimension size = driver.manage().window().getSize();
+        int x = size.getWidth() / 2;
+        int low = (int) (size.getHeight() * 0.70);
+        int high = (int) (size.getHeight() * 0.35);
+        PointerInput finger = new PointerInput(PointerInput.Kind.TOUCH, "finger");
+        Sequence move = new Sequence(finger, 0)
+                .addAction(finger.createPointerMove(Duration.ZERO, PointerInput.Origin.viewport(), x,
+                        towardsEnd ? low : high))
+                .addAction(finger.createPointerDown(PointerInput.MouseButton.LEFT.asArg()))
+                .addAction(finger.createPointerMove(Duration.ofMillis(600), PointerInput.Origin.viewport(), x,
+                        towardsEnd ? high : low))
+                .addAction(new Pause(finger, Duration.ofMillis(300)))
+                .addAction(finger.createPointerUp(PointerInput.MouseButton.LEFT.asArg()));
+        ((Interactive) driver).perform(List.of(move));
+        return !before.equals(driver.getPageSource());
     }
 
     /**

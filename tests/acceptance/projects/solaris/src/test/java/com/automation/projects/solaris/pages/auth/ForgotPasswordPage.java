@@ -12,7 +12,7 @@ public class ForgotPasswordPage {
     public static final Locator EMAIL = Locator.testId("M-AUTH-07.email").web(Locator.testId("W-AUTH-05.email"));
 
     public static final Locator EMAIL_ERROR =
-            Locator.testId("M-AUTH-07.email-error").web(Locator.testId("W-AUTH-05.email-error"));
+            Locator.testId("M-AUTH-07.email.error").web(Locator.testId("W-AUTH-05.email-error"));
 
     public static final Locator SEND_LINK =
             Locator.testId("M-AUTH-07.send-link").web(Locator.testId("W-AUTH-05.send-link"));

@@ -19,7 +19,7 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - Schema `recommender`: `models`, `film_vectors`, `user_vectors` (the stored taste model, `src/store/model.rs`), `also_liked` (T-10, written with the model), `match_requests`, `matches`, `dirty_users`. Migrations: `db/migrations/*_recommender_*.sql`. Every user column references `identity.users` `ON DELETE CASCADE` (ADR 0020, `*_recommender_user_keys.sql`), so tests write rows only for users with an account: the fixture `tests/fixtures/users.sql` creates accounts for `Uuid::from_u128(0..=499)`.
 - Routes: `/api/matches/*`, `/api/recommendations/*`
 - Jobs (`src/jobs.rs`, scheduled by `services/api/src/jobs.rs`): every 15 minutes; fits the first model, folds marked users in again (safety net) and refits on all ratings at most every `REFIT_EVERY` (1 h), only when ratings changed. The model and the twin index live in the service's memory (`src/service/engine.rs`); twin lists are computed per request
-- Events: publishes `MatchRequested`, `MatchRequestWithdrawn` (a pending request withdrawn; nothing for a declined one) and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
+- Events: publishes `MatchRequested`, `MatchRequestWithdrawn` (a pending request withdrawn; nothing for a declined one), `MatchRequestDeclined` (a pending request declined; only the target's notification handles it, the requester is never told, BG-SOC-05) and `MatchApproved`; listens to `RatingLogged` (marks the user dirty and folds them in at once; when the event channel drops events, `note_events_missed` makes the next due refit read every rating). Blocks are not an event here: every match use case reads them from identity's `AccessPolicy`
 
 ## Public API
 
@@ -30,7 +30,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `TasteModel::to_saved` gives the stored form (`SavedModel`), and `FilmSpace::from_saved` folds
   users in from it after a restart;
   `twin_index::TwinIndex` answers twin lists at request time (`twins(user, skip)`, `upsert`,
-  `remove`).
+  `remove`) and one pair's score by the same rule (`pair_score(a, b)`, the percent on request and
+  match rows, BG-SOC-04).
 - Measurements: `examples/quality_check.rs` (accuracy on MovieLens 100k) and
   `examples/scale_check.rs` (time and memory); `examples/surprise_compare.py` runs the Surprise
   library's algorithms on the folds `quality_check` writes (rating prediction on the same folds). Run both before and after an engine change and
@@ -42,7 +43,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`source`: `personal` | `popular`, `reason`: `too_few_ratings` | `unavailable`, `films`).
   `also_liked(film)` → film ids (FR-10.2), the same list for every viewer, from memory.
   `for_you(actor)` → `ForYou` also tells the caller's predicted ratings, rating count and
-  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms` and
+  `ratings_needed` (choice 72). `for_you_films(actor)` → `RecommendedFilms`, without the films of
+  Home's other shelf (`because_you_liked`, UI-118), and
   `also_liked_films(film)` → `FilmCard`s are the same lists with a card per film (needs
   `.with_film_summaries(catalog)`); `also_liked_films` is `NotFound` for a film the catalog
   does not know. `because_you_liked(actor)` → Home's liked film and its list without watched
@@ -55,30 +57,40 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   counts, never another user's data (SEC-REC-02). Tests: `services/api/tests/recommendations_http.rs`.
 - Match routes (`src/http/matches.rs`, spec `docs/superpowers/specs/2026-11-25-recommender-matching-routes-design.md`):
   `GET /api/matches/twins` → `TwinList`, `GET /api/matches/twins/{user_id}` → `TwinDetail`,
-  `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
+  `GET /api/matches/relation/{user_id}` → `RelationView` (the caller's `Relation` to any visible
+  user, for a profile's button), `GET /api/matches/requests` → `MatchRequests`, `POST /api/matches/requests` (`{user_id}`),
   `DELETE /api/matches/requests/{user_id}`, `POST …/{user_id}/approve` and `…/decline`,
   `GET /api/matches` → `MatchList`; all bearer. Answers come from `src/service/match_views.rs`
   (`twin_list`, `twin_detail`, `match_requests`, `match_list`), which need
-  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`. Hidden users
-  (blocked, suspended) are never listed and are `404` (`visible_users`); users who opted out of
+  `.with_people(identity, verification)` and `.with_film_summaries(catalog)`; then
+  `.with_display_names(profile)` (after `with_people`; before it does nothing) puts each user's
+  display name and photo version on `UserCard` as profile shows them to the caller
+  (`display_name`, BG-SOC-02; `photo_version`, #431);
+  `UserCard.account_type` and `verified` come from one `account_types` call (BG-SOC-01). Hidden users
+  (blocked, suspended, or whose profile the caller may not see: `visible_owners` with
+  `Scope::Profile`, choice 68) are never listed and are `404` (`visible_users`); users who opted out of
   film twins leave twin lists, twin details and new requests only, and keep their requests and
   matches (`domain::visibility::Listing`). Tests:
   `services/api/tests/matches_http.rs`.
 - Matches (`src/service/matches.rs`): `twins(actor)`, `request_match(actor, target)` →
   `MatchRequestOutcome`, `incoming_requests(actor)`, `approve(actor, requester)`,
   `decline(actor, requester)`, `withdraw_request(actor, target)`, `relations(actor, users)`
-  (what each listed user's button shows, `Relation`), `matches(actor)`,
+  (what each listed user's button shows, `Relation`), `relation(actor, other)` (one user, checked
+  visible: `NotFound` when hidden, `Validation` for the actor's own id), `matches(actor)`,
   `are_matched(a, b)`.
 - Jobs: `handle_event(&DomainEvent)`, `recompute_twins()`, `note_events_missed()` (the event
   channel dropped events), `RECOMPUTE_EVERY`.
 - `RatingsSource` has `all_ratings()` (for a refit), `ratings_of(users)` (for a fold-in; it
   must not read everyone's ratings) and `watched_films(users)` (default: the rated films, D10). `services/api` wires
   `ProfileRatingsSource` (`src/adapters.rs`), which reads all three from `ProfileService`.
+- `MatchLookup::have_met(a, b)` (SR-20): matched, or a match request either way (declined ones
+  too), for moderation's reporting rule through `services/api` (`MetInChatOrMatches`).
 - Implements `identity::RelationshipLookup` twice: on the service, and on `MatchLookup`
   (`match_lookup()`, only the pool), which `services/api/src/state.rs` binds into identity
   (`bind_relationships`) for the `matches_only` privacy level without a reference cycle.
 - Movie Nights (for `screenings`, which checks the participants): `group_suggestions(participants,
-exclude, limit)` → `Recommendations`; `group_scores(participants, films)` →
+exclude, limit)` → `Recommendations` (a participant's watched films are left out only when every
+  other participant may see their diary, choice 76, SR-15); `group_scores(participants, films)` →
   `Option<Vec<(FilmId, GroupScore)>>`, best first in the suggestion order (FR-13.7 tie-break).
 
 ## Design decisions

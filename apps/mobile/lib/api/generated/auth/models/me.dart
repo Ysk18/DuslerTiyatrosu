@@ -22,8 +22,12 @@ class Me {
     required this.hasPassword,
     required this.id,
 
-    /// Always `0` until auth-passkey.
+    /// Always `0`: passkeys are not built (ADR 0032).
     required this.passkeyCount,
+
+    /// When the password was last set (register, change, reset). `null`: no password (Google-only)
+    /// or set before this was recorded (2026-12).
+    this.passwordChangedAt,
 
     /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
     /// /api/admin/users/{id}/role`).
@@ -41,6 +45,11 @@ class Me {
     hasPassword: json["has_password"] as bool,
     id: json["id"] as String,
     passkeyCount: json["passkey_count"] as int,
+    passwordChangedAt: json.containsKey("password_changed_at")
+        ? json["password_changed_at"] == null
+              ? null
+              : DateTime.parse(json["password_changed_at"] as String).toUtc()
+        : null,
     role: UserRole.fromJson(json["role"]),
     username: json["username"] as String,
     additionalProperties: {
@@ -69,8 +78,12 @@ class Me {
 
   final String id;
 
-  /// Always `0` until auth-passkey.
+  /// Always `0`: passkeys are not built (ADR 0032).
   final int passkeyCount;
+
+  /// When the password was last set (register, change, reset). `null`: no password (Google-only)
+  /// or set before this was recorded (2026-12).
+  final DateTime? passwordChangedAt;
 
   /// The role as clients see it (`Me.role`); also the role an Admin gives (`PUT
   /// /api/admin/users/{id}/role`).
@@ -87,6 +100,7 @@ class Me {
     "has_password",
     "id",
     "passkey_count",
+    "password_changed_at",
     "role",
     "username",
   };
@@ -104,6 +118,8 @@ class Me {
     "has_password": this.hasPassword,
     "id": this.id,
     "passkey_count": this.passkeyCount,
+    if (this.passwordChangedAt != null)
+      "password_changed_at": this.passwordChangedAt?.toUtc().toIso8601String(),
     "role": this.role.toJson(),
     "username": this.username,
   };

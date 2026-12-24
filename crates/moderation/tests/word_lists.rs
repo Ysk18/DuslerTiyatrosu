@@ -7,7 +7,8 @@ mod common;
 use common::*;
 use kernel::{AppError, Role};
 use moderation::{
-    ContentKind, ContentRef, ModerationService, NewBlockedDomain, NewWord, WordAction, WordList,
+    ContentKind, ContentRef, Filter, FlagMatch, MatchHow, ModerationService, NewBlockedDomain,
+    NewWord, WordAction, WordList,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -361,11 +362,288 @@ async fn a_list_holds_at_most_2000_entries(db: PgPool) {
 
     conflict(
         w.moderation
-            .add_word(&deniz, word(WordList::En, "one more", WordAction::Flag))
+            .add_word(&deniz, word(WordList::En, "spam more", WordAction::Flag))
             .await,
     );
     w.moderation
         .add_word(&deniz, word(WordList::Tr, "bir tane", WordAction::Flag))
         .await
         .unwrap();
+}
+
+/// SR-50 (#303): every change to the lists and the mode leaves a record of who made it, so
+/// turning blocking off entry by entry is not silent. Removing what is not there adds none.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn every_list_change_is_recorded_with_who_made_it(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ilker = w.user("ilker", Role::Admin).await;
+
+    let entry = w
+        .moderation
+        .add_word(&deniz, word(WordList::Tr, "Kumar", WordAction::Block))
+        .await
+        .unwrap();
+    w.moderation
+        .change_word(&deniz, entry.id, WordAction::Flag)
+        .await
+        .unwrap();
+    w.moderation.remove_word(&deniz, entry.id).await.unwrap();
+    w.moderation.remove_word(&deniz, entry.id).await.unwrap();
+    w.moderation
+        .block_domain(
+            &deniz,
+            NewBlockedDomain {
+                domain: "BetKing.example".into(),
+            },
+        )
+        .await
+        .unwrap();
+    w.moderation
+        .unblock_domain(&deniz, "betking.example")
+        .await
+        .unwrap();
+    w.moderation
+        .unblock_domain(&deniz, "betking.example")
+        .await
+        .unwrap();
+    w.moderation.set_flag_only(&ilker, true).await.unwrap();
+
+    type Row = (
+        String,
+        Option<Uuid>,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<bool>,
+    );
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT change, actor_id, actor_name, list, word, from_action, action, domain, flag_only
+           FROM moderation.list_changes ORDER BY changed_at, id",
+    )
+    .fetch_all(&db)
+    .await
+    .unwrap();
+    let s = |text: &str| Some(text.to_owned());
+    let by_deniz = |change: &str| (change.to_owned(), Some(deniz.id.0), "deniz".to_owned());
+    let word_row = |change: &str, from: Option<String>, to: Option<String>| {
+        let (change, id, name) = by_deniz(change);
+        (change, id, name, s("tr"), s("Kumar"), from, to, None, None)
+    };
+    let domain_row = |change: &str| {
+        let (change, id, name) = by_deniz(change);
+        (
+            change,
+            id,
+            name,
+            None,
+            None,
+            None,
+            None,
+            s("betking.example"),
+            None,
+        )
+    };
+    assert_eq!(
+        rows,
+        vec![
+            word_row("word_added", None, s("block")),
+            word_row("word_changed", s("block"), s("flag")),
+            word_row("word_removed", s("flag"), None),
+            domain_row("domain_blocked"),
+            domain_row("domain_unblocked"),
+            (
+                "flag_only_changed".to_owned(),
+                Some(ilker.id.0),
+                "ilker".to_owned(),
+                None,
+                None,
+                None,
+                None,
+                None,
+                Some(true),
+            ),
+        ]
+    );
+}
+
+/// The record outlives the staff account that made the change (ADR 0020).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_list_change_keeps_the_name_after_the_account_is_deleted(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    w.moderation
+        .add_word(&deniz, word(WordList::En, "casino", WordAction::Block))
+        .await
+        .unwrap();
+
+    sqlx::query("DELETE FROM identity.users WHERE id = $1")
+        .bind(deniz.id.0)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let (actor, name): (Option<Uuid>, String) =
+        sqlx::query_as("SELECT actor_id, actor_name FROM moderation.list_changes")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!((actor, name.as_str()), (None, "deniz"));
+}
+
+/// #422 review: an entry added before the common-word guard cannot be changed either; it can
+/// only be removed.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_common_entry_from_before_the_guard_is_not_changed(db: PgPool) {
+    let w = World::new(db.clone());
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO moderation.word_entries (id, list, word, word_key, action, added_by_name)
+         VALUES ($1, 'tr', 'bir', 'bir', 'flag', 'seed')",
+    )
+    .bind(id)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    let refused = w
+        .moderation
+        .change_word(&deniz, id, WordAction::Block)
+        .await;
+    assert!(validation(refused).contains("too common"));
+    w.moderation.remove_word(&deniz, id).await.unwrap();
+}
+
+/// #467: a filter flag says which entry matched, from which list, how and with what action
+/// (W-MOD-01.item-open: `English list · matched "i****t" (whole word) · Flag`). The match is
+/// stored with the flag, so a later change of the list does not rewrite it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_flag_names_the_matched_entry_and_keeps_it_after_the_list_changes(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    let idiot = w
+        .moderation
+        .add_word(&deniz, word(WordList::En, "idiot", WordAction::Flag))
+        .await
+        .unwrap();
+    let tickets = w
+        .moderation
+        .add_word(&deniz, word(WordList::Tr, "bedava bilet", WordAction::Flag))
+        .await
+        .unwrap();
+    w.moderation
+        .screen(ada.id, review(), "You IDIOT, bedava bilet here, idiot!")
+        .await
+        .unwrap();
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    let expected = vec![
+        FlagMatch {
+            list: Some(WordList::En),
+            entry: "idiot".into(),
+            how: MatchHow::WholeWord,
+            action: WordAction::Flag,
+        },
+        FlagMatch {
+            list: Some(WordList::Tr),
+            entry: "bedava bilet".into(),
+            how: MatchHow::Phrase,
+            action: WordAction::Flag,
+        },
+    ];
+    let matches = async || {
+        w.moderation.queue_item(&deniz, item).await.unwrap().flags[0]
+            .matches
+            .clone()
+    };
+    assert_eq!(
+        matches().await,
+        expected,
+        "each entry once, in the text's order"
+    );
+
+    w.moderation
+        .change_word(&deniz, idiot.id, WordAction::Block)
+        .await
+        .unwrap();
+    w.moderation.remove_word(&deniz, tickets.id).await.unwrap();
+
+    assert_eq!(
+        matches().await,
+        expected,
+        "the stored match, not the list now"
+    );
+}
+
+/// #467: a flag stored before matches were kept names no entry.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_older_flag_names_no_entry(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    w.moderation
+        .add_word(&deniz, word(WordList::En, "idiot", WordAction::Flag))
+        .await
+        .unwrap();
+    w.moderation
+        .screen(ada.id, review(), "idiot")
+        .await
+        .unwrap();
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    sqlx::query(
+        "INSERT INTO moderation.flags (id, item_id, reasons, text)
+         VALUES ($1, $2, ARRAY['flagged_word'], 'idiot')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(item)
+    .execute(&w.db)
+    .await
+    .unwrap();
+
+    let flags = w.moderation.queue_item(&deniz, item).await.unwrap().flags;
+    assert_eq!(flags.len(), 2);
+    assert!(flags[1].matches.is_empty(), "{:?}", flags[1].matches);
+}
+
+/// #467: when a form is on two lists, the match names the entry that decided the verdict: a
+/// block wins over a flag, as in `Filter::check`. Links and spam patterns name no entry.
+#[test]
+fn a_match_names_the_entry_that_decides() {
+    let filter = Filter::from_lists(
+        [
+            (WordList::En, "casino", WordAction::Flag),
+            (WordList::Tr, "Casino", WordAction::Block),
+        ],
+        ["spam.example"],
+    )
+    .flag_only(true);
+
+    let found = filter.matches("CASINO night at https://spam.example");
+
+    assert_eq!(
+        found,
+        vec![FlagMatch {
+            list: Some(WordList::Tr),
+            entry: "Casino".into(),
+            how: MatchHow::WholeWord,
+            action: WordAction::Block,
+        }]
+    );
+    assert!(filter.matches("nothing here").is_empty());
 }

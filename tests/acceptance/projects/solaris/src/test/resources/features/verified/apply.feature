@@ -38,8 +38,6 @@ Feature: Apply for the blue tick
     Then I should be on "MyCinemaPage" page
     When I tap on "SETTINGS"
     Then I should be on "SettingsPage" page
-    When I tap on "ACCOUNT"
-    Then I should be on "AccountPage" page
     When I tap on "VERIFIED_ACCOUNT"
     Then I should be on "VerifiedIntroPage" page
     When I tap on "APPLY"
@@ -51,6 +49,37 @@ Feature: Apply for the blue tick
     Then I should be on "VerificationStatusPage" page
     And I verify page for following items
       | PENDING |
+
+  @android @ios @FR-03.1 @FR-03.2
+  Scenario: In the app a too short description is refused before sending, and Back leads to Settings
+    Given I should be on "WelcomePage" page
+    When I tap on "LOG_IN"
+    Then I should be on "LogInPage" page
+    When I send "${verified.appBackEmail}" to "EMAIL"
+    And I send "${login.password}" to "PASSWORD"
+    And I tap on "LOG_IN"
+    Then I should be on "HomePage" page
+    When I tap on "PROFILE_TAB"
+    Then I should be on "MyCinemaPage" page
+    When I tap on "SETTINGS"
+    Then I should be on "SettingsPage" page
+    When I tap on "VERIFIED_ACCOUNT"
+    Then I should be on "VerifiedIntroPage" page
+    When I tap on "APPLY"
+    Then I should be on "VerificationFormPage" page
+    When I tap on "TYPE_FILM_CLUB"
+    And I send "${verified.link}" to "LINK"
+    And I send "${verified.shortDescription}" to "DESCRIPTION"
+    And I tap on "SEND"
+    Then I verify page for following items
+      | DESCRIPTION_ERROR |
+    When I send "${verified.description}" to "DESCRIPTION"
+    And I tap on "SEND"
+    Then I should be on "VerificationStatusPage" page
+    And I verify page for following items
+      | PENDING |
+    When I tap on "BACK"
+    Then I should be on "SettingsPage" page
 
   @web @FR-04.6 @FR-03.2
   Scenario: An Admin rejects an application with a note, and the applicant reads it

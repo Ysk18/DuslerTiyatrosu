@@ -70,7 +70,7 @@ async fn a_film_outside_the_catalogue_is_not_found_everywhere_and_nothing_is_sto
     expect(&state, StatusCode::OK);
     assert_eq!(
         state.1,
-        json!({"on_watchlist": false, "rating": null, "logged": false})
+        json!({"on_watchlist": false, "rating": null, "logged": false, "viewings": 0, "last_watched": null, "last_entry_id": null, "lists": []})
     );
 
     // Nothing reached her cinema, not even the valid film of the refused favourites.

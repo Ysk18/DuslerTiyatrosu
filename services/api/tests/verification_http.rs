@@ -161,16 +161,32 @@ async fn an_invalid_form_names_the_field_and_stores_nothing(db: PgPool) {
     let app = TestApp::new(db);
     let (_, club) = app.user("kadraj", Role::User).await;
 
-    for bad in [
-        json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }),
-        json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }),
-        json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }),
+    // The message starts with the field it refuses (#458): the clients mark that field.
+    for (bad, field) in [
+        (
+            json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.\u{7}", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }),
+            "Link ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }),
+            "Link ",
+        ),
     ] {
         let (status, body) = app
             .call("POST", "/api/verification/applications", &club, Some(bad))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "validation");
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with(field), "{message}");
     }
     let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
     assert_eq!(me, json!({ "application": null }));
@@ -484,6 +500,125 @@ async fn the_pending_list_is_paged(db: PgPool) {
     assert_eq!(second["page_size"], identity::PENDING_PAGE_SIZE);
 }
 
+/// BG-STAFF-01 (W-ADMIN-01 tile, W-ADMIN-08 "4 pending"): every page carries the total.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn pending_page_has_total(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    for name in ["kadraj", "moda", "beyoglu"] {
+        let (_, club) = app.user(name, Role::User).await;
+        app.apply(&club).await;
+    }
+
+    for page in [0, 1] {
+        let (status, body) = app
+            .call(
+                "GET",
+                &format!("/api/admin/verification/applications?page={page}"),
+                &admin,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["total"], 3, "page {page}: {body}");
+    }
+}
+
+/// The applicant sets a display name on their cinema.
+async fn name_the_cinema(app: &TestApp, token: &str, name: &str) {
+    let (status, body) = app
+        .call(
+            "PUT",
+            "/api/profiles/me/about",
+            token,
+            Some(json!({"display_name": name})),
+        )
+        .await;
+    assert!(status.is_success(), "{status} {body}");
+}
+
+/// BG-STAFF-02 (W-ADMIN-08): the Admin sees the applicant's display name (profile's
+/// `ProfileCardLookup`, wired in `state.rs`).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn application_has_display_name(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, club) = app.user("modafilm", Role::User).await;
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    name_the_cinema(&app, &club, "Moda Film Club").await;
+    let id = app.apply(&club).await;
+
+    let (_, list) = app
+        .call("GET", "/api/admin/verification/applications", &admin, None)
+        .await;
+    assert_eq!(
+        list["applications"][0]["display_name"], "Moda Film Club",
+        "{list}"
+    );
+    let (_, one) = app
+        .call(
+            "GET",
+            &format!("/api/admin/verification/applications/{id}"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(one["display_name"], "Moda Film Club", "{one}");
+    assert_eq!(one["photo_version"], Value::Null, "no photo: {one}");
+}
+
+/// BG-STAFF-02, decision 7 (no staff bypass, SEC-PROF-13): a profile hidden from the Admin
+/// gives no display name, as on browsing routes.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_private_applicants_display_name_is_null(db: PgPool) {
+    let app = TestApp::new(db);
+    let (club_id, club) = app.user("modafilm", Role::User).await;
+    let (_, admin) = app.user("selin", Role::Admin).await;
+    name_the_cinema(&app, &club, "Moda Film Club").await;
+    testing::set_privacy(
+        &app.state.db,
+        club_id,
+        identity::Scope::Profile,
+        identity::PrivacyLevel::Private,
+    )
+    .await;
+    let id = app.apply(&club).await;
+
+    let (status, list) = app
+        .call("GET", "/api/admin/verification/applications", &admin, None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        list["applications"][0]["display_name"],
+        Value::Null,
+        "{list}"
+    );
+    let (_, one) = app
+        .call(
+            "GET",
+            &format!("/api/admin/verification/applications/{id}"),
+            &admin,
+            None,
+        )
+        .await;
+    assert_eq!(one["display_name"], Value::Null, "{one}");
+    assert_eq!(one["photo_version"], Value::Null, "{one}");
+}
+
+/// BG-STAFF-02: the applicant's own status has no card fields (they know their own).
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn my_status_has_no_display_name_field(db: PgPool) {
+    let app = TestApp::new(db);
+    let (_, club) = app.user("modafilm", Role::User).await;
+    name_the_cinema(&app, &club, "Moda Film Club").await;
+    app.apply(&club).await;
+
+    let (status, me) = app.call("GET", "/api/verification/me", &club, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let fields = me["application"].as_object().unwrap();
+    assert!(!fields.contains_key("display_name"), "{me}");
+    assert!(!fields.contains_key("photo_version"), "{me}");
+}
+
 /// Blocks `evil.example` and its subdomains in moderation's filter.
 fn block_evil_domain(app: &TestApp) {
     app.state.moderation.set_filter(moderation::Filter::new(
@@ -515,6 +650,11 @@ async fn a_link_to_a_blocked_domain_is_refused(db: PgPool) {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}: {body}");
         assert_eq!(body["error"]["code"], "validation");
+        // Named as the link's refusal, like identity's own (#458).
+        assert_eq!(
+            body["error"]["message"],
+            "Link goes to a site that is blocked on Solaris."
+        );
     }
     let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
     assert_eq!(me, json!({ "application": null }));

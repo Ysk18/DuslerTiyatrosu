@@ -15,8 +15,9 @@ use screenings::ScreeningsService;
 use sqlx::PgPool;
 
 use crate::adapters::{
-    ModerationTextScreen, ProfileAboutSource, ProfileListSource, ProfileRatingsSource,
-    ProfileReviewSource, WatchlistReleaseWatchers,
+    MetInChatOrMatches, ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter,
+    ProfileAboutSource, ProfileChatPhotos, ProfileListSource, ProfileNotificationPhotos,
+    ProfileRatingsSource, ProfileReviewSource, ProfileScreeningPhotos, WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -65,16 +66,25 @@ impl AppState {
         photo_store: Option<S3Settings>,
     ) -> Self {
         let events = EventBus::default();
-        let catalog = CatalogService::new(db.clone()).with_events(events.clone());
         let identity = IdentityService::new(db.clone(), identity, mailer, events.clone());
         let realtime = Hub::new();
-        let moderation =
-            ModerationService::new(db.clone(), identity.clone()).with_events(events.clone());
+        // Display names and photos on the staff tools' user cards (BG-STAFF-02, -04): one lookup
+        // for both. It holds only the pool and the access policy, so no reference cycle.
+        let profile_cards: Arc<dyn identity::ProfileCards> = Arc::new(
+            profile::ProfileCardLookup::new(db.clone(), identity.policy()),
+        );
+        let moderation = ModerationService::new(db.clone(), identity.clone())
+            .with_events(events.clone())
+            .with_profile_cards(profile_cards.clone());
+        let catalog = CatalogService::new(db.clone())
+            .with_events(events.clone())
+            .with_text_screen(Arc::new(ModerationFilmScreen(moderation.text_check())));
         // Application links also meet moderation's blocked domains (SEC-VER-02); decisions are
         // published on the shared bus after their commit.
         let verification = VerificationService::new(db.clone())
             .with_link_check(Arc::new(moderation.clone()))
-            .with_events(events.clone());
+            .with_events(events.clone())
+            .with_profile_cards(profile_cards);
         // Built before chat, which asks recommender about matches. Their identity clones still
         // run chat's deletion step registered below: every clone shares the steps.
         let mut profile = ProfileService::new(
@@ -101,7 +111,31 @@ impl AppState {
         .with_popular(Arc::new(catalog.clone()))
         // Names, blue ticks and the access policy of the match routes; film posters.
         .with_people(identity.clone(), verification.clone())
-        .with_film_summaries(catalog.clone());
+        .with_film_summaries(catalog.clone())
+        // Display names on twin, request and match cards (BG-SOC-02).
+        .with_display_names(profile.clone());
+        // Built before chat, which holds it (BG-CHAT-14). The subjects adapter holds pool-only
+        // lookups for chat and screenings, so there is no reference cycle.
+        let notification = NotificationService::new(
+            db.clone(),
+            identity.clone(),
+            verification.clone(),
+            realtime.clone(),
+        )
+        // Release-day reminders (FR-06.7): profile's watchlists, catalog's titles.
+        .with_release_watchers(Arc::new(WatchlistReleaseWatchers::new(
+            profile.clone(),
+            catalog.clone(),
+        )))
+        // The names of a notice's room, night, event, review or list (BG-SOC-07).
+        .with_subjects(Arc::new(NoticeSubjectsAdapter::new(
+            chat::RoomNames::new(db.clone()),
+            screenings::ScreeningSubjects::new(db.clone()),
+            profile.clone(),
+            catalog.clone(),
+        )))
+        // The profile photos of the users notices are about (#485).
+        .with_photos(Arc::new(ProfileNotificationPhotos::new(profile.clone())));
         // Chat asks recommender whether two users are matched (FR-11.12).
         let chat = ChatService::new(
             db.clone(),
@@ -111,10 +145,19 @@ impl AppState {
             identity.clone(),
             verification.clone(),
             recommender.clone(),
-        );
+        )
+        // Profile photos on chat's names (BG-CHAT-01).
+        .with_photos(Arc::new(ProfileChatPhotos::new(profile.clone())))
+        // Reading a conversation marks its message notice read (BG-CHAT-14).
+        .with_notifications(notification.clone());
         // Moderation reads and removes chat content through these (moderation contract K5).
         moderation.set_source(ContentKind::Message, Arc::new(MessageSource::new(&chat)));
         moderation.set_source(ContentKind::Room, Arc::new(RoomSource::new(&chat)));
+        // Who has met whom, so a user is reported after a block or with a private profile (SR-20).
+        moderation.set_encounters(Arc::new(MetInChatOrMatches::new(
+            chat::SharedRooms::new(db.clone()),
+            recommender.match_lookup(),
+        )));
         // And screenings' nights and events (screenings design M2).
         moderation.set_source(
             ContentKind::MovieNight,
@@ -133,6 +176,8 @@ impl AppState {
         // Account deletion runs chat's step in its transaction: rooms pass to the next owner,
         // private conversations close (ADR 0023, FR-11.7).
         let identity = identity.with_deletion_step(Arc::new(AccountDeletion::new(&chat)));
+        // The link index keeps only a deleted account's nights and events (SR-22, #424 review).
+        let identity = identity.with_deletion_step(Arc::new(moderation::AccountDeletion::new()));
         // Profiles, reviews and lists (FR-15.6). The sources hold no `ProfileService`, so no
         // cycle.
         moderation.set_source(
@@ -169,18 +214,10 @@ impl AppState {
                 Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             )
             // The Movie Night and Film Event notices (screenings J2) for notification.
-            .with_events(events.clone()),
-            notification: NotificationService::new(
-                db.clone(),
-                identity.clone(),
-                verification.clone(),
-                realtime.clone(),
-            )
-            // Release-day reminders (FR-06.7): profile's watchlists, catalog's titles.
-            .with_release_watchers(Arc::new(WatchlistReleaseWatchers::new(
-                profile.clone(),
-                catalog.clone(),
-            ))),
+            .with_events(events.clone())
+            // The profile photos next to the names (#483).
+            .with_photos(Arc::new(ProfileScreeningPhotos::new(profile.clone()))),
+            notification,
             identity,
             verification,
             admin,

@@ -37,7 +37,7 @@ async fn count(db: &PgPool, sql: &str, user: uuid::Uuid) -> i64 {
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
+async fn delete_removes_the_user(db: PgPool) {
     let (svc, mailer) = test_service(db.clone());
     register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
     let actor = log_in(&svc, "ada@solaris.test", PASSWORD).await;
@@ -51,7 +51,7 @@ async fn delete_removes_the_user_and_frees_email_and_username(db: PgPool) {
         svc.login(login_input("ada@solaris.test", PASSWORD)).await,
         Err(AppError::Unauthorized)
     ));
-    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    // The e-mail and username wait 30 days (SR-29, ADR 0036; `deletion_cooling_off.rs`).
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -115,7 +115,7 @@ async fn google_only_account(
     db: &PgPool,
 ) -> (identity::IdentityService, GoogleTestKeys, kernel::Actor) {
     let (svc, _, keys) = google_test_service(db.clone());
-    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.test")
+    let signed_in = google_sign_in(&svc, &keys, "google-ece", "ece@gmail.com")
         .await
         .unwrap();
     let actor = svc.resolve(&signed_in.tokens.access_token).await.unwrap();
@@ -246,6 +246,34 @@ async fn sixth_attempt_in_15_minutes_is_rate_limited(db: PgPool) {
     let result = svc.delete_account(&actor, with_password(PASSWORD)).await;
     assert!(matches!(result, Err(AppError::RateLimited { .. })));
     assert_eq!(user_count(&db).await, 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn wrong_confirmations_of_another_session_do_not_block_deletion(db: PgPool) {
+    // SR-01 (#254, ADR 0038): counted per session, so someone else's session cannot hold the
+    // owner's way out at `429`.
+    let (svc, mailer) = test_service(db.clone());
+    register_and_verify(&svc, &mailer, "ada@solaris.test", "ada", PASSWORD).await;
+    let ada = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    let mallory = log_in(&svc, "ada@solaris.test", PASSWORD).await;
+    for _ in 0..5 {
+        let result = svc
+            .delete_account(&mallory, with_password("wrong horse battery staple"))
+            .await;
+        assert!(matches!(result, Err(AppError::Validation(_))), "{result:?}");
+    }
+    let result = svc
+        .delete_account(&mallory, with_password("wrong horse battery staple"))
+        .await;
+    assert!(
+        matches!(result, Err(AppError::RateLimited { .. })),
+        "{result:?}"
+    );
+
+    svc.delete_account(&ada, with_password(PASSWORD))
+        .await
+        .unwrap();
+    assert_eq!(user_count(&db).await, 0);
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
@@ -652,6 +680,85 @@ async fn after_commit_work_runs_only_once_the_deletion_committed(db: PgPool) {
             "second: after commit, rows left 0",
         ]
     );
+    assert!(matches!(
+        events.try_recv(),
+        Ok(DomainEvent::SessionsRevoked { .. })
+    ));
+}
+
+/// Runs `body` inside every commit that deletes a user: a deferred trigger fires in the `COMMIT`.
+async fn in_deletion_commits(db: &PgPool, body: &str) {
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "CREATE FUNCTION in_commit() RETURNS trigger LANGUAGE plpgsql AS
+           $$ BEGIN {body}; RETURN NULL; END $$;
+         CREATE CONSTRAINT TRIGGER in_commit AFTER DELETE ON identity.users
+           DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION in_commit();"
+    )))
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+/// Waits until `done` answers true, for at most ten seconds.
+async fn eventually(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..1000 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("never happened: {what}");
+}
+
+/// SEC-CHAT-14: a request dropped while Postgres applies the commit (the client went away, or the
+/// 30 s timeout) still closes the user's sockets and runs the steps' work.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_deletion_dropped_during_its_commit_still_tells_everyone(db: PgPool) {
+    let log = Log::default();
+    let (svc, actor) = ada_with_steps(&db, vec![FakeStep::new("chat", &log, &db)]).await;
+    let mut events = subscribe(&svc);
+    in_deletion_commits(&db, "PERFORM pg_sleep(1)").await;
+
+    let commit_running = eventually("the commit is running", async || {
+        sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                             WHERE datname = current_database() AND wait_event = 'PgSleep')",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    });
+    tokio::select! {
+        _ = svc.delete_account(&actor, with_password(PASSWORD)) => {
+            panic!("the request ended before its commit was applied")
+        }
+        () = commit_running => {}
+    }
+
+    eventually("the account is gone", async || user_count(&db).await == 0).await;
+    eventually("the step's work ran", async || log.entries().len() == 2).await;
+    assert_eq!(log.entries()[1], "chat: after commit, rows left 0");
+    assert!(matches!(
+        events.try_recv(),
+        Ok(DomainEvent::SessionsRevoked { user, sessions })
+            if user == actor.id && sessions.contains(&actor.session)
+    ));
+}
+
+/// A failed commit may have been applied before its answer was lost, so the sockets close anyway;
+/// the steps' work, which tells others that the user left, does not run.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_commit_closes_the_sockets_and_runs_no_step_work(db: PgPool) {
+    let log = Log::default();
+    let (svc, actor) = ada_with_steps(&db, vec![FakeStep::new("chat", &log, &db)]).await;
+    let mut events = subscribe(&svc);
+    in_deletion_commits(&db, "RAISE EXCEPTION 'commit refused'").await;
+
+    let deleted = svc.delete_account(&actor, with_password(PASSWORD)).await;
+
+    assert!(matches!(deleted, Err(AppError::Internal(_))), "{deleted:?}");
+    assert_eq!(user_count(&db).await, 1);
+    assert_eq!(log.entries(), ["chat: sees ada"]);
     assert!(matches!(
         events.try_recv(),
         Ok(DomainEvent::SessionsRevoked { .. })

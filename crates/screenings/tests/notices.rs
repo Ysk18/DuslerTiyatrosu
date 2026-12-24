@@ -5,6 +5,7 @@
 
 mod common;
 
+use chat::testing as rooms;
 use common::*;
 use kernel::{Actor, FilmEventId, MovieNightId, RoomId};
 use screenings::{FilmEventChange, NewFilmEvent, NewMovieNight, NightTimeChange};
@@ -199,7 +200,7 @@ async fn a_cancelled_night_tells_the_other_participants(db: PgPool) {
 
     r.world
         .screenings
-        .cancel_night(&r.bob, night)
+        .cancel_night(&r.bob, night, None)
         .await
         .unwrap();
 
@@ -218,7 +219,7 @@ async fn a_night_cancelled_by_a_room_moderator_tells_every_participant(db: PgPoo
     // Ada owns the room and takes no part in the night.
     r.world
         .screenings
-        .cancel_night(&r.ada, night)
+        .cancel_night(&r.ada, night, None)
         .await
         .unwrap();
 
@@ -235,7 +236,7 @@ async fn a_failed_change_tells_nobody(db: PgPool) {
     let mut rx = r.world.listen();
 
     // Cem neither created the night nor moderates the room.
-    assert_forbidden(r.world.screenings.cancel_night(&r.cem, night).await);
+    assert_forbidden(r.world.screenings.cancel_night(&r.cem, night, None).await);
 
     assert_eq!(notices(&mut rx), vec![]);
 }
@@ -299,7 +300,7 @@ async fn a_cancelled_event_tells_the_others_going_but_not_someone_blocked_with_t
 
     r.world
         .screenings
-        .cancel_event(&r.bob, event)
+        .cancel_event(&r.bob, event, None)
         .await
         .unwrap();
 
@@ -556,7 +557,7 @@ async fn a_cancelled_event_sends_no_reminder(db: PgPool) {
     let event = r.event().await;
     r.world
         .screenings
-        .cancel_event(&r.bob, event)
+        .cancel_event(&r.bob, event, None)
         .await
         .unwrap();
     let mut rx = r.world.listen();
@@ -723,4 +724,50 @@ async fn a_failing_reminder_claim_does_not_stop_the_other_steps(db: PgPool) {
     assert_eq!((report.vote_reminders, report.event_reminders), (0, 0));
     let night = screenings.movie_night(&r.bob, decided).await.unwrap();
     assert_eq!(night.winner.map(|film| film.id), Some(MATRIX));
+}
+
+/// SR-23 (#276): in a private conversation both users take part in every night. Once a block
+/// exists between them (either way) the conversation is hidden from both, so the jobs' notices
+/// (the vote reminder, the decision, live, cancelled) reach neither: they have no actor to
+/// filter by, so screenings asks chat who still sees the room.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_job_notice_does_not_cross_a_block_in_a_private_conversation(db: PgPool) {
+    let world = World::new(db).await;
+    let ada = world.user("ada").await;
+    let bob = world.user("bob").await;
+    let cem = world.user("cem").await;
+    let conversation = rooms::conversation(&world.chat, ada.id, bob.id).await;
+    let other = rooms::conversation(&world.chat, ada.id, cem.id).await;
+    let screenings = &world.screenings;
+    let mut nights = Vec::new();
+    for room in [conversation, other] {
+        let night = screenings
+            .create_night(
+                &ada,
+                NewMovieNight {
+                    room,
+                    title: None,
+                    starts_at: STARTS_AT,
+                    voting_deadline: DEADLINE,
+                },
+            )
+            .await
+            .unwrap();
+        screenings
+            .add_candidate(&ada, night.id, MATRIX)
+            .await
+            .unwrap();
+        screenings.vote(&ada, night.id, MATRIX, true).await.unwrap();
+        nights.push(night.id);
+    }
+    identity::testing::block(&world.db, bob.id, ada.id).await;
+    let mut rx = world.listen();
+
+    screenings.run_due(DEADLINE).await.unwrap();
+
+    // Only the night of the conversation without a block tells its participants.
+    assert_eq!(
+        notices(&mut rx),
+        vec![notice("night_decided", nights[1].0, &[&ada, &cem])]
+    );
 }

@@ -41,7 +41,8 @@ pub(crate) enum Requested {
     /// A new pending request from `requester` to `target`, or one declined at least
     /// `DECLINED_REQUEST_RETRY_DAYS` ago that is pending again.
     Pending,
-    /// `target` had already asked `requester`: the pair is matched now.
+    /// `target` had already asked `requester`, and that request is pending or still shows to
+    /// `target` as sent (declined, SEC-REC-03): the pair is matched now (UI-156, choice 77).
     Matched,
     /// The pair was already matched; nothing changed.
     AlreadyMatched,
@@ -68,7 +69,9 @@ pub(crate) async fn request_or_match(
     if matched(&mut tx, requester, target).await? {
         return Ok(Requested::AlreadyMatched);
     }
-    if delete_pending(&mut tx, target, requester).await? {
+    if delete_pending(&mut tx, target, requester).await?
+        || still_sent(&mut tx, target, requester).await?
+    {
         insert_match(&mut tx, requester, target).await?;
         tx.commit().await?;
         return Ok(Requested::Matched);
@@ -234,6 +237,8 @@ pub(crate) async fn pending_requests_to(db: &PgPool, target: UserId) -> sqlx::Re
     sqlx::query_scalar(
         "SELECT requester_id FROM recommender.match_requests
          WHERE target_id = $1 AND declined_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM recommender.matches m
+                           WHERE (m.user_a, m.user_b) IN ((requester_id, target_id), (target_id, requester_id)))
          ORDER BY created_at DESC, requester_id",
     )
     .bind(target)
@@ -251,6 +256,8 @@ pub(crate) async fn received_requests(
     sqlx::query_as(
         "SELECT requester_id, created_at FROM recommender.match_requests
          WHERE target_id = $1 AND declined_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM recommender.matches m
+                           WHERE (m.user_a, m.user_b) IN ((requester_id, target_id), (target_id, requester_id)))
          ORDER BY created_at DESC, requester_id
          LIMIT $2",
     )
@@ -263,7 +270,11 @@ pub(crate) async fn received_requests(
 /// Requests `requester` sent that still show as "request sent", newest first, at most `limit`
 /// (the Requests tab, "Sent"). A declined request stays here until
 /// `DECLINED_REQUEST_RETRY_DAYS` have passed, so the sender never learns it was declined, unless
-/// the sender withdrew it (SEC-REC-03).
+/// the sender withdrew it (SEC-REC-03). A request also leaves once the pair is matched or the
+/// target has a pending request back (BG-SOC-10): the sender then sees the match or that request,
+/// and neither tells whether their own was declined. Since #341 a request back always matches the
+/// pair (after a decline, and while the request is pending), so the request-back clause is only a
+/// guard (choice 82).
 pub(crate) async fn sent_requests(
     db: &PgPool,
     requester: UserId,
@@ -273,6 +284,15 @@ pub(crate) async fn sent_requests(
         "SELECT target_id, created_at FROM recommender.match_requests
          WHERE requester_id = $1 AND withdrawn_at IS NULL
            AND (declined_at IS NULL OR declined_at >= now() - make_interval(days => $2))
+           AND NOT EXISTS (
+               SELECT 1 FROM recommender.matches m
+               WHERE m.user_a = LEAST(requester_id, target_id)
+                 AND m.user_b = GREATEST(requester_id, target_id))
+           AND NOT EXISTS (
+               SELECT 1 FROM recommender.match_requests back
+               WHERE back.requester_id = match_requests.target_id
+                 AND back.target_id = match_requests.requester_id
+                 AND back.declined_at IS NULL AND back.withdrawn_at IS NULL)
          ORDER BY created_at DESC, target_id
          LIMIT $3",
     )
@@ -364,6 +384,28 @@ async fn delete_pending(
     Ok(deleted.rows_affected() == 1)
 }
 
+/// Whether `requester`'s declined request to `target` still shows to `requester` as sent: not
+/// withdrawn and declined less than `DECLINED_REQUEST_RETRY_DAYS` ago (SEC-REC-03). If
+/// `target` asks back while it does, `target` accepts it (UI-156, choice 77).
+async fn still_sent(
+    conn: &mut PgConnection,
+    requester: UserId,
+    target: UserId,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM recommender.match_requests
+                        WHERE requester_id = $1 AND target_id = $2 AND withdrawn_at IS NULL
+                          AND declined_at >= now() - make_interval(days => $3))",
+    )
+    .bind(requester)
+    .bind(target)
+    .bind(DECLINED_REQUEST_RETRY_DAYS)
+    .fetch_one(conn)
+    .await
+}
+
+/// Matches the pair and deletes every request between them, in both directions: a matched pair
+/// has nothing left to answer or withdraw (UI-156).
 async fn insert_match(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Result<()> {
     let (a, b) = ordered(x, y);
     sqlx::query(
@@ -371,9 +413,34 @@ async fn insert_match(conn: &mut PgConnection, x: UserId, y: UserId) -> sqlx::Re
     )
     .bind(a)
     .bind(b)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "DELETE FROM recommender.match_requests
+         WHERE (requester_id = $1 AND target_id = $2) OR (requester_id = $2 AND target_id = $1)",
+    )
+    .bind(a)
+    .bind(b)
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// Matched, or a match request either way, declined ones too (SR-20).
+pub(crate) async fn have_met(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {
+    let (low, high) = if x.0 < y.0 { (x.0, y.0) } else { (y.0, x.0) };
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM recommender.matches WHERE user_a = $1 AND user_b = $2)
+             OR EXISTS (SELECT 1 FROM recommender.match_requests
+                         WHERE (requester_id = $3 AND target_id = $4)
+                            OR (requester_id = $4 AND target_id = $3))",
+    )
+    .bind(low)
+    .bind(high)
+    .bind(x.0)
+    .bind(y.0)
+    .fetch_one(db)
+    .await
 }
 
 pub(crate) async fn are_matched(db: &PgPool, x: UserId, y: UserId) -> sqlx::Result<bool> {
@@ -519,20 +586,68 @@ mod tests {
         assert_eq!(third, Requested::AlreadyMatched);
     }
 
-    /// Design decision: a declined request can never be resent (no harassment), but the user who
-    /// declined can still send a request themself if they change their mind.
+    /// Design decision (product owner, 2026-12-16, UI-156): a declined request cannot be resent
+    /// before the waiting time (no harassment), but the user who declined can change their mind.
+    /// While baran's request still shows to baran as sent (SEC-REC-03), cem asking baran is cem
+    /// accepting it: the pair is matched at once and no request is left on either side.
     #[sqlx::test(
         migrations = "../../db/migrations",
         fixtures(path = "../tests/fixtures", scripts("users"))
     )]
-    async fn the_user_who_declined_can_still_send_a_request(db: PgPool) {
+    async fn the_user_who_declined_matches_by_asking_back(db: PgPool) {
         let (baran, cem) = (user(4), user(5));
         insert_request(&db, baran, cem).await.unwrap();
         decline_request(&db, baran, cem).await.unwrap();
 
-        assert!(insert_request(&db, cem, baran).await.unwrap());
-        assert!(approve_request(&db, cem, baran).await.unwrap());
+        let asked = request_or_match(&db, cem, baran).await.unwrap();
+        assert_eq!(asked, Requested::Matched);
         assert!(are_matched(&db, baran, cem).await.unwrap());
+        assert!(sent_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(sent_requests(&db, cem, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, cem, 10).await.unwrap().is_empty());
+        assert_eq!(request_rows(&db).await, 0, "no request row left");
+    }
+
+    /// UI-156: rows left by the old rules (a declined request kept after the pair matched) never
+    /// show a matched pair under "Sent" or "Received".
+    #[sqlx::test(
+        migrations = "../../db/migrations",
+        fixtures(path = "../tests/fixtures", scripts("users"))
+    )]
+    async fn a_matched_pair_never_shows_as_a_request(db: PgPool) {
+        let (baran, cem, ece) = (user(4), user(5), user(6));
+        for (from, to, declined) in [(baran, cem, true), (ece, baran, false)] {
+            sqlx::query(
+                "INSERT INTO recommender.match_requests (requester_id, target_id, declined_at)
+                 VALUES ($1, $2, CASE WHEN $3 THEN now() END)",
+            )
+            .bind(from)
+            .bind(to)
+            .bind(declined)
+            .execute(&db)
+            .await
+            .unwrap();
+            let (a, b) = ordered(from, to);
+            sqlx::query("INSERT INTO recommender.matches (user_a, user_b) VALUES ($1, $2)")
+                .bind(a)
+                .bind(b)
+                .execute(&db)
+                .await
+                .unwrap();
+        }
+
+        assert!(sent_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(received_requests(&db, baran, 10).await.unwrap().is_empty());
+        assert!(pending_requests_to(&db, baran).await.unwrap().is_empty());
+    }
+
+    /// Every request row, in either direction.
+    async fn request_rows(db: &PgPool) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM recommender.match_requests")
+            .fetch_one(db)
+            .await
+            .unwrap()
     }
 
     #[sqlx::test(

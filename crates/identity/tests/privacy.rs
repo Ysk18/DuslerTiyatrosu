@@ -2,8 +2,11 @@
 //! each section, all `public` for a new account, and "Use my ratings for film twins", on by
 //! default and one-way (`twin_opt_outs`).
 
+use std::sync::Arc;
+
 use identity::{
-    IdentityService, PrivacyChange, PrivacyLevel, PrivacySettings, Scope,
+    IdentityService, PreviewViewer, PrivacyChange, PrivacyLevel, PrivacyPreview, PrivacySettings,
+    Scope,
     testing::{self, test_service},
 };
 use kernel::{Actor, AppError, Role, SessionId, UserId};
@@ -202,4 +205,95 @@ async fn a_deleted_account_takes_its_settings_along(db: PgPool) {
         .unwrap();
     assert_eq!(rows, 0);
     assert!(svc.policy().twin_opt_outs().await.unwrap().is_empty());
+}
+
+// --- preview my cinema (BG-ID-06, W-PRIVACY-01, M-PRIVACY-02, UI-015; SEC-03) -----------------
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn preview_follows_the_stored_levels(db: PgPool) {
+    let svc = service(&db).await;
+    let ada = testing::user(&db).await;
+    testing::set_privacy(&db, ada, Scope::Diary, PrivacyLevel::MatchesOnly).await;
+    testing::set_privacy(&db, ada, Scope::Stats, PrivacyLevel::Private).await;
+
+    let visitor = svc
+        .privacy_preview(&actor(ada), PreviewViewer::Visitor)
+        .await
+        .unwrap();
+    assert_eq!(
+        visitor,
+        PrivacyPreview {
+            viewer: PreviewViewer::Visitor,
+            profile: true,
+            diary: false,
+            reviews: true,
+            lists: true,
+            watchlist: true,
+            stats: false,
+        }
+    );
+    let matched = svc
+        .privacy_preview(&actor(ada), PreviewViewer::Match)
+        .await
+        .unwrap();
+    assert!(matched.diary);
+    assert!(!matched.stats);
+
+    testing::set_privacy(&db, ada, Scope::Profile, PrivacyLevel::Private).await;
+    let hidden = svc
+        .privacy_preview(&actor(ada), PreviewViewer::Match)
+        .await
+        .unwrap();
+    assert!(!hidden.profile && !hidden.reviews && !hidden.diary);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn preview_agrees_with_access_policy(db: PgPool) {
+    let svc = service(&db).await;
+    let matches = testing::Matches::default();
+    svc.bind_relationships(Arc::new(matches.clone()));
+    let owner = testing::user(&db).await;
+    let stranger = testing::user(&db).await;
+    let twin = testing::user(&db).await;
+    matches.add(owner, twin);
+    let levels = [
+        PrivacyLevel::Public,
+        PrivacyLevel::MatchesOnly,
+        PrivacyLevel::Private,
+    ];
+
+    for profile in levels {
+        for section in levels {
+            testing::set_privacy(&db, owner, Scope::Profile, profile).await;
+            for scope in Scope::ALL.into_iter().filter(|s| *s != Scope::Profile) {
+                testing::set_privacy(&db, owner, scope, section).await;
+            }
+            for (viewer, as_who) in [
+                (PreviewViewer::Visitor, None),
+                (PreviewViewer::LoggedIn, Some(actor(stranger))),
+                (PreviewViewer::Match, Some(actor(twin))),
+            ] {
+                let shown = svc.privacy_preview(&actor(owner), viewer).await.unwrap();
+                for scope in Scope::ALL {
+                    let allowed = svc
+                        .policy()
+                        .ensure_can_view(as_who.as_ref(), owner, scope)
+                        .await
+                        .is_ok();
+                    let previewed = match scope {
+                        Scope::Profile => shown.profile,
+                        Scope::Diary => shown.diary,
+                        Scope::Reviews => shown.reviews,
+                        Scope::Lists => shown.lists,
+                        Scope::Watchlist => shown.watchlist,
+                        Scope::Stats => shown.stats,
+                    };
+                    assert_eq!(
+                        previewed, allowed,
+                        "{profile:?} {section:?} {viewer:?} {scope:?}"
+                    );
+                }
+            }
+        }
+    }
 }

@@ -320,3 +320,129 @@ async fn a_card_belongs_to_one_room(db: PgPool) {
         Err(AppError::Conflict(_))
     ));
 }
+
+// rooms_of: the rooms of a user, for screenings' "my plans" (BG-CHAT-15)
+
+fn sorted(mut rooms: Vec<RoomId>) -> Vec<RoomId> {
+    rooms.sort_by_key(|room| room.0);
+    rooms
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn rooms_of_lists_open_rooms_and_conversations(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let (a, b, c) = (
+        new_user(&db).await,
+        new_user(&db).await,
+        new_user(&db).await,
+    );
+    let own = private_room(&chat, a, &[]).await;
+    let joined = testing::room(&chat, RoomKind::Public, b, &[a]).await;
+    let conversation = testing::conversation(&chat, a, b).await;
+    let _not_mine = private_room(&chat, c, &[b]).await;
+
+    assert_eq!(
+        sorted(chat.rooms_of(a).await.unwrap()),
+        sorted(vec![own, joined, conversation])
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn rooms_of_leaves_out_closed_rooms(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let a = new_user(&db).await;
+    let open = private_room(&chat, a, &[]).await;
+    let closed = private_room(&chat, a, &[]).await;
+    testing::close(&chat, closed).await;
+
+    assert_eq!(chat.rooms_of(a).await.unwrap(), vec![open]);
+}
+
+/// Hiding test (FR-11.12): a conversation hidden by a block is not one of the user's rooms, from
+/// either side, while a group room shared with the blocked user stays.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn rooms_of_leaves_out_a_blocked_conversation(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let (a, b) = (new_user(&db).await, new_user(&db).await);
+    let shared = private_room(&chat, a, &[b]).await;
+    let conversation = testing::conversation(&chat, a, b).await;
+    assert_eq!(
+        sorted(chat.rooms_of(b).await.unwrap()),
+        sorted(vec![shared, conversation])
+    );
+
+    identity::testing::block(&db, a, b).await;
+
+    assert_eq!(chat.rooms_of(a).await.unwrap(), vec![shared]);
+    assert_eq!(chat.rooms_of(b).await.unwrap(), vec![shared]);
+}
+
+// RoomNames: room names for notification's subjects (BG-CHAT-17)
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_name_reads_an_open_room(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let owner = new_user(&db).await;
+    let room = private_room(&chat, owner, &[]).await;
+    let name: String = sqlx::query_scalar("SELECT name FROM chat.rooms WHERE id = $1")
+        .bind(room.0)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        chat::RoomNames::new(db.clone())
+            .room_name(room)
+            .await
+            .unwrap(),
+        Some(name)
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn room_name_reads_a_closed_and_a_removed_room(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let owner = new_user(&db).await;
+    let closed = private_room(&chat, owner, &[]).await;
+    let removed = private_room(&chat, owner, &[]).await;
+    testing::close(&chat, closed).await;
+    sqlx::query("UPDATE chat.rooms SET removed_at = now(), closed_at = now() WHERE id = $1")
+        .bind(removed.0)
+        .execute(&db)
+        .await
+        .unwrap();
+    let names = chat::RoomNames::new(db.clone());
+
+    for room in [closed, removed] {
+        assert!(
+            names.room_name(room).await.unwrap().is_some(),
+            "{room} keeps its name"
+        );
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_conversation_has_no_room_name(db: PgPool) {
+    let chat = testing::service(db.clone());
+    let (a, b) = (new_user(&db).await, new_user(&db).await);
+    let conversation = testing::conversation(&chat, a, b).await;
+
+    assert_eq!(
+        chat::RoomNames::new(db.clone())
+            .room_name(conversation)
+            .await
+            .unwrap(),
+        None
+    );
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_unknown_room_has_no_name(db: PgPool) {
+    assert_eq!(
+        chat::RoomNames::new(db)
+            .room_name(RoomId(Uuid::now_v7()))
+            .await
+            .unwrap(),
+        None
+    );
+}

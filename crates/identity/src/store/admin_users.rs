@@ -138,3 +138,20 @@ pub(crate) async fn active_suspension(
     .fetch_optional(conn)
     .await
 }
+
+/// Who gets the notice of a role change (ADR 0037): every verified Admin and the user, once
+/// each, as `(email, username)`. Read after the change committed, so a new Admin is listed once
+/// and a demoted one only as the user.
+pub(crate) async fn role_change_recipients(
+    conn: &mut PgConnection,
+    user: Uuid,
+) -> Result<Vec<(String, String)>, sqlx::Error> {
+    sqlx::query_as(
+        "SELECT email::text, username::text FROM identity.users
+          WHERE id = $1 OR (role = 'admin' AND email_verified_at IS NOT NULL)
+          ORDER BY id",
+    )
+    .bind(user)
+    .fetch_all(conn)
+    .await
+}

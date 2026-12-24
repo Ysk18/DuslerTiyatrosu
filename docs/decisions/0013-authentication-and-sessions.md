@@ -1,8 +1,11 @@
 # 0013. Authentication and sessions
 
 - **Status:** Accepted, amended by [0021](0021-auth-additions.md),
-  [0027](0027-link-google-without-password.md) and [0032](0032-passkeys-not-built.md)
-  (passkeys are not built)
+  [0027](0027-link-google-without-password.md), [0032](0032-passkeys-not-built.md)
+  (passkeys are not built), [0034](0034-host-locked-refresh-cookie.md) (the refresh cookie is
+  `__Host-solaris_refresh` with `Path=/`) and
+  [0037](0037-staff-role-confirmation-and-verify-with-password.md) (verifying an e-mail needs the
+  account's password; staff role changes need the Admin's)
 - **Date:** 2026-11-07
 - **Deciders:** @eemreyazc (identity owner)
 - **Design:** [`docs/superpowers/specs/2026-11-07-identity-auth-design.md`](../superpowers/specs/2026-11-07-identity-auth-design.md)

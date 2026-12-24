@@ -10,7 +10,7 @@ use identity::{
     testing::{Matches, block, set_privacy, suspend},
 };
 use kernel::{Actor, AppError, EventBus, FilmId, Role, SessionId, UserId};
-use profile::{FilmReview, LogFilm, ProfileService};
+use profile::{FilmReview, LogFilm, ProfileService, photo_samples};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -172,19 +172,36 @@ async fn a_suspended_raters_rating_does_not_count(db: PgPool) {
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn hidden_reviews_leave_no_holes_in_the_pages(db: PgPool) {
     let service = setup(&db).await;
-    let ada = new_user(&db).await;
     let hidden = new_user(&db).await;
     for i in 0..31 {
-        reviewed(&service, ada, DUNE, None, &format!("Visible {i}."), false).await;
+        let author = new_user(&db).await;
+        reviewed(
+            &service,
+            author,
+            DUNE,
+            None,
+            &format!("Visible {i}."),
+            false,
+        )
+        .await;
         if i % 6 == 0 {
-            reviewed(&service, hidden, DUNE, None, "Hidden.", false).await;
+            let other = new_user(&db).await;
+            reviewed(&service, other, DUNE, None, "Hidden.", false).await;
+            suspend(&db, other).await;
         }
     }
+    reviewed(&service, hidden, DUNE, None, "Hidden.", false).await;
     suspend(&db, hidden).await;
 
     let first = service.film_reviews(None, DUNE, 1).await.unwrap();
     assert_eq!(first.reviews.items.len(), 30);
-    assert!(first.reviews.items.iter().all(|r| r.author == ada));
+    assert!(
+        first
+            .reviews
+            .items
+            .iter()
+            .all(|r| r.text.starts_with("Visible"))
+    );
     assert!(first.reviews.has_more);
     let second = service.film_reviews(None, DUNE, 2).await.unwrap();
     assert_eq!(texts(&second.reviews.items), vec!["Visible 0."]);
@@ -255,9 +272,17 @@ async fn reviews_come_newest_first_with_author_rating_and_spoiler_mark(db: PgPoo
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn reviews_come_in_pages_of_thirty(db: PgPool) {
     let service = setup(&db).await;
-    let ada = new_user(&db).await;
     for i in 0..31 {
-        reviewed(&service, ada, DUNE, None, &format!("Viewing {i}."), false).await;
+        let author = new_user(&db).await;
+        reviewed(
+            &service,
+            author,
+            DUNE,
+            None,
+            &format!("Viewing {i}."),
+            false,
+        )
+        .await;
     }
 
     let first = service.film_reviews(None, DUNE, 1).await.unwrap();
@@ -461,4 +486,252 @@ async fn private_reviews_are_missing_for_visitors(db: PgPool) {
             assert_eq!(page.rating_count, 1);
         }
     }
+}
+
+/// BG-PROF-17: always ten half-star buckets, 0.5 stars first, summing to the rating count.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn distribution_has_ten_buckets_and_sums_to_the_count(db: PgPool) {
+    let service = setup(&db).await;
+    let empty = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!(empty.rating_distribution, [0; 10]);
+
+    for stars in [0.5, 4.5, 4.5, 5.0] {
+        let user = new_user(&db).await;
+        service.rate(user, DUNE, stars).await.unwrap();
+    }
+    let other = new_user(&db).await;
+    service.rate(other, ARRIVAL, 3.0).await.unwrap();
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    assert_eq!(page.rating_distribution, [1, 0, 0, 0, 0, 0, 0, 0, 2, 1]);
+    assert_eq!(
+        page.rating_distribution.iter().sum::<i64>(),
+        page.rating_count
+    );
+}
+
+/// BG-PROF-17: the same population as the average, so a suspended rater is left out.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_raters_rating_is_not_in_the_distribution(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    service.rate(ada, DUNE, 5.0).await.unwrap();
+    service.rate(bob, DUNE, 2.0).await.unwrap();
+    suspend(&db, ada).await;
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    assert_eq!(page.rating_distribution, [0, 0, 0, 1, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(page.rating_count, 1);
+}
+
+/// BG-PROF-18: each review names its author's id, display name (as the lobby shows it to the
+/// viewer) and blue tick.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reviews_carry_the_author_id_and_tick(db: PgPool) {
+    let service = setup(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, ada, DUNE, Some(4.0), "Ada's.", false).await;
+    reviewed(&service, bob, DUNE, None, "Bob's.", false).await;
+    sqlx::query("INSERT INTO profile.about (user_id, display_name) VALUES ($1, 'Ada')")
+        .bind(ada)
+        .execute(&db)
+        .await
+        .unwrap();
+    let admin = new_user(&db).await;
+    identity::testing::set_role(&db, admin, Role::Admin).await;
+    let verification = identity::VerificationService::new(db.clone());
+    let application = verification
+        .apply(
+            &actor(bob, Role::User),
+            identity::ApplicationForm {
+                account_type: identity::AccountType::Critic,
+                description: "Film critic writing weekly reviews since 2019.".into(),
+                link: "https://example.org/critic".into(),
+            },
+        )
+        .await
+        .unwrap();
+    verification
+        .approve(&actor(admin, Role::Admin), application.id)
+        .await
+        .unwrap();
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+
+    let authors: Vec<(UserId, Option<&str>, bool)> = page
+        .reviews
+        .items
+        .iter()
+        .map(|review| {
+            (
+                review.author,
+                review.display_name.as_deref(),
+                review.verified,
+            )
+        })
+        .collect();
+    assert_eq!(authors, vec![(bob, None, true), (ada, Some("Ada"), false)]);
+}
+
+/// Hiding test (#431, FR-07.4, SEC-PROF-13): a review carries its author's photo version, `None`
+/// without a photo. An author whose profile the viewer may not see gives neither a review nor a
+/// photo: a hidden profile hides its reviews too.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn reviews_carry_the_photo_version_only_of_a_visible_profile(db: PgPool) {
+    let (service, matches) = setup_with_matches(&db).await;
+    let ada = new_user(&db).await;
+    let bob = new_user(&db).await;
+    let cem = new_user(&db).await;
+    let mut versions = Vec::new();
+    for user in [ada, bob, cem] {
+        reviewed(&service, user, DUNE, None, "Seen.", false).await;
+        versions.push(
+            service
+                .set_photo(user, &photo_samples::png(10, 10, "x"))
+                .await
+                .unwrap(),
+        );
+    }
+    let [ada_photo, bob_photo, cem_photo] = versions.try_into().unwrap();
+    // Dee has no photo; Bob's profile is for matches only and Cem's is private.
+    let dee = new_user(&db).await;
+    reviewed(&service, dee, DUNE, None, "Seen.", false).await;
+    set_privacy(&db, bob, Scope::Profile, PrivacyLevel::MatchesOnly).await;
+    set_privacy(&db, cem, Scope::Profile, PrivacyLevel::Private).await;
+    let twin = new_user(&db).await;
+    matches.add(bob, twin);
+    // Ada blocked this one.
+    let blocked = new_user(&db).await;
+    block(&db, ada, blocked).await;
+
+    let moderator = new_user(&db).await;
+    let dees = (dee, None);
+    let adas = (ada, Some(ada_photo));
+    for (viewer, expected) in [
+        (None, vec![dees.clone(), adas.clone()]),
+        (
+            Some(actor(moderator, Role::Moderator)),
+            vec![dees.clone(), adas.clone()],
+        ),
+        (
+            Some(actor(twin, Role::User)),
+            vec![dees.clone(), (bob, Some(bob_photo)), adas.clone()],
+        ),
+        (
+            Some(actor(cem, Role::User)),
+            vec![dees.clone(), (cem, Some(cem_photo)), adas],
+        ),
+        (Some(actor(blocked, Role::User)), vec![dees]),
+    ] {
+        let page = service
+            .film_reviews(viewer.as_ref(), DUNE, 1)
+            .await
+            .unwrap();
+        let photos: Vec<(UserId, Option<String>)> = page
+            .reviews
+            .items
+            .into_iter()
+            .map(|review| (review.author, review.photo_version))
+            .collect();
+        assert_eq!(photos, expected, "{viewer:?}");
+    }
+}
+
+/// Inserts `count` diary entries of `film` by `user`, each with a review, all newer than every
+/// review written before (SR-12: SQL, not the service, for speed). Returns nothing: the texts
+/// are `Flood 0.` (oldest) to `Flood {count - 1}.` (newest).
+async fn flood(db: &PgPool, user: UserId, film: FilmId, count: i64) {
+    sqlx::query(
+        "WITH entries AS (
+             INSERT INTO profile.diary_entries (id, user_id, film_id, watched_on)
+             SELECT gen_random_uuid(), $1, $2, DATE '2026-11-02'
+             FROM generate_series(1, $3)
+             RETURNING id
+         ), numbered AS (
+             SELECT id, row_number() OVER (ORDER BY id) - 1 AS n FROM entries
+         )
+         INSERT INTO profile.reviews (id, entry_id, body, created_at)
+         SELECT gen_random_uuid(), id, 'Flood ' || n || '.',
+                clock_timestamp() + interval '1 minute' + n * interval '1 millisecond'
+         FROM numbered",
+    )
+    .bind(user)
+    .bind(film)
+    .bind(count)
+    .execute(db)
+    .await
+    .unwrap();
+}
+
+/// More reviews than the film page's window (100 pages of 30, plus one).
+const MORE_THAN_THE_WINDOW: i64 = 100 * 30 + 1;
+
+/// SR-12, SEC-PROF-10: an author with private reviews and more reviews of the film than the
+/// window holds cannot push everyone else's reviews out of reach: the window takes one review
+/// per author. The author still sees their own newest review.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_author_with_many_reviews_leaves_other_reviews_reachable(db: PgPool) {
+    let service = setup(&db).await;
+    let flooder = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, bob, DUNE, None, "Real.", false).await;
+    set_privacy(&db, flooder, Scope::Reviews, PrivacyLevel::Private).await;
+    flood(&db, flooder, DUNE, MORE_THAN_THE_WINDOW).await;
+
+    let visitor = actor(new_user(&db).await, Role::User);
+    for viewer in [None, Some(&visitor)] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        assert_eq!(texts(&page.reviews.items), vec!["Real."], "{viewer:?}");
+        assert!(!page.reviews.has_more);
+    }
+    let own = service
+        .film_reviews(Some(&actor(flooder, Role::User)), DUNE, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        texts(&own.reviews.items),
+        vec![
+            format!("Flood {}.", MORE_THAN_THE_WINDOW - 1).as_str(),
+            "Real."
+        ]
+    );
+}
+
+/// SR-12: the same for a suspended author, whose reviews nobody sees.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_author_with_many_reviews_leaves_other_reviews_reachable(db: PgPool) {
+    let service = setup(&db).await;
+    let flooder = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, bob, DUNE, None, "Real.", false).await;
+    flood(&db, flooder, DUNE, MORE_THAN_THE_WINDOW).await;
+    suspend(&db, flooder).await;
+
+    let moderator = actor(new_user(&db).await, Role::Moderator);
+    for viewer in [None, Some(&moderator)] {
+        let page = service.film_reviews(viewer, DUNE, 1).await.unwrap();
+        assert_eq!(texts(&page.reviews.items), vec!["Real."], "{viewer:?}");
+        assert!(!page.reviews.has_more);
+    }
+}
+
+/// SR-12: a public author with many reviews of the film takes one slot, their newest review,
+/// so they cannot fill the pages with their own reviews either. Reviews of other films are
+/// not involved.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_public_author_with_many_reviews_takes_one_slot(db: PgPool) {
+    let service = setup(&db).await;
+    let flooder = new_user(&db).await;
+    let bob = new_user(&db).await;
+    reviewed(&service, bob, DUNE, None, "Real.", false).await;
+    reviewed(&service, bob, ARRIVAL, None, "Other film.", false).await;
+    flood(&db, flooder, DUNE, 50).await;
+
+    let page = service.film_reviews(None, DUNE, 1).await.unwrap();
+    assert_eq!(texts(&page.reviews.items), vec!["Flood 49.", "Real."]);
+    assert!(!page.reviews.has_more);
 }

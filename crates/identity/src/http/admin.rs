@@ -23,8 +23,8 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::{
-    AdminService, AdminUserDetail, HistoryPage, PlatformStatistics, RegisteredSort, USERS_PER_PAGE,
-    UserPage, UserQuery, UserRole, UserStatus,
+    AdminService, AdminUserDetail, Confirmation, HistoryPage, PlatformStatistics, RegisteredSort,
+    USERS_PER_PAGE, UserPage, UserQuery, UserRole, UserStatus,
 };
 
 /// Routes of the admin panel. `services/api` mounts them under `/api`.
@@ -184,15 +184,23 @@ pub(crate) async fn history(
     ))
 }
 
-/// The role to give.
+/// The role to give, confirmed like account deletion (ADR 0037).
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ChangeRoleRequest {
     role: UserRole,
+    /// The acting Admin's current password (Admins with a password).
+    password: Option<String>,
+    /// A Google ID token of the acting Admin's own Google account, issued within the last 10
+    /// minutes, for an Admin without a password: sign in with Google again to confirm.
+    google_id_token: Option<String>,
 }
 
-/// Gives another user a role (FR-04.3). It applies from their next request. Giving the role they
-/// already have changes nothing and is also `204`.
+/// Gives another user a role (FR-04.3). It applies from their next request. Every change is
+/// confirmed in the same request with the acting Admin's password (or, without one, a fresh
+/// Google ID token), and afterwards every Admin and the user get the e-mail "A staff role
+/// changed on Solaris" (ADR 0037). Giving the role they already have changes nothing, sends
+/// nothing and is also `204`.
 #[utoipa::path(
     put,
     path = "/api/admin/users/{id}/role",
@@ -206,8 +214,8 @@ pub(crate) struct ChangeRoleRequest {
         (status = 403, description = "`forbidden`: not an Admin, or the Admin's own role"),
         (status = 404, description = "`not_found`: no such (verified) account"),
         (status = 409, description = "`conflict`: a staff role for a suspended user"),
-        (status = 422, description = "`validation`: unknown role or malformed body"),
-        (status = 429, description = "`rate_limited`, with `Retry-After`"),
+        (status = 422, description = "`validation`: wrong password, or no valid and fresh Google confirmation (checked first); unknown role or malformed body"),
+        (status = 429, description = "`rate_limited`, with `Retry-After`: 10 changes an hour, or 5 wrong confirmations in 15 minutes"),
     )
 )]
 pub(crate) async fn change_role(
@@ -220,7 +228,15 @@ pub(crate) async fn change_role(
     let user = user_id(id)?;
     let JsonBody(body) = body?;
     service
-        .change_role(&actor, user, Role::from(body.role))
+        .change_role(
+            &actor,
+            user,
+            Role::from(body.role),
+            Confirmation {
+                password: body.password,
+                google_id_token: body.google_id_token,
+            },
+        )
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

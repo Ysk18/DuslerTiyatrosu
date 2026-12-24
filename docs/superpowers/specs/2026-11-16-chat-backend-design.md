@@ -63,13 +63,14 @@ missing for members and shown to Moderators and Admins with `removed: true` (FR-
 leaving subscribe and unsubscribe the user's open connections (`hub.join_room` /
 `hub.leave_room`), so a member who leaves stops receiving the room at once (FR-11.5).
 
-| Frame `type`           | When                          | `data`            |
-| ---------------------- | ----------------------------- | ----------------- |
-| `chat.message`         | a message or a card is added  | the timeline item |
-| `chat.message_deleted` | a message is deleted          | `{ room, id }`    |
-| `chat.member_left`     | a member leaves or is removed | `{ room, user }`  |
-| `chat.message_removed` | moderation removes a message  | `{ room, id }`    |
-| `chat.room_closed`     | moderation removes the room   | `{ room }`        |
+| Frame `type`           | When                                                                         | `data`            |
+| ---------------------- | ---------------------------------------------------------------------------- | ----------------- |
+| `chat.message`         | a message or a card is added                                                 | the timeline item |
+| `chat.message_deleted` | a message is deleted                                                         | `{ room, id }`    |
+| `chat.member_left`     | a member leaves or is removed                                                | `{ room, user }`  |
+| `chat.message_removed` | moderation removes a message                                                 | `{ room, id }`    |
+| `chat.room_closed`     | moderation removes the room                                                  | `{ room }`        |
+| `chat.room_changed`    | a join, a role change, an edit; a block (to its two sides only, SEC-CHAT-16) | `{ room }`        |
 
 **D7. Unread counters.** `chat.read_marks` keeps, per member and room, when they last opened
 it. Unread messages are the other members' visible messages after that time, or after joining
@@ -120,24 +121,30 @@ The routes part (`feat/chat-routes`) adds the HTTP routes and the rules they nee
 by user id and checked before any other work. A refusal is `429` with `Retry-After` and is not
 counted. The hourly job forgets idle keys (`ChatService::retain_recent_limits`).
 
-| Use case           | Limit                                               | Why                                                           |
-| ------------------ | --------------------------------------------------- | ------------------------------------------------------------- |
-| `send`             | 30 messages a minute per user                       | enough for a fast Movie Night chat, stops a flood             |
-| `create_room`      | 10 rooms a day per user                             | nobody needs more                                             |
-| `create_invite`    | 20 codes a day per user                             | codes are valid for 7 days                                    |
-| `join_public_room` | 30 joins an hour per user                           | a join and leave loop would flood every member with frames    |
-| `join_with_code`   | 10 wrong codes an hour per user; 30 attempts per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+| Use case                         | Limit                                                  | Why                                                           |
+| -------------------------------- | ------------------------------------------------------ | ------------------------------------------------------------- |
+| `send`                           | 30 messages a minute per user                          | enough for a fast Movie Night chat, stops a flood             |
+| `create_room`                    | 10 rooms a day per user                                | nobody needs more                                             |
+| `create_invite`                  | 20 codes a day per user                                | codes are valid for 7 days                                    |
+| `join_public_room`               | 30 joins an hour per user                              | a join and leave loop would flood every member with frames    |
+| `join_with_code`                 | 10 wrong codes an hour per user; 30 wrong codes per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
+| `mark_spoiler`, `unmark_spoiler` | 30 an hour per user, both together                     | each brings the author a notice and the room a frame          |
+| `edit_room`                      | 20 edits an hour per user                              | each change sends the room `chat.room_changed` (#466)         |
+| `set_room_role`                  | 30 role changes an hour per user                       | each change sends the room `chat.room_changed` (#466)         |
 
-Only wrong codes count per user (`peek` first, `check` after a miss), so a user who mistypes
-or joins several rooms is never stopped by it; the per-IP rule counts every attempt, against
-one person with many accounts. `join_with_code` takes the caller's address
+Only wrong codes count, per user and per IP: each attempt is counted before the lookup and given
+back when the code was valid (`check` first, `refund` after), so attempts at the same time cannot
+overshoot the limit (SR-46). A user who mistypes or joins several rooms is never stopped by it,
+and the users behind one shared address all get in (SR-48); the per-IP rule stops one person
+with many accounts. `join_with_code` takes the caller's address
 (`identity::ClientIp`).
 
 **D13. Bounded lists.** Every list chat answers is bounded or paged (`CLAUDE.md`, "Abuse"):
 
-- A user is in at most **100 open rooms**, private conversations included. Creating a room,
-  joining a public room and joining with a code answer `409 conflict` ("leave one first") at
-  the limit, so "my rooms" holds at most 100 rows. The check runs under an advisory lock per user
+- A user is in at most **100 open rooms** (public and private). Creating a room, joining a
+  public room and joining with a code answer `409 conflict` ("leave one first") at the limit.
+  Private conversations do not count (SR-44, #297): they have their own limit of 200 (D16), so
+  "my rooms" holds at most 300 rows (`store::my_rooms` stops there). The check runs under an advisory lock per user
   (`store::lock_rooms_of`, taken after the room lock), so parallel joins cannot both pass. A
   closed room does not count.
 - A room has at most **10 active invite codes**; the 11th answers `409` ("revoke one first").
@@ -184,16 +191,21 @@ author the same way (D17).
 
 - **Opened on "Message", not at the match.** `open_conversation(actor, other)` answers the pair's
   conversation, or creates it with both users as members, the first time either of them presses
-  "Message" (`POST /api/conversations {user_id}`: `201` new, `200` existing). Nobody gets an
+  "Message" (`POST /api/conversations {user_id}`: `200`, new or existing: the generated app client
+  accepts one success code per operation). Nobody gets an
   empty conversation, and no room slot is used without a choice.
 - **Only between matches.** `recommender::are_matched` (chat depends on `recommender`, a lower
   layer; `ChatService::new` takes it). An unknown, suspended, blocked (`ensure_not_blocked`,
   `Ok` until authz-policy) or unmatched user is `404`, so the answer never says which. Yourself
   is `422`. A match ending does not close the conversation: there is no unmatch yet.
-- **The room limit counts on both sides (D13).** A new conversation is one of each user's 100
-  rooms. When either is at the limit, both sides get the same `409`: "A private conversation
-  can't be opened while one of you is in 100 rooms." It tells only that one list is full. An
-  existing conversation always opens.
+- **Conversations have their own limit (D13, changed 2026-12-22 for SR-44, #297).** A match can
+  open a conversation without the other side's choice, and a conversation cannot be left, so
+  conversations never use up the 100 rooms. A user has at most 200 open conversations
+  (`CONVERSATIONS_PER_USER`), counted on both sides; one hidden by a block does not count, so
+  blocking frees a place. When either is at the limit, both sides get the same `409`: "A private
+  conversation can't be opened while one of you has 200 conversations." It tells only that one
+  list is full. An existing conversation always opens. Residual: 200 matches the user accepted
+  can still fill the conversations, never the rooms.
 - **Races.** The two users' room locks (`lock_rooms_of`) are taken in the pair's order, so two
   openings cannot deadlock, and the pair is looked up again under them; `chat.conversations`
   keeps one room per pair. No room lock is taken.
@@ -226,5 +238,24 @@ updates:
   | `chat.message_removed` | `MessageGoneFrame` |
   | `chat.member_left`     | `MemberLeftFrame`  |
   | `chat.room_closed`     | `RoomClosedFrame`  |
+  | `chat.room_changed`    | `RoomChangedFrame` |
 
   `screenings.night_updated` is screenings' frame, sent through `broadcast`.
+
+**D18. Who inherits a room (added 2026-12-22, SR-41 #294, SR-42 #295).** Decided by @tahacali:
+
+- When the owner leaves or deletes their account, the room moderators come first, then the other
+  members, longest-standing first (FR-11.7).
+- A **public room passes only to a verified member**: the blue tick is what lets a room be public
+  (FR-03.6). With no verified member left, the room **becomes private** and passes by the same
+  order: it leaves Discover and is joined only with an invite code.
+- One rule, `domain::next_owner`, used by `leave_locked` (leave and account deletion) and by the
+  successor the owner is shown (`RoomDetails.successor`, BG-CHAT-05). The candidates' blue
+  ticks are read with `VerificationService::is_verified_on` on the connection that holds the
+  room lock: leave, account deletion (inside identity's transaction) and an Admin's restore all
+  hold one, and asking through the pool would take a second (#442 review, `tests/pool.rs`).
+- Not changed: a revoked account keeps the public rooms it owns (verified accounts design,
+  FR-03.5). The room's moderation snapshot still names the current owner as the author of its
+  name and description (SR-42's first point), and the queue item shows only the room's id, kind
+  and name (`context_room`), so nothing there tells the Moderator that the owner changed. A
+  suspended member can still inherit (SR-42). Both stay open as the planned row SEC-CHAT-15.

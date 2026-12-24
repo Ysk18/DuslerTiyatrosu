@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::films::{FilmCards, ScreeningFilm};
 use super::notices::kind;
 use super::people::ScreeningUser;
-use super::{ScreeningsService, acts_as_creator, may_manage};
+use super::{CancelView, ScreeningsService, UPCOMING_EVENTS_PER_ROOM, acts_as_creator, may_manage};
 use crate::domain::{self, EventTexts, ROOM_LIST_PAGE};
 use crate::store::{self, events::EventFields, events::EventRow, events::NewEventRow};
 
@@ -88,6 +88,10 @@ pub struct MyAttendance {
     /// May change or cancel (E4): the creator or a room moderator, before the start of an
     /// event that is not cancelled.
     pub can_manage: bool,
+    /// May change its venue, address, links and note (SR-24, #440): only its creator, while
+    /// `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+    /// read-only.
+    pub can_edit_texts: bool,
     /// May report it (FR-15.5): anyone but its creator, also once it started or was
     /// cancelled, since moderation refuses one's own content (FR-02.11); nobody once the
     /// creator deleted their account.
@@ -124,7 +128,18 @@ pub struct FilmEvent {
     pub note: Option<String>,
     /// Shown as "changed" on the card and the ticket card (FR-14.6).
     pub changed: bool,
+    /// The start before the latest change that moved it ("Was 19:30"); `None` if the start
+    /// never moved.
+    #[serde(with = "time::serde::rfc3339::option")]
+    pub previous_starts_at: Option<OffsetDateTime>,
     pub cancelled: Option<EventCancelReason>,
+    /// Who cancelled it, for `creator` and `room_moderator`; `None` for the other reasons, a
+    /// deleted account (then `cancelled_by_name` stays) or a user hidden from the caller (A2,
+    /// then the name and the note are `None` too).
+    pub cancelled_by: Option<ScreeningUser>,
+    pub cancelled_by_name: Option<String>,
+    /// The canceller's note; `None` without one or when the canceller is hidden from the caller.
+    pub cancel_note: Option<String>,
     /// Everyone going, the same number for every viewer (A2).
     pub going_count: i64,
     /// Who is going, in the order they joined, without users blocked with the caller or
@@ -142,6 +157,15 @@ impl ScreeningsService {
         input: NewFilmEvent,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
+        self.counting_create(actor, self.try_create_event(actor, input))
+            .await
+    }
+
+    async fn try_create_event(
+        &self,
+        actor: &Actor,
+        input: NewFilmEvent,
+    ) -> Result<FilmEvent, AppError> {
         let membership = self.member(actor, input.room).await?;
         if membership.kind == RoomKind::Direct {
             return Err(AppError::Validation(
@@ -154,6 +178,14 @@ impl ScreeningsService {
         let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
+        // SR-25: one create at a time per room, so the count below holds until the commit.
+        store::lock_room_creates(&mut tx, input.room.0).await?;
+        let upcoming = store::events::upcoming_in_room(&mut tx, input.room.0, self.now()).await?;
+        if upcoming >= UPCOMING_EVENTS_PER_ROOM {
+            return Err(AppError::Conflict(format!(
+                "This room already has {UPCOMING_EVENTS_PER_ROOM} upcoming Film Events. Wait for one to take place, or cancel one."
+            )));
+        }
         let row = NewEventRow {
             id: id.0,
             room_id: input.room.0,
@@ -190,6 +222,32 @@ impl ScreeningsService {
     pub async fn film_event(&self, actor: &Actor, id: FilmEventId) -> Result<FilmEvent, AppError> {
         let row = self.visible_event(actor, id).await?.0;
         Ok(self.views(actor, vec![row]).await?.remove(0))
+    }
+
+    /// One page of the Film Events `actor` is going to, across the rooms they can open now:
+    /// not cancelled or removed, starting later or at most 36 hours ago (the ticket card
+    /// window), soonest first (BG-SCR-02). [`ROOM_LIST_PAGE`] a page; `Validation` for a page
+    /// outside 1 to 1000, before anything else. The rooms come from chat (A1).
+    pub async fn my_events(&self, actor: &Actor, page: u32) -> Result<FilmEventPage, AppError> {
+        let offset = domain::page_offset(page)?;
+        let rooms = self.my_rooms(actor).await?;
+        let since = self.now() - domain::TICKET_CARD_AFTER_START;
+        let mut rows = store::events::mine(
+            &self.db,
+            actor.id.0,
+            &rooms,
+            since,
+            offset,
+            super::page_rows()?,
+        )
+        .await?;
+        let has_more = rows.len() > ROOM_LIST_PAGE;
+        rows.truncate(ROOM_LIST_PAGE);
+        Ok(FilmEventPage {
+            items: self.views(actor, rows).await?,
+            page,
+            has_more,
+        })
     }
 
     /// One page of the room's Film Events, latest date first (FR-14.2), [`ROOM_LIST_PAGE`] a
@@ -229,7 +287,18 @@ impl ScreeningsService {
         // A started or cancelled event says so before its fields are checked.
         self.ensure_open(&row)?;
         let fields = self.checked_fields(&change)?;
-        let fields = fields.screen(self, actor, id).await?;
+        // SR-24: the texts and links are moderated as the creator's (reports, removal, a
+        // suspension), so only the creator changes them; a room moderator moves the event.
+        let fields = if acts_as_creator(actor, row.created_by) {
+            fields.screen(self, actor, id).await?
+        } else if fields.same_texts_as(&row) {
+            fields
+        } else {
+            return Err(AppError::Validation(
+                "Only the creator can change the venue, the links and the note. You can change the time or cancel the event."
+                    .into(),
+            ));
+        };
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
@@ -242,25 +311,38 @@ impl ScreeningsService {
     }
 
     /// E4: the creator or a room moderator cancels the event before it starts.
+    /// `note` is shown with the cancelled event (BG-SCR-06).
     pub async fn cancel_event(
         &self,
         actor: &Actor,
         id: FilmEventId,
+        note: Option<&str>,
     ) -> Result<FilmEvent, AppError> {
         self.count_write(actor)?;
         let (row, membership) = self.visible_event(actor, id).await?;
         if !may_manage(actor, row.created_by, &membership) {
             return Err(AppError::Forbidden);
         }
-        let reason = if acts_as_creator(actor, row.created_by) {
+        let by_creator = acts_as_creator(actor, row.created_by);
+        let reason = if by_creator {
             EventCancelReason::Creator
         } else {
             EventCancelReason::RoomModerator
         };
+        let note = self
+            // A Film Event is never in a private conversation (E1).
+            .cancel_note(actor, by_creator, false, ContentKind::FilmEvent, id.0, note)
+            .await?;
+        let name = self.username(actor).await?;
 
         let mut tx = self.db.begin().await?;
         self.lock_open(&mut tx, id).await?;
-        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now()).await?;
+        let by = store::events::Canceller {
+            user: actor.id.0,
+            name: &name,
+            note: note.as_deref(),
+        };
+        store::events::cancel(&mut tx, id.0, reason.as_str(), self.now(), Some(&by)).await?;
         tx.commit().await?;
         self.event_updated(RoomId(row.room_id), id);
         self.notify_event(kind::EVENT_CANCELLED, RoomId(row.room_id), id, Some(actor))
@@ -412,18 +494,25 @@ impl ScreeningsService {
         for entry in store::events::going(&self.db, &ids).await? {
             going.entry(entry.event_id).or_default().push(entry);
         }
-        let cards =
-            FilmCards::of(&self.catalog, rows.iter().map(|row| FilmId(row.film_id))).await?;
+        let country = self.identity.me(actor).await?.country;
+        let cards = FilmCards::of(
+            &self.catalog,
+            rows.iter().map(|row| FilmId(row.film_id)),
+            &country,
+        )
+        .await?;
         let named: Vec<UserId> = going
             .values()
             .flatten()
             .map(|entry| UserId(entry.user_id))
+            .chain(rows.iter().filter_map(|row| row.cancelled_by.map(UserId)))
             .collect::<HashSet<_>>()
             .into_iter()
             .collect();
         let visible: HashSet<UserId> = self.visible(actor.id, named).await?.into_iter().collect();
         let people = self
             .people(
+                actor,
                 visible
                     .iter()
                     .copied()
@@ -438,15 +527,18 @@ impl ScreeningsService {
             let entries = going.remove(&row.id).unwrap_or_default();
             let mine = entries.iter().find(|entry| entry.user_id == actor.id.0);
             let open = domain::is_event_open(now, row.starts_at, row.cancelled_at.is_some());
+            let can_manage = open
+                && memberships
+                    .get(&RoomId(row.room_id))
+                    .and_then(Option::as_ref)
+                    .is_some_and(|m| may_manage(actor, row.created_by, m));
             let me = MyAttendance {
                 going: mine.is_some(),
                 has_ticket: mine.is_some_and(|entry| entry.has_ticket),
-                can_manage: open
-                    && memberships
-                        .get(&RoomId(row.room_id))
-                        .and_then(Option::as_ref)
-                        .is_some_and(|m| may_manage(actor, row.created_by, m)),
-                can_report: row.created_by.is_some_and(|creator| creator != actor.id.0),
+                can_manage,
+                can_edit_texts: can_manage && acts_as_creator(actor, row.created_by),
+                // A deleted creator's event stays reportable (SR-22).
+                can_report: row.created_by != Some(actor.id.0),
             };
             let going_count = i64::try_from(entries.len()).unwrap_or(i64::MAX);
             let shown = entries
@@ -455,6 +547,14 @@ impl ScreeningsService {
                 .filter(|user| visible.contains(user))
                 .filter_map(|user| people.get(user))
                 .collect();
+            let cancel = CancelView::of(
+                row.cancel_reason.as_deref() == Some(EventCancelReason::Creator.as_str()),
+                row.cancelled_by,
+                row.cancelled_by_name.clone(),
+                row.cancel_note.clone(),
+                &visible,
+                &people,
+            );
             views.push(FilmEvent {
                 id: FilmEventId(row.id),
                 room: RoomId(row.room_id),
@@ -468,6 +568,11 @@ impl ScreeningsService {
                 ticket_url: row.ticket_url,
                 note: row.note,
                 changed: row.changed_at.is_some(),
+                // The start before the latest move (BG-SCR-05).
+                previous_starts_at: row.previous_starts_at,
+                cancelled_by: cancel.by,
+                cancelled_by_name: cancel.name,
+                cancel_note: cancel.note,
                 cancelled: row
                     .cancel_reason
                     .as_deref()
@@ -530,6 +635,16 @@ impl CheckedFields {
         };
         service.moderation.screen(actor.id, target, &text).await?;
         Ok(self)
+    }
+
+    /// Whether the venue, the address, the note and the links are the stored ones (SR-24).
+    fn same_texts_as(&self, row: &EventRow) -> bool {
+        let wanted = self.as_fields();
+        wanted.venue_name == row.venue_name
+            && wanted.venue_address == row.venue_address
+            && wanted.note == row.note.as_deref()
+            && wanted.festival_url == row.festival_url.as_deref()
+            && wanted.ticket_url == row.ticket_url.as_deref()
     }
 
     fn as_fields(&self) -> EventFields<'_> {

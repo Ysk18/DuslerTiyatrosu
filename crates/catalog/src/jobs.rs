@@ -10,6 +10,7 @@ use sqlx::PgPool;
 
 use crate::{
     domain::{self, CleanupAction, ProviderKind, ReleaseSlice},
+    screen::FilmTextScreen,
     store::{self, CreditRow, DetailsRows, FilmProviderRow, FilmRow, PersonRow, ProviderRow},
     tmdb::{DiscoverFilm, DiscoverQuery, MovieDetails, TmdbClient, TmdbError, UpcomingQuery},
 };
@@ -212,6 +213,8 @@ fn film_row(film: DiscoverFilm) -> FilmRow {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UpcomingReport {
+    /// Films left out or taken off because the text screen refused their text (SEC-CAT-06).
+    pub refused: u64,
     /// Films on tonight's "Coming Soon" list.
     pub listed: u64,
     /// Films the sync added to the film list tonight.
@@ -236,6 +239,25 @@ pub struct CleanupReport {
     pub kept_as_catalogue: u64,
 }
 
+impl ImportError {
+    /// How long a page waits before it repeats an on-demand fetch that failed with this error.
+    pub(crate) fn retry_minutes(&self) -> i32 {
+        match self {
+            Self::Tmdb(error) if error.is_not_found() => domain::RETRY_UNKNOWN_MINUTES,
+            _ => domain::RETRY_FAILED_FETCH_MINUTES,
+        }
+    }
+}
+
+/// What one run of the details clean-up removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EvictionReport {
+    /// Films whose details were trimmed to the runtime and the directors; the films stay listed.
+    pub details: u64,
+    /// People left without credits, deleted with them.
+    pub people: u64,
+}
+
 /// Today's date in Istanbul (UTC+3 all year), the "today" of "Coming Soon" and the release
 /// reminders.
 pub fn today_in_istanbul() -> time::Date {
@@ -247,15 +269,17 @@ pub fn today_in_istanbul() -> time::Date {
 /// `docs/superpowers/specs/2026-11-25-catalog-upcoming-releases-design.md` §3–§4): builds
 /// tonight's "Coming Soon" list from TMDB, then refreshes every tracked film (row, details and
 /// Turkish date). Recorded in `catalog.import_runs` as `upcoming`. It fails only when a list
-/// cannot be read, and then the previous list stays.
+/// cannot be read, and then the previous list stays. Anyone can add a film to TMDB, so a film
+/// whose title or overview `screen` refuses is not listed and its text is not stored.
 pub async fn upcoming_sync(
     db: &PgPool,
     tmdb: &TmdbClient,
     today: time::Date,
+    screen: &dyn FilmTextScreen,
 ) -> Result<UpcomingReport, ImportError> {
     let run = store::start_import_run(db, "upcoming").await?;
     let mut report = UpcomingReport::default();
-    let result = run_upcoming_sync(db, tmdb, today, &mut report).await;
+    let result = run_upcoming_sync(db, tmdb, today, screen, &mut report).await;
 
     let error = result.as_ref().err().map(ToString::to_string);
     store::finish_import_run(db, run, report.listed, report.people, error.as_deref()).await?;
@@ -270,6 +294,7 @@ async fn run_upcoming_sync(
     db: &PgPool,
     tmdb: &TmdbClient,
     today: time::Date,
+    screen: &dyn FilmTextScreen,
     report: &mut UpcomingReport,
 ) -> Result<(), ImportError> {
     let last_day = today.saturating_add(time::Duration::days(domain::UPCOMING_WINDOW_DAYS));
@@ -281,6 +306,15 @@ async fn run_upcoming_sync(
         .into_iter()
         .chain(world)
         .filter(|film| seen.insert(film.id))
+        .filter(|film| {
+            let allowed = allows(
+                screen,
+                film.id,
+                [&film.title, &film.original_title, &film.overview],
+            );
+            report.refused += u64::from(!allowed);
+            allowed
+        })
         .map(film_row)
         .collect();
     report.listed = listed.len() as u64;
@@ -288,14 +322,15 @@ async fn run_upcoming_sync(
 
     let tracked = store::tracked_upcoming_films(db).await?;
     let mut results = stream::iter(tracked)
-        .map(|(id, added)| async move { (id, refresh_film(db, tmdb, id, added).await) })
+        .map(|(id, added)| async move { (id, refresh_film(db, tmdb, id, added, screen).await) })
         .buffer_unordered(DETAILS_CONCURRENCY);
     while let Some((id, result)) = results.next().await {
         match result {
-            Ok(people) => {
+            Ok(Some(people)) => {
                 report.refreshed += 1;
                 report.people += people;
             }
+            Ok(None) => report.refused += 1,
             Err(error) => {
                 report.refresh_failed += 1;
                 tracing::warn!(film_id = id, %error, "upcoming film not refreshed");
@@ -304,6 +339,18 @@ async fn run_upcoming_sync(
     }
     report.cleanup = upcoming_cleanup(db, today).await?;
     Ok(())
+}
+
+/// Whether `screen` allows every text of a film. A refusal is logged with the film's id only.
+fn allows(screen: &dyn FilmTextScreen, film_id: i64, texts: [&str; 3]) -> bool {
+    let allowed = texts.iter().all(|text| screen.allows(text));
+    if !allowed {
+        tracing::warn!(
+            film_id,
+            "upcoming film refused: its text does not pass the filter"
+        );
+    }
+    allowed
 }
 
 /// Clean-up of the upcoming films nobody uses (design §5, SEC-CAT-04), run at the end of every
@@ -334,6 +381,35 @@ pub async fn upcoming_cleanup(
     }
     if report != CleanupReport::default() {
         tracing::info!(?report, "upcoming films cleaned up");
+    }
+    Ok(report)
+}
+
+/// Clean-up of the film details nobody opens (SR-11, #264; design
+/// `docs/superpowers/specs/2026-11-21-catalog-film-api-design.md` §2.3): details fetched when a
+/// page was opened and not viewed for [`domain::DETAILS_KEEP_DAYS`] days, or beyond the
+/// [`domain::MAX_ON_DEMAND_DETAILS`] most recently viewed ones, lose their texts, cast and
+/// providers, and the people left without credits go, [`domain::DETAILS_EVICTION_BATCH`] films per
+/// transaction until none is left. The runtime and the directors stay: other areas read them
+/// through [`crate::CatalogService::summaries`]. The film stays listed and its page fetches the details again when opened.
+pub async fn evict_unviewed_details(db: &PgPool) -> Result<EvictionReport, ImportError> {
+    let mut report = EvictionReport::default();
+    loop {
+        let (details, people) = store::evict_unviewed_details(
+            db,
+            domain::DETAILS_KEEP_DAYS,
+            domain::MAX_ON_DEMAND_DETAILS,
+            domain::DETAILS_EVICTION_BATCH,
+        )
+        .await?;
+        report.details += details;
+        report.people += people;
+        if details < domain::DETAILS_EVICTION_BATCH as u64 {
+            break;
+        }
+    }
+    if report != EvictionReport::default() {
+        tracing::info!(?report, "unviewed film details trimmed");
     }
     Ok(report)
 }
@@ -369,14 +445,22 @@ async fn upcoming_list(
 
 /// Refreshes one tracked film from `/movie/{id}`: its film-list row (so the clean-up sees its
 /// votes), its details and its Turkish date. Details of a film the sync added are permanent.
+/// `None`: `screen` refused the new text, so the film leaves the list and keeps what is stored.
 async fn refresh_film(
     db: &PgPool,
     tmdb: &TmdbClient,
     film_id: i64,
     added_by_sync: bool,
-) -> Result<u64, ImportError> {
+    screen: &dyn FilmTextScreen,
+) -> Result<Option<u64>, ImportError> {
     let mut movie = tmdb.movie(film_id).await?;
     movie.id = film_id;
+    let texts = [&movie.title, &movie.original_title, &movie.overview]
+        .map(|text| text.as_deref().unwrap_or_default());
+    if !allows(screen, film_id, texts) {
+        store::unlist_upcoming_film(db, film_id).await?;
+        return Ok(None);
+    }
     if let (Some(title), Some(original_title)) = (movie.title.clone(), movie.original_title.clone())
     {
         let row = FilmRow {
@@ -393,7 +477,7 @@ async fn refresh_film(
         store::upsert_films(db, &[row]).await?;
     }
     let rows = details_rows(movie, added_by_sync);
-    Ok(store::save_details(db, &rows).await?)
+    Ok(Some(store::save_details(db, &rows).await?))
 }
 
 /// Fetches one film's details from TMDB and stores them. Returns the people rows written.

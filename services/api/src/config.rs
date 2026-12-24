@@ -3,13 +3,15 @@ use std::{fmt, time::Duration};
 use anyhow::{Context, anyhow};
 use identity::config::{IdentityConfig, PublicBaseUrl, SecretBytes, parse_trusted_proxies};
 use profile::S3Settings;
+use sqlx::postgres::{PgConnectOptions, PgSslMode};
 
 use crate::limits::RequestLimitSettings;
 
 /// Settings from the environment (identity auth spec §14). Missing or invalid values stop the API
 /// at startup; secrets never have defaults (SEC-40).
 pub struct Config {
-    pub database_url: String,
+    /// Secret (holds the password); see [`database_options`].
+    pub database: PgConnectOptions,
     pub port: u16,
     pub identity: IdentityConfig,
     /// Secret in production (holds the SMTP password).
@@ -19,7 +21,7 @@ pub struct Config {
     /// Limits for every request (`limits.rs`); each has a default (`docs/deployment.md`).
     pub request_limits: RequestLimitSettings,
     /// The bucket for profile photos (`S3_*`, issue #52). `None` when none is set: photos are kept
-    /// in memory and a restart forgets them (development only).
+    /// in memory and a restart forgets them. Only a local site may do that (SEC-PROF-06).
     pub photo_store: Option<S3Settings>,
 }
 
@@ -36,7 +38,7 @@ impl Config {
                 .with_context(|| format!("{key} must be set"))
         };
 
-        let database_url = required("DATABASE_URL")?;
+        let database = database_options(&required("DATABASE_URL")?)?;
         let port = match get("API_PORT") {
             Some(value) => value.parse().context("API_PORT must be a valid port")?,
             None => 3000,
@@ -58,6 +60,7 @@ impl Config {
         let request_limits = RequestLimitSettings {
             per_ip_per_minute: positive(&get, "API_RATE_LIMIT_PER_MINUTE")?
                 .unwrap_or(defaults.per_ip_per_minute),
+            searches_per_ip_per_minute: defaults.searches_per_ip_per_minute,
             max_body_bytes: positive(&get, "API_MAX_BODY_BYTES")?
                 .unwrap_or(defaults.max_body_bytes),
             timeout: positive(&get, "API_REQUEST_TIMEOUT_SECS")?
@@ -66,8 +69,16 @@ impl Config {
             upload_timeout: defaults.upload_timeout,
         };
 
+        let photo_store = photo_store(&get)?;
+        if photo_store.is_none() && !is_local(&public_base_url) {
+            return Err(anyhow!(
+                "S3_ENDPOINT, S3_REGION, S3_BUCKET, S3_ACCESS_KEY_ID and S3_SECRET_ACCESS_KEY must \
+                 be set: only a local site (PUBLIC_BASE_URL on localhost) keeps photos in memory"
+            ));
+        }
+
         Ok(Self {
-            database_url,
+            database,
             port,
             identity: IdentityConfig {
                 jwt_secret,
@@ -78,7 +89,7 @@ impl Config {
             smtp_url: required("SMTP_URL")?,
             mail_from: required("MAIL_FROM")?,
             request_limits,
-            photo_store: photo_store(&get)?,
+            photo_store,
         })
     }
 }
@@ -86,7 +97,7 @@ impl Config {
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Config")
-            .field("database_url", &"[redacted]")
+            .field("database", &"[redacted]")
             .field("port", &self.port)
             .field("identity", &self.identity)
             .field("smtp_url", &"[redacted]")
@@ -95,6 +106,56 @@ impl fmt::Debug for Config {
             .field("photo_store", &self.photo_store)
             .finish()
     }
+}
+
+/// Hosts of a local PostgreSQL: the dev container's service and the machine itself, as in
+/// `scripts/db-seed.sh`.
+const LOCAL_DATABASES: &[&str] = &["postgres", "localhost", "127.0.0.1", "::1", "[::1]"];
+
+/// The root certificate of Supabase's databases and poolers (public; `certs/`).
+const SUPABASE_ROOT: &[u8] = include_bytes!("../certs/supabase-root-2021.crt");
+
+/// How every program here connects to `DATABASE_URL`. A database on another host must show a
+/// certificate for that host from Supabase's root or a public authority, whatever `sslmode` the
+/// URL names: encryption alone does not tell the database from someone in between (SEC-OPS-01).
+/// The error does not repeat the URL, which holds the password.
+pub fn database_options(url: &str) -> anyhow::Result<PgConnectOptions> {
+    options_of("DATABASE_URL", url)
+}
+
+/// [`database_options`], naming the variable `key` in the error.
+fn options_of(key: &str, url: &str) -> anyhow::Result<PgConnectOptions> {
+    let options: PgConnectOptions = url
+        .trim()
+        .parse()
+        .map_err(|_| anyhow!("{key} must be a valid postgres:// URL"))?;
+    if is_local_database(&options) {
+        return Ok(options);
+    }
+    Ok(options
+        .ssl_mode(PgSslMode::VerifyFull)
+        .ssl_root_cert_from_pem(SUPABASE_ROOT.to_vec()))
+}
+
+/// Whether the database is this machine's or the dev container's own: it needs no certificate, and
+/// the programs migrate it themselves (`schema.rs`).
+pub fn is_local_database(options: &PgConnectOptions) -> bool {
+    options.get_socket().is_some() || LOCAL_DATABASES.contains(&options.get_host())
+}
+
+/// The database as the role that owns the schemas (`MIGRATION_DATABASE_URL`), for the `migrate`
+/// program only. Secret; the running API must never have it (SEC-OPS-02).
+pub fn migration_database_from_env() -> anyhow::Result<PgConnectOptions> {
+    const KEY: &str = "MIGRATION_DATABASE_URL";
+    options_of(
+        KEY,
+        &std::env::var(KEY).context("MIGRATION_DATABASE_URL must be set")?,
+    )
+}
+
+/// [`database_options`] of the environment's `DATABASE_URL`, for the operator commands.
+pub fn database_from_env() -> anyhow::Result<PgConnectOptions> {
+    database_options(&std::env::var("DATABASE_URL").context("DATABASE_URL must be set")?)
 }
 
 /// An optional whole number above zero: unset or empty → `None`, anything else → an error that
@@ -110,6 +171,16 @@ where
         Ok(number) if number > T::default() => Ok(Some(number)),
         _ => Err(anyhow!("{key} must be a whole number above 0")),
     }
+}
+
+/// Whether the site is served on this machine only, as in the dev container. A server cannot
+/// claim it by accident: the links in its e-mails and its `Origin` check would not work.
+fn is_local(site: &PublicBaseUrl) -> bool {
+    let host = site.as_str().split_once("://").map_or("", |(_, host)| host);
+    ["localhost", "127.0.0.1", "[::1]"].iter().any(|local| {
+        host.strip_prefix(local)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
+    })
 }
 
 /// The photo bucket's settings: all five `S3_*` variables or none (`None`); some but not all set,

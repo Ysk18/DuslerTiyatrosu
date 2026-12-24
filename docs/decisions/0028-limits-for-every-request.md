@@ -2,6 +2,9 @@
 
 - **Status:** Accepted (Emre agreed, 2026-12-03); the 30 s rule is partly amended by
   [0030](0030-longer-time-limit-for-uploads.md): the upload routes get 120 s
+- **Amended:** 2026-12-15 (SR-26, #279): searches get limits of their own, see Consequences
+- **Amended:** 2026-12-22 (#432, #434): the web app's policy allows `'unsafe-inline'` styles and
+  `data:` images for Google's sign-in button, see point 3 and Alternatives
 - **Date:** 2026-12-03
 - **Deciders:** @eemreyazc (identity owner, security review)
 - **Amends:** [0015](0015-rate-limiting-and-client-ip.md) (limits also outside the use cases)
@@ -34,7 +37,10 @@ The kernel is closed (ADR 0016), and `AppError` has no variant for `413` or for 
    kernel stays closed: the code that needs them is wiring, not an area.
 3. **Caddy sends the CSP and COOP in production:**
    - The production Caddyfile sends a `Content-Security-Policy`: the app's own files, Google
-     Identity Services, TMDB images, `blob:`, the WebSocket, and no inline code.
+     Identity Services, TMDB images, `blob:`, the WebSocket, and no inline script. Amended
+     2026-12-22 (#432): styles allow `'unsafe-inline'` and images `data:`, because Google's
+     button adds a `<style>` element, `style=` attributes and a `data:` logo; without them the
+     button renders 0x0.
    - `/api/docs` gets its own policy, with its inline script allowed by hash.
    - `Cross-Origin-Opener-Policy: same-origin-allow-popups`.
    - `scripts/check-caddy-headers.sh` checks these headers in CI without a browser.
@@ -45,6 +51,11 @@ The kernel is closed (ADR 0016), and `AppError` has no variant for `413` or for 
 - Every route gets a limit, including routes added later, without code in their crate.
 - Many users behind one address share one budget. The default leaves room for a classroom.
   `API_RATE_LIMIT_PER_MINUTE` raises it.
+- One budget counts requests, not what they cost: 1200 slow searches fit in it and could hold
+  all 10 database connections (SR-26). So film and people searches have a smaller budget per
+  client IP (600 a minute, `limits::SEARCH_ROUTES`), catalog runs at most 3 of them at once, and
+  PostgreSQL ends a query of the API after the 30 s of a request. A new public route with an
+  expensive query needs the same look.
 - Counters stay in memory, per instance (as ADR 0015 already accepts).
 - A new external host (images, scripts, an API called from the browser) must be added to the
   Caddyfile and to the check script, or browsers block it in production but not in development.
@@ -60,4 +71,9 @@ The kernel is closed (ADR 0016), and `AppError` has no variant for `413` or for 
   `services/api` uses.
 - **A CSP with `'unsafe-inline'` styles:** the built app has no inline styles. Motion and React
   set styles through the CSSOM, which `style-src` does not block, so the policy needs no
-  exception.
+  exception. Amended 2026-12-22 (#432): Google's button needs inline styles, so the exception is
+  now taken. A style hash was rejected (it breaks whenever Google changes its button), and so
+  were `style-src-attr` only (the button also adds a `<style>` element) and a policy for
+  `/login` only (the app is one page, the first page's policy stays in force). Injected CSS
+  cannot run script, and `img-src`, `font-src` and `connect-src` leave it few places to send
+  data.

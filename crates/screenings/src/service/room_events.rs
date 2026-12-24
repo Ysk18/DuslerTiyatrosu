@@ -75,9 +75,13 @@ impl ScreeningsService {
                 .await?
                 .is_empty()
         {
-            cancelled =
-                store::nights::cancel(&mut tx, id, NightCancelReason::NoParticipants.as_str())
-                    .await?;
+            cancelled = store::nights::cancel(
+                &mut tx,
+                id,
+                NightCancelReason::NoParticipants.as_str(),
+                None,
+            )
+            .await?;
         }
         tx.commit().await?;
         if voting && left && !cancelled {
@@ -95,11 +99,18 @@ impl ScreeningsService {
         let now = self.now();
         let mut conn = self.db.acquire().await?;
         for id in store::nights::open_of_room(&self.db, room.0).await? {
-            store::nights::cancel(&mut conn, id, NightCancelReason::RoomClosed.as_str()).await?;
+            store::nights::cancel(&mut conn, id, NightCancelReason::RoomClosed.as_str(), None)
+                .await?;
         }
         for id in store::events::upcoming_of_room(&self.db, room.0, now).await? {
-            store::events::cancel(&mut conn, id, EventCancelReason::RoomClosed.as_str(), now)
-                .await?;
+            store::events::cancel(
+                &mut conn,
+                id,
+                EventCancelReason::RoomClosed.as_str(),
+                now,
+                None,
+            )
+            .await?;
         }
         Ok(())
     }

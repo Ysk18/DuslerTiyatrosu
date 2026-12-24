@@ -4,6 +4,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use futures::{StreamExt, TryStreamExt};
 use identity::{IdentityService, KeyedLimit, Quota};
 use kernel::{Actor, AppError, DomainEvent, EventBus, Role, SessionId, UserId};
 use sqlx::PgPool;
@@ -13,26 +14,55 @@ use uuid::Uuid;
 use crate::{
     domain::{
         BlockedDomain, BlockedDomainList, LIST_MAX_ENTRIES, ModerationSettings, NewBlockedDomain,
-        NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain, word_key,
+        NewWord, WordAction, WordEntry, WordList, WordListPage, link_hosts, parse_domain,
+        too_common_entry, too_common_refusal, word_key,
     },
     domain::{
-        ContentKind, ContentRef, Decision, DecisionAction, DecisionEntry, DecisionInput,
-        DecisionPage, Filter, HISTORY_PAGE, ItemHistory, MyReport, MyReportPage, NewReport,
+        ContentKind, ContentRef, ContextMessage, ContextRoomView, Decision, DecisionAction,
+        DecisionEntry, DecisionInput, DecisionPage, Filter, FlagMatch, HISTORY_PAGE, ItemContext,
+        ItemHistory, MatchHow, ModeratedUser, MyReport, MyReportPage, NewReport, PANEL_AROUND,
         QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
-        QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus,
-        SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision, distinct_in_order, removal_notice,
+        QueueSource, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
+        ReportStatus, ReviewContext, SPOILER_ITEM_TEXT, ScreeningContext, SpoilerMark, Verdict,
+        check_decision, distinct_in_order, removal_notice,
     },
     store::{
-        self, DecisionRow, DomainRow, ItemRow, NewDecision, NewReportRow, NewSpoilerMark, Signal,
-        WordRow,
+        self, DecisionRow, DomainRow, ItemRow, ListChange, NewDecision, NewReportRow,
+        NewSpoilerMark, Signal, WordRow,
     },
 };
 
 /// The author and text of a content item, as its owner area returns it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContentSnapshot {
-    pub author: UserId,
+    /// `None`: the author deleted their account and the content stayed (a Movie Night or a Film
+    /// Event). It is still reported, scanned and removed; only a suspension and the author's
+    /// notice have nobody to go to (SR-22).
+    pub author: Option<UserId>,
+    /// The name shown for an author whose account is gone (the owner's snapshot, ADR 0020);
+    /// unused while `author` is set.
+    pub author_name: Option<String>,
     pub text: String,
+}
+
+impl ContentSnapshot {
+    /// Content of a user who still has an account.
+    pub fn by(author: UserId, text: String) -> Self {
+        Self {
+            author: Some(author),
+            author_name: None,
+            text,
+        }
+    }
+
+    /// Content whose author deleted their account, shown under `name` (SR-22).
+    pub fn of_deleted_account(name: String, text: String) -> Self {
+        Self {
+            author: None,
+            author_name: Some(name),
+            text,
+        }
+    }
 }
 
 /// Implemented by each area that owns reportable content, for its kinds (K5 of the moderation
@@ -48,6 +78,100 @@ pub trait ContentSource: Send + Sync {
     /// Event is cancelled, which notifies its participants as a normal cancellation does.
     /// Calling it twice, or for an id that no longer exists, is `Ok`.
     async fn remove(&self, id: Uuid) -> Result<(), AppError>;
+
+    /// Shows a removed item again (SR-19; an Admin's [`ModerationService::restore`]). A night or
+    /// an event stays cancelled. Calling it for an item that is not removed is `Ok`.
+    async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        let _ = id;
+        Err(AppError::Conflict(
+            "This kind of content cannot be restored.".into(),
+        ))
+    }
+
+    /// What a Moderator sees around the item in the queue (W-MOD-01; BG-STAFF-05). Only called by
+    /// moderation's staff use cases (role ≥ Moderator checked there); never behind another area's
+    /// route. `around`: how many items before and after to include, at most 10. `Ok(None)`: this
+    /// kind has no context, or the item is unknown.
+    async fn context(&self, id: Uuid, around: u8) -> Result<Option<ContentContext>, AppError> {
+        let _ = (id, around);
+        Ok(None)
+    }
+
+    /// Whether the item lives in a private conversation (SR-02): the blocked-domain scan then
+    /// leaves it alone, so staff get its text only from a member's report. The default is no
+    /// (rooms, reviews, lists, profiles, events have no private conversation).
+    async fn in_private_conversation(&self, id: Uuid) -> Result<bool, AppError> {
+        let _ = id;
+        Ok(false)
+    }
+}
+
+/// Who has met whom, for reporting a user (SR-20): a private conversation or a shared room
+/// (chat), a match or a match request (recommender). `moderation` cannot ask those areas, so
+/// `services/api` adapts them and registers the result with
+/// [`ModerationService::set_encounters`].
+#[async_trait]
+pub trait Encounters: Send + Sync {
+    async fn have_met(&self, a: UserId, b: UserId) -> Result<bool, AppError>;
+}
+
+/// What surrounds a content item, as its owner area returns it (BG-STAFF-05). Not serialised:
+/// moderation maps it to [`crate::ItemContext`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentContext {
+    /// Set for messages and rooms (chat).
+    pub room: Option<ContextRoom>,
+    /// Oldest first; the item itself is in it with `target: true`. Empty for rooms and reviews.
+    pub around: Vec<ContextItem>,
+    /// Set for reviews (profile). Chat leaves it `None`.
+    pub review: Option<ContextReview>,
+    /// Set for Movie Nights and Film Events (screenings, #468), except in a private
+    /// conversation, which shows no more than the report does.
+    pub screening: Option<ContextScreening>,
+}
+
+/// When a reported Movie Night or Film Event takes place, and how many take part (#468).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextScreening {
+    pub starts_at: OffsetDateTime,
+    /// A night's participants, an event's people going.
+    pub people: i64,
+}
+
+/// The room of a message or room item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextRoom {
+    pub id: Uuid,
+    pub kind: crate::domain::ContextRoomKind,
+    /// `None` for a private conversation.
+    pub name: Option<String>,
+}
+
+/// One timeline item around a reported message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextItem {
+    pub id: Uuid,
+    /// `None`: a card whose creator deleted their account.
+    pub author: Option<UserId>,
+    pub created_at: OffsetDateTime,
+    /// `None` for a card or a deleted message.
+    pub text: Option<String>,
+    pub deleted: bool,
+    pub removed: bool,
+    pub target: bool,
+}
+
+/// The facts of a reported review.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextReview {
+    pub entry: Uuid,
+    pub film: kernel::FilmId,
+    pub film_title: String,
+    pub film_year: Option<i32>,
+    /// 1–10 half stars of that log; `None`: not rated.
+    pub half_stars: Option<i16>,
+    pub spoiler: bool,
+    pub watched_on: time::Date,
 }
 
 type Sources = HashMap<ContentKind, Arc<dyn ContentSource>>;
@@ -68,8 +192,13 @@ pub struct ModerationService {
     filter: Arc<RwLock<Filter>>,
     /// Bound after the owner areas are built, in `services/api/src/state.rs`.
     sources: Arc<RwLock<Sources>>,
+    /// SR-20: who has met whom (chat and recommender, adapted in `services/api`); registered
+    /// after construction, like the sources.
+    encounters: Arc<RwLock<Option<Arc<dyn Encounters>>>>,
     /// SEC-MOD-01; idle keys are forgotten by `jobs::hourly`.
     pub(crate) report_limit: KeyedLimit,
+    /// SR-19: decisions per staff member; idle keys are forgotten by `jobs::hourly`.
+    pub(crate) decision_limit: KeyedLimit,
     /// Notices after a decision (D8); `services/api` passes the shared bus.
     events: EventBus,
     /// One list change and its reload at a time, so an older reload never replaces a newer one.
@@ -77,6 +206,9 @@ pub struct ModerationService {
     /// Blocked domains one linked content scan looks at, and contents per domain (L2).
     scan_domains: i64,
     scan_matches: i64,
+    /// Display names and photos on author cards (BG-STAFF-04); `None` until
+    /// [`Self::with_profile_cards`], then both are `null`.
+    profile_cards: Option<Arc<dyn identity::ProfileCards>>,
 }
 
 /// Verification links meet the same link rule as Film Event links (identity SEC-VER-02): only
@@ -94,14 +226,20 @@ impl ModerationService {
             identity,
             filter: Arc::default(),
             sources: Arc::default(),
+            encounters: Arc::default(),
             report_limit: KeyedLimit::new(
                 "moderation_report_per_user",
                 Quota::per_hour(REPORTS_PER_HOUR),
+            ),
+            decision_limit: KeyedLimit::new(
+                "moderation_decide_per_staff",
+                Quota::per_hour(crate::domain::DECISIONS_PER_HOUR),
             ),
             events: EventBus::default(),
             lists: Arc::default(),
             scan_domains: SCAN_DOMAINS,
             scan_matches: SCAN_MATCHES,
+            profile_cards: None,
         }
     }
 
@@ -118,6 +256,15 @@ impl ModerationService {
     #[must_use]
     pub fn with_events(mut self, events: EventBus) -> Self {
         self.events = events;
+        self
+    }
+
+    /// Sets where the display names and photos of author cards come from (`profile`'s
+    /// `ProfileCardLookup` in `services/api`, BG-STAFF-04). Apply it before the service is
+    /// cloned into other areas.
+    #[must_use]
+    pub fn with_profile_cards(mut self, cards: Arc<dyn identity::ProfileCards>) -> Self {
+        self.profile_cards = Some(cards);
         self
     }
 
@@ -141,20 +288,48 @@ impl ModerationService {
         target: ContentRef,
         text: &str,
     ) -> Result<(), AppError> {
-        let verdict = self.with_filter(|filter| filter.check(text));
+        // The matched entries come from the same filter as the verdict (#467).
+        let (verdict, matches) = self.with_filter(|filter| {
+            let verdict = filter.check(text);
+            let matches = match verdict {
+                Verdict::Flag(_) => filter.matches(text),
+                Verdict::Allow | Verdict::Block(_) => Vec::new(),
+            };
+            (verdict, matches)
+        });
         match verdict {
             Verdict::Allow => {}
-            Verdict::Flag(reasons) => self.store_flag(author, target, text, &reasons).await?,
+            Verdict::Flag(reasons) => {
+                self.store_flag(Some(author), None, target, text, &reasons, &matches)
+                    .await?
+            }
             Verdict::Block(reason) => return Err(blocked(reason)),
         }
-        self.record_links(author, target, text).await
+        self.record_links(Some(author), target, text).await
+    }
+
+    /// [`Self::screen`] for a private conversation's message (SR-02, #255): a blocked text is
+    /// refused the same way, but a flag stores nothing and the links are not indexed, so no
+    /// word-list entry or blocked domain copies private text into the queue. Staff get such a
+    /// message only through a member's report.
+    pub async fn screen_private(
+        &self,
+        author: UserId,
+        target: ContentRef,
+        text: &str,
+    ) -> Result<(), AppError> {
+        let _ = (author, target);
+        match self.with_filter(|filter| filter.check(text)) {
+            Verdict::Block(reason) => Err(blocked(reason)),
+            Verdict::Allow | Verdict::Flag(_) => Ok(()),
+        }
     }
 
     /// FR-15.4 (linked content design L1): the link hosts of a text that is being stored, so a
     /// domain blocked later finds it. A text without a link costs no query.
     async fn record_links(
         &self,
-        author: UserId,
+        author: Option<UserId>,
         target: ContentRef,
         text: &str,
     ) -> Result<(), AppError> {
@@ -170,7 +345,7 @@ impl ModerationService {
             &mut *self.db.acquire().await?,
             target.kind.as_str(),
             target.id,
-            author.0,
+            author.map(|author| author.0),
             &hosts,
         )
         .await?;
@@ -236,7 +411,14 @@ impl ModerationService {
             store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
             return Ok(false);
         };
-        let snapshot = match self.source(kind)?.snapshot(system, id).await {
+        let source = self.source(kind)?;
+        // SR-02: content of a private conversation (a message, a Movie Night) is never copied
+        // into the queue by a scan; its link may be in the index from before `screen_private`.
+        if source.in_private_conversation(id).await? {
+            store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
+            return Ok(false);
+        }
+        let snapshot = match source.snapshot(system, id).await {
             Ok(snapshot) => snapshot,
             Err(AppError::NotFound) => {
                 store::forget_links(&mut *self.db.acquire().await?, kind_name, id).await?;
@@ -251,12 +433,23 @@ impl ModerationService {
         }
         self.store_flag(
             snapshot.author,
+            snapshot.author_name.as_deref(),
             ContentRef { kind, id },
             &snapshot.text,
             &[Reason::BlockedDomain],
+            &[],
         )
         .await?;
         Ok(true)
+    }
+
+    /// The word filter alone, for texts nobody here wrote: catalog's upcoming films from TMDB
+    /// (SEC-CAT-06). It holds only the shared lists, not the service, so a holder makes no
+    /// reference cycle, and list changes reach it.
+    pub fn text_check(&self) -> TextCheck {
+        TextCheck {
+            filter: self.filter.clone(),
+        }
     }
 
     /// The link rule alone, for URL fields such as a Film Event's festival and ticket links
@@ -287,25 +480,43 @@ impl ModerationService {
                 .map_err(blocked)?;
         }
 
-        let snapshot = self
+        // SR-19: a report is a user's act, so a staff reporter sees the target as they would
+        // browsing (privacy, blocks, room membership), not with the tools' view.
+        let browsing = Actor {
+            role: Role::User,
+            ..*reporter
+        };
+        let snapshot = match self
             .source(input.target.kind)?
-            .snapshot(reporter, input.target.id)
-            .await?;
-        if snapshot.author == reporter.id {
+            .snapshot(&browsing, input.target.id)
+            .await
+        {
+            Ok(snapshot) => snapshot,
+            // SR-20: whether a user can be reported is not theirs to decide. Someone who met them
+            // reports them after a block or while their profile is private.
+            Err(AppError::NotFound) if input.target.kind == ContentKind::User => {
+                self.met_user(reporter, UserId(input.target.id)).await?
+            }
+            Err(error) => return Err(error),
+        };
+        if snapshot.author == Some(reporter.id) {
             return Err(AppError::Validation(
                 "You cannot report your own content.".into(),
             ));
         }
 
-        let names = self.names(&[reporter.id, snapshot.author]).await?;
+        let mut ids = vec![reporter.id];
+        ids.extend(snapshot.author);
+        let names = self.names(&ids).await?;
+        let author_name = author_name(&snapshot, &names);
         let mut tx = self.db.begin().await?;
         let item_id = store::join_item(
             &mut tx,
             &Signal {
                 kind: input.target.kind.as_str(),
                 target_id: input.target.id,
-                author_id: snapshot.author.0,
-                author_name: &names[&snapshot.author],
+                author_id: snapshot.author.map(|author| author.0),
+                author_name: &author_name,
                 text: &snapshot.text,
             },
         )
@@ -331,31 +542,44 @@ impl ModerationService {
         Ok(())
     }
 
-    /// Open queue items, oldest first, in pages of 50 (FR-15.5). Moderators and Admins only
-    /// (FR-15.10).
+    /// Open queue items, oldest first, in pages of 50 (FR-15.5), with the total of all pages.
+    /// Filtered by kind, signal source and report or filter reason, all together
+    /// (BG-STAFF-03). Moderators and Admins only (FR-15.10).
     pub async fn queue(&self, actor: &Actor, query: QueueQuery) -> Result<QueuePage, AppError> {
         actor.require(Role::Moderator)?;
         let page = i64::try_from(QUEUE_PAGE).map_err(AppError::internal)?;
+        let filter = store::QueueFilter {
+            viewer: actor.id.0,
+            kind: query.kind.map(ContentKind::as_str),
+            source: query.source.map(|source| match source {
+                QueueSource::Reports => "reports",
+                QueueSource::Filter => "filter",
+                QueueSource::SpoilerMarks => "spoiler_marks",
+            }),
+            report_reason: query.report_reason.map(ReportReason::as_str),
+            filter_reason: query.filter_reason.map(Reason::as_str),
+        };
         let mut conn = self.db.acquire().await?;
-        let mut rows = store::open_items(
-            &mut conn,
-            query.kind.map(ContentKind::as_str),
-            query.after,
-            page + 1,
-        )
-        .await?;
+        let total = store::count_open_items(&mut conn, filter).await?;
+        let mut rows = store::open_items(&mut conn, filter, query.after, page + 1).await?;
+        drop(conn);
         let more = rows.len() > QUEUE_PAGE;
         rows.truncate(QUEUE_PAGE);
-        let items = rows
+        let mut items = rows
             .into_iter()
             .map(queue_item)
             .collect::<Result<Vec<_>, _>>()?;
+        self.link(items.iter_mut().collect()).await?;
         let next = if more {
             items.last().map(|item| item.id)
         } else {
             None
         };
-        Ok(QueuePage { items, next })
+        Ok(QueuePage {
+            items,
+            next,
+            total: u64::try_from(total).map_err(AppError::internal)?,
+        })
     }
 
     /// One item with its reports, reporters and flags. Moderators and Admins only (FR-15.10).
@@ -364,6 +588,8 @@ impl ModerationService {
         let mut conn = self.db.acquire().await?;
         let item = store::find_item(&mut conn, id)
             .await?
+            // SR-18: an item about the caller's own content shows nobody's report to them.
+            .filter(|item| item.author_id != Some(actor.id.0))
             .ok_or(AppError::NotFound)?;
         let reports = store::reports_of(&mut conn, id)
             .await?
@@ -385,6 +611,12 @@ impl ModerationService {
             .map(|row| {
                 Ok(QueueFlag {
                     reasons: parse_filter_reasons(&row.reasons)?,
+                    matches: flag_matches(
+                        row.match_lists,
+                        row.match_entries,
+                        row.match_hows,
+                        row.match_actions,
+                    )?,
                     text: row.text,
                     created_at: row.created_at,
                 })
@@ -403,12 +635,168 @@ impl ModerationService {
                 marked_at: row.marked_at,
             })
             .collect();
+        // No other area is asked while a connection is held (#174).
+        drop(conn);
+        let context = if item.closed_at.is_none() {
+            self.item_context(&item).await?
+        } else {
+            None
+        };
+        let author = match item.author_id {
+            Some(author) => {
+                self.moderated_user(actor, UserId(author), Some(item.id))
+                    .await?
+            }
+            None => None,
+        };
+        let mut row = queue_item(item)?;
+        self.link(vec![&mut row]).await?;
         Ok(QueueItemDetail {
-            item: queue_item(item)?,
+            item: row,
             reports,
             flags,
             spoiler_marks,
+            author,
+            context,
         })
+    }
+
+    /// BG-STAFF-04, BG-STAFF-07: `user` as the tools show them to `actor`. Identity's staff
+    /// card (role, join date, suspensions; `None` for a deleted or unverified account), the
+    /// profile card as `actor` may see it (no staff bypass, decision 7; both `null` when hidden
+    /// or unbound) and the removal decisions about their content, leaving out `except_item`.
+    /// The other areas are asked before the connection is taken (#174).
+    async fn moderated_user(
+        &self,
+        actor: &Actor,
+        user: UserId,
+        except_item: Option<Uuid>,
+    ) -> Result<Option<ModeratedUser>, AppError> {
+        let Some(card) = self
+            .identity
+            .staff_user_cards(actor, &[user])
+            .await?
+            .remove(&user)
+        else {
+            return Ok(None);
+        };
+        let profile = match &self.profile_cards {
+            Some(cards) => cards.cards(actor, &[user]).await?.remove(&user),
+            None => None,
+        };
+        let removals =
+            store::removals_about(&mut *self.db.acquire().await?, user.0, except_item).await?;
+        Ok(Some(ModeratedUser {
+            id: user.0,
+            username: card.username,
+            display_name: profile.as_ref().and_then(|p| p.display_name.clone()),
+            photo_version: profile.and_then(|p| p.photo_version),
+            role: card.role,
+            joined_at: card.joined_at,
+            removals,
+            suspensions: card.suspensions,
+            suspended_now: card.suspended_now,
+        }))
+    }
+
+    /// BG-STAFF-06: the links of queue rows. Each row gets its author's current username (one
+    /// lookup for all); message and room rows their room, review rows their diary entry, from
+    /// the owner area's context with no messages around (`around = 0`), each target asked once,
+    /// at most 8 at a time, with no connection held. `Ok(None)` from a source means the content
+    /// is gone: no link. A failing source fails the request.
+    async fn link(&self, mut items: Vec<&mut QueueItem>) -> Result<(), AppError> {
+        let mut authors: Vec<UserId> = items
+            .iter()
+            .filter_map(|item| item.author_id.map(UserId))
+            .collect();
+        authors.sort_by_key(|user| user.0);
+        authors.dedup();
+        let names = self.identity.usernames(&authors).await?;
+        let mut targets: Vec<ContentRef> = items
+            .iter()
+            .map(|item| item.target)
+            .filter(|target| {
+                matches!(
+                    target.kind,
+                    ContentKind::Message | ContentKind::Room | ContentKind::Review
+                )
+            })
+            .collect();
+        targets.sort_by_key(|target| (target.kind.as_str(), target.id));
+        targets.dedup();
+        let asked: Vec<_> = {
+            let sources = self.sources.read().unwrap_or_else(PoisonError::into_inner);
+            targets
+                .into_iter()
+                .filter_map(|target| sources.get(&target.kind).cloned().map(|s| (target, s)))
+                .collect()
+        };
+        let contexts: HashMap<ContentRef, Option<ContentContext>> =
+            futures::stream::iter(asked.into_iter().map(row_context).collect::<Vec<_>>())
+                .buffer_unordered(8)
+                .try_collect()
+                .await?;
+        for item in &mut items {
+            item.author_username = item
+                .author_id
+                .and_then(|author| names.get(&UserId(author)).cloned());
+            if let Some(Some(context)) = contexts.get(&item.target) {
+                item.room = context.room.clone().map(room_view);
+                item.diary_entry_id = context.review.as_ref().map(|review| review.entry);
+            }
+        }
+        Ok(())
+    }
+
+    /// BG-STAFF-05: what the owner area shows around an open item, [`PANEL_AROUND`] messages
+    /// before and after, with the authors' current names. `None` for a kind without a source or
+    /// without context, and for an unknown item. A failing source fails the request.
+    async fn item_context(&self, item: &ItemRow) -> Result<Option<ItemContext>, AppError> {
+        let source = ContentKind::parse(&item.kind).and_then(|kind| {
+            self.sources
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .get(&kind)
+                .cloned()
+        });
+        let Some(source) = source else {
+            return Ok(None);
+        };
+        let Some(context) = source.context(item.target_id, PANEL_AROUND).await? else {
+            return Ok(None);
+        };
+        let authors: Vec<UserId> = context.around.iter().filter_map(|m| m.author).collect();
+        let names = self.identity.usernames(&authors).await?;
+        Ok(Some(ItemContext {
+            room: context.room.map(room_view),
+            around: context
+                .around
+                .into_iter()
+                .map(|message| ContextMessage {
+                    id: message.id,
+                    author_id: message.author.map(|user| user.0),
+                    author_name: message.author.and_then(|user| names.get(&user).cloned()),
+                    sent_at: message.created_at,
+                    text: message.text,
+                    deleted: message.deleted,
+                    removed: message.removed,
+                    target: message.target,
+                })
+                .collect(),
+            review: context.review.map(|review| ReviewContext {
+                diary_entry_id: review.entry,
+                film_id: review.film.0,
+                film_title: review.film_title,
+                release_year: review.film_year,
+                rating: review.half_stars.map(|half| f32::from(half) / 2.0),
+                spoiler: review.spoiler,
+                watched_on: review.watched_on.to_string(),
+            }),
+            screening: context.screening.map(|screening| ScreeningContext {
+                starts_at: screening.starts_at,
+                participants: screening.people,
+            }),
+        }))
     }
 
     /// `author`'s counted spoiler marks (FR-15.12, contract K6). `chat` calls it after a mark is
@@ -491,12 +879,21 @@ impl ModerationService {
 
     async fn store_flag(
         &self,
-        author: UserId,
+        author: Option<UserId>,
+        deleted_author_name: Option<&str>,
         target: ContentRef,
         text: &str,
         reasons: &[Reason],
+        matches: &[FlagMatch],
     ) -> Result<(), AppError> {
-        let names = self.names(&[author]).await?;
+        let author_name = match author {
+            Some(author) => self
+                .names(&[author])
+                .await?
+                .remove(&author)
+                .unwrap_or_default(),
+            None => deleted_author_name.unwrap_or_default().to_owned(),
+        };
         let reasons: Vec<&str> = reasons.iter().map(|reason| reason.as_str()).collect();
         let mut tx = self.db.begin().await?;
         let item_id = store::join_item(
@@ -504,13 +901,13 @@ impl ModerationService {
             &Signal {
                 kind: target.kind.as_str(),
                 target_id: target.id,
-                author_id: author.0,
-                author_name: &names[&author],
+                author_id: author.map(|author| author.0),
+                author_name: &author_name,
                 text,
             },
         )
         .await?;
-        store::insert_flag(&mut tx, item_id, &reasons, text).await?;
+        store::insert_flag(&mut tx, item_id, &reasons, text, matches).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -531,14 +928,35 @@ impl ModerationService {
         input: DecisionInput,
     ) -> Result<Decision, AppError> {
         actor.require(Role::Moderator)?;
+        // SR-19: decisions have their own limit; a refused or failed one gives its attempt back.
+        let key = actor.id.to_string();
+        self.decision_limit.check(&key)?;
+        let decided = self.try_decide(actor, item, input).await;
+        if decided.is_err() {
+            self.decision_limit.refund(&key);
+        }
+        decided
+    }
+
+    async fn try_decide(
+        &self,
+        actor: &Actor,
+        item: Uuid,
+        input: DecisionInput,
+    ) -> Result<Decision, AppError> {
         let details = check_decision(&input)?;
-        let row = store::find_item(&mut *self.db.acquire().await?, item)
+        let mut conn = self.db.acquire().await?;
+        let row = store::find_item(&mut conn, item)
             .await?
             .ok_or(AppError::NotFound)?;
-        // D9: an item about the moderator's own content or profile is left to the other staff.
-        if row.author_id == Some(actor.id.0) {
+        // D9: an item about the moderator's own content or profile is left to the other staff,
+        // and so is an item the moderator reported (SR-19: the reporter is not the judge).
+        if row.author_id == Some(actor.id.0)
+            || store::reported_by(&mut conn, item, actor.id.0).await?
+        {
             return Err(AppError::Forbidden);
         }
+        drop(conn);
         // D5: the author is suspended until this end, through identity (design section 4).
         let suspension = match input.suspend_days {
             None => None,
@@ -628,10 +1046,116 @@ impl ModerationService {
         decision(stored)
     }
 
+    /// Undoes a removal (SR-19, FR-15.6): the owner area shows the content again
+    /// ([`ContentSource::restore`]) and the decision records who restored it. Admins only.
+    ///
+    /// - `NotFound`: no such decision. `Conflict`: a dismissal, a removal restored already, or
+    ///   one with a newer removal of the same content still in place.
+    pub async fn restore(&self, actor: &Actor, decision_id: Uuid) -> Result<Decision, AppError> {
+        actor.require(Role::Admin)?;
+        let name = self.name_of(actor.id).await?;
+        let mut tx = self.db.begin().await?;
+        let row = store::lock_decision(&mut tx, decision_id)
+            .await?
+            .ok_or(AppError::NotFound)?;
+        if row.action != DecisionAction::Remove.as_str() {
+            return Err(AppError::Conflict(
+                "This decision removed nothing, so there is nothing to restore.".into(),
+            ));
+        }
+        if row.restored_at.is_some() {
+            return Err(AppError::Conflict(
+                "This content was restored already.".into(),
+            ));
+        }
+        // A profile can be removed, set again and removed again: restoring the older removal
+        // would bring back what the newer one took away (#425 review).
+        if row.newer_removal {
+            return Err(AppError::Conflict(
+                "A newer removal of this content is still in place. Restore that one first.".into(),
+            ));
+        }
+        let kind = ContentKind::parse(&row.kind)
+            .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
+        // The decision is marked restored while its row is locked, so of two Admins only one
+        // restores; the other gets the `Conflict` above. The owner area is called after the
+        // commit, with no connection held: chat's sources take their own from the pool, and a
+        // restore holding two would starve a busy pool (#444, dev log 2026-11-28).
+        let source = self.source(kind)?;
+        let restored = store::mark_restored(&mut tx, decision_id, actor.id.0, &name).await?;
+        // The commit, the owner area's call and its undo run in a task of their own, as chat's
+        // `commit_leave` (SR-47): a request dropped after the commit (the client went away, or
+        // the 30 s timeout) would otherwise leave the decision restored and the content removed,
+        // and every retry would get the `Conflict` above (#463 review).
+        let this = self.clone();
+        let admin = actor.id.0;
+        let task = tokio::spawn(async move {
+            tx.commit().await?;
+            this.restore_committed(source, kind, row.target_id, decision_id, admin)
+                .await
+        });
+        task.await
+            .map_err(|error| AppError::internal(format!("a restore stopped: {error}")))??;
+        decision(restored)
+    }
+
+    /// The part of [`Self::restore`] after the decision is committed as restored: the owner area
+    /// shows the content again, or the mark is taken back so an Admin can try again; then the
+    /// content's links go back into the index.
+    async fn restore_committed(
+        &self,
+        source: Arc<dyn ContentSource>,
+        kind: ContentKind,
+        target_id: Uuid,
+        decision_id: Uuid,
+        admin: Uuid,
+    ) -> Result<(), AppError> {
+        if let Err(error) = source.restore(target_id).await {
+            // The content is still removed: take the mark back, so an Admin can try again.
+            let unmarked = match self.db.acquire().await {
+                Ok(mut conn) => store::unmark_restored(&mut conn, decision_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(unmark) = unmarked {
+                tracing::error!(error = %unmark, decision = %decision_id,
+                    "a failed restore is still marked restored");
+            }
+            return Err(error);
+        }
+        tracing::info!(actor = %admin, decision = %decision_id, "removal restored");
+        // The removal took the content's links out of the index (L3); put them back, so a
+        // domain blocked later finds it again (#425 review). A failure here is only logged:
+        // the restore itself is done.
+        let system = Actor {
+            id: UserId(Uuid::nil()),
+            role: Role::Admin,
+            session: SessionId(Uuid::nil()),
+        };
+        let target = ContentRef {
+            kind,
+            id: target_id,
+        };
+        match source.snapshot(&system, target_id).await {
+            Ok(snapshot) => {
+                if let Err(error) = self
+                    .record_links(snapshot.author, target, &snapshot.text)
+                    .await
+                {
+                    tracing::warn!(%error, decision = %decision_id, "restored links not indexed");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%error, decision = %decision_id, "restored content not read");
+            }
+        }
+        Ok(())
+    }
+
     /// The decisions about `user`'s content, newest first, 50 a page (FR-15.8, W-MOD-04).
     /// Moderators and Admins only.
     ///
-    /// - `NotFound`: no such account.
+    /// - `NotFound`: no such verified account (BG-STAFF-07: an unverified one has no content).
+    /// - `user`: the header card ([`ModeratedUser`]), `removals` counting every removal.
     pub async fn user_history(
         &self,
         actor: &Actor,
@@ -639,9 +1163,15 @@ impl ModerationService {
         before: Option<Uuid>,
     ) -> Result<DecisionPage, AppError> {
         actor.require(Role::Moderator)?;
-        if !self.identity.usernames(&[user]).await?.contains_key(&user) {
+        // SR-18: the decisions about one's own content are left to the other staff.
+        if user == actor.id {
             return Err(AppError::NotFound);
         }
+        // BG-STAFF-07: the header's card; no verified account is `NotFound`, as before.
+        let card = self
+            .moderated_user(actor, user, None)
+            .await?
+            .ok_or(AppError::NotFound)?;
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut rows =
             store::decisions_about(&mut *self.db.acquire().await?, user.0, before, page + 1)
@@ -662,7 +1192,11 @@ impl ModerationService {
         let next = more
             .then(|| decisions.last().map(|entry| entry.decision.id))
             .flatten();
-        Ok(DecisionPage { decisions, next })
+        Ok(DecisionPage {
+            decisions,
+            next,
+            user: card,
+        })
     }
 
     /// Every queue item of one content item, newest first, with its decision (W-MOD-05). At
@@ -677,13 +1211,22 @@ impl ModerationService {
         let page = i64::try_from(HISTORY_PAGE).map_err(AppError::internal)?;
         let mut conn = self.db.acquire().await?;
         let rows = store::items_of_target(&mut conn, target.kind.as_str(), target.id, page).await?;
+        // SR-18: the history of the caller's own content is left to the other staff.
+        if rows
+            .iter()
+            .any(|row| row.item.author_id == Some(actor.id.0))
+        {
+            return Err(AppError::NotFound);
+        }
         let ids: Vec<Uuid> = rows.iter().map(|row| row.item.id).collect();
         let mut decisions: HashMap<Uuid, DecisionRow> = store::decisions_of(&mut conn, &ids)
             .await?
             .into_iter()
             .map(|row| (row.item_id, row))
             .collect();
-        rows.into_iter()
+        drop(conn);
+        let mut history = rows
+            .into_iter()
             .map(|row| {
                 Ok(ItemHistory {
                     decision: decisions.remove(&row.item.id).map(decision).transpose()?,
@@ -691,7 +1234,11 @@ impl ModerationService {
                     item: queue_item(row.item)?,
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, AppError>>()?;
+        // Every row has the same target: its source is asked once.
+        self.link(history.iter_mut().map(|entry| &mut entry.item).collect())
+            .await?;
+        Ok(history)
     }
 
     /// The caller's own reports, newest first, 50 a page: open or reviewed, never the decision
@@ -751,10 +1298,14 @@ impl ModerationService {
         drop(conn);
         let words = words
             .into_iter()
-            .map(|(word, action)| Ok((word, parse_word_action(&action)?)))
+            .map(|(list, word, action)| {
+                let list = WordList::parse(&list)
+                    .ok_or_else(|| AppError::internal(format!("unknown word list {list:?}")))?;
+                Ok((list, word, parse_word_action(&action)?))
+            })
             .collect::<Result<Vec<_>, AppError>>()?;
         let domains = domains.into_iter().map(|row| row.domain);
-        self.set_filter(Filter::new(words, domains).flag_only(settings.flag_only));
+        self.set_filter(Filter::from_lists(words, domains).flag_only(settings.flag_only));
         Ok(())
     }
 
@@ -798,7 +1349,13 @@ impl ModerationService {
                 .ok_or_else(|| AppError::internal("a word list conflict without an entry"))?;
             return Err(already_listed(input.list, &existing, typed));
         };
+        let mut change = ListChange::new(actor.id.0, &name, "word_added");
+        change.list = Some(list);
+        change.word = Some(&added.word);
+        change.action = Some(&added.action);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %added.id, "word list entry added");
         self.load_filter().await?;
         word_entry(added)
     }
@@ -811,10 +1368,28 @@ impl ModerationService {
         action: WordAction,
     ) -> Result<WordEntry, AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let changed = store::set_word_action(&mut *self.db.acquire().await?, id, action.as_str())
+        let mut tx = self.db.begin().await?;
+        // An entry from before the common-word guard is not changed, only removed (#422 review).
+        if let Some(entry) = store::word_by_id(&mut tx, id).await?
+            && let Some(list) = WordList::parse(&entry.list)
+            && too_common_entry(list, &entry.word)
+        {
+            return Err(too_common_refusal());
+        }
+        let (before, changed) = store::set_word_action(&mut tx, id, action.as_str())
             .await?
             .ok_or(AppError::NotFound)?;
+        let mut change = ListChange::new(actor.id.0, &name, "word_changed");
+        change.list = Some(&changed.list);
+        change.word = Some(&changed.word);
+        change.from_action = Some(&before);
+        change.action = Some(&changed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, %before, after = %changed.action,
+            "word list entry changed");
         self.load_filter().await?;
         word_entry(changed)
     }
@@ -822,8 +1397,19 @@ impl ModerationService {
     /// Removes an entry; items already in the queue stay. Staff only; removing twice is `Ok`.
     pub async fn remove_word(&self, actor: &Actor, id: Uuid) -> Result<(), AppError> {
         actor.require(Role::Moderator)?;
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_word(&mut *self.db.acquire().await?, id).await?;
+        let mut tx = self.db.begin().await?;
+        let Some(removed) = store::delete_word(&mut tx, id).await? else {
+            return Ok(());
+        };
+        let mut change = ListChange::new(actor.id.0, &name, "word_removed");
+        change.list = Some(&removed.list);
+        change.word = Some(&removed.word);
+        change.from_action = Some(&removed.action);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, entry = %id, "word list entry removed");
         self.load_filter().await
     }
 
@@ -855,7 +1441,11 @@ impl ModerationService {
         let added = store::insert_domain(&mut tx, &domain, actor.id.0, &name)
             .await?
             .ok_or_else(|| AppError::Conflict(format!("{domain} is already blocked.")))?;
+        let mut change = ListChange::new(actor.id.0, &name, "domain_blocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
         tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain blocked");
         self.load_filter().await?;
         Ok(blocked_domain(added))
     }
@@ -867,8 +1457,17 @@ impl ModerationService {
         let Ok(domain) = parse_domain(domain) else {
             return Ok(());
         };
+        let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        store::delete_domain(&mut *self.db.acquire().await?, &domain).await?;
+        let mut tx = self.db.begin().await?;
+        if !store::delete_domain(&mut tx, &domain).await? {
+            return Ok(());
+        }
+        let mut change = ListChange::new(actor.id.0, &name, "domain_unblocked");
+        change.domain = Some(&domain);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, %domain, "domain unblocked");
         self.load_filter().await
     }
 
@@ -888,8 +1487,13 @@ impl ModerationService {
         actor.require(Role::Admin)?;
         let name = self.name_of(actor.id).await?;
         let _changing = self.lists.lock().await;
-        let row =
-            store::set_flag_only(&mut *self.db.acquire().await?, on, actor.id.0, &name).await?;
+        let mut tx = self.db.begin().await?;
+        let row = store::set_flag_only(&mut tx, on, actor.id.0, &name).await?;
+        let mut change = ListChange::new(actor.id.0, &name, "flag_only_changed");
+        change.flag_only = Some(on);
+        store::record_list_change(&mut tx, &change).await?;
+        tx.commit().await?;
+        tracing::info!(actor = %actor.id.0, flag_only = on, "flag-only mode changed");
         self.load_filter().await?;
         Ok(moderation_settings(row))
     }
@@ -900,6 +1504,47 @@ impl ModerationService {
     }
 
     /// Registers the area that owns `kind`. Called once per kind in `services/api`.
+    /// Registers who has met whom (SR-20). Called once in `services/api`; without it, a user
+    /// hidden from the reporter is `NotFound` as before.
+    pub fn set_encounters(&self, encounters: Arc<dyn Encounters>) {
+        *self
+            .encounters
+            .write()
+            .unwrap_or_else(PoisonError::into_inner) = Some(encounters);
+    }
+
+    /// SR-20: the snapshot of a user the reporter cannot see now but has met. It holds the
+    /// username only, so neither the reporter (`my_reports`) nor staff read a hidden profile
+    /// through it. `NotFound` for a user the reporter never met or an unknown account, so ids
+    /// cannot be probed.
+    async fn met_user(
+        &self,
+        reporter: &Actor,
+        target: UserId,
+    ) -> Result<ContentSnapshot, AppError> {
+        let encounters = self
+            .encounters
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let Some(encounters) = encounters else {
+            return Err(AppError::NotFound);
+        };
+        if target == reporter.id || !encounters.have_met(reporter.id, target).await? {
+            return Err(AppError::NotFound);
+        }
+        let name = self
+            .identity
+            .usernames(&[target])
+            .await?
+            .remove(&target)
+            .ok_or(AppError::NotFound)?;
+        Ok(ContentSnapshot::by(
+            target,
+            format!("@{name} (the profile is hidden from the reporter)"),
+        ))
+    }
+
     pub fn set_source(&self, kind: ContentKind, source: Arc<dyn ContentSource>) {
         self.sources
             .write()
@@ -928,6 +1573,36 @@ impl ModerationService {
     /// Runs `check` under the read lock; the lock is released before any `.await`.
     fn with_filter<T>(&self, check: impl FnOnce(&Filter) -> T) -> T {
         check(&self.filter.read().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// The shared word filter without the service ([`ModerationService::text_check`]).
+#[derive(Clone)]
+pub struct TextCheck {
+    filter: Arc<RwLock<Filter>>,
+}
+
+impl TextCheck {
+    /// Whether a text nobody here wrote may be shown, such as a film's title from TMDB: `false`
+    /// when the filter blocks it. A flagged text is allowed and not queued: there is no author
+    /// and no content to decide about.
+    pub fn allows(&self, text: &str) -> bool {
+        !matches!(
+            self.filter
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .check(text),
+            Verdict::Block(_)
+        )
+    }
+}
+
+/// The name stored with a queue item: the author's current username, or the owner's
+/// snapshot of a deleted account's name (SR-22).
+fn author_name(snapshot: &ContentSnapshot, names: &HashMap<UserId, String>) -> String {
+    match snapshot.author {
+        Some(author) => names.get(&author).cloned().unwrap_or_default(),
+        None => snapshot.author_name.clone().unwrap_or_default(),
     }
 }
 
@@ -1009,7 +1684,26 @@ fn queue_item(row: ItemRow) -> Result<QueueItem, AppError> {
         spoiler_mark_count: row.spoiler_mark_count,
         opened_at: row.opened_at,
         updated_at: row.updated_at,
+        // Filled in by `ModerationService::link` (BG-STAFF-06).
+        author_username: None,
+        room: None,
+        diary_entry_id: None,
     })
+}
+
+/// One queue row's context, with no messages around (BG-STAFF-06).
+async fn row_context(
+    (target, source): (ContentRef, Arc<dyn ContentSource>),
+) -> Result<(ContentRef, Option<ContentContext>), AppError> {
+    Ok((target, source.context(target.id, 0).await?))
+}
+
+fn room_view(room: ContextRoom) -> ContextRoomView {
+    ContextRoomView {
+        id: room.id,
+        kind: room.kind,
+        name: room.name,
+    }
 }
 
 fn content_ref(kind: &str, id: Uuid) -> Result<ContentRef, AppError> {
@@ -1083,5 +1777,35 @@ fn decision(row: DecisionRow) -> Result<Decision, AppError> {
         decided_by: row.decided_by,
         decided_by_name: row.decided_by_name,
         decided_at: row.decided_at,
+        restored_at: row.restored_at,
+        restored_by_name: row.restored_by_name,
     })
+}
+
+/// A flag's stored matches (#467), from the four arrays `store::flags_of` reads.
+fn flag_matches(
+    lists: Vec<Option<String>>,
+    entries: Vec<String>,
+    hows: Vec<String>,
+    actions: Vec<String>,
+) -> Result<Vec<FlagMatch>, AppError> {
+    let unknown = |what: &str, value: &str| AppError::internal(format!("unknown {what} {value:?}"));
+    lists
+        .into_iter()
+        .zip(entries)
+        .zip(hows.into_iter().zip(actions))
+        .map(|((list, entry), (how, action))| {
+            Ok(FlagMatch {
+                list: match list {
+                    Some(list) => {
+                        Some(WordList::parse(&list).ok_or_else(|| unknown("word list", &list))?)
+                    }
+                    None => None,
+                },
+                entry,
+                how: MatchHow::parse(&how).ok_or_else(|| unknown("match", &how))?,
+                action: parse_word_action(&action)?,
+            })
+        })
+        .collect()
 }

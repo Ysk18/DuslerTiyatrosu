@@ -4,12 +4,15 @@
 /// room, so their other devices and the removed user learn it too (FR-11.5).
 class MemberLeftFrame {
   const MemberLeftFrame({
+    /// The new owner when the owner left; otherwise `null`.
+    this.owner,
     required this.room,
     required this.user,
     this.additionalProperties = const {},
   });
 
   factory MemberLeftFrame.fromJson(Map<String, Object?> json) => MemberLeftFrame(
+    owner: json.containsKey("owner") ? json["owner"] as String? : null,
     room: json["room"] as String,
     user: json["user"] as String,
     additionalProperties: {
@@ -18,17 +21,21 @@ class MemberLeftFrame {
     },
   );
 
+  /// The new owner when the owner left; otherwise `null`.
+  final String? owner;
+
   final String room;
 
   final String user;
 
-  static const _knownKeys = <String>{"room", "user"};
+  static const _knownKeys = <String>{"owner", "room", "user"};
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    if (this.owner != null) "owner": this.owner,
     "room": this.room,
     "user": this.user,
   };
