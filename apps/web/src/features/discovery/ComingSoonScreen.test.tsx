@@ -80,6 +80,38 @@ describe('W-SOON-01 Coming soon', () => {
     expect(screen.getByText("That's everything announced so far.")).toBeInTheDocument();
   });
 
+  // #486: the line under the title says the order the list has (UI-053).
+  test('the line under the title describes the order', async () => {
+    soon();
+    renderApp('/coming-soon');
+
+    expect(
+      await screen.findByText('By month: Turkish dates first, then worldwide dates, nearest first'),
+    ).toBeInTheDocument();
+  });
+
+  // #489: a month split over two pages has no count until its last film is loaded.
+  test('the last month shows its count only once it is whole', async () => {
+    const january = (id: number) =>
+      upcoming({ id, title: `Film ${id}`, release_date: '2027-01-20' });
+    soon({
+      'GET /api/releases/upcoming': page([FILMS[0], FILMS[1], FILMS[2], january(9100004)], true),
+      'GET /api/releases/upcoming?page=2': page([january(9100005), january(9100006)], false, 2),
+    });
+    renderApp('/coming-soon');
+
+    await screen.findByTestId('W-SOON-01.film-9100004');
+    const month = (name: string) =>
+      screen.getByRole('heading', { name }).closest('section') as HTMLElement;
+    expect(month('December 2026')).toHaveTextContent('2 films');
+    expect(month('January 2027')).not.toHaveTextContent(/\d+ films?/);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByTestId('W-SOON-01.film-9100006');
+    expect(month('December 2026')).toHaveTextContent('2 films');
+    expect(month('January 2027')).toHaveTextContent('4 films');
+  });
+
   test('a genre filters the list and is kept in the address', async () => {
     const calls = soon({ 'GET /api/releases/upcoming?genre=27': page([FILMS[0]]) });
     const router = renderApp('/coming-soon');
