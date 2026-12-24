@@ -103,7 +103,12 @@ describe('W-CHAT-07 room info', () => {
   });
 
   test('leaving as the owner names the next owner; leaving goes back to Rooms', async () => {
-    const api = chatApi({ extra: { [`POST ${CLUB}/leave`]: empty(204) } });
+    const api = chatApi({
+      extra: {
+        [`GET ${CLUB}`]: json(details(club, { successor: deniz })),
+        [`POST ${CLUB}/leave`]: empty(204),
+      },
+    });
     const router = renderApp('/rooms/r-club', { as: me, width: 1600 });
 
     const pane = await openInfo();
@@ -378,7 +383,7 @@ describe('W-CHAT-05 join dates', () => {
 });
 
 // BG-CHAT-05 (frames W-CHAT-05.owner-leaving, M-CHAT-07.owner-leaving): the server names the
-// next owner; without `successor` the page keeps its own reading of the member list.
+// next owner; without `successor` nobody may take the room, and it closes.
 describe('W-CHAT-05 the next owner', () => {
   test('the leave confirmation names the server’s successor', async () => {
     chatApi({
@@ -391,6 +396,21 @@ describe('W-CHAT-05 the next owner', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Leave Slow Cinema Club?' }),
     ).toHaveTextContent('selin becomes the owner.');
+  });
+
+  test('with members left but no successor, the owner is told the room will be closed', async () => {
+    // SR-42 (#518): only suspended members are left, so nobody may inherit; the list still shows
+    // them, and naming one would promise what the server will not do.
+    chatApi({
+      extra: { [`GET ${CLUB}`]: json(details(club, { successor: null })) },
+    });
+    renderApp('/rooms/r-club', { as: me, width: 1600 });
+
+    const pane = await openInfo();
+    await userEvent.click(within(pane).getByRole('button', { name: 'Leave room' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Leave Slow Cinema Club?' });
+    expect(dialog).toHaveTextContent('The room will be closed.');
+    expect(dialog).not.toHaveTextContent('becomes the owner');
   });
 
   test('a successor who is a room moderator is named as the longest-standing one', async () => {

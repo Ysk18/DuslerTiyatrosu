@@ -48,12 +48,13 @@ void main() {
       (tester) async {
         final app = await openChat(tester, Paths.roomInfo('r-club'), {
           ...roomAnswers(),
+          'GET /api/rooms/r-club': details(club, set: {'successor': deniz}),
           'POST /api/rooms/r-club/leave': noContent(),
         });
 
         await tapOn(tester, byId('M-CHAT-07.leave'));
         expect(findText('Leave Slow Cinema Club?'), findsOneWidget);
-        // Without the server's `successor` the list is read its way (BG-CHAT-05).
+        // The server names the successor (BG-CHAT-05); its role comes from the member list.
         expect(
           find.text(
             'deniz becomes the owner: the room moderator who has been here longest.',

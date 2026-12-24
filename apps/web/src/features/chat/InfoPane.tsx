@@ -126,27 +126,25 @@ function RoomInfo({ room, me, members, onView, onRoomChange, onEnded }: PaneProp
   const [removals] = useApiData<Schemas['RemovalView'][]>(moderator ? `${base}/removals` : null);
   const name = room.name ?? '';
 
-  // Who takes over when the owner leaves: the server says (`successor`, BG-CHAT-05), its role
-  // comes from the member list; without it, the page reads the list the way the server does
-  // (the longest-standing room moderator, else the longest-standing member). For a public room the
-  // server takes only a verified member (design D18), which the list cannot tell.
+  // Who takes over when the owner leaves: only the server can say (`successor`, BG-CHAT-05, sent
+  // to the owner), because the member list does not show who may inherit (a public room passes
+  // only to a verified member, and never to a suspended one; design D18, SR-42). Its role comes
+  // from the list. An owner without a successor closes the room, even with members left (#518).
   const others = (members ?? []).filter((member) => member.user.id !== me.id);
-  const named = room.successor
+  const successor = room.successor
     ? {
         user: room.successor,
         role: others.find((member) => member.user.id === room.successor?.id)?.role ?? 'member',
       }
     : null;
-  const successor =
-    named ?? others.find((member) => member.role === 'moderator') ?? others[0] ?? null;
-  const leaveText =
-    others.length === 0 && members !== null && !named
-      ? 'The room will be closed.'
-      : owner && successor
-        ? successor.role === 'moderator'
-          ? `${successor.user.username} will become the owner, as the longest-standing room moderator.`
-          : `${successor.user.username} becomes the owner.`
-        : undefined;
+  const closes = owner ? !successor : others.length === 0 && members !== null;
+  const leaveText = closes
+    ? 'The room will be closed.'
+    : owner && successor
+      ? successor.role === 'moderator'
+        ? `${successor.user.username} will become the owner, as the longest-standing room moderator.`
+        : `${successor.user.username} becomes the owner.`
+      : undefined;
 
   async function leave() {
     setBusy(true);
