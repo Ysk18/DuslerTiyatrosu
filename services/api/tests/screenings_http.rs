@@ -695,3 +695,165 @@ async fn my_events_route_answers_a_page(db: PgPool) {
     assert_eq!(page["items"][0]["id"], event["id"]);
     assert_eq!(not_going["items"], json!([]), "Bob is not going");
 }
+
+impl TestApp {
+    /// `token`'s user uploads a profile photo (FR-07.4); returns its version.
+    async fn upload_photo(&self, token: &str) -> String {
+        let request = Request::builder()
+            .method(Method::PUT)
+            .uri("/api/profiles/me/photo")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/octet-stream")
+            .body(Body::from(profile::photo_samples::png(300, 300, "photo")))
+            .unwrap();
+        let response = self.app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let saved: Value = serde_json::from_slice(&bytes).unwrap();
+        saved["photo_version"].as_str().unwrap().to_owned()
+    }
+
+    async fn make_profile_private(&self, token: &str) {
+        let (status, body) = self
+            .call(
+                Method::PATCH,
+                "/api/users/me/privacy",
+                token,
+                Some(json!({"profile": "private"})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+}
+
+/// The `photo_version` of each user in `people`, by username.
+fn photos_of(people: &Value) -> Vec<(String, Value)> {
+    people
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|user| {
+            (
+                user["username"].as_str().unwrap().to_owned(),
+                user["photo_version"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// #483: a Movie Night names its creator and participants with the profile photo the viewer may
+/// see (profile's lobby rule); a profile hidden from the viewer sends no photo version.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_night_shows_the_photos_the_viewer_may_see(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let ada_photo = app.upload_photo(&ada_token).await;
+    let bob_photo = app.upload_photo(&bob_token).await;
+    let (status, night) = app
+        .call(
+            Method::POST,
+            "/api/movie-nights",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "title": "Friday",
+                "starts_at": in_days(2),
+                "voting_deadline": in_days(1),
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{night}");
+    let id = night["id"].as_str().unwrap().to_owned();
+    let joined = app
+        .call(
+            Method::PUT,
+            &format!("/api/movie-nights/{id}/participation"),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(joined.0, StatusCode::NO_CONTENT, "{}", joined.1);
+    let uri = format!("/api/movie-nights/{id}");
+
+    let (status, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let mut photos = photos_of(&seen["participants"]);
+    photos.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        photos,
+        vec![
+            ("ada".to_owned(), json!(ada_photo)),
+            ("bob".to_owned(), json!(bob_photo)),
+        ]
+    );
+    let (_, seen) = app.call(Method::GET, &uri, &bob_token, None).await;
+    assert_eq!(seen["created_by"]["photo_version"], json!(ada_photo));
+
+    app.make_profile_private(&bob_token).await;
+    let (_, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    let photos = photos_of(&seen["participants"]);
+    assert!(
+        photos.contains(&("bob".to_owned(), Value::Null)),
+        "a private profile's photo is not sent: {photos:?}"
+    );
+    assert!(photos.contains(&("ada".to_owned(), json!(ada_photo))));
+}
+
+/// #483: the same for the people going to a Film Event.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn an_event_shows_the_photos_the_viewer_may_see(db: PgPool) {
+    let app = TestApp::new(db).await;
+    let (ada, ada_token) = app.user("ada").await;
+    let (bob, bob_token) = app.user("bob").await;
+    let room = app.room(ada, &[bob]).await;
+    let ada_photo = app.upload_photo(&ada_token).await;
+    let bob_photo = app.upload_photo(&bob_token).await;
+    let (status, event) = app
+        .call(
+            Method::POST,
+            "/api/film-events",
+            &ada_token,
+            Some(json!({
+                "room": room,
+                "film": MATRIX,
+                "starts_at": in_days(3),
+                "venue_name": "Atlas 1948",
+                "venue_address": "İstiklal Cd. 131, Beyoğlu",
+                "ticket_url": "https://www.biletix.com/etkinlik/atlas",
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{event}");
+    let id = event["id"].as_str().unwrap().to_owned();
+    let going = app
+        .call(
+            Method::PUT,
+            &format!("/api/film-events/{id}/participation"),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(going.0, StatusCode::NO_CONTENT, "{}", going.1);
+    let uri = format!("/api/film-events/{id}");
+
+    let (status, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    let mut photos = photos_of(&seen["going"]);
+    photos.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(
+        photos,
+        vec![
+            ("ada".to_owned(), json!(ada_photo)),
+            ("bob".to_owned(), json!(bob_photo)),
+        ]
+    );
+
+    app.make_profile_private(&bob_token).await;
+    let (_, seen) = app.call(Method::GET, &uri, &ada_token, None).await;
+    assert!(
+        photos_of(&seen["going"]).contains(&("bob".to_owned(), Value::Null)),
+        "a private profile's photo is not sent: {seen}"
+    );
+}
