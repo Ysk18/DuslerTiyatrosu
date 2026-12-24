@@ -24,6 +24,10 @@ public class LogFilmPage {
             .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-01.result-'"))
             .web(Locator.css("[data-testid^='W-DIARY-01.result-']"));
 
+    /** Web only: the diary scenarios' film ({@code diary.film.title} = Arrival) as the chosen film. */
+    public static final Locator DIARY_FILM =
+            Locator.xpath("//*[@data-testid='W-DIARY-01']//span[normalize-space()='Arrival']");
+
     /** "Change" next to the chosen film (not shown when the log was opened from the film's page). */
     public static final Locator CHANGE_FILM =
             Locator.testId("M-DIARY-01.change-film").web(Locator.testId("W-DIARY-01.change-film"));
