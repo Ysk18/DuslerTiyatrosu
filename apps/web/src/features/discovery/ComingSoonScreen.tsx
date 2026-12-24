@@ -205,6 +205,8 @@ export default function ComingSoonScreen() {
                 key={group.key}
                 title={group.title}
                 films={group.films}
+                // "Posters to come" holds films of many months: its rows need the whole date.
+                fullDates={group.key === 'no-poster'}
                 // Issue 489: the last month may go on on the next page: no count until it is whole.
                 count={reel.hasMore && index === all.length - 1 ? null : group.films.length}
                 view={view}
@@ -347,10 +349,13 @@ function Month({
   view,
   member,
   states,
+  fullDates,
 }: {
   title: string;
   films: Film[];
   count: number | null;
+  /** The list rows show the whole date: the heading names no month. */
+  fullDates: boolean;
   view: View;
   member: string | null;
   states: States;
@@ -383,7 +388,13 @@ function Month({
       ) : (
         <ul className="flex flex-col">
           {films.map((film) => (
-            <ListRow key={film.id} film={film} member={member} states={states} />
+            <ListRow
+              key={film.id}
+              film={film}
+              member={member}
+              states={states}
+              fullDate={fullDates}
+            />
           ))}
         </ul>
       )}
@@ -471,8 +482,21 @@ function WallCard({ film, member, states }: { film: Film; member: string | null;
   );
 }
 
-/** A row: the day, a small poster, title and genres, the worldwide label and the bookmark. */
-function ListRow({ film, member, states }: { film: Film; member: string | null; states: States }) {
+/**
+ * A row: the day, a small poster, title and genres, the worldwide label and the bookmark. With
+ * `fullDate` (a group without a month in its heading) the whole date is under the title too.
+ */
+function ListRow({
+  film,
+  member,
+  states,
+  fullDate = false,
+}: {
+  film: Film;
+  member: string | null;
+  states: States;
+  fullDate?: boolean;
+}) {
   const date = calendarDate(film.release_date);
   // Beside the bookmark (W-SOON-01.list-view-desktop); under the title where there is no room.
   const phone = useLayout() === 'phone';
@@ -498,6 +522,14 @@ function ListRow({ film, member, states }: { film: Film; member: string | null; 
           <span className="type-title-m text-text-primary group-hover:underline [overflow-wrap:anywhere]">
             {film.title}
           </span>
+          {fullDate && date && (
+            <span
+              data-testid={`W-SOON-01.film-${film.id}.date`}
+              className="type-body-m text-text-primary"
+            >
+              {date.full}
+            </span>
+          )}
           <span className="truncate type-body-m text-text-secondary">{film.genres.join(', ')}</span>
           {phone && <WorldwideLabel film={film} className="mt-1 self-start" />}
         </span>

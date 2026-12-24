@@ -110,6 +110,36 @@ describe('W-SOON-01 Coming soon', () => {
     expect(december).not.toContainElement(screen.getByTestId('W-SOON-01.film-9100004'));
   });
 
+  // Review of #501: in the list view the rows show only weekday and day, and "Posters to come"
+  // names no month, so its rows carry the whole date.
+  test('in the list view the films without a poster show their whole date', async () => {
+    soon({
+      'GET /api/releases/upcoming': page([
+        FILMS[0],
+        upcoming({
+          id: 9100004,
+          title: 'Bare January',
+          poster_path: null,
+          release_date: '2027-01-08',
+        }),
+        upcoming({
+          id: 9100005,
+          title: 'Bare March',
+          poster_path: null,
+          release_date: '2027-03-08',
+        }),
+      ]),
+    });
+    renderApp('/coming-soon?view=list');
+
+    expect(await screen.findByTestId('W-SOON-01.film-9100004.date')).toHaveTextContent(
+      'Fri 8 Jan 2027',
+    );
+    expect(screen.getByTestId('W-SOON-01.film-9100005.date')).toHaveTextContent('Mon 8 Mar 2027');
+    // A month's rows keep weekday and day only: the heading names the month.
+    expect(screen.queryByTestId('W-SOON-01.film-9100001.date')).toBeNull();
+  });
+
   // #489: a month split over two pages has no count until its last film is loaded.
   test('the last month shows its count only once it is whole', async () => {
     const january = (id: number) =>
