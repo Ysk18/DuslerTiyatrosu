@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks the security headers of the production Caddyfile without a browser (SEC-OPS-04,
 # SEC-OPS-06): runs Caddy's image with infra/caddy/Caddyfile and SITE_ADDRESS=:80, asks it for
-# the web app and for the API docs page, and checks the answers' headers. Needs Docker and
-# openssl. No bind mount and no published port: the files are copied into the container and the
+# the web app and for the API docs page, and checks the answers' headers, also the ones that keep
+# a browser from starting an old page after a deploy. Needs Docker and openssl. No bind mount and no published port: the files are copied into the container and the
 # requests are made inside it, so it also works in the dev container, whose Docker is the host's.
 #
 #   scripts/check-caddy-headers.sh                 # serves a one-line page
@@ -51,8 +51,9 @@ if [ -n "$dist" ]; then
   srv="$dist"
 else
   srv="$work/srv"
-  mkdir -p "$srv"
+  mkdir -p "$srv/assets"
   echo '<!doctype html><title>check</title>' >"$srv/index.html"
+  echo 'export {};' >"$srv/assets/index-check.js"
 fi
 
 # --- Run Caddy with the production Caddyfile. -------------------------------------------------
@@ -143,6 +144,26 @@ fi
 [ -n "$(header "$app" Strict-Transport-Security)" ] || fail "web app: no Strict-Transport-Security"
 [ -n "$(header "$app" Referrer-Policy)" ] || fail "web app: no Referrer-Policy"
 [ -z "$(header "$app" Server)" ] || fail "web app: the Server header is sent"
+
+# --- The browser's cache. After a deploy the old files in /assets are gone. A browser that starts
+# --- a page it kept then asks for one of them, and the visitor sees an empty page. -------------
+status() { # header dump
+  head -n 1 <<<"$1" | cut -d' ' -f2
+}
+for path in / /coming-soon /favicon.svg; do
+  [ "$(header "$(headers_of "$path")" Cache-Control)" = "no-cache" ] ||
+    fail "$path: Cache-Control is not no-cache, so a browser may show it without asking"
+done
+asset="/assets/$(cd "$srv/assets" && find . -name '*.js' | head -n 1 | cut -c3-)"
+kept="$(headers_of "$asset")"
+[ "$(status "$kept")" = 200 ] || fail "$asset: status $(status "$kept") (expected 200)"
+[ "$(header "$kept" Cache-Control)" = "public, max-age=31536000, immutable" ] ||
+  fail "$asset: a file with its hash in its name is not kept by the browser"
+gone="$(headers_of /assets/index-gone.js)"
+[ "$(status "$gone")" = 404 ] ||
+  fail "a missing file in /assets: status $(status "$gone") (expected 404, not the page)"
+[ "$(header "$gone" Cache-Control)" = "no-store" ] || fail "a missing file in /assets may be kept"
+one_policy "$gone" "a missing file in /assets"
 
 # --- The API docs page (Swagger UI from unpkg and one inline script, served by the API). ------
 # No API runs here, so Caddy answers 502; the headers are what is checked.
