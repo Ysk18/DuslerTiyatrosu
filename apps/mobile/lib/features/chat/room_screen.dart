@@ -96,6 +96,7 @@ class _RoomScreenState extends State<RoomScreen>
   /// The newest reading of the room: the answer of an older one is dropped.
   var _reading = 0;
   Timer? _refresh;
+  bool _refreshMessages = false;
   var _earlyResync = false;
   final _revealed = <String>{};
 
@@ -394,8 +395,10 @@ class _RoomScreenState extends State<RoomScreen>
           setState(() => _ended = _Ended.closed);
         }
       case 'chat.room_changed':
-        // Somebody joined, a role changed, or the room got a new name or description (#466).
-        _refreshSoon();
+        // Somebody joined, a role changed, or the room got a new name or description (#466),
+        // or a block hides messages (SEC-CHAT-16): the frame does not say which, so the
+        // messages are read again too.
+        _refreshSoon(messages: true);
     }
   }
 
@@ -441,10 +444,17 @@ class _RoomScreenState extends State<RoomScreen>
     });
   }
 
-  void _refreshSoon() {
+  /// Reads the details and the members again soon, and with [messages] the timeline too; calls
+  /// close together read once.
+  void _refreshSoon({bool messages = false}) {
+    _refreshMessages |= messages;
     _refresh?.cancel();
     _refresh = Timer(const Duration(milliseconds: 100), () {
-      if (mounted && _room != null) unawaited(_readRoom());
+      final withMessages = _refreshMessages;
+      _refreshMessages = false;
+      if (!mounted || _room == null) return;
+      unawaited(_readRoom());
+      if (withMessages) unawaited(_reread());
     });
   }
 
