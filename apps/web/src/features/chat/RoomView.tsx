@@ -429,8 +429,11 @@ export function RoomView({ roomId }: { roomId: string }) {
   if (room.state.status === 'failed') {
     const retryLoad = room.state.retry;
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-6">
-        <ErrorState title="Couldn't load this room." onRetry={retryLoad} />
+      <div className="flex flex-1 flex-col">
+        {phone && <PhoneBack />}
+        <div className="flex flex-1 flex-col items-center justify-center p-6">
+          <ErrorState title="Couldn't load this room." onRetry={retryLoad} />
+        </div>
       </div>
     );
   }
