@@ -454,7 +454,6 @@ function relationProps(
 const FULL_WIDTH =
   'mt-auto [&>span]:flex [&>span]:w-full [&>span]:items-stretch [&>span>span]:flex [&>span>span]:w-full [&>span>span>*]:flex-1';
 
-/** A twin as a card (from 768 px): the person, the match, the shared favorites, the relation. */
 /** A twin's blue tick, with the id the acceptance tests find it by (FR-03.4). */
 function TwinTick({ user }: { user: UserCard }) {
   return (
@@ -464,6 +463,7 @@ function TwinTick({ user }: { user: UserCard }) {
   );
 }
 
+/** A twin as a card (from 768 px): the person, the match, the shared favorites, the relation. */
 function TwinTile({
   twin,
   relations,
