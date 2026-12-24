@@ -61,23 +61,30 @@ impl People {
     }
 }
 
-/// The photo versions `viewer` may see. A photo is decoration: when they cannot be read, the
-/// answer goes out with initials instead of failing.
+/// Most users one call to the photo port asks about: profile reads at most 200 at once
+/// (BG-PROF-19), and "my nights" can name more (20 items, rooms of up to 100 members).
+const PHOTOS_PER_CALL: usize = 200;
+
+/// The photo versions `viewer` may see, asked in parts of [`PHOTOS_PER_CALL`]. A photo is
+/// decoration: a part that cannot be read goes out with initials instead of failing the answer.
 async fn photos_of(
     photos: Option<&dyn ScreeningPhotos>,
     viewer: &Actor,
     users: &[UserId],
 ) -> HashMap<UserId, String> {
-    let Some(photos) = photos.filter(|_| !users.is_empty()) else {
+    let Some(photos) = photos else {
         return HashMap::new();
     };
-    photos
-        .photo_versions(viewer, users)
-        .await
-        .unwrap_or_else(|error| {
-            tracing::warn!(%error, "could not read the profile photos of a screenings answer");
-            HashMap::new()
-        })
+    let mut found = HashMap::new();
+    for part in users.chunks(PHOTOS_PER_CALL) {
+        match photos.photo_versions(viewer, part).await {
+            Ok(versions) => found.extend(versions),
+            Err(error) => {
+                tracing::warn!(%error, "could not read the profile photos of a screenings answer");
+            }
+        }
+    }
+    found
 }
 
 #[cfg(test)]
@@ -134,7 +141,10 @@ mod tests {
 
         assert_eq!(found.len(), users.len());
         let calls = photos.calls.lock().unwrap();
-        assert!(calls.iter().all(|&asked| asked <= PROFILE_BOUND), "{calls:?}");
+        assert!(
+            calls.iter().all(|&asked| asked <= PROFILE_BOUND),
+            "{calls:?}"
+        );
         assert_eq!(calls.len(), 3, "{calls:?}");
     }
 }

@@ -12,7 +12,7 @@ use kernel::{Actor, AppError, UserId};
 pub trait ScreeningPhotos: Send + Sync {
     /// The `photo_version` of each of `users` whose profile photo `viewer` may see (profile's
     /// lobby rule: privacy, blocks, suspension); users without a photo or hidden from `viewer`
-    /// are left out.
+    /// are left out. Screenings asks about at most 200 users at a time (profile's bound).
     async fn photo_versions(
         &self,
         viewer: &Actor,
