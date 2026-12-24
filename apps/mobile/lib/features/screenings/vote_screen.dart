@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart' as api;
@@ -15,7 +14,7 @@ import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'night_screen.dart';
-import 'parts.dart' show countryLabel;
+import 'parts.dart' show countryLabel, openWithBack;
 
 const _id = ScreenIds.swipeVoting;
 
@@ -328,12 +327,12 @@ class _VoteScreenState extends State<VoteScreen> {
             Button.secondary(
               id: '$_id.room',
               label: 'Back to the room',
-              onPressed: () => context.go(Paths.room(night.room)),
+              onPressed: () => openWithBack(context, Paths.room(night.room)),
             ),
             Button.ghost(
               id: '$_id.candidates',
               label: 'See the candidates',
-              onPressed: () => context.go(Paths.night(night.id)),
+              onPressed: () => openWithBack(context, Paths.night(night.id)),
             ),
           ],
         ),

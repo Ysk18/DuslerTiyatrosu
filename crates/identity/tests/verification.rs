@@ -951,7 +951,7 @@ async fn a_501_character_description_is_refused(db: PgPool) {
 
     let refused = service.apply(&user, long).await;
     assert!(
-        matches!(&refused, Err(AppError::Validation(m)) if m == "description must be 20–500 characters"),
+        matches!(&refused, Err(AppError::Validation(m)) if m == "Description must be 20–500 characters."),
         "{refused:?}"
     );
     assert!(service.my_status(&user).await.unwrap().is_none());

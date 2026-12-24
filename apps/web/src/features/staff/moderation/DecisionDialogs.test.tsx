@@ -35,6 +35,7 @@ const IN_ROOM: Schemas['ItemContext'] = {
     },
   ],
   review: null,
+  screening: null,
 };
 
 async function openDialog(

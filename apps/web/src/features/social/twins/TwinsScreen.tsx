@@ -5,7 +5,6 @@ import { useLive } from '../../../api/live.ts';
 import { paths } from '../../../app/paths.ts';
 import { type ShellOptions, useShellOptions } from '../../../app/shellOptions.ts';
 import {
-  Avatar,
   BlueTick,
   BottomSheet,
   Button,
@@ -24,6 +23,7 @@ import {
   useRetryWhenOnline,
   UserChip,
   UserLink,
+  UserAvatar,
 } from '../../../design/index.ts';
 import { notificationFrame } from '../../../notifications/data.ts';
 import {
@@ -488,7 +488,7 @@ function TwinTile({
           aria-label={`${user.username}'s cinema`}
           className="rounded-full"
         >
-          <Avatar name={user.username} size="m" />
+          <UserAvatar user={user} size="m" />
         </UserLink>
         <Link
           to={paths.twin(user.id)}
@@ -547,7 +547,7 @@ function TwinRow({
         aria-label={`${user.username}'s cinema`}
         className="rounded-full"
       >
-        <Avatar name={user.username} size="m" />
+        <UserAvatar user={user} size="m" />
       </UserLink>
       <Link
         to={paths.twin(user.id)}
@@ -761,7 +761,7 @@ function PersonRow({
             username={user.username}
             className="flex min-h-11 min-w-0 items-center gap-3 rounded-s hover:[&_span.truncate]:underline"
           >
-            <Avatar name={user.username} size="m" />
+            <UserAvatar user={user} size="m" />
             <span className="flex min-w-0 flex-col">
               <span className="flex min-w-0 items-center gap-1">
                 <span className="truncate type-label-l text-text-primary">{user.display_name}</span>

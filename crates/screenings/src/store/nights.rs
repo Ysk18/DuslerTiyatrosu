@@ -487,6 +487,20 @@ pub async fn snapshot(
     .await
 }
 
+/// A night's room, start and participants for moderation's queue panel (#468), also when it is
+/// removed or cancelled.
+pub async fn context(db: &PgPool, id: Uuid) -> sqlx::Result<Option<(Uuid, OffsetDateTime, i64)>> {
+    sqlx::query_as(
+        "SELECT n.room_id, n.starts_at,
+                (SELECT count(*) FROM screenings.night_participants p WHERE p.night_id = n.id)
+           FROM screenings.movie_nights n
+          WHERE n.id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await
+}
+
 /// Shows a removed night again (SR-19, an Admin's restore). A night the removal cancelled stays
 /// cancelled. Its room, or `None` when it was not removed.
 pub async fn restore(db: &PgPool, id: Uuid) -> sqlx::Result<Option<Uuid>> {

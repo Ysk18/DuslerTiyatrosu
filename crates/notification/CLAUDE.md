@@ -45,7 +45,8 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
   review or list is called and the film it is about. `services/api` implements it with lookups of
   chat, screenings, profile and catalog (`adapters.rs`, `NoticeSubjectsAdapter`).
 - Frames to `Topic::User`: `notification.created` and `notification.updated` (a combined
-  message) with `NotificationFrame { notification, unread }`; `notification.read` with
+  message, or a removal notice with a new reason) with `NotificationFrame { notification,
+unread }`; `notification.read` with
   `NotificationReadFrame { id | null, unread }`; `notification.deleted` with
   `NotificationDeletedFrame { ids, unread }` when notices are deleted (below). All are schemas
   in the contract.
@@ -88,7 +89,8 @@ Design: `docs/superpowers/specs/2026-11-28-notification-backend-design.md`.
 - Store the notification, then publish it to `realtime::Topic::User(id)`.
 - Check `identity` before sending: no notifications from a blocked or suspended user.
 - Handlers must be idempotent: the same event can arrive twice. One unread notice per
-  recipient and `event_key` (partial unique index); only `direct_message` combines.
+  recipient and `event_key` (partial unique index); only `direct_message` combines, and an
+  unread `content_removed` takes a later removal's other reason (`NewRow::refresh`, #465).
 - Blocks and current suspensions are filtered on every read (`policy.blocked_with`,
   `policy.suspended_now`); leaving or closing a room and removed content delete the notices
   they hide (design B2). Tests: `tests/blocks.rs`. Every delete that a user can see goes out

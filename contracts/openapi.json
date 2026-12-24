@@ -7490,7 +7490,7 @@
             "description": "`conflict`: already verified, or an application is pending"
           },
           "422": {
-            "description": "`validation`: a field is invalid; the message names it"
+            "description": "`validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458)"
           },
           "429": {
             "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
@@ -9181,6 +9181,34 @@
           }
         }
       },
+      "FlagMatch": {
+        "type": "object",
+        "description": "The word list entry a filter flag matched, as it was when the flag was made (#467). Stored\nwith the flag, so a later change of the list does not rewrite it.",
+        "required": ["entry", "how", "action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "entry": {
+            "type": "string",
+            "description": "The entry as it is written on the list."
+          },
+          "how": {
+            "$ref": "#/components/schemas/MatchHow"
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WordList",
+                "description": "`null` for a filter built without lists (tests)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": ["email"],
@@ -9446,6 +9474,17 @@
               {
                 "$ref": "#/components/schemas/ContextRoomView",
                 "description": "Messages and rooms."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "screening": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningContext",
+                "description": "Movie Nights and Film Events (#468): when it takes place and how many take part. `null` in\na private conversation, whose room is named only by its kind."
               },
               {
                 "type": "null"
@@ -9892,6 +9931,11 @@
             "$ref": "#/components/schemas/UserCard"
           }
         }
+      },
+      "MatchHow": {
+        "type": "string",
+        "description": "How a word list entry matched a text (#467): a single word as a whole word, or a phrase as\nconsecutive whole words (W2).",
+        "enum": ["whole_word", "phrase"]
       },
       "MatchList": {
         "type": "object",
@@ -11041,7 +11085,7 @@
           "time": {
             "type": "string",
             "format": "date-time",
-            "description": "When it was created, or when the last message was combined into it."
+            "description": "When it was created, when the last message was combined into it, or when a later\nremoval gave an unread `content_removed` notice its new reason."
           }
         }
       },
@@ -11543,11 +11587,18 @@
       },
       "QueueFlag": {
         "type": "object",
-        "required": ["reasons", "text", "created_at"],
+        "required": ["reasons", "text", "matches", "created_at"],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlagMatch"
+            },
+            "description": "The word list entries it matched, as they were then (#467). Empty for a flag of links\nor spam patterns only, and for flags stored before matches were kept."
           },
           "reasons": {
             "type": "array",
@@ -11675,7 +11726,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ItemContext",
-                "description": "What surrounds the content, while the item is open: `null` for closed items and for\nkinds without context (users, lists, nights, events)."
+                "description": "What surrounds the content, while the item is open: `null` for closed items and for\nkinds without context (users, lists)."
               },
               {
                 "type": "null"
@@ -12282,6 +12333,22 @@
         "type": "string",
         "description": "A member's role inside one room (FR-11.6). It is separate from the platform role\n(`kernel::Role`). Direct rooms have two `Member`s and no owner.",
         "enum": ["owner", "moderator", "member"]
+      },
+      "ScreeningContext": {
+        "type": "object",
+        "description": "When a reported Movie Night or Film Event takes place (W-MOD-01, #468).",
+        "required": ["starts_at", "participants"],
+        "properties": {
+          "participants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A night's participants, an event's people going."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "ScreeningFilm": {
         "type": "object",

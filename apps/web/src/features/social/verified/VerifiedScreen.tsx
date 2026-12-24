@@ -34,7 +34,7 @@ import {
   LINK_INVALID,
   normalisedLink,
   linkTooLong,
-  refusalOf,
+  refusedField,
   shownLink,
 } from '../verification.ts';
 
@@ -322,8 +322,8 @@ function ApplicationForm({ previous }: { previous: MyApplication | null }) {
         // Already pending or verified (another tab): the status says which.
         navigate(VERIFIED, { replace: true, state: SENT });
       } else if (error instanceof ApiError && error.status === 422) {
-        const refusal = refusalOf(error.message, linkOk);
-        if (refusal) show(refusal);
+        const field = refusedField(error.message);
+        if (field) show({ [field]: error.message });
         else setFailed('refused');
       } else if (error instanceof ApiError && error.status === 429) {
         setLimited(rateLimitUntil(error));

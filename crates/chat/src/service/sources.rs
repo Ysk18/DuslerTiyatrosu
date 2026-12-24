@@ -57,7 +57,7 @@ impl RoomSource {
 /// At most this many items before and after a message (moderation contract, BG-STAFF-05).
 const CONTEXT_MAX: u8 = 10;
 
-async fn context_room(db: &PgPool, id: Uuid) -> Result<Option<ContextRoom>, AppError> {
+pub(super) async fn context_room(db: &PgPool, id: Uuid) -> Result<Option<ContextRoom>, AppError> {
     let Some((kind, name)) = store::room_kind_and_name(db, id).await? else {
         return Ok(None);
     };
@@ -136,6 +136,7 @@ impl ContentSource for MessageSource {
                 })
                 .collect(),
             review: None,
+            screening: None,
         }))
     }
 
@@ -198,6 +199,7 @@ impl ContentSource for RoomSource {
                 room: Some(room),
                 around: Vec::new(),
                 review: None,
+                screening: None,
             }))
     }
 

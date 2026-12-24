@@ -7,7 +7,8 @@ mod common;
 use common::*;
 use kernel::{AppError, Role};
 use moderation::{
-    ContentKind, ContentRef, ModerationService, NewBlockedDomain, NewWord, WordAction, WordList,
+    ContentKind, ContentRef, Filter, FlagMatch, MatchHow, ModerationService, NewBlockedDomain,
+    NewWord, WordAction, WordList,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -515,4 +516,134 @@ async fn a_common_entry_from_before_the_guard_is_not_changed(db: PgPool) {
         .await;
     assert!(validation(refused).contains("too common"));
     w.moderation.remove_word(&deniz, id).await.unwrap();
+}
+
+/// #467: a filter flag says which entry matched, from which list, how and with what action
+/// (W-MOD-01.item-open: `English list · matched "i****t" (whole word) · Flag`). The match is
+/// stored with the flag, so a later change of the list does not rewrite it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_flag_names_the_matched_entry_and_keeps_it_after_the_list_changes(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    let idiot = w
+        .moderation
+        .add_word(&deniz, word(WordList::En, "idiot", WordAction::Flag))
+        .await
+        .unwrap();
+    let tickets = w
+        .moderation
+        .add_word(&deniz, word(WordList::Tr, "bedava bilet", WordAction::Flag))
+        .await
+        .unwrap();
+    w.moderation
+        .screen(ada.id, review(), "You IDIOT, bedava bilet here, idiot!")
+        .await
+        .unwrap();
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    let expected = vec![
+        FlagMatch {
+            list: Some(WordList::En),
+            entry: "idiot".into(),
+            how: MatchHow::WholeWord,
+            action: WordAction::Flag,
+        },
+        FlagMatch {
+            list: Some(WordList::Tr),
+            entry: "bedava bilet".into(),
+            how: MatchHow::Phrase,
+            action: WordAction::Flag,
+        },
+    ];
+    let matches = async || {
+        w.moderation.queue_item(&deniz, item).await.unwrap().flags[0]
+            .matches
+            .clone()
+    };
+    assert_eq!(
+        matches().await,
+        expected,
+        "each entry once, in the text's order"
+    );
+
+    w.moderation
+        .change_word(&deniz, idiot.id, WordAction::Block)
+        .await
+        .unwrap();
+    w.moderation.remove_word(&deniz, tickets.id).await.unwrap();
+
+    assert_eq!(
+        matches().await,
+        expected,
+        "the stored match, not the list now"
+    );
+}
+
+/// #467: a flag stored before matches were kept names no entry.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_older_flag_names_no_entry(db: PgPool) {
+    let w = World::new(db);
+    let deniz = w.user("deniz", Role::Moderator).await;
+    let ada = w.user("ada", Role::User).await;
+    w.moderation
+        .add_word(&deniz, word(WordList::En, "idiot", WordAction::Flag))
+        .await
+        .unwrap();
+    w.moderation
+        .screen(ada.id, review(), "idiot")
+        .await
+        .unwrap();
+    let item = w
+        .moderation
+        .queue(&deniz, Default::default())
+        .await
+        .unwrap()
+        .items[0]
+        .id;
+    sqlx::query(
+        "INSERT INTO moderation.flags (id, item_id, reasons, text)
+         VALUES ($1, $2, ARRAY['flagged_word'], 'idiot')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(item)
+    .execute(&w.db)
+    .await
+    .unwrap();
+
+    let flags = w.moderation.queue_item(&deniz, item).await.unwrap().flags;
+    assert_eq!(flags.len(), 2);
+    assert!(flags[1].matches.is_empty(), "{:?}", flags[1].matches);
+}
+
+/// #467: when a form is on two lists, the match names the entry that decided the verdict: a
+/// block wins over a flag, as in `Filter::check`. Links and spam patterns name no entry.
+#[test]
+fn a_match_names_the_entry_that_decides() {
+    let filter = Filter::from_lists(
+        [
+            (WordList::En, "casino", WordAction::Flag),
+            (WordList::Tr, "Casino", WordAction::Block),
+        ],
+        ["spam.example"],
+    )
+    .flag_only(true);
+
+    let found = filter.matches("CASINO night at https://spam.example");
+
+    assert_eq!(
+        found,
+        vec![FlagMatch {
+            list: Some(WordList::Tr),
+            entry: "Casino".into(),
+            how: MatchHow::WholeWord,
+            action: WordAction::Block,
+        }]
+    );
+    assert!(filter.matches("nothing here").is_empty());
 }

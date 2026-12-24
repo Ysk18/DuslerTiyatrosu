@@ -166,6 +166,7 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
           }),
         ],
         review: null,
+        screening: null,
       },
     });
     const { panel } = await openItem(MESSAGE, detail);
@@ -196,6 +197,7 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
         room: { id: ROOM_ID, kind: 'public', name: 'Horror Thursdays' },
         around: [message({ id: 'm-2', target: true, text: 'a rude word here' })],
         review: null,
+        screening: null,
       },
     });
     const { panel } = await openItem(MESSAGE, inPublic);
@@ -214,6 +216,7 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
         room: { id: ROOM_ID, kind: 'direct', name: null },
         around: [message({ id: 'm-2', target: true, text: 'a rude word here' })],
         review: null,
+        screening: null,
       },
     });
     const { panel } = await openItem(MESSAGE, direct);
@@ -237,6 +240,7 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
           spoiler: false,
           watched_on: '2026-11-11',
         },
+        screening: null,
       },
     });
     const { panel } = await openItem(REVIEW, detail);
@@ -275,6 +279,7 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
           spoiler: true,
           watched_on: '2026-11-11',
         },
+        screening: null,
       },
     });
     const { panel } = await openItem(REVIEW, detail);
@@ -282,6 +287,79 @@ describe('W-MOD-01 item panel: the context (BG-STAFF-05)', () => {
     const context = await within(panel).findByTestId('W-MOD-01.context');
     expect(context).toHaveTextContent('Spoiler, marked by the author');
     expect(context).toHaveTextContent('Not rated');
+  });
+
+  // #468: the frame's CTX_NIGHT line, "Movie Night in Slow Cinema Club · Sun 22 Nov 21:00 ·
+  // 7 PARTICIPANTS".
+  test('a Movie Night shows its room, when it starts and its participants', async () => {
+    const night = queueItem({
+      target: { kind: 'movie_night', id: '01900000-0000-7000-8000-0000000000e5' },
+      text: 'Sunday double feature?',
+    });
+    const detail = itemDetail(night, {
+      context: {
+        room: { id: ROOM_ID, kind: 'public', name: 'Slow Cinema Club' },
+        around: [],
+        review: null,
+        screening: { starts_at: '2026-11-22T21:00:00Z', participants: 7 },
+      },
+    });
+    const { panel } = await openItem(night, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Movie Night in Slow Cinema Club',
+    );
+    expect(context).toHaveTextContent('Movie Night in Slow Cinema Club · Sun 22 Nov 21:00');
+    expect(context).toHaveTextContent('7 participants');
+    expect(context).toHaveTextContent('Sunday double feature?');
+  });
+
+  test('a Film Event shows its room, when it starts and who is going', async () => {
+    const event = queueItem({
+      target: { kind: 'film_event', id: '01900000-0000-7000-8000-0000000000e6' },
+      text: 'Free screening!! Tickets at http://tix-free.example',
+    });
+    const detail = itemDetail(event, {
+      context: {
+        room: { id: ROOM_ID, kind: 'private', name: 'Kadıköy Thursday Screenings' },
+        around: [],
+        review: null,
+        screening: { starts_at: '2026-11-26T19:30:00Z', participants: 1 },
+      },
+    });
+    const { panel } = await openItem(event, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent(
+      'Film Event in Kadıköy Thursday Screenings',
+    );
+    expect(context).toHaveTextContent(
+      'Film Event in Kadıköy Thursday Screenings · Thu 26 Nov 19:30',
+    );
+    expect(context).toHaveTextContent('1 going');
+  });
+
+  test('a Movie Night of a private conversation names only the kind of room', async () => {
+    const night = queueItem({
+      target: { kind: 'movie_night', id: '01900000-0000-7000-8000-0000000000e5' },
+      text: 'Just us',
+    });
+    const detail = itemDetail(night, {
+      context: {
+        room: { id: ROOM_ID, kind: 'direct', name: null },
+        around: [],
+        review: null,
+        screening: null,
+      },
+    });
+    const { panel } = await openItem(night, detail);
+
+    const context = await within(panel).findByTestId('W-MOD-01.context');
+    expect(context).toHaveTextContent('Movie Night in a private conversation');
+    expect(context).toHaveTextContent('Private conversation · staff view');
+    expect(context).not.toHaveTextContent('participants');
+    expect(within(panel).queryByRole('link', { name: /Open the room/ })).not.toBeInTheDocument();
   });
 
   test('without a context (closed item or the contract placeholder) the stored text is shown', async () => {
@@ -313,5 +391,49 @@ describe('W-MOD-01 item panel: a reported profile (WST-063)', () => {
     const row = screen.getByTestId(`W-MOD-01.item-${ITEM_ID}`);
     expect(row).toHaveTextContent('Watch every film');
     expect(row).not.toHaveTextContent('Display name');
+  });
+});
+
+describe('W-MOD-01 item panel: what the content filter matched (#467)', () => {
+  test('names the list, the masked entry, how it matched and the action', async () => {
+    const detail = itemDetail(MESSAGE, {
+      reports: [],
+      flags: [
+        {
+          reasons: ['flagged_word'],
+          text: 'You idiot, bedava bilet here',
+          created_at: '2026-11-12T22:16:00Z',
+          matches: [
+            { list: 'en', entry: 'idiot', how: 'whole_word', action: 'flag' },
+            { list: 'tr', entry: 'bedava bilet', how: 'phrase', action: 'block' },
+          ],
+        },
+      ],
+    });
+    await openItem(MESSAGE, detail);
+
+    const lines = screen.getAllByTestId('W-MOD-01.flag-match').map((line) => line.textContent);
+    expect(lines).toEqual([
+      'English list · matched “i***t” (whole word) · Flag',
+      'Turkish list · matched “b****a b***t” (phrase) · Block',
+    ]);
+  });
+
+  test('a flag stored before matches were kept shows no match line', async () => {
+    const detail = itemDetail(MESSAGE, {
+      reports: [],
+      flags: [
+        {
+          reasons: ['flagged_word'],
+          text: 'a rude word here',
+          created_at: '2026-11-12T22:16:00Z',
+          matches: [],
+        },
+      ],
+    });
+    const { panel } = await openItem(MESSAGE, detail);
+
+    expect(panel).toHaveTextContent('Content filter');
+    expect(screen.queryByTestId('W-MOD-01.flag-match')).not.toBeInTheDocument();
   });
 });

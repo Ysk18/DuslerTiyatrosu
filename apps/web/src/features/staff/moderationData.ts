@@ -376,5 +376,8 @@ export function contextTitle(
   }
   if (item.target.kind === 'review' && context?.review)
     return `Review of ${context.review.film_title}`;
+  if ((item.target.kind === 'movie_night' || item.target.kind === 'film_event') && context?.room) {
+    return `${KIND_LABELS[item.target.kind]} in ${context.room.name ?? 'a private conversation'}`;
+  }
   return null;
 }
