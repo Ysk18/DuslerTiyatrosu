@@ -1803,3 +1803,60 @@ async fn a_film_missing_from_the_catalogue_is_an_error(db: PgPool) {
     assert!(matches!(result, Err(AppError::Internal(_))), "{result:?}");
     assert!(h.list(&ada).await.is_empty());
 }
+
+// The actor's photo (#485)
+
+/// The live notice carries the photo the reader may see, asked for the reader, as the list does.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_notice_carries_the_actors_photo_for_its_reader(db: PgPool) {
+    let mut h = harness(&db);
+    let photos = h.show_photos(Some("v7"));
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let mut phone = h.connect(&bob);
+
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.created");
+    assert_eq!(
+        received[0].data["notification"]["actor"]["photo_version"],
+        json!("v7")
+    );
+    let items = h.list(&bob).await;
+    assert_eq!(
+        items[0].actor.as_ref().unwrap().photo_version.as_deref(),
+        Some("v7")
+    );
+    assert!(photos.readers().iter().all(|reader| *reader == bob.id));
+}
+
+/// A photo is decoration: when the lookup fails, the notice still arrives, with initials.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_photo_lookup_still_delivers_the_notice(db: PgPool) {
+    let mut h = harness(&db);
+    h.show_photos(None);
+    let (ada, bob) = (h.account("ada").await, h.account("bob").await);
+    let mut phone = h.connect(&bob);
+
+    h.handle(DomainEvent::MatchRequested {
+        requester: ada.id,
+        target: bob.id,
+    })
+    .await;
+
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(
+        received[0].data["notification"]["actor"]["photo_version"],
+        json!(null)
+    );
+    assert_eq!(
+        h.list(&bob).await[0].actor.as_ref().unwrap().photo_version,
+        None
+    );
+}

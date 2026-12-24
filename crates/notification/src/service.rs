@@ -19,6 +19,7 @@ use crate::domain::{
     NotificationPage, NotificationReadFrame, NotificationUser, NotificationView, PAGE, POSTER_MAX,
     UnreadCount,
 };
+use crate::photos::NotificationPhotos;
 use crate::release::{self, ReleaseWatchers};
 use crate::store::{self, NewRow, Row};
 use crate::subjects::{NoticeSubjects, SubjectOf};
@@ -39,6 +40,9 @@ pub struct NotificationService {
     /// What a notice's room, night, event, review or list is called (BG-SOC-07); set by
     /// `services/api`. Without it notices use the generic texts.
     subjects: Option<Arc<dyn NoticeSubjects>>,
+    /// The profile photos of the users notices are about (#485); set by `services/api`. Without
+    /// it notices show initials.
+    photos: Option<Arc<dyn NotificationPhotos>>,
 }
 
 /// A notification for one recipient, before the checks.
@@ -111,6 +115,7 @@ impl NotificationService {
             hub,
             release_watchers: None,
             subjects: None,
+            photos: None,
         }
     }
 
@@ -125,6 +130,14 @@ impl NotificationService {
     /// in `services/api`). Without it, or when a lookup fails, the notice uses the generic text.
     pub fn with_subjects(mut self, subjects: Arc<dyn NoticeSubjects>) -> Self {
         self.subjects = Some(subjects);
+        self
+    }
+
+    /// Sets where the photos of the users notices are about come from (#485;
+    /// `ProfileNotificationPhotos` in `services/api`). Without it, or when the lookup fails,
+    /// notices show initials.
+    pub fn with_photos(mut self, photos: Arc<dyn NotificationPhotos>) -> Self {
+        self.photos = Some(photos);
         self
     }
 
@@ -421,7 +434,7 @@ impl NotificationService {
         rows.truncate(PAGE as usize);
         let unread = store::unread(&self.db, actor.id.0, &hidden).await?;
         Ok(NotificationPage {
-            items: self.views(rows).await?,
+            items: self.views(actor.id, rows).await?,
             page,
             has_more,
             unread,
@@ -582,7 +595,7 @@ impl NotificationService {
         let created = row.created;
         let hidden = self.hidden(notice.recipient).await?;
         let unread = store::unread(&self.db, notice.recipient.0, &hidden).await?;
-        let view = self.views(vec![row]).await?.remove(0);
+        let view = self.views(notice.recipient, vec![row]).await?.remove(0);
         let kind = if created {
             "notification.created"
         } else {
@@ -670,9 +683,13 @@ impl NotificationService {
         Ok(hidden.into_iter().map(|u| u.0).collect())
     }
 
-    /// The views of `rows`, with the actors' names and blue ticks (with their account types) read
-    /// once.
-    async fn views(&self, rows: Vec<Row>) -> Result<Vec<NotificationView>, AppError> {
+    /// The views of `rows`, `reader`'s notifications, with the actors' names, blue ticks (with
+    /// their account types) and the photos `reader` may see read once.
+    async fn views(
+        &self,
+        reader: UserId,
+        rows: Vec<Row>,
+    ) -> Result<Vec<NotificationView>, AppError> {
         let actors: Vec<UserId> = rows
             .iter()
             .filter_map(|row| row.actor_id.map(UserId))
@@ -689,6 +706,7 @@ impl NotificationService {
                     self.verification.account_types(&actors).await?,
                 )
             };
+        let photos = self.photos_of(reader, &actors).await;
         rows.into_iter()
             .map(|row| {
                 let kind = NotificationKind::parse(&row.kind).ok_or_else(|| {
@@ -702,6 +720,7 @@ impl NotificationService {
                             username: username.clone(),
                             verified: account_type.is_some(),
                             account_type,
+                            photo_version: photos.get(&id).cloned(),
                         }
                     })
                 });
@@ -733,6 +752,21 @@ impl NotificationService {
                 })
             })
             .collect()
+    }
+
+    /// The photo versions `reader` may see of `users`. A photo is decoration: when they cannot be
+    /// read, the notices go out with initials instead of failing.
+    async fn photos_of(&self, reader: UserId, users: &[UserId]) -> HashMap<UserId, String> {
+        let Some(photos) = self.photos.as_ref().filter(|_| !users.is_empty()) else {
+            return HashMap::new();
+        };
+        photos
+            .photo_versions(reader, users)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "could not read the profile photos of notifications");
+                HashMap::new()
+            })
     }
 
     fn push(&self, user: UserId, kind: &str, data: &impl serde::Serialize) {

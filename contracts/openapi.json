@@ -11000,6 +11000,10 @@
             "type": "string",
             "format": "uuid"
           },
+          "photo_version": {
+            "type": ["string", "null"],
+            "description": "`null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at\n`GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485)."
+          },
           "username": {
             "type": "string"
           },

@@ -7,6 +7,10 @@ class NotificationUser {
   const NotificationUser({
     this.accountType,
     required this.id,
+
+    /// `null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at
+    /// `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485).
+    this.photoVersion,
     required this.username,
     required this.verified,
     this.additionalProperties = const {},
@@ -19,6 +23,7 @@ class NotificationUser {
               : AccountType.fromJson(json["account_type"])
         : null,
     id: json["id"] as String,
+    photoVersion: json.containsKey("photo_version") ? json["photo_version"] as String? : null,
     username: json["username"] as String,
     verified: json["verified"] as bool,
     additionalProperties: {
@@ -31,11 +36,15 @@ class NotificationUser {
 
   final String id;
 
+  /// `null`: no photo, or the reader may not see it; show initials. Otherwise the photo is at
+  /// `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule, #485).
+  final String? photoVersion;
+
   final String username;
 
   final bool verified;
 
-  static const _knownKeys = <String>{"account_type", "id", "username", "verified"};
+  static const _knownKeys = <String>{"account_type", "id", "photo_version", "username", "verified"};
 
   final Map<String, Object?> additionalProperties;
 
@@ -44,6 +53,7 @@ class NotificationUser {
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     if (this.accountType != null) "account_type": this.accountType?.toJson(),
     "id": this.id,
+    if (this.photoVersion != null) "photo_version": this.photoVersion,
     "username": this.username,
     "verified": this.verified,
   };

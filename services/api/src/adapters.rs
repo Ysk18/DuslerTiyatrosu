@@ -6,13 +6,14 @@ use std::collections::{HashMap, HashSet};
 use async_trait::async_trait;
 use catalog::{CatalogService, FilmTextScreen};
 use chat::{ChatPhotos, RoomNames};
-use kernel::{Actor, AppError, FilmId, UserId};
+use kernel::{Actor, AppError, FilmId, Role, SessionId, UserId};
 use moderation::{
     ContentContext, ContentKind, ContentRef, ContentSnapshot, ContentSource, ContextReview,
     ModerationService,
 };
 use notification::{
-    NoticeSubjects, ReleaseWatchers, ReleasedFilm, Subject, SubjectFilm, SubjectOf,
+    NoticeSubjects, NotificationPhotos, ReleaseWatchers, ReleasedFilm, Subject, SubjectFilm,
+    SubjectOf,
 };
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
@@ -264,6 +265,36 @@ impl ChatPhotos for ProfileChatPhotos {
         users: &[UserId],
     ) -> Result<HashMap<UserId, String>, AppError> {
         self.profile.photo_versions(viewer, users).await
+    }
+}
+
+/// Notification's `NotificationPhotos` over profile's photo versions (#485): the lobby's privacy
+/// rule for the reader is profile's. The reader is checked as a member browsing, as the
+/// recommender does: the session plays no part in the check. It only forwards.
+#[derive(Clone)]
+pub struct ProfileNotificationPhotos {
+    profile: ProfileService,
+}
+
+impl ProfileNotificationPhotos {
+    pub fn new(profile: ProfileService) -> Self {
+        Self { profile }
+    }
+}
+
+#[async_trait]
+impl NotificationPhotos for ProfileNotificationPhotos {
+    async fn photo_versions(
+        &self,
+        reader: UserId,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        let reader = Actor {
+            id: reader,
+            role: Role::User,
+            session: SessionId(Uuid::nil()),
+        };
+        self.profile.photo_versions(Some(&reader), users).await
     }
 }
 
