@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { BlueTick } from './BlueTick.tsx';
 import { cx } from './cx.ts';
 import { Icon } from './Icon.tsx';
-import { Avatar } from './UserChip.tsx';
+import { UserAvatar } from './UserChip.tsx';
 
 /**
  * C-NOTIF-ROW: one notification, a link to its target or a button when there is none to open
@@ -38,7 +38,8 @@ export function NotifRow({
     username: string;
     verified?: boolean;
     account_type?: Schemas['AccountType'] | null;
-    avatar_url?: string | null;
+    /** The photo the reader may see (#485); none: the initial. */
+    photo_version?: string | null;
   } | null;
   /** The kind's icon when no person did it. */
   icon?: string;
@@ -147,7 +148,7 @@ export function NotifLead({
   size = 'm',
 }: {
   poster?: string | null;
-  actor?: { username: string; avatar_url?: string | null } | null;
+  actor?: { username: string; photo_version?: string | null } | null;
   icon?: string;
   size?: 's' | 'm';
 }) {
@@ -164,7 +165,7 @@ export function NotifLead({
     );
   }
   if (actor) {
-    return <Avatar name={actor.username} src={actor.avatar_url} size={size === 's' ? 'xs' : 'm'} />;
+    return <UserAvatar user={actor} size={size === 's' ? 'xs' : 'm'} />;
   }
   return (
     <span

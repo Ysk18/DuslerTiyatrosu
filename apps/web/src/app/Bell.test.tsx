@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { refreshSession, setUser, signIn, signOutLocally } from '../api/session.ts';
 import { appRoutes } from './router.tsx';
 import { type FakeSocket, fakeSockets } from '../test/fakeSocket.ts';
+import { photo, photoIn, photoUrls } from '../test/photo.ts';
 import {
   fakeApi,
   type Handler,
@@ -469,5 +470,42 @@ describe('the counter and the session', () => {
     act(() => signIn('token-b', { ...ada, id: '0195f3a0-0000-7000-8000-000000000002' }));
 
     expect(await bell(0)).toBeInTheDocument();
+  });
+});
+
+// #485: a person's notice leads with their photo when the reader may see it, else the initial.
+describe("the actor's photo", () => {
+  const withPhoto = { ...matchRequest, actor: { ...matchRequest.actor!, photo_version: 'v1' } };
+
+  test('a row shows the photo the server sent; without a version, the initial', async () => {
+    photoUrls();
+    const { api } = renderApp({
+      'GET /api/notifications?page=1': json(page([withPhoto, messages], 2)),
+      'GET /api/profiles/mert/photo?v=v1': photo,
+    });
+    const user = userEvent.setup();
+
+    await user.click(await bell(2));
+
+    const dropdown = await screen.findByTestId('W-NOTIF-01.panel');
+    const mert = await within(dropdown).findByTestId('W-NOTIF-01.row.match-requested');
+    await vi.waitFor(() => expect(photoIn(mert)).toHaveAttribute('src', 'blob:photo'));
+    const deniz = within(dropdown).getByTestId('W-NOTIF-01.row.direct-message');
+    expect(photoIn(deniz)).toBeNull();
+    expect(api.keys().filter((key) => key.includes('/photo'))).toEqual([
+      'GET /api/profiles/mert/photo?v=v1',
+    ]);
+  });
+
+  test('the toast of a new notice shows the photo too', async () => {
+    photoUrls();
+    const { api, sockets } = renderApp({ 'GET /api/profiles/mert/photo?v=v1': photo });
+    await bell(2);
+    const socket = await connected(sockets, api);
+
+    receive(socket, 'notification.created', { notification: withPhoto, unread: 3 });
+
+    const toast = await screen.findByRole('status', { name: 'New notification' });
+    await vi.waitFor(() => expect(photoIn(toast)).toHaveAttribute('src', 'blob:photo'));
   });
 });
