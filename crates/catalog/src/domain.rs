@@ -717,6 +717,8 @@ pub struct FilmPage {
 pub struct FilmDetails {
     pub overview: String,
     pub backdrop_path: Option<String>,
+    /// The directors with their photos, in credit order (`character` is `None`).
+    pub directors: Vec<CastMember>,
     /// Main cast in billing order.
     pub cast: Vec<CastMember>,
     /// The platforms of the requested country, in [`Platform::ALL`] order; empty hides

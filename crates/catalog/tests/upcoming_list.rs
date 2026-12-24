@@ -238,3 +238,23 @@ async fn upcoming_genres_are_those_of_the_listed_films(db: PgPool) {
     let names: Vec<_> = genres.into_iter().map(|genre| genre.name).collect();
     assert_eq!(names, ["Aksiyon", "Korku"]);
 }
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn films_without_a_poster_come_after_all_the_others(db: PgPool) {
+    listed(&db, 1, "2026-12-01", Some("2026-12-01"), 99.0, "{}").await;
+    listed(&db, 2, "2026-12-05", Some("2026-12-05"), 1.0, "{}").await;
+    listed(&db, 3, "2027-01-08", None, 1.0, "{}").await;
+    listed(&db, 4, "2027-02-02", None, 1.0, "{}").await;
+    // No poster yet: after every film with one, in the same order among themselves.
+    sqlx::query("UPDATE catalog.films SET poster_path = NULL WHERE id IN (1, 3)")
+        .execute(&db)
+        .await
+        .unwrap();
+
+    let films = CatalogService::new(db)
+        .upcoming(&pairs(&[]), today())
+        .await
+        .unwrap();
+
+    assert_eq!(ids(&films), [2, 4, 1, 3].map(FilmId));
+}

@@ -415,20 +415,27 @@ impl CatalogService {
         let details = match store::film_details(&self.db, film.0).await? {
             Some((overview, backdrop_path)) => {
                 store::touch_film_view(&self.db, film.0).await?;
+                let member = |(id, name, character, profile_path): store::CastRow| CastMember {
+                    id: PersonId(id),
+                    name,
+                    character,
+                    profile_path,
+                };
                 let cast = store::film_cast(&self.db, film.0, i64::from(domain::MAIN_CAST_SIZE))
                     .await?
                     .into_iter()
-                    .map(|(id, name, character, profile_path)| CastMember {
-                        id: PersonId(id),
-                        name,
-                        character,
-                        profile_path,
-                    })
+                    .map(member)
+                    .collect();
+                let directors = store::film_directors(&self.db, film.0)
+                    .await?
+                    .into_iter()
+                    .map(member)
                     .collect();
                 let providers = store::film_providers(&self.db, film.0, &country).await?;
                 Some(FilmDetails {
                     overview,
                     backdrop_path,
+                    directors,
                     cast,
                     platforms: domain::platform_links(&providers, &summary.title),
                 })
