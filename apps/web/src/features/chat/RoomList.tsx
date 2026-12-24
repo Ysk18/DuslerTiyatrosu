@@ -1,5 +1,6 @@
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router';
+import { useProfilePhoto } from '../../api/useProfilePhoto.ts';
 import { paths } from '../../app/paths.ts';
 import ShellBell from '../../app/ShellBell.tsx';
 import {
@@ -15,7 +16,6 @@ import { countedUnread, listTime, type Loaded, type MyRoom, roomMeta, roomName }
 import { useFilmTitle } from './films.ts';
 import type { OverRoom, RoomsTab } from './roomsContext.ts';
 import { KindIcon, RowsLoading, RowTile, Unread } from './parts.tsx';
-import { useChatPhoto } from './photos.ts';
 
 /**
  * C-CHAT-LIST: my rooms and my private conversations in two tabs with their unread counters,
@@ -226,7 +226,7 @@ function RoomRow({ room, me, current }: { room: MyRoom; me: string; current: boo
   const name = roomName(room);
   const testId = `W-CHAT-07.room-${room.id}`;
   const last = room.last_message ?? null;
-  const photo = useChatPhoto(room.other);
+  const photo = useProfilePhoto(room.other?.username ?? '', room.other?.photo_version);
   return (
     <li>
       <Link

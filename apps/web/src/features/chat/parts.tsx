@@ -14,9 +14,9 @@ import {
 import { avatarColour } from '../../design/labels.ts';
 import type { ChatUser, RoomKind, RoomRole } from './data.ts';
 import { roleBadge, roomInitials, setRoomMuted } from './data.ts';
-import { useChatPhoto } from './photos.ts';
+import { useProfilePhoto } from '../../api/useProfilePhoto.ts';
 
-/** A chat user's avatar: the photo read with the session (#482), else the initials. */
+/** A chat user's avatar: the photo read with the session (#482, shared per photo), else the initials. */
 export function ChatAvatar({
   user,
   name = user?.username ?? ' ',
@@ -26,7 +26,13 @@ export function ChatAvatar({
   name?: string;
   size: 's' | 'm' | 'l';
 }) {
-  return <Avatar name={name} src={useChatPhoto(user)} size={size} />;
+  return (
+    <Avatar
+      name={name}
+      src={useProfilePhoto(user?.username ?? '', user?.photo_version)}
+      size={size}
+    />
+  );
 }
 
 /** A room's tile: its initials in white on its own colour (WSO-015), square with soft corners. */
