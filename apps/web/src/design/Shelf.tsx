@@ -1,5 +1,6 @@
 import { type ReactNode, useId } from 'react';
-import { type ShelfScroller, useShelfScroll } from './shelfScroll.ts';
+import { cx } from './cx.ts';
+import { type ShelfScroller, shelfRow, useShelfScroll } from './shelfScroll.ts';
 import { Link } from 'react-router';
 import { Button } from './Button.tsx';
 import { PosterSkeleton } from './PosterCard.tsx';
@@ -75,7 +76,7 @@ export function Shelf({
       ) : hasItems ? (
         <div
           ref={setRow}
-          className="-mx-1 flex snap-x scroll-px-1 gap-3 overflow-x-auto overflow-y-hidden scroll-smooth px-1 pb-2 [scrollbar-width:thin] [&>*]:snap-start"
+          className={cx('-mx-1 flex snap-x scroll-px-1 gap-3 px-1 pb-2 [&>*]:snap-start', shelfRow)}
         >
           {children}
         </div>
