@@ -25,6 +25,14 @@ const NOLAN = {
 const page = (films = [card()], more = false, number = 1) =>
   json({ films, page: number, has_more: more });
 
+/** The filters sit in a dialog at every width: open it from the toolbar. */
+async function openFilters() {
+  fireEvent.click(await screen.findByTestId('W-SEARCH-02.filters'));
+  return screen.findByRole('dialog', { name: 'Filters' });
+}
+
+const closeFilters = () => fireEvent.keyDown(document, { key: 'Escape' });
+
 function results(routes: Parameters<typeof discoveryApi>[0] = {}) {
   return discoveryApi({
     'GET /api/genres': GENRES,
@@ -66,10 +74,12 @@ describe('W-SEARCH-02 results page', () => {
     const router = renderApp('/search?q=incep');
 
     await screen.findByTestId('W-SEARCH-02.film.27205');
+    await openFilters();
     const drama = await screen.findByTestId('W-SEARCH-02.genre.18');
     fireEvent.click(drama);
     await waitFor(() => expect(router.state.location.search).toBe('?q=incep&genre=18'));
     expect(drama).toHaveAttribute('aria-pressed', 'true');
+    closeFilters();
     const none = await screen.findByTestId('W-SEARCH-02.no-film-matches');
     expect(none).toHaveTextContent('No films match');
     expect(calls.count('GET /api/films?q=incep&genre=18&page=1')).toBe(1);
@@ -90,6 +100,7 @@ describe('W-SEARCH-02 results page', () => {
     expect(calls.count('GET /api/films?q=incep&year_from=2000&year_to=2010&page=1')).toBe(1);
     expect(screen.getByRole('button', { name: 'Remove 2000–2010' })).toBeInTheDocument();
 
+    await openFilters();
     const from = screen.getByRole('spinbutton', { name: 'From' });
     fireEvent.change(from, { target: { value: '2020' } });
     fireEvent.blur(from);
@@ -104,6 +115,7 @@ describe('W-SEARCH-02 results page', () => {
     results({ 'GET /api/films?q=incep&year_from=2015&page=1': page() });
     const router = renderApp('/search?q=incep');
 
+    await openFilters();
     const from = await screen.findByRole('spinbutton', { name: 'From' });
     await userEvent.type(from, '2015');
     await userEvent.tab();
@@ -256,15 +268,21 @@ describe('W-SEARCH-02 results page', () => {
     expect(within(toolbar).getByText(/1 film/)).toBeInTheDocument();
   });
 
-  // RR-030: from 1280 px, without chips, the view toggle sits on the heading's row instead of
-  // a row of its own.
-  test('on a desktop without filters the view toggle shares the heading row', async () => {
-    results();
-    renderApp('/search?q=incep', { width: 1440 });
+  // On a wide screen too the filters open in a dialog from the toolbar; no side panel.
+  test('on a desktop the filters open in a dialog, not a side panel', async () => {
+    results({ 'GET /api/films?q=incep&genre=18&page=1': page() });
+    renderApp('/search?q=incep&genre=18', { width: 1440 });
 
     await screen.findByTestId('W-SEARCH-02.film.27205');
-    const heading = screen.getByRole('heading', { level: 1 });
-    expect(heading.parentElement).toContainElement(screen.getByTestId('W-SEARCH-02.view'));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    const toolbar = screen.getByTestId('W-SEARCH-02.toolbar');
+    expect(within(toolbar).getByTestId('W-SEARCH-02.view')).toBeInTheDocument();
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Filters · 1' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Filters' });
+    expect(within(dialog).getByTestId('W-SEARCH-02.genre.18')).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
   });
 
   // RR-001: at 768–1023 px a member's app bar has no search, so the page has its own field.
@@ -381,6 +399,7 @@ describe('W-SEARCH-02 · backend gaps contract', () => {
     const calls = results({ 'GET /api/people?q=nol&role=director': json([NOLAN]) });
     renderApp('/search?q=incep');
 
+    await openFilters();
     await userEvent.type(await screen.findByTestId('W-SEARCH-02.director.field'), 'nol');
 
     await waitFor(() => expect(calls.count('GET /api/people?q=nol&role=director')).toBe(1));
@@ -498,6 +517,7 @@ describe('W-SEARCH-02 · the page follows what I do on it', () => {
     });
     const router = renderApp('/search?q=incep&year_from=1990&year_to=2010');
 
+    await openFilters();
     fireEvent.click(await screen.findByRole('radio', { name: 'Single year' }));
     await waitFor(() =>
       expect(router.state.location.search).toBe('?q=incep&year_from=1990&year_to=1990'),
@@ -510,6 +530,7 @@ describe('W-SEARCH-02 · the page follows what I do on it', () => {
     });
     const router = renderApp('/search?q=incep');
 
+    await openFilters();
     const from = await screen.findByRole('slider', { name: 'From year' });
     fireEvent.change(from, { target: { value: '2000' } });
     expect(screen.getByRole('spinbutton', { name: 'From' })).toHaveValue(2000);
@@ -526,9 +547,11 @@ describe('W-SEARCH-02 · the page follows what I do on it', () => {
     });
     renderApp('/search?q=incep');
 
+    await openFilters();
     await userEvent.type(await screen.findByTestId('W-SEARCH-02.director.field'), 'nol');
     await userEvent.click(await screen.findByTestId('W-SEARCH-02.director.option.525'));
     await waitFor(() => expect(document.activeElement).toHaveAccessibleName(/^Remove /));
+    closeFilters();
 
     const error = await screen.findByTestId('W-SEARCH-02.error');
     await userEvent.click(within(error).getByRole('button', { name: 'Try again' }));
