@@ -189,6 +189,7 @@ Map<String, Object?> filmPage(Map<String, Object?> film) => {
   'details': {
     'backdrop_path': null,
     'overview': 'Two lonely people meet in Helsinki.',
+    'directors': <Object?>[],
     'cast': <Object?>[],
     'platforms': [
       {

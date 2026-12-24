@@ -29,6 +29,9 @@ export const inception = (
       : {
           overview: 'A thief who steals corporate secrets through dream-sharing technology.',
           backdrop_path: '/backdrop.jpg',
+          directors: [
+            { id: 525, name: 'Christopher Nolan', character: null, profile_path: '/nolan.jpg' },
+          ],
           cast: [
             {
               id: 6193,
