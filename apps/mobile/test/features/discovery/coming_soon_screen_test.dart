@@ -66,6 +66,32 @@ void main() {
     expect(byId('M-SOON-01.film-9100002.worldwide'), findsOneWidget);
   });
 
+  // User report 2026-12-24: the films without a poster yet (sent last by the API) are a group of
+  // their own after every month.
+  testWidgets('M-SOON-01 puts the films without a poster in a last group', (
+    tester,
+  ) async {
+    await openAt(tester, Paths.soon, (r) {
+      return {
+        ..._soon(r),
+        'GET /api/releases/upcoming': upcoming([
+          upcomingFilm(9100001, 'The Lantern Keeper', '2026-11-27'),
+          upcomingFilm(9100004, 'No Poster Yet', '2026-11-28', poster: null),
+        ]),
+      };
+    });
+    expect(findText('November 2026'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      byId('M-SOON-01.film-9100004'),
+      300,
+      scrollable: vertical,
+    );
+    expect(
+      tester.getRect(findText('Posters to come')).top,
+      lessThan(tester.getRect(byId('M-SOON-01.film-9100004')).top),
+    );
+  });
+
   testWidgets('the bookmark adds the film to the watchlist', (tester) async {
     final app = await openAt(tester, Paths.soon, (r) {
       return {..._soon(r), 'PUT /api/watchlist/9100001': noContent()};

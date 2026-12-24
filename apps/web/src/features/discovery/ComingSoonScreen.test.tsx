@@ -18,7 +18,7 @@ const upcoming = (
   title: 'The Lantern Keeper',
   original_title: 'The Lantern Keeper',
   genres: ['Horror'],
-  poster_path: null,
+  poster_path: '/lantern.jpg',
   release_date: '2026-12-04',
   turkish_date: true,
   ...overrides,
@@ -88,6 +88,56 @@ describe('W-SOON-01 Coming soon', () => {
     expect(
       await screen.findByText('By month: Turkish dates first, then worldwide dates, nearest first'),
     ).toBeInTheDocument();
+  });
+
+  // User report 2026-12-24: the films without a poster yet (sent last by the API) are a group of
+  // their own after every month, not a striped box among the posters.
+  test('the films without a poster come last, in a group of their own', async () => {
+    soon({
+      'GET /api/releases/upcoming': page([
+        ...FILMS,
+        upcoming({ id: 9100004, title: 'No Poster Yet', poster_path: null }),
+      ]),
+    });
+    renderApp('/coming-soon');
+
+    await screen.findByTestId('W-SOON-01.film-9100004');
+    const sections = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(sections.slice(-1)).toEqual(['Posters to come']);
+    const last = screen.getByRole('heading', { name: 'Posters to come' }).closest('section')!;
+    expect(last).toContainElement(screen.getByTestId('W-SOON-01.film-9100004'));
+    const december = screen.getByRole('heading', { name: 'December 2026' }).closest('section')!;
+    expect(december).not.toContainElement(screen.getByTestId('W-SOON-01.film-9100004'));
+  });
+
+  // Review of #501: in the list view the rows show only weekday and day, and "Posters to come"
+  // names no month, so its rows carry the whole date.
+  test('in the list view the films without a poster show their whole date', async () => {
+    soon({
+      'GET /api/releases/upcoming': page([
+        FILMS[0],
+        upcoming({
+          id: 9100004,
+          title: 'Bare January',
+          poster_path: null,
+          release_date: '2027-01-08',
+        }),
+        upcoming({
+          id: 9100005,
+          title: 'Bare March',
+          poster_path: null,
+          release_date: '2027-03-08',
+        }),
+      ]),
+    });
+    renderApp('/coming-soon?view=list');
+
+    expect(await screen.findByTestId('W-SOON-01.film-9100004.date')).toHaveTextContent(
+      'Fri 8 Jan 2027',
+    );
+    expect(screen.getByTestId('W-SOON-01.film-9100005.date')).toHaveTextContent('Mon 8 Mar 2027');
+    // A month's rows keep weekday and day only: the heading names the month.
+    expect(screen.queryByTestId('W-SOON-01.film-9100001.date')).toBeNull();
   });
 
   // #489: a month split over two pages has no count until its last film is loaded.

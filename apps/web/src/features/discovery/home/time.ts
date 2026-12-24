@@ -33,14 +33,6 @@ export function sameDay(a: Date, b: Date): boolean {
   );
 }
 
-/** "Good morning" until noon, "Good afternoon" until six, then "Good evening". */
-export function greeting(now: Date): string {
-  const hour = now.getHours();
-  if (hour >= 5 && hour < 12) return 'Good morning';
-  if (hour >= 12 && hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 /** `2 d 21 h`, `3 h 5 min` or `12 min` until `then`. */
 export function until(then: Date, now: Date): string {
   const minutes = Math.max(0, Math.round((then.getTime() - now.getTime()) / 60000));

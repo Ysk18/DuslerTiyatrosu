@@ -187,7 +187,9 @@ the date is the Turkish release date, `false` when it is the primary date, FR-06
 Only listed films whose date (Turkish date, else primary date) is today or later (FR-06.5: a
 film is listed on its release day and gone the next day), month by month. In a month the films
 with a Turkish date come first, so worldwide releases do not bury them (UI-053, 2026-12-15); then
-nearest first, then the most popular.
+nearest first, then the most popular. The films without a poster yet come after all the others,
+in the same order, so the page and the Home shelf open on posters; the clients show them in a
+last "Posters to come" group (#501, 2026-12-24).
 It reads only the database, so it works while TMDB is down (NFR-21).
 
 `GET /api/releases/upcoming/genres` answers `[{ id, name }]`: only the genres this list has films

@@ -173,7 +173,7 @@ describe('W-HOME-01 Home', () => {
     home();
     renderApp('/', { as: user() });
 
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Good evening, ada');
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Welcome back, ada');
     expect(screen.getByText('Sat 14 Nov · Turkey')).toBeInTheDocument();
 
     const tickets = await screen.findByTestId('W-HOME-01.tickets');

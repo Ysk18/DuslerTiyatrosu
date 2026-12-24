@@ -288,7 +288,14 @@ function Film({
                 <CastCard
                   key={`director-${director.id}`}
                   testId={`W-FILM-01.cast.director-${director.id}`}
-                  person={{ ...director, character: 'Director', profile_path: null }}
+                  // The details carry the directors' photos; the film card's directors do not.
+                  person={{
+                    ...director,
+                    character: 'Director',
+                    profile_path:
+                      details.directors.find((person) => person.id === director.id)?.profile_path ??
+                      null,
+                  }}
                 />
               ))}
               {details.cast.map((person) => (

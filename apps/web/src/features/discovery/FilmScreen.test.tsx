@@ -682,6 +682,8 @@ describe('W-FILM-01 · the page follows what I do on it', () => {
     const people = within(cast).getAllByRole('link');
     expect(people[0]).toHaveTextContent('Christopher NolanDirector');
     expect(people[1]).toHaveTextContent('Leonardo DiCaprio');
+    // The director's photo comes from the details, as the cast's do.
+    expect(people[0].querySelector('img')?.getAttribute('src')).toContain('/nolan.jpg');
   });
 
   test('blocking an author from a review says so as a success (WID-013)', async () => {

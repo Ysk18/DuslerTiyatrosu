@@ -37,6 +37,7 @@ Map<String, Object?> filmPage({
       ? {
           'backdrop_path': null,
           'overview': 'A thief who steals corporate secrets through dreams.',
+          'directors': <Object?>[],
           'cast': [
             {
               'id': 6193,
@@ -159,11 +160,12 @@ Map<String, Object?> upcomingFilm(
   String date, {
   bool turkish = true,
   List<String> genres = const ['Drama'],
+  String? poster = '/poster.jpg',
 }) => {
   'id': id,
   'title': title,
   'original_title': title,
-  'poster_path': null,
+  'poster_path': poster,
   'release_date': date,
   'turkish_date': turkish,
   'genres': genres,
