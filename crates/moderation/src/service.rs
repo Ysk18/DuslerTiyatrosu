@@ -1077,11 +1077,52 @@ impl ModerationService {
         }
         let kind = ContentKind::parse(&row.kind)
             .ok_or_else(|| AppError::internal(format!("unknown content kind {:?}", row.kind)))?;
-        // The decision row stays locked, so of two Admins only one restores.
-        self.source(kind)?.restore(row.target_id).await?;
+        // The decision is marked restored while its row is locked, so of two Admins only one
+        // restores; the other gets the `Conflict` above. The owner area is called after the
+        // commit, with no connection held: chat's sources take their own from the pool, and a
+        // restore holding two would starve a busy pool (#444, dev log 2026-11-28).
+        let source = self.source(kind)?;
         let restored = store::mark_restored(&mut tx, decision_id, actor.id.0, &name).await?;
-        tx.commit().await?;
-        tracing::info!(actor = %actor.id.0, decision = %decision_id, "removal restored");
+        // The commit, the owner area's call and its undo run in a task of their own, as chat's
+        // `commit_leave` (SR-47): a request dropped after the commit (the client went away, or
+        // the 30 s timeout) would otherwise leave the decision restored and the content removed,
+        // and every retry would get the `Conflict` above (#463 review).
+        let this = self.clone();
+        let admin = actor.id.0;
+        let task = tokio::spawn(async move {
+            tx.commit().await?;
+            this.restore_committed(source, kind, row.target_id, decision_id, admin)
+                .await
+        });
+        task.await
+            .map_err(|error| AppError::internal(format!("a restore stopped: {error}")))??;
+        decision(restored)
+    }
+
+    /// The part of [`Self::restore`] after the decision is committed as restored: the owner area
+    /// shows the content again, or the mark is taken back so an Admin can try again; then the
+    /// content's links go back into the index.
+    async fn restore_committed(
+        &self,
+        source: Arc<dyn ContentSource>,
+        kind: ContentKind,
+        target_id: Uuid,
+        decision_id: Uuid,
+        admin: Uuid,
+    ) -> Result<(), AppError> {
+        if let Err(error) = source.restore(target_id).await {
+            // The content is still removed: take the mark back, so an Admin can try again.
+            let unmarked = match self.db.acquire().await {
+                Ok(mut conn) => store::unmark_restored(&mut conn, decision_id).await,
+                Err(error) => Err(error),
+            };
+            if let Err(unmark) = unmarked {
+                tracing::error!(error = %unmark, decision = %decision_id,
+                    "a failed restore is still marked restored");
+            }
+            return Err(error);
+        }
+        tracing::info!(actor = %admin, decision = %decision_id, "removal restored");
         // The removal took the content's links out of the index (L3); put them back, so a
         // domain blocked later finds it again (#425 review). A failure here is only logged:
         // the restore itself is done.
@@ -1092,9 +1133,9 @@ impl ModerationService {
         };
         let target = ContentRef {
             kind,
-            id: row.target_id,
+            id: target_id,
         };
-        match self.source(kind)?.snapshot(&system, row.target_id).await {
+        match source.snapshot(&system, target_id).await {
             Ok(snapshot) => {
                 if let Err(error) = self
                     .record_links(snapshot.author, target, &snapshot.text)
@@ -1107,7 +1148,7 @@ impl ModerationService {
                 tracing::warn!(%error, decision = %decision_id, "restored content not read");
             }
         }
-        decision(restored)
+        Ok(())
     }
 
     /// The decisions about `user`'s content, newest first, 50 a page (FR-15.8, W-MOD-04).
