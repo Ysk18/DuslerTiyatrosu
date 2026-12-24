@@ -19,6 +19,17 @@ public class CreateRoomPage {
 
     public static final Locator PUBLIC = Locator.testId("M-CHAT-04.public").web(Locator.testId("W-CHAT-01.public"));
 
+    /** Web only: "Private" while it is the chosen kind. */
+    public static final Locator PRIVATE_CHOSEN = Locator.css("[data-testid='W-CHAT-01.private']:checked");
+
+    /** Web only: "Public" for an account without the blue tick, shown but not choosable (W-CHAT-01.not-verified). */
+    public static final Locator PUBLIC_NOT_ALLOWED =
+            Locator.css("[data-testid='W-CHAT-01.public'][aria-disabled='true']:not(:checked)");
+
+    /** Web only: "Get verified" next to a "Public" that is not allowed. */
+    public static final Locator GET_VERIFIED =
+            Locator.css("[data-testid='W-CHAT-01'] a[href='/settings/verified']");
+
     public static final Locator CREATE = Locator.testId("M-CHAT-04.create").web(Locator.testId("W-CHAT-01.create"));
 
     /** Web only: why the room was not created, such as "Only verified accounts can create public rooms." */

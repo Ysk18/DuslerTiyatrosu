@@ -93,8 +93,7 @@ Feature: Log a film
     When I tap on "CLOSE"
     Then I should be on "DiaryPage" page
 
-  # Needs #161 (web: "Log this film" on the film page).
-  @web @pending @FR-08.1 @FR-08.2
+  @web @FR-08.1 @FR-08.2
   Scenario: A film logged from its page has the film already chosen
     Given I open "/login"
     Then I should be on "LogInPage" page
@@ -107,8 +106,10 @@ Feature: Log a film
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     And I verify page for following items
-      | CHANGE_FILM |
-      | DATE        |
+      | DIARY_FILM |
+      | DATE       |
+    And "FILM_SEARCH" should not be visible
+    And "CHANGE_FILM" should not be visible
     When I tap on "RATING_4"
     And I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
