@@ -6,7 +6,7 @@ Feature: Film twins
   demo01 on the web and demo02 in the app to send a request, which every scenario withdraws again.
   ada's first twin is deniz, the seeded verified critic: run these before verified/revoke.feature,
   which removes deniz's blue tick, or after yarn db:reset. The accept, decline and block scenarios
-  use demo19 to demo24 (one taste group, so each is on the others' lists); an accepted match and a
+  use demo19 to demo22 (one taste group, so each is on the others' lists); an accepted match and a
   declined request stay, so run yarn db:reset before running them again. In the app each scenario
   needs a fresh app (logged out).
 
