@@ -51,7 +51,8 @@ The answers above that change frames. Since ADR 0029 the repository's copy of th
 source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
 and move the entry to "Drawn" below.
 
-- Web start: while the app starts, the Solaris mark is shown in the middle of the page (`apps/web/index.html`, `src/app/splash.ts`), after 200 ms and only until there is something to show. The frames have only the app's launch screen (M-SYSTEM-02).
+- The slide of every C-SHELF row (below; decided by Akif, 2026-12-24): a row is shown until it scrolls into view, and its posters never wait hidden for more than 0.6 s (#505).
+- Web start (decided by Akif, 2026-12-24): while the app starts, the Solaris mark is shown in the middle of the page (`apps/web/index.html`, `src/app/splash.ts`), after 200 ms and only until there is something to show. The frames have only the app's launch screen (M-SYSTEM-02).
 - W-HOME-01 and the other C-SHELF rows: their posters slide in as W-PROFILE-06 `.shelves` draws it for a cinema.
 - M-AUTH-01, W-AUTH-01, W-AUTH-02 to W-AUTH-06 (asked by Akif, 2026-12-24): the poster wall shows the most popular films' posters over its coloured tiles and drifts up without an end on the web too, with the TMDB credit on the page (NFR-28). The frames show coloured tiles, a still wall on the web and no credit.
 - W-SEARCH-02 from 1280 px (user report, 2026-12-24, decided by Ahmet Enes Çiğdem): no filter side panel; the "Filters · n" button opens the filters in the dialog at every width, as below 1280 px. The frames still show the side panel.
