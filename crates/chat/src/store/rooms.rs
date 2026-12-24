@@ -69,36 +69,56 @@ pub async fn open_rooms_of(db: impl PgExecutor<'_>, user: Uuid) -> sqlx::Result<
     .await
 }
 
+/// Who wrote a room's name and description: the user and their username now, kept for after
+/// the account is deleted (SEC-CHAT-15).
+#[derive(Debug, Clone, Copy)]
+pub struct TextBy<'a> {
+    pub user: Uuid,
+    pub name: Option<&'a str>,
+}
+
+/// A new room; `texts` is `None` for a private conversation, which has no name.
 pub async fn insert_room(
     db: impl PgExecutor<'_>,
     room: Uuid,
     kind: &str,
     name: Option<&str>,
     description: Option<&str>,
+    texts: Option<TextBy<'_>>,
 ) -> sqlx::Result<()> {
-    sqlx::query("INSERT INTO chat.rooms (id, kind, name, description) VALUES ($1, $2, $3, $4)")
-        .bind(room)
-        .bind(kind)
-        .bind(name)
-        .bind(description)
-        .execute(db)
-        .await?;
+    sqlx::query(
+        "INSERT INTO chat.rooms (id, kind, name, description, text_by, text_by_name)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(room)
+    .bind(kind)
+    .bind(name)
+    .bind(description)
+    .bind(texts.map(|texts| texts.user))
+    .bind(texts.and_then(|texts| texts.name))
+    .execute(db)
+    .await?;
     Ok(())
 }
 
+/// New texts by `texts.user`, who becomes their writer. True if they changed; the same texts
+/// again change nothing, not even the writer.
 pub async fn update_room(
     db: &PgPool,
     room: Uuid,
     name: &str,
     description: Option<&str>,
+    texts: TextBy<'_>,
 ) -> sqlx::Result<bool> {
     let done = sqlx::query(
-        "UPDATE chat.rooms SET name = $2, description = $3 \
+        "UPDATE chat.rooms SET name = $2, description = $3, text_by = $4, text_by_name = $5 \
          WHERE id = $1 AND (name, description) IS DISTINCT FROM ($2, $3)",
     )
     .bind(room)
     .bind(name)
     .bind(description)
+    .bind(texts.user)
+    .bind(texts.name)
     .execute(db)
     .await?;
     Ok(done.rows_affected() > 0)
@@ -311,13 +331,19 @@ pub async fn mark_read(db: &PgPool, room: Uuid, user: Uuid) -> sqlx::Result<()> 
     Ok(())
 }
 
-/// `(kind, name, description, owner)` of a room that moderation has not removed.
-pub type RoomSnapshotRow = (String, Option<String>, Option<String>, Option<Uuid>);
+/// `(kind, name, description, text_by, text_by_name)` of a room that moderation has not removed:
+/// who wrote the texts, and their username for after the account is gone (SEC-CHAT-15).
+pub type RoomSnapshotRow = (
+    String,
+    Option<String>,
+    Option<String>,
+    Option<Uuid>,
+    Option<String>,
+);
 
 pub async fn room_snapshot(db: &PgPool, room: Uuid) -> sqlx::Result<Option<RoomSnapshotRow>> {
     sqlx::query_as(
-        "SELECT r.kind, r.name, r.description,
-                (SELECT o.user_id FROM chat.members o WHERE o.room_id = r.id AND o.role = 'owner')
+        "SELECT r.kind, r.name, r.description, r.text_by, r.text_by_name
            FROM chat.rooms r
           WHERE r.id = $1 AND r.removed_at IS NULL",
     )

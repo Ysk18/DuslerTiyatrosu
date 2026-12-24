@@ -2,7 +2,7 @@
 //! with `IdentityService::with_deletion_step`.
 
 use async_trait::async_trait;
-use identity::{AccountDeletionStep, AfterCommit};
+use identity::{AccessPolicy, AccountDeletionStep, AfterCommit};
 use kernel::{AppError, DomainEvent, EventBus, RoomId, UserId};
 use realtime::Hub;
 use sqlx::PgConnection;
@@ -20,12 +20,14 @@ use crate::store;
 ///   their list; every call on it answers `NotFound`).
 ///
 /// The cascade then removes the user's own rows. Frames and events go out after the commit.
-/// Holds the bus and the hub, never a `ChatService` (no reference cycle through identity). The
-/// heir of a public room is read on the deletion's own connection (`tests/pool.rs`).
+/// Holds the bus, the hub and identity's access policy, never a `ChatService` (no reference
+/// cycle through identity). The heir of a room is read on the deletion's own connection
+/// (`tests/pool.rs`).
 #[derive(Clone)]
 pub struct AccountDeletion {
     events: EventBus,
     hub: Hub,
+    policy: AccessPolicy,
 }
 
 impl AccountDeletion {
@@ -33,6 +35,7 @@ impl AccountDeletion {
         Self {
             events: chat.events.clone(),
             hub: chat.hub.clone(),
+            policy: chat.identity.policy(),
         }
     }
 }
@@ -82,7 +85,7 @@ impl AccountDeletion {
                 conversations.push(room);
             } else {
                 let role = parse_role(&role)?;
-                let outcome = leave_locked(conn, room, kind, user, role).await?;
+                let outcome = leave_locked(conn, &self.policy, room, kind, user, role).await?;
                 left.push((room, outcome));
             }
         }

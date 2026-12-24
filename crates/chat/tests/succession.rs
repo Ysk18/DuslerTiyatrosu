@@ -1,5 +1,6 @@
 //! Who inherits a room when its owner leaves or deletes their account (FR-11.7; SR-41 #294,
-//! SR-42 #295): a public room passes only to a verified member, otherwise it becomes private.
+//! SR-42 #295): a public room passes only to a verified member, otherwise it becomes private; a
+//! suspended member never inherits (#516).
 
 mod common;
 
@@ -99,4 +100,73 @@ async fn a_deleted_owners_public_room_without_a_verified_member_becomes_private(
 
     assert_eq!(role(&h, &member, room).await, RoomRole::Owner);
     assert_eq!(kind(&h, &member, room).await, RoomKind::Private);
+}
+
+async fn closed(db: &PgPool, room: RoomId) -> bool {
+    sqlx::query_scalar("SELECT closed_at IS NOT NULL FROM chat.rooms WHERE id = $1")
+        .bind(room.0)
+        .fetch_one(db)
+        .await
+        .unwrap()
+}
+
+async fn role_of(h: &Harness, actor: &Actor, room: RoomId) -> RoomRole {
+    h.chat.ensure_member(actor.id, room).await.unwrap().role
+}
+
+/// SR-42 (#516): the longest-standing member is suspended, so the next one takes the room, when
+/// the owner leaves and when the owner deletes their account. The owner is shown the same heir.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_suspended_member_does_not_inherit_a_room(db: PgPool) {
+    let h = harness(&db);
+    let (suspended, member) = (user(&db).await, user(&db).await);
+    let (leaver, deleter) = (user(&db).await, user(&db).await);
+    let left = private_room(&h.chat, &leaver, &[&suspended, &member]).await;
+    let deleted = private_room(&h.chat, &deleter, &[&suspended, &member]).await;
+    identity::testing::suspend(&db, suspended.id).await;
+
+    let details = h.chat.room(&leaver, left).await.unwrap();
+    assert_eq!(details.successor.map(|person| person.id), Some(member.id));
+    h.chat.leave_room(&leaver, left).await.unwrap();
+    delete_account(&db, &h, &deleter).await;
+
+    for room in [left, deleted] {
+        assert_eq!(role_of(&h, &member, room).await, RoomRole::Owner);
+        assert_eq!(role_of(&h, &suspended, room).await, RoomRole::Member);
+    }
+}
+
+/// SR-42 (#516): with only a suspended member left, nobody takes the room; it closes as when the
+/// last member leaves, also when the owner deletes their account.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_with_only_suspended_members_left_closes(db: PgPool) {
+    let h = harness(&db);
+    let suspended = user(&db).await;
+    let (leaver, deleter) = (user(&db).await, user(&db).await);
+    let left = private_room(&h.chat, &leaver, &[&suspended]).await;
+    let deleted = private_room(&h.chat, &deleter, &[&suspended]).await;
+    identity::testing::suspend(&db, suspended.id).await;
+
+    assert!(
+        h.chat
+            .room(&leaver, left)
+            .await
+            .unwrap()
+            .successor
+            .is_none()
+    );
+    h.chat.leave_room(&leaver, left).await.unwrap();
+    delete_account(&db, &h, &deleter).await;
+
+    for room in [left, deleted] {
+        assert!(closed(&db, room).await, "nobody may take the room");
+        let owner: Option<uuid::Uuid> = sqlx::query_scalar(
+            "SELECT user_id FROM chat.members WHERE room_id = $1 AND role = 'owner'",
+        )
+        .bind(room.0)
+        .fetch_optional(&db)
+        .await
+        .unwrap();
+        assert_eq!(owner, None, "the suspended member did not become the owner");
+    }
 }

@@ -255,7 +255,10 @@ updates:
   room lock: leave, account deletion (inside identity's transaction) and an Admin's restore all
   hold one, and asking through the pool would take a second (#442 review, `tests/pool.rs`).
 - Not changed: a revoked account keeps the public rooms it owns (verified accounts design,
-  FR-03.5). The room's moderation snapshot still names the current owner as the author of its
-  name and description (SR-42's first point), and the queue item shows only the room's id, kind
-  and name (`context_room`), so nothing there tells the Moderator that the owner changed. A
-  suspended member can still inherit (SR-42). Both stay open as the planned row SEC-CHAT-15.
+  FR-03.5).
+- **Added 2026-12-24 (#516, rest of SR-42, SEC-CHAT-15):** a suspended member never inherits; the
+  candidates' suspensions are read with `AccessPolicy::suspended_among_on` on the same
+  connection. With only suspended members left, the room closes as when the last member leaves.
+  A room's name and description record who last wrote them (`rooms.text_by`, with a username
+  snapshot), and its moderation snapshot names that writer instead of the current owner: a
+  member who inherits a room is not the author of texts they never wrote.

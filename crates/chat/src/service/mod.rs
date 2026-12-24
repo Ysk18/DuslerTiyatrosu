@@ -45,8 +45,8 @@ pub struct ChatService {
     pub(crate) events: EventBus,
     moderation: ModerationService,
     hub: Hub,
-    /// Usernames for the answers of the routes (FR-03.4).
-    identity: IdentityService,
+    /// Usernames for the answers of the routes (FR-03.4) and the writer of a room's texts.
+    pub(crate) identity: IdentityService,
     /// The blue tick: public rooms (FR-03.6) and names (FR-03.4).
     verification: VerificationService,
     /// Matches: a private conversation opens only between matched users (FR-11.12).
