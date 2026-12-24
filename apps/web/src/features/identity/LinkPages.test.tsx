@@ -502,18 +502,9 @@ describe('W-AUTH-01 · Landing', () => {
     // No store badges that do nothing (UI-126), no screenshot placeholders.
     expect(page).not.toHaveTextContent('App Store');
     expect(page).not.toHaveTextContent('APP SCREENSHOT');
-    // Issue 488: each feature shows a picture of the app, described, with its size given.
-    const shots = [0, 1, 2].map((index) => screen.getByTestId(`W-AUTH-01.shot-${index}`));
-    expect(shots.map((shot) => shot.getAttribute('alt'))).toEqual([
-      "A cinema: Ada's name, a line about her taste and her four favorite films.",
-      'Film twins: people with a match percent and the favorites they share.',
-      "A Movie Night result: tonight's film, who said yes, the countdown and where to watch it.",
-    ]);
-    for (const shot of shots) {
-      expect(shot).toHaveAttribute('width', '780');
-      expect(shot).toHaveAttribute('height', '1120');
-      expect(shot).toHaveAttribute('loading', 'lazy');
-    }
+    // One screen: the title over the poster wall, no feature boxes under it.
+    expect(page).not.toHaveTextContent('Rooms and Movie Nights');
+    expect(screen.queryByTestId('W-AUTH-01.shot-0')).not.toBeInTheDocument();
   });
 
   test('after an account deletion it says so once, then forgets it', async () => {

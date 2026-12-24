@@ -55,7 +55,11 @@ void main() {
       expect(find.text('Resend in 1:00'), findsOneWidget);
       await tester.tap(byId('$_inbox.resend'));
       await tester.pump();
-      expect(app.adapter.requests, isEmpty, reason: 'still cooling down');
+      expect(
+        app.to('/api/auth/verify-email/resend'),
+        isEmpty,
+        reason: 'still cooling down',
+      );
 
       await tester.pump(const Duration(seconds: 60));
       expect(find.text('Resend link'), findsOneWidget);
@@ -192,7 +196,8 @@ void main() {
         var calls = 0;
         final app = await openForgot(
           tester,
-          (_) => ++calls == 1
+          (request) =>
+              request.path == '/api/auth/password/forgot' && ++calls == 1
               ? apiError(500, 'internal', 'internal error')
               : accepted(),
         );

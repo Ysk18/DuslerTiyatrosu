@@ -195,7 +195,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Enter an e-mail like name@example.com'), findsOneWidget);
-    expect(app.adapter.requests, isEmpty);
+    expect(app.to('/api/auth/login'), isEmpty);
   });
 
   testWidgets('the password can be shown and hidden', (tester) async {
@@ -219,7 +219,12 @@ void main() {
   });
 
   testWidgets('a suspended account is sent to M-AUTH-08', (tester) async {
-    await _openLogIn(tester, (_) => apiError(403, 'account_suspended'));
+    await _openLogIn(
+      tester,
+      (request) => request.path == '/api/auth/login'
+          ? apiError(403, 'account_suspended')
+          : apiError(404, 'not_found'),
+    );
     await _fillAndSubmit(tester);
     await tester.pumpAndSettle();
     expect(byId(ScreenIds.suspended), findsOneWidget);

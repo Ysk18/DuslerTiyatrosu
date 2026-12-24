@@ -54,6 +54,8 @@ class TestApp {
     bool notifications = false,
     bool badges = false,
     FakeSocket? socket,
+    // `false` for a screen that moves without an end: the test pumps by itself.
+    bool settle = true,
   }) async {
     // [store]: the phone's storage of an earlier start (a restart).
     store ??= MemoryTokenStore(stored);
@@ -103,7 +105,7 @@ class TestApp {
       ),
     );
     await session.restore();
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return TestApp._(session, adapter, store);
   }
 
