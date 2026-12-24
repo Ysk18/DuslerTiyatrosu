@@ -1,10 +1,14 @@
-import { screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { createBrowserRouter } from 'react-router';
+import { RouterProvider } from 'react-router/dom';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { getAccessToken, getSession, signOutLocally } from '../../api/session.ts';
+import { appRoutes } from '../../app/router.tsx';
 import { failure, fakeApi, json, tokenResponse, user } from '../../test/api.ts';
 import { fakeGoogle } from '../../test/google.ts';
 import { renderApp } from '../../test/render.tsx';
+import { screenIs } from '../../test/screen.ts';
 
 async function fillIn(email: string, password: string) {
   await userEvent.type(await screen.findByTestId('W-AUTH-02.email'), email);
@@ -17,7 +21,7 @@ afterEach(() => {
 });
 
 describe('W-AUTH-02 · Log in', () => {
-  test('the wordmark goes to the start page; on a phone a back arrow does too (RR-034)', async () => {
+  test('the wordmark goes to the start page; a visit that began here also goes there with Back (RR-034)', async () => {
     renderApp('/login', { width: 390 });
     await screen.findByTestId('W-AUTH-02');
     expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/');
@@ -183,6 +187,131 @@ describe('W-AUTH-02 · Log in', () => {
     const notice = await screen.findByTestId('W-AUTH-02.banner');
     expect(notice).toHaveTextContent('Too many attempts');
     expect(notice).toHaveTextContent('Try again in 42 seconds.');
+  });
+
+  test('the limit of one account leaves the other accounts free (WID-003)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/login': [
+        failure(429, 'rate_limited', 'slow down', { 'Retry-After': '780' }),
+        json(tokenResponse('t')),
+      ],
+    });
+    renderApp('/login');
+
+    await fillIn('ada@solaris.test', 'wrong password!');
+    const button = screen.getByTestId('W-AUTH-02.log-in');
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(button).toHaveTextContent(/Try again in/));
+
+    const email = screen.getByTestId('W-AUTH-02.email');
+    await userEvent.clear(email);
+    await userEvent.type(email, 'cem@solaris.test');
+    expect(button).toHaveTextContent('Log in');
+    expect(screen.queryByTestId('W-AUTH-02.banner')).not.toBeInTheDocument();
+
+    // Back to the limited account: it still waits.
+    await userEvent.clear(email);
+    await userEvent.type(email, 'Ada@solaris.test');
+    expect(button).toHaveTextContent(/Try again in/);
+    expect(screen.getByTestId('W-AUTH-02.banner')).toHaveTextContent('Too many attempts');
+    await userEvent.click(button);
+    expect(server.count('POST /api/auth/login')).toBe(1);
+
+    await userEvent.clear(email);
+    await userEvent.type(email, 'cem@solaris.test');
+    await userEvent.click(button);
+    await vi.waitFor(() => expect(getSession().status).toBe('authenticated'));
+  });
+
+  test('a limited resend says how long to wait and keeps the notice (WID-007)', async () => {
+    const server = fakeApi({
+      'POST /api/auth/login': failure(403, 'email_not_verified'),
+      'POST /api/auth/verify-email/resend': failure(429, 'rate_limited', 'x', {
+        'Retry-After': '600',
+      }),
+    });
+    renderApp('/login');
+    await fillIn('ece@solaris.test', 'correct horse battery');
+    await userEvent.click(screen.getByTestId('W-AUTH-02.log-in'));
+    const link = await screen.findByTestId('W-AUTH-02.resend-link');
+    await userEvent.click(link);
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('W-AUTH-02.resend-link')).toHaveTextContent(
+        /Resend in (10:00|9:5\d)/,
+      ),
+    );
+    expect(screen.getByTestId('W-AUTH-02.banner')).toHaveTextContent('Verify your e-mail first');
+    expect(screen.queryByText(/Couldn't load this/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-AUTH-02.resend-link'));
+    expect(server.count('POST /api/auth/verify-email/resend')).toBe(1);
+  });
+
+  test('Create account, Forgot password and back keep the way back (WID-005)', async () => {
+    fakeApi({ 'POST /api/auth/password/forgot': () => new Response(null, { status: 202 }) });
+    renderApp('/login?next=%2Ffilm%2F27205');
+    const next = '?next=%2Ffilm%2F27205';
+
+    expect(await screen.findByTestId('W-AUTH-02.create-account')).toHaveAttribute(
+      'href',
+      `/register${next}`,
+    );
+    await userEvent.click(screen.getByTestId('W-AUTH-02.forgot-password'));
+    expect(await screen.findByTestId('W-AUTH-05.log-in')).toHaveAttribute('href', `/login${next}`);
+    await userEvent.type(screen.getByTestId('W-AUTH-05.email'), 'ada@solaris.test');
+    await userEvent.click(screen.getByTestId('W-AUTH-05.send-link'));
+    expect(await screen.findByTestId('W-AUTH-04.back-to-log-in')).toHaveAttribute(
+      'href',
+      `/login${next}`,
+    );
+  });
+
+  test('a next to another site is not handed on (WID-005)', async () => {
+    renderApp('/login?next=%2F%2Fevil.example%2Fphish');
+    expect(await screen.findByTestId('W-AUTH-02.create-account')).toHaveAttribute(
+      'href',
+      '/register',
+    );
+    expect(screen.getByTestId('W-AUTH-02.forgot-password')).toHaveAttribute(
+      'href',
+      '/forgot-password',
+    );
+  });
+
+  // Back reads the browser's own history, so these run on it and not on the memory router.
+  describe('the Back arrow on a phone (WID-006)', () => {
+    let router: ReturnType<typeof createBrowserRouter> | undefined;
+    function openInNewTab(path: string) {
+      signOutLocally();
+      screenIs({ width: 390 });
+      window.history.replaceState(null, '', path);
+      router = createBrowserRouter(appRoutes);
+      render(<RouterProvider router={router} />);
+      return router;
+    }
+    afterEach(() => {
+      router?.dispose();
+      window.history.replaceState(null, '', '/');
+    });
+
+    test('goes to the page before', async () => {
+      const router = openInNewTab('/coming-soon');
+      await router.navigate('/login?next=%2Fcoming-soon');
+
+      await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/coming-soon'));
+    });
+
+    test('goes to the start page when a guest was sent here from the first page of the tab', async () => {
+      fakeApi({ 'POST /api/auth/refresh': failure(401, 'unauthorized') });
+      const router = openInNewTab('/settings/region');
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/login'));
+
+      await userEvent.click(await screen.findByRole('link', { name: 'Back' }));
+
+      await vi.waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    });
   });
 
   test('no connection says so', async () => {

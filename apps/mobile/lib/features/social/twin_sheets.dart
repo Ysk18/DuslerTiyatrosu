@@ -542,6 +542,7 @@ class QuickRate extends StatefulWidget {
 
 class _QuickRateState extends State<QuickRate> {
   List<api.RecommendedFilm>? _films;
+  Object? _error;
   int? _rated;
   final Map<int, double> _mine = {};
   api.RecommendedFilm? _picked;
@@ -553,24 +554,26 @@ class _QuickRateState extends State<QuickRate> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    unawaited(() async {
-      try {
-        final answer = await AppScope.of(context).api.recommendations.forYou();
-        if (mounted) {
-          setState(() {
-            _films = answer.films;
-            _rated = answer.ratings;
-          });
-        }
-      } on Object {
-        if (mounted) setState(() => _films = const []);
-      }
-    }());
+    unawaited(_load());
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final answer = await AppScope.of(context).api.recommendations.forYou();
+      if (!mounted) return;
+      setState(() {
+        _films = answer.films;
+        _rated = answer.ratings;
+      });
+    } on Object catch (error) {
+      if (mounted) setState(() => _error = error);
+    }
   }
 
   Future<void> _rate(api.RecommendedFilm film, double stars) async {
     if (_saving) return;
-    final first = !_mine.containsKey(film.id);
+    final before = _mine[film.id];
     setState(() {
       _saving = true;
       _mine[film.id] = stars;
@@ -581,11 +584,18 @@ class _QuickRateState extends State<QuickRate> {
         body: api.RateRequest(stars: stars),
       );
       if (!mounted) return;
-      if (first) setState(() => _rated = (_rated ?? 0) + 1);
+      if (before == null) setState(() => _rated = (_rated ?? 0) + 1);
       widget.onRated();
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _mine.remove(film.id));
+      // The rating that is saved, or none.
+      setState(() {
+        if (before == null) {
+          _mine.remove(film.id);
+        } else {
+          _mine[film.id] = before;
+        }
+      });
       showToast(
         context,
         failureText(error, "Couldn't save the rating. Try again."),
@@ -678,7 +688,17 @@ class _QuickRateState extends State<QuickRate> {
                 ),
               ),
               const SizedBox(height: SolarisSpacing.s4),
-              if (films == null)
+              if (_error case final error?)
+                ErrorState(
+                  id: '$id.films-error',
+                  inline: true,
+                  text: failureText(
+                    error,
+                    'Something went wrong. Please try again in a moment.',
+                  ),
+                  onRetry: () => unawaited(_load()),
+                )
+              else if (films == null)
                 const Skeleton.row()
               else
                 GridView.count(

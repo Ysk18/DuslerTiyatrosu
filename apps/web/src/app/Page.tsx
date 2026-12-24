@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Outlet } from 'react-router';
 import { type KeptPages, KeptPagesContext } from './kept.ts';
+import { useRouteTitle } from './routeTitle.ts';
 import { useTopOfNewPage } from './topOfNewPage.ts';
 
 /**
@@ -10,6 +11,7 @@ import { useTopOfNewPage } from './topOfNewPage.ts';
 export default function Page() {
   const [kept] = useState<KeptPages>(() => new Map());
   useTopOfNewPage();
+  useRouteTitle();
   return (
     <KeptPagesContext value={kept}>
       <Outlet />

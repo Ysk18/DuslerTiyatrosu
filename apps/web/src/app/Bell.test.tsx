@@ -92,7 +92,7 @@ describe('the bell', () => {
       button,
     );
     expect(button).toHaveTextContent('2');
-    expect(document.title).toBe('(2) Solaris');
+    expect(document.title).toBe('(2) Home · Solaris');
   });
 
   test('opens the latest five, with "Mark all as read" and "See all"', async () => {
@@ -230,7 +230,28 @@ describe('the bell', () => {
 
     expect(api.keys()).toContain('POST /api/notifications/read-all');
     expect(await bell(0)).toBeInTheDocument();
-    expect(document.title).toBe('Solaris');
+    expect(document.title).toBe('Home · Solaris');
+  });
+
+  // WDI-007: it said "You're all caught up" beside a counter of 2.
+  test('a failed load says so and can be tried again', async () => {
+    let broken = true;
+    renderApp({
+      'GET /api/notifications?page=1': () =>
+        broken
+          ? json({ error: { code: 'internal', message: 'x' } }, 500)()
+          : json(page(latest, 2))(),
+    });
+    const user = userEvent.setup();
+    await user.click(await bell(2));
+
+    const dropdown = await screen.findByRole('region', { name: 'Latest notifications' });
+    expect(await within(dropdown).findByRole('alert')).toHaveTextContent("Couldn't load this.");
+    expect(dropdown).not.toHaveTextContent('all caught up');
+
+    broken = false;
+    await user.click(within(dropdown).getByRole('button', { name: 'Try again' }));
+    expect(await within(dropdown).findAllByRole('listitem')).toHaveLength(4);
   });
 
   test('arrow keys move through the rows; Esc closes and gives focus back to the bell', async () => {
@@ -266,7 +287,7 @@ describe('live', () => {
     receive(socket, 'notification.created', { notification: arrived, unread: 3 });
 
     expect(await bell(3)).toBeInTheDocument();
-    expect(document.title).toBe('(3) Solaris');
+    expect(document.title).toBe('(3) Home · Solaris');
     const toast = await screen.findByRole('status', { name: 'New notification' });
     expect(toast).toHaveTextContent('New message from deniz');
 
@@ -427,7 +448,7 @@ describe('the counter and the session', () => {
 
     expect(api.count('POST /api/auth/refresh')).toBe(1);
     expect(await bell(2)).toHaveTextContent('2');
-    expect(document.title).toBe('(2) Solaris');
+    expect(document.title).toBe('(2) Home · Solaris');
   });
 
   test('a changed setting of the account keeps the counter', async () => {

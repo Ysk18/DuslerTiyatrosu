@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -47,7 +50,7 @@ enum SessionEnd {
 ///
 /// Logging in and out goes through [AuthClient] over `createBaseDio` (no session, like the token
 /// refresher): those calls carry no access token and never start a refresh. The account ([me])
-/// is kept in memory only.
+/// is kept in memory only; its e-mail stays in the secure storage ([lastEmail]).
 class SessionController extends ChangeNotifier {
   SessionController(this._store, {this._auth});
 
@@ -56,7 +59,9 @@ class SessionController extends ChangeNotifier {
   SessionStatus _status = SessionStatus.loading;
   Me? _me;
   SessionEnd? _ended;
+  SessionEnd? _endToTell;
   String? _lastEmail;
+  String? _lastAccountId;
   bool _choosingUsername = false;
 
   /// What proves who the suspended user is, for the suspension notice (BG-ID-04): the refresh
@@ -91,9 +96,13 @@ class SessionController extends ChangeNotifier {
   /// Why the last session ended; `null` while signed in or before any session.
   SessionEnd? get ended => _ended;
 
-  /// The e-mail of the last login in this run of the app, to prefill Log in after a session
-  /// ended. Never stored.
+  /// The e-mail of the last account on this phone, to prefill Log in after its session ended.
+  /// Kept in the secure storage until the user logs out or deletes the account.
   String? get lastEmail => _lastEmail;
+
+  /// The account whose session ended last in this run of the app, to tell whether the same
+  /// person logs in again (UI-171). `null` when it is not known.
+  String? get lastAccountId => _lastAccountId;
 
   /// A first Google sign-in created the account: the router holds M-AUTH-06 until the user
   /// keeps or changes the generated username ([finishChoosingUsername]). Not stored: after a
@@ -115,6 +124,11 @@ class SessionController extends ChangeNotifier {
     } on Object {
       await _store.clear();
     }
+    try {
+      _lastEmail = await _store.readEmail();
+    } on Object {
+      // Log in then starts with an empty field.
+    }
     _set(
       tokens != null
           ? SessionStatus.signedIn
@@ -130,6 +144,32 @@ class SessionController extends ChangeNotifier {
       await _store.writeSuspended(false);
     } on Object {
       // Best effort.
+    }
+  }
+
+  /// Keeps [email] for the next Log in (`null` forgets it); a failing storage changes nothing
+  /// for the user.
+  Future<void> _rememberEmail(String? email) async {
+    if (email == _lastEmail) return;
+    _lastEmail = email;
+    try {
+      await _store.writeEmail(email);
+    } on Object {
+      // Best effort.
+    }
+  }
+
+  /// The user id of the stored access token (`sub`), or `null` when it cannot be read.
+  Future<String?> _storedAccountId() async {
+    try {
+      final token = (await _store.read())?.accessToken.split('.');
+      if (token == null || token.length != 3) return null;
+      final claims = jsonDecode(
+        utf8.decode(base64Url.decode(base64Url.normalize(token[1]))),
+      );
+      return claims is Map ? claims['sub'] as String? : null;
+    } on Object {
+      return null;
     }
   }
 
@@ -152,7 +192,7 @@ class SessionController extends ChangeNotifier {
       );
       await _forgetSuspended();
       _me = answer.user;
-      _lastEmail = answer.user.email;
+      await _rememberEmail(answer.user.email);
       _ended = null;
       _choosingUsername = false;
       _set(SessionStatus.signedIn, notify: true);
@@ -185,7 +225,7 @@ class SessionController extends ChangeNotifier {
       );
       await _forgetSuspended();
       _me = answer.user;
-      _lastEmail = answer.user.email;
+      await _rememberEmail(answer.user.email);
       _ended = null;
       _choosingUsername = answer.created;
       _set(SessionStatus.signedIn, notify: true);
@@ -233,11 +273,15 @@ class SessionController extends ChangeNotifier {
   /// all devices, account deleted) or refused it (expired).
   Future<void> end(SessionEnd reason) async {
     _epoch++;
+    _lastAccountId = _me?.id ?? await _storedAccountId();
     await _store.clear();
     await _forgetSuspended();
+    if (reason == SessionEnd.loggedOut || reason == SessionEnd.deleted) {
+      await _rememberEmail(null);
+    }
     _me = null;
     _choosingUsername = false;
-    _ended = reason;
+    _ended = _endToTell = reason;
     _set(SessionStatus.signedOut, notify: true);
   }
 
@@ -287,6 +331,7 @@ class SessionController extends ChangeNotifier {
     _epoch++;
     await _store.clear();
     await _forgetSuspended();
+    await _rememberEmail(null);
     _me = null;
     _choosingUsername = false;
     _set(SessionStatus.signedOut);
@@ -345,7 +390,16 @@ class SessionController extends ChangeNotifier {
   /// Replaces the account after `GET /api/auth/me` or a change in the settings.
   void updateMe(Me me) {
     _me = me;
+    unawaited(_rememberEmail(me.email));
     notifyListeners();
+  }
+
+  /// Why the last session ended, for the first Log in after it: that one says so and fills in the
+  /// e-mail. `null` from then on ([ended] stays, for the router).
+  SessionEnd? takeEndToTell() {
+    final reason = _ended == null ? null : _endToTell;
+    _endToTell = null;
+    return reason;
   }
 
   /// Forgets why the last session ended, once a screen has said so.

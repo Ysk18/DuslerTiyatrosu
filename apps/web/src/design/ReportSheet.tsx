@@ -99,13 +99,14 @@ export function ReportSheet({
         </>
       }
     >
+      {quote && (
+        // Above the title (W-SAFETY-03.report-message): who wrote it, then the text.
+        <figure className="-order-1 mr-10 rounded-m bg-surface-2 px-3.5 py-2.5 type-body-m">
+          <figcaption className="type-label-m text-text-secondary">{quote.author}</figcaption>
+          <blockquote className="mt-0.5 [overflow-wrap:anywhere]">{quote.text}</blockquote>
+        </figure>
+      )}
       <form id={formId} onSubmit={submit} noValidate className="flex flex-col gap-3">
-        {quote && (
-          <figure className="rounded-m border-l-2 border-outline-strong bg-surface-2 p-3 type-body-m">
-            <blockquote className="[overflow-wrap:anywhere]">{quote.text}</blockquote>
-            <figcaption className="mt-1 text-text-tertiary">{quote.author}</figcaption>
-          </figure>
-        )}
         <div
           role="radiogroup"
           aria-label="Reason"
@@ -133,6 +134,7 @@ export function ReportSheet({
           onChange={onComment}
           counterLimit={REPORT_COMMENT_LIMIT}
           alwaysCount
+          counterBesideLabel={false}
           placeholder="What happened? Moderators read this."
           testId={`${testId}.comment`}
           counterTestId={`${testId}.count`}

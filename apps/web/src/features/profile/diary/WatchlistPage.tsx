@@ -1,5 +1,5 @@
 import type { Schemas } from '@solaris/api-types';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { paths } from '../../../app/paths.ts';
 import {
@@ -12,11 +12,14 @@ import {
   NotFound,
   PosterCard,
   PosterSkeleton,
+  useLayout,
+  useMediaQuery,
   useToast,
 } from '../../../design/index.ts';
 import {
   cinemaOf,
   comingSoon,
+  countOf,
   endpoints,
   type FilmCard,
   sameUser,
@@ -25,47 +28,54 @@ import {
   totalCount,
   useMe,
   usePaged,
+  useResource,
   type WatchlistSort,
 } from '../data.ts';
-import { useCinemaName } from '../hooks.ts';
-import { LoadMore, PageHead, PillSelect } from '../parts.tsx';
+import { useAddressValue, useCinemaName, useFocusAfter } from '../hooks.ts';
+import { LoadMore, PageHead, PillSelect, RowMenu } from '../parts.tsx';
+import { useShelfShell } from '../shelfShell.tsx';
 import AddToListDialog from '../lists/AddToListDialog.tsx';
 import LogFilmDialog from './LogFilmDialog.tsx';
 
 const GRID =
-  'grid grid-cols-3 gap-x-4 gap-y-6 tablet:grid-cols-4 laptop-compact:grid-cols-5 laptop:grid-cols-6 wide:grid-cols-8';
-/** The owner's posters carry three buttons: two columns on a phone leave room for them. */
-const OWNER_GRID =
-  'grid grid-cols-2 gap-x-4 gap-y-6 tablet:grid-cols-4 laptop-compact:grid-cols-5 laptop:grid-cols-6 wide:grid-cols-8';
+  'grid grid-cols-3 gap-x-3.5 gap-y-4.5 tablet:grid-cols-4 laptop-compact:grid-cols-5 laptop:grid-cols-6 wide:grid-cols-8';
 
 /**
  * W-DIARY-04 · the watchlist as a grid, newest first or by release date, all films or only the
  * unreleased ones (BG-PROF-05); an unreleased film carries its date (BG-PROF-04). The owner logs
- * a film from it (it then leaves the watchlist) or removes it, with Undo.
+ * a film from it (it then leaves the watchlist) or removes it, with Undo: over the poster on
+ * hover, under it on touch screens. The sort and the filter are in the address (WPR-021).
  */
 export default function WatchlistPage({ username }: { username: string }) {
   const me = useMe();
   const owner = me !== null && sameUser(me.username, username);
   const toast = useToast();
   const name = useCinemaName(username);
-  const [sort, setSort] = useState<WatchlistSort>('added');
-  const [unreleased, setUnreleased] = useState(false);
+  const [sort, setSort] = useAddressValue<WatchlistSort>('sort', ['added', 'release'], 'added');
+  const [only, setOnly] = useAddressValue('only', ['unreleased', ''], '');
+  const unreleased = only === 'unreleased';
   const list = usePaged<Schemas['WatchlistPageDto'], FilmCard>(
     (page) => endpoints.watchlist(username, page, sort, unreleased),
     (page) => page.films,
   );
-  // Films removed here since the total was read (Undo puts one back), per page-1 address.
-  const firstPath = endpoints.watchlist(username, 1, sort, unreleased);
-  const [removed, setRemoved] = useState({ path: firstPath, count: 0 });
-  const removedHere = removed.path === firstPath ? removed.count : 0;
-  const changeRemoved = (step: number) =>
-    setRemoved((now) => ({
-      path: firstPath,
-      count: (now.path === firstPath ? now.count : 0) + step,
-    }));
+  // "27 films · 4 unreleased": how many of all the films are still to come (W-DIARY-04).
+  const [soonPage, reloadSoon] = useResource<Schemas['WatchlistPageDto']>(
+    unreleased ? null : endpoints.watchlist(username, 1, 'added', true),
+  );
   const today = todayInIstanbul();
   const [logging, setLogging] = useState<FilmCard | null>(null);
   const [toList, setToList] = useState<FilmCard | null>(null);
+  const [loggingAny, setLoggingAny] = useState(false);
+  const openLog = useCallback(() => setLoggingAny(true), [setLoggingAny]);
+  const { titled } = useShelfShell({
+    title: 'Watchlist',
+    username,
+    onLog: owner ? openLog : undefined,
+  });
+  const focusAfter = useFocusAfter();
+  // By touch the actions stand under the poster (W-DIARY-04.phone).
+  const phone = useLayout() === 'phone';
+  const touch = useMediaQuery('(pointer: coarse)');
 
   if (name.status === 'hidden' || list.state.status === 'hidden') return <NotFound />;
   const shownName = name.status === 'ready' ? name.data : username;
@@ -78,13 +88,35 @@ export default function WatchlistPage({ username }: { username: string }) {
       : ready.items
     : [];
   const filteredOut = ready !== null && films.length < ready.items.length;
-  const total = ready && !filteredOut ? ready.first.total - removedHere : null;
+  const total = ready && !filteredOut ? ready.first.total : null;
+  const soonCount =
+    soonPage.status === 'ready' && soonPage.data.films.some((film) => comingSoon(film, today))
+      ? soonPage.data.total
+      : 0;
+
+  /** After a film left or came back: the films and both counts, as the server has them. */
+  function changed() {
+    list.refresh();
+    reloadSoon();
+  }
+
+  /** Takes a card away; the focus that was on it goes to the next film. */
+  function drop(id: number) {
+    const at = films.findIndex((film) => film.id === id);
+    const next = films[at + 1] ?? films[at - 1];
+    focusAfter(() =>
+      next
+        ? document.querySelector<HTMLElement>(`[data-testid="W-DIARY-04.film-${next.id}"]`)
+        : document.getElementById('watchlist-sort'),
+    );
+    list.update((items) => items.filter((item) => item.id !== id));
+    changed();
+  }
 
   async function remove(film: FilmCard, index: number) {
     try {
       await api(endpoints.watchlistFilm(film.id), { method: 'DELETE' });
-      list.update((items) => items.filter((item) => item.id !== film.id));
-      changeRemoved(1);
+      drop(film.id);
       toast.show({
         message: 'Removed from your watchlist',
         tone: 'info',
@@ -93,12 +125,13 @@ export default function WatchlistPage({ username }: { username: string }) {
           onClick: () =>
             void api(endpoints.watchlistFilm(film.id), { method: 'PUT' })
               .then(() => {
-                changeRemoved(-1);
                 list.update((items) => {
+                  if (items.some((item) => item.id === film.id)) return items;
                   const next = [...items];
                   next.splice(Math.min(index, next.length), 0, film);
                   return next;
                 });
+                changed();
               })
               .catch(() =>
                 toast.show({ message: 'Couldn’t put it back. Try again.', tone: 'error' }),
@@ -111,16 +144,23 @@ export default function WatchlistPage({ username }: { username: string }) {
   }
 
   return (
-    <div id="panel-watchlist" data-testid="W-DIARY-04" className="flex flex-col gap-6">
+    <div id="panel-watchlist" data-testid="W-DIARY-04" className="flex flex-col gap-4">
       <PageHead
-        back={{ to: paths.cinema(username), label: cinemaOf(shownName) }}
-        kicker="Shelf"
+        back={
+          owner || titled ? undefined : { to: paths.cinema(username), label: cinemaOf(shownName) }
+        }
+        hideTitle={titled}
         title="Watchlist"
         caption={
-          ready && films.length > 0
+          ready
             ? unreleased
               ? totalCount(total, films.length, ready.hasMore, 'unreleased', 'unreleased')
-              : totalCount(total, films.length, ready.hasMore, 'film')
+              : [
+                  totalCount(total, films.length, ready.hasMore, 'film'),
+                  soonCount > 0 && countOf(soonCount, false, 'unreleased', 'unreleased'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
             : null
         }
         actions={
@@ -129,12 +169,12 @@ export default function WatchlistPage({ username }: { username: string }) {
               type="button"
               data-testid="W-DIARY-04.unreleased"
               aria-pressed={unreleased}
-              onClick={() => setUnreleased(!unreleased)}
+              onClick={() => setOnly(unreleased ? '' : 'unreleased')}
               className={cx(
-                'inline-flex h-10 items-center gap-1.5 rounded-full border px-4 type-label-l',
+                'inline-flex h-10 items-center gap-1 rounded-full border px-3 type-label-l',
                 unreleased
                   ? 'border-accent-text bg-accent-container text-text-primary'
-                  : 'border-outline-subtle text-text-primary hover:bg-surface-2',
+                  : 'border-outline-strong text-text-primary hover:bg-surface-2',
               )}
             >
               {unreleased && <Icon name="check" size={18} />}
@@ -174,7 +214,7 @@ export default function WatchlistPage({ username }: { username: string }) {
           title="No unreleased films"
           text="Every film on this watchlist is out already."
           action={
-            <Button variant="secondary" onClick={() => setUnreleased(false)}>
+            <Button variant="secondary" onClick={() => setOnly('')}>
               Show all films
             </Button>
           }
@@ -183,72 +223,149 @@ export default function WatchlistPage({ username }: { username: string }) {
       {ready && films.length === 0 && !unreleased && (
         <EmptyState
           icon="bookmark"
-          title={owner ? 'Add films you want to watch' : 'Nothing on this watchlist yet'}
+          title={owner ? 'Nothing saved yet' : 'Nothing on this watchlist yet'}
           text={
             owner
-              ? 'Save films from search, a film page or any poster. Unreleased ones show their release date here.'
+              ? 'Bookmark films you want to see. Unreleased ones remind you on release day.'
               : `${shownName} hasn’t saved a film to watch yet.`
           }
           action={
             owner ? (
-              <ButtonLink to={paths.search()} variant="primary">
-                Browse films
-              </ButtonLink>
+              <span className="flex flex-wrap justify-center gap-2">
+                <ButtonLink to={paths.search()} variant="secondary" icon="search">
+                  Search
+                </ButtonLink>
+                <ButtonLink to={paths.soon()} variant="primary" icon="event_upcoming">
+                  Coming soon
+                </ButtonLink>
+              </span>
             ) : undefined
           }
         />
       )}
       {ready && films.length > 0 && (
         <>
-          <ul className={owner ? OWNER_GRID : GRID}>
+          <ul className={GRID}>
             {films.map((film, index) => (
-              <li key={film.id} className="flex flex-col gap-1">
+              <li key={film.id} className="group relative flex min-w-0 flex-col gap-1">
                 <SoonPoster film={film} today={today} />
-                {owner && (
-                  <span className="flex gap-1">
-                    <Button
-                      size="s"
-                      variant="ghost"
-                      icon="add_circle"
-                      label={`Log: ${film.title}`}
-                      onClick={() => setLogging(film)}
+                {owner &&
+                  (phone || touch ? (
+                    <span className="-mx-1.5 flex">
+                      {!comingSoon(film, today) && (
+                        <Button
+                          size="s"
+                          variant="ghost"
+                          icon="add_circle"
+                          label={`Log: ${film.title}`}
+                          className="text-text-secondary"
+                          onClick={() => setLogging(film)}
+                        />
+                      )}
+                      <RowMenu
+                        title={film.title}
+                        icon="more_horiz"
+                        entries={[
+                          {
+                            kind: 'button',
+                            label: 'Add to a list',
+                            icon: 'playlist_add',
+                            onSelect: () => setToList(film),
+                          },
+                          {
+                            kind: 'button',
+                            label: 'Remove from watchlist',
+                            icon: 'bookmark_remove',
+                            onSelect: () => void remove(film, index),
+                          },
+                        ]}
+                      />
+                    </span>
+                  ) : (
+                    <PosterActions
+                      film={film}
+                      // Nobody can have watched a film that is not out (WPR-018).
+                      onLog={comingSoon(film, today) ? undefined : () => setLogging(film)}
+                      onRemove={() => void remove(film, index)}
                     />
-                    <Button
-                      size="s"
-                      variant="ghost"
-                      icon="playlist_add"
-                      label={`Add to a list: ${film.title}`}
-                      onClick={() => setToList(film)}
-                    />
-                    <Button
-                      size="s"
-                      variant="ghost"
-                      icon="bookmark_remove"
-                      label={`Remove from watchlist: ${film.title}`}
-                      onClick={() => void remove(film, index)}
-                    />
-                  </span>
-                )}
+                  ))}
               </li>
             ))}
           </ul>
-          {ready.hasMore && <LoadMore loading={list.loadingMore} onClick={list.loadMore} />}
+          {ready.hasMore && (
+            <LoadMore loading={list.loadingMore} failed={list.moreFailed} onClick={list.loadMore} />
+          )}
         </>
       )}
       {toList && me && (
         <AddToListDialog film={toList} username={me.username} onClose={() => setToList(null)} />
       )}
-      {logging && me && (
+      {(logging || loggingAny) && me && (
         <LogFilmDialog
           username={me.username}
-          initialFilm={logging}
-          onClose={() => setLogging(null)}
-          onLogged={(entry) =>
-            list.update((items) => items.filter((item) => item.id !== entry.film.id))
-          }
+          initialFilm={logging ?? undefined}
+          onClose={() => {
+            setLogging(null);
+            setLoggingAny(false);
+          }}
+          onLogged={(entry) => {
+            if (films.some((film) => film.id === entry.film.id)) drop(entry.film.id);
+            else changed();
+          }}
         />
       )}
     </div>
+  );
+}
+
+/**
+ * Log and Remove at the foot of the poster, on a scrim, while it is hovered or holds the focus
+ * (W-DIARY-04.hover). At rest they are see-through, not gone, so the keyboard reaches them.
+ */
+function PosterActions({
+  film,
+  onLog,
+  onRemove,
+}: {
+  film: FilmCard;
+  onLog?: () => void;
+  onRemove: () => void;
+}) {
+  const button =
+    'pointer-events-auto grid size-11 place-items-center rounded-full text-transparent';
+  return (
+    <span className="pointer-events-none absolute inset-x-0 top-0 flex aspect-poster items-end justify-center gap-1.5 pb-2">
+      <span
+        aria-hidden="true"
+        className="absolute inset-0 rounded-poster bg-(image:--gradient-scrim-poster) opacity-0 transition-opacity duration-fast group-focus-within:opacity-100 group-hover:opacity-100"
+      />
+      {onLog && (
+        <button
+          type="button"
+          aria-label={`Log: ${film.title}`}
+          title="Log"
+          onClick={onLog}
+          className={cx(
+            button,
+            'relative group-focus-within:bg-accent-fill group-focus-within:text-accent-on-fill group-hover:bg-accent-fill group-hover:text-accent-on-fill',
+          )}
+        >
+          <Icon name="add_circle" size={22} />
+        </button>
+      )}
+      <button
+        type="button"
+        aria-label={`Remove from watchlist: ${film.title}`}
+        title="Remove from watchlist"
+        onClick={onRemove}
+        className={cx(
+          button,
+          'relative group-focus-within:bg-surface-3 group-focus-within:text-text-primary group-hover:bg-surface-3 group-hover:text-text-primary',
+        )}
+      >
+        <Icon name="bookmark_remove" size={22} />
+      </button>
+    </span>
   );
 }
 
@@ -259,20 +376,18 @@ export default function WatchlistPage({ username }: { username: string }) {
  */
 function SoonPoster({ film, today }: { film: FilmCard; today: string }) {
   const soon = comingSoon(film, today);
-  if (!soon) return <PosterCard film={toPoster(film)} size="grid" showTitle />;
+  const testId = `W-DIARY-04.film-${film.id}`;
+  if (!soon) return <PosterCard film={toPoster(film)} size="grid" showTitle testId={testId} />;
   return (
     <div className="relative flex flex-col gap-0.5">
-      <PosterCard film={{ ...toPoster(film), year: null }} size="grid" showTitle />
+      <PosterCard film={{ ...toPoster(film), year: null }} size="grid" showTitle testId={testId} />
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1.5 left-1.5 rounded-xs bg-surface-0 px-1.5 py-0.5 type-mono-s text-text-primary uppercase shadow-1"
+        className="pointer-events-none absolute top-1.5 left-1.5 rounded-xs border border-dotted border-warning-text bg-surface-0 px-1.5 py-0.5 type-mono-s text-text-primary uppercase shadow-1"
       >
         {soon.day}
       </span>
-      <span
-        data-testid={`W-DIARY-04.film-${film.id}.soon`}
-        className="type-body-m text-text-tertiary"
-      >
+      <span data-testid={`${testId}.soon`} className="type-body-m text-text-tertiary">
         <span className="sr-only">Coming soon, </span>
         {soon.full}
         {soon.worldwide ? ' · Worldwide date' : ''}

@@ -74,7 +74,9 @@ class _NightScreenState extends State<NightScreen>
   @override
   void onLiveResync() => unawaited(_load());
 
-  Future<void> _load() async {
+  /// Reads the night. With [asked] (a pull to refresh, my own action) a failure is said; a
+  /// night that is gone for me is "Nothing here", also when it was on the screen.
+  Future<void> _load({bool asked = false}) async {
     final scope = AppScope.of(context);
     try {
       final night = await scope.api.screenings.movieNight(id: widget.nightId);
@@ -94,7 +96,13 @@ class _NightScreenState extends State<NightScreen>
       }
     } on Object catch (error) {
       if (!mounted) return;
-      setState(() => _error = error);
+      setState(() {
+        _error = error;
+        if (isNotFound(error)) _night = null;
+      });
+      if (asked && _night != null) {
+        showToast(context, failureText(error), kind: ToastKind.error);
+      }
     }
   }
 
@@ -104,7 +112,7 @@ class _NightScreenState extends State<NightScreen>
       setState(() => _night = fresh);
       return;
     }
-    await _load();
+    await _load(asked: true);
   }
 
   String get _routeId => switch (widget.view) {

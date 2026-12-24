@@ -377,11 +377,57 @@ pub enum Verdict {
     Block(Reason),
 }
 
+/// How a word list entry matched a text (#467): a single word as a whole word, or a phrase as
+/// consecutive whole words (W2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum MatchHow {
+    WholeWord,
+    Phrase,
+}
+
+impl MatchHow {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::WholeWord => "whole_word",
+            Self::Phrase => "phrase",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "whole_word" => Some(Self::WholeWord),
+            "phrase" => Some(Self::Phrase),
+            _ => None,
+        }
+    }
+}
+
+/// The word list entry a filter flag matched, as it was when the flag was made (#467). Stored
+/// with the flag, so a later change of the list does not rewrite it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct FlagMatch {
+    /// `null` for a filter built without lists (tests).
+    pub list: Option<WordList>,
+    /// The entry as it is written on the list.
+    pub entry: String,
+    pub how: MatchHow,
+    pub action: WordAction,
+}
+
+/// What one lower-case form of the lists stands for: the entry that decides it.
+#[derive(Debug, Clone)]
+struct WordHit {
+    action: WordAction,
+    list: Option<WordList>,
+    entry: String,
+}
+
 /// Word, spam and link filter. Runs in memory on every text (NFR-31).
 #[derive(Debug, Clone, Default)]
 pub struct Filter {
     /// Lower-case forms of every entry; a phrase's words are joined by one space.
-    words: HashMap<String, WordAction>,
+    words: HashMap<String, WordHit>,
     /// The most words in one entry: 1 when there is no phrase.
     longest_entry: usize,
     blocked_domains: Vec<String>,
@@ -399,19 +445,59 @@ impl Filter {
         D: IntoIterator<Item = T>,
         T: AsRef<str>,
     {
-        let mut entries = HashMap::new();
+        Self::build(
+            words
+                .into_iter()
+                .map(|(word, action)| (None, word.as_ref().to_owned(), action)),
+            blocked_domains,
+        )
+    }
+
+    /// [`Self::new`] with each entry's list, so a flag can name the list it matched (#467).
+    pub fn from_lists<W, S, D, T>(words: W, blocked_domains: D) -> Self
+    where
+        W: IntoIterator<Item = (WordList, S, WordAction)>,
+        S: AsRef<str>,
+        D: IntoIterator<Item = T>,
+        T: AsRef<str>,
+    {
+        Self::build(
+            words
+                .into_iter()
+                .map(|(list, word, action)| (Some(list), word.as_ref().to_owned(), action)),
+            blocked_domains,
+        )
+    }
+
+    fn build<D, T>(
+        words: impl IntoIterator<Item = (Option<WordList>, String, WordAction)>,
+        blocked_domains: D,
+    ) -> Self
+    where
+        D: IntoIterator<Item = T>,
+        T: AsRef<str>,
+    {
+        let mut entries: HashMap<String, WordHit> = HashMap::new();
         let mut longest_entry = 1;
-        for (word, action) in words {
-            let parts: Vec<&str> = words_of(word.as_ref()).collect();
+        for (list, word, action) in words {
+            let parts: Vec<&str> = words_of(&word).collect();
             if parts.is_empty() {
                 continue;
             }
             longest_entry = longest_entry.max(parts.len());
             for form in phrase_forms(&parts) {
+                let hit = WordHit {
+                    action,
+                    list,
+                    entry: word.clone(),
+                };
                 // Two entries with the same form: block wins over flag.
-                let entry = entries.entry(form).or_insert(action);
-                if action == WordAction::Block {
-                    *entry = WordAction::Block;
+                match entries.get_mut(&form) {
+                    None => {
+                        entries.insert(form, hit);
+                    }
+                    Some(kept) if kept.action != WordAction::Block => *kept = hit,
+                    Some(_) => {}
                 }
             }
         }
@@ -448,33 +534,10 @@ impl Filter {
             }
         };
 
-        let mut lookup = |form: &str| match self.words.get(form) {
-            Some(WordAction::Block) => add(Reason::BlockedWord),
-            Some(WordAction::Flag) => add(Reason::FlaggedWord),
-            None => {}
-        };
-        for word in words_of(text) {
-            // Most words are already lower case: look them up without allocating (NFR-31).
-            if !word.chars().any(char::is_uppercase) {
-                lookup(word);
-                continue;
-            }
-            for form in lower_case_forms(word) {
-                lookup(&form);
-            }
-        }
-        // Phrases (W2): consecutive whole words, only when the lists have one.
-        if self.longest_entry > 1 {
-            let words: Vec<&str> = words_of(text).collect();
-            for start in 0..words.len() {
-                let longest = self.longest_entry.min(words.len() - start);
-                for count in 2..=longest {
-                    for form in phrase_forms(&words[start..start + count]) {
-                        lookup(&form);
-                    }
-                }
-            }
-        }
+        self.each_hit(text, |hit, _| match hit.action {
+            WordAction::Block => add(Reason::BlockedWord),
+            WordAction::Flag => add(Reason::FlaggedWord),
+        });
         for token in text.split_whitespace() {
             if let Err(reason) = self.check_token(token) {
                 add(reason);
@@ -486,6 +549,63 @@ impl Filter {
             _ if reasons.is_empty() => Verdict::Allow,
             Some(reason) if !self.flag_only => Verdict::Block(reason),
             _ => Verdict::Flag(reasons),
+        }
+    }
+
+    /// The word list entries `text` matches, each once (#467): the single words in the text's
+    /// order, then the phrases. What a flag stores so the queue can say why it was raised; links
+    /// and spam patterns name no entry.
+    pub fn matches(&self, text: &str) -> Vec<FlagMatch> {
+        let mut found: Vec<FlagMatch> = Vec::new();
+        self.each_hit(text, |hit, phrase| {
+            let seen = found
+                .iter()
+                .any(|kept| kept.list == hit.list && kept.entry == hit.entry);
+            if !seen {
+                found.push(FlagMatch {
+                    list: hit.list,
+                    entry: hit.entry.clone(),
+                    how: if phrase {
+                        MatchHow::Phrase
+                    } else {
+                        MatchHow::WholeWord
+                    },
+                    action: hit.action,
+                });
+            }
+        });
+        found
+    }
+
+    /// Calls `found` for every list entry `text` matches, single words first, then phrases
+    /// (`true`); an entry matched twice is passed twice.
+    fn each_hit(&self, text: &str, mut found: impl FnMut(&WordHit, bool)) {
+        let mut lookup = |form: &str, phrase: bool| {
+            if let Some(hit) = self.words.get(form) {
+                found(hit, phrase);
+            }
+        };
+        for word in words_of(text) {
+            // Most words are already lower case: look them up without allocating (NFR-31).
+            if !word.chars().any(char::is_uppercase) {
+                lookup(word, false);
+                continue;
+            }
+            for form in lower_case_forms(word) {
+                lookup(&form, false);
+            }
+        }
+        // Phrases (W2): consecutive whole words, only when the lists have one.
+        if self.longest_entry > 1 {
+            let words: Vec<&str> = words_of(text).collect();
+            for start in 0..words.len() {
+                let longest = self.longest_entry.min(words.len() - start);
+                for count in 2..=longest {
+                    for form in phrase_forms(&words[start..start + count]) {
+                        lookup(&form, true);
+                    }
+                }
+            }
         }
     }
 
@@ -1013,6 +1133,9 @@ pub struct QueueFlag {
     pub reasons: Vec<Reason>,
     /// The text that was flagged.
     pub text: String,
+    /// The word list entries it matched, as they were then (#467). Empty for a flag of links
+    /// or spam patterns only, and for flags stored before matches were kept.
+    pub matches: Vec<FlagMatch>,
     #[serde(with = "time::serde::rfc3339")]
     pub created_at: OffsetDateTime,
 }

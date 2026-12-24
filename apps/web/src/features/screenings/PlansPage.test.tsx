@@ -297,10 +297,22 @@ describe("W-NIGHT-01 / W-NIGHT-02 / W-EVENT-03 · a room's nights and events", (
 
   test('Going, then "I have a ticket" (a toggle), then the ticket page', async () => {
     const going = event({
-      me: { going: true, has_ticket: false, can_manage: false, can_report: true },
+      me: {
+        going: true,
+        has_ticket: false,
+        can_manage: false,
+        can_edit_texts: false,
+        can_report: true,
+      },
     });
     const ticket = event({
-      me: { going: true, has_ticket: true, can_manage: false, can_report: true },
+      me: {
+        going: true,
+        has_ticket: true,
+        can_manage: false,
+        can_edit_texts: false,
+        can_report: true,
+      },
     });
     const calls = plans([], [event()], {
       [EVENTS]: [json(page([event()])), json(page([going])), json(page([ticket]))],
@@ -341,7 +353,11 @@ describe("W-NIGHT-01 / W-NIGHT-02 / W-EVENT-03 · a room's nights and events", (
       'aria-disabled',
       'true',
     );
-    expect(within(card).getAllByText('This event has started.').length).toBeGreaterThan(0);
+    expect(within(card).getAllByText('This event has started.')).toHaveLength(1);
+    // The reason still belongs to the button (WSO-036).
+    expect(within(card).getByTestId(`W-EVENT-03.card-${EVENT}.going`)).toHaveAccessibleDescription(
+      'This event has started.',
+    );
   });
 
   test('a cancelled event is struck through with who cancelled it, and no actions', async () => {

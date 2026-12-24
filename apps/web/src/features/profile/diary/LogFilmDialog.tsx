@@ -2,6 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../../api/client.ts';
+import { ApiError } from '../../../api/errors.ts';
 import { paths } from '../../../app/paths.ts';
 import { Button, Confirmation, Dialog, Icon, TextField, useToast } from '../../../design/index.ts';
 import {
@@ -12,7 +13,7 @@ import {
   rateLimitUntil,
   today,
 } from '../data.ts';
-import { resultLine, useFilmSearch } from '../hooks.ts';
+import { resultLine, useFilmSearch, useFocusAfter } from '../hooks.ts';
 import { useFilmStates, watchedLabel } from '../filmStates.ts';
 import { Thumb } from '../parts.tsx';
 import { Stars, Switch, WatchedDate } from './fields.tsx';
@@ -33,8 +34,8 @@ const typing = (target: EventTarget) =>
 /**
  * W-DIARY-01 · log a film: pick the film (search, or given from a film page), the watch date
  * (today; no future dates), an optional rating and Rewatch; Save works with only the date.
- * Keys: 1–5 stars, Shift+N the half, 0 clears, D the date, Ctrl/⌘+Enter saves. "Add a review"
- * saves the log, then opens the review editor (W-DIARY-02).
+ * Keys: 1–5 stars, Shift+N the half, 0 clears, D the date, R the review, Ctrl/⌘+Enter saves.
+ * "Add a review" saves the log, then opens the review editor (W-DIARY-02).
  *
  * Exported for the film page (discovery) as the one log dialog of the web.
  */
@@ -63,9 +64,14 @@ export default function LogFilmDialog({
   const [state, setState] = useState<Schemas['FilmStateDto'] | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The last save did not get through (no refusal of what was typed): Save reads "Try again".
+  const [failed, setFailed] = useState(false);
   const [limited, setLimited] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
   const dateInput = useRef<HTMLInputElement>(null);
+  // Where the keyboard starts: the search, or the stars once a film is chosen (WPR-006, 016).
+  const first = useRef<HTMLElement | null>(null);
+  const focusAfter = useFocusAfter();
   // Set at once, unlike `saving`: a second Ctrl/⌘+Enter or "Add a review" press in the same
   // tick must not log the film twice.
   const busy = useRef(false);
@@ -110,17 +116,25 @@ export default function LogFilmDialog({
     setFilm(next);
     setQuery('');
     setError(null);
+    focusAfter(() => first.current);
   }
 
   async function save(thenReview = false) {
     if (busy.current) return;
     if (!film) {
       setError('Choose the film you watched.');
+      first.current?.focus();
+      return;
+    }
+    // The typed date cannot be read: its field says so, and nothing is saved (WPR-001).
+    if (!date) {
+      dateInput.current?.focus();
       return;
     }
     busy.current = true;
     setSaving(true);
     setError(null);
+    setFailed(false);
     try {
       const created = await api<{ id: string }>(endpoints.log, {
         method: 'POST',
@@ -139,12 +153,15 @@ export default function LogFilmDialog({
           tone: 'success',
           action: {
             label: 'View in diary',
-            onClick: () => navigate(paths.cinema(username, 'diary')),
+            // The entry itself, in the year it was watched (WPR-004).
+            onClick: () =>
+              navigate(`${paths.diaryEntry(username, created.id)}&year=${date.slice(0, 4)}`),
           },
         });
       }
     } catch (failure) {
       setLimited(rateLimitUntil(failure));
+      setFailed(!(failure instanceof ApiError && failure.status >= 400 && failure.status < 500));
       setError(failureText(failure, 'Couldn’t save. Your log is still here.'));
     } finally {
       busy.current = false;
@@ -166,6 +183,9 @@ export default function LogFilmDialog({
       event.preventDefault();
       dateInput.current?.focus();
       dateInput.current?.select();
+    } else if ((event.key === 'r' || event.key === 'R') && onReview) {
+      event.preventDefault();
+      void save(true);
     }
   }
 
@@ -179,6 +199,7 @@ export default function LogFilmDialog({
         hideTitle={film !== null}
         testId={ID}
         onClose={close}
+        initialFocus={first}
         showClose={false}
         actions={
           <>
@@ -200,7 +221,7 @@ export default function LogFilmDialog({
               rateLimitedUntil={limited}
               onClick={() => void save()}
             >
-              Save
+              {failed ? 'Try again' : 'Save'}
             </Button>
           </>
         }
@@ -214,18 +235,25 @@ export default function LogFilmDialog({
           onClick={close}
           className="absolute top-3 right-3"
         />
-        <div className="flex flex-col gap-4" onKeyDown={onKeyDown}>
+        <div
+          ref={(box) => {
+            first.current =
+              box?.querySelector<HTMLElement>('[role="combobox"], [role="slider"]') ?? null;
+          }}
+          className="flex flex-col gap-4"
+          onKeyDown={onKeyDown}
+        >
           {film ? (
-            <div className="flex items-center gap-4">
-              <Thumb film={film} className="w-14" />
+            <div className="flex items-center gap-3.5 pr-9">
+              <Thumb film={film} className="w-13" />
               <div className="flex min-w-0 flex-1 flex-col">
                 <span className="type-mono-s text-accent-text uppercase">Log film</span>
-                <span className="type-display-s text-text-primary uppercase [overflow-wrap:anywhere]">
+                <span className="type-display-m text-text-primary uppercase [overflow-wrap:anywhere]">
                   {film.title}
                 </span>
-                {film.release_year && (
-                  <span className="type-body-m text-text-secondary">{film.release_year}</span>
-                )}
+                <span className="type-body-m text-text-tertiary">
+                  {[film.release_year, film.directors[0]?.name].filter(Boolean).join(' · ')}
+                </span>
               </div>
               {!initialFilm && (
                 <Button
@@ -233,6 +261,7 @@ export default function LogFilmDialog({
                   variant="secondary"
                   testId={`${ID}.change-film`}
                   onClick={() => {
+                    focusAfter(() => first.current);
                     setFilm(null);
                     setState(null);
                     setRewatch(false);
@@ -342,13 +371,23 @@ export default function LogFilmDialog({
               <Icon name="rate_review" size={22} className="text-text-secondary" />
               <span className="flex-1 type-title-m">Add a review</span>
               <span className="type-mono-s text-text-tertiary uppercase">
-                Saves, then opens the editor
+                Opens the editor
+                <span className="hidden laptop-compact:inline"> · R</span>
               </span>
               <Icon name="chevron_right" size={20} className="text-text-secondary" />
             </button>
           )}
           {error && (
-            <p role="alert" data-testid={`${ID}.error`} className="type-body-m text-danger-text">
+            <p
+              role="alert"
+              data-testid={`${ID}.error`}
+              className="flex items-start gap-2.5 rounded-m border border-danger-fill bg-danger-container px-3 py-2.5 type-body-m text-text-primary"
+            >
+              <Icon
+                name={failed ? 'cloud_off' : 'error'}
+                size={20}
+                className="shrink-0 text-danger-text"
+              />
               {error}
             </p>
           )}

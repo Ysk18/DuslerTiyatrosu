@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { loginPath, safeNext } from './next.ts';
+import { withNext, loginPath, safeNext } from './next.ts';
 
 describe('safeNext: where to go after logging in', () => {
   test.each([
@@ -47,4 +47,10 @@ describe('loginPath', () => {
     expect(loginPath('/')).toBe('/login');
     expect(loginPath('//evil.example')).toBe('/login');
   });
+});
+
+test('Create account and Forgot password carry the way back too (WID-005)', () => {
+  expect(withNext('/register', '/film/27205')).toBe('/register?next=%2Ffilm%2F27205');
+  expect(withNext('/forgot-password', '//evil.example')).toBe('/forgot-password');
+  expect(withNext('/register', '/')).toBe('/register');
 });

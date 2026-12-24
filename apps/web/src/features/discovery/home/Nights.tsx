@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { Link } from 'react-router';
 import { paths } from '../../../app/paths.ts';
 import { ButtonLink, cx, Icon, tmdbImage } from '../../../design/index.ts';
-import { clock, dayLabel, until, weekday } from './time.ts';
+import { clock, dayLabel, dayWithin, until } from './time.ts';
 
 type Night = Schemas['MovieNight'];
 
@@ -20,7 +20,7 @@ export function NightRow({ night, room, now }: { night: Night; room: string; now
     case 'voting':
       badge = {
         icon: 'how_to_vote',
-        text: `Vote now · Closes ${weekday(deadline)} ${clock(deadline)}`,
+        text: `Vote now · Closes ${dayWithin(deadline, now)} ${clock(deadline)}`,
         tone: 'bg-warning-text text-surface-0',
       };
       subtitle = `${room} · ${night.finished_voters} of ${night.participant_count} voted`;
@@ -52,7 +52,7 @@ export function NightRow({ night, room, now }: { night: Night; room: string; now
         text: `Result · Starts in ${until(start, now)}`,
         tone: 'bg-surface-3 text-warning-text',
       };
-      subtitle = `${room} · ${weekday(start)} ${clock(start)}`;
+      subtitle = `${room} · ${dayWithin(start, now)} ${clock(start)}`;
   }
 
   return (

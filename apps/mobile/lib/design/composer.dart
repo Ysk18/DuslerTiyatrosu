@@ -3,6 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../theme/solaris_theme.dart';
 import 'ids.dart';
+import 'toast.dart';
 
 /// C-COMPOSER: the message input of a room or conversation, with the New… button ([onAdd]),
 /// the spoiler toggle and Send. States: empty, typing, near the limit (the counter shows from
@@ -67,6 +68,10 @@ class _ComposerState extends State<Composer> {
   void dispose() {
     _controller.removeListener(_changed);
     _own?.dispose();
+    // After this frame: a toast cannot move while the page is taken down.
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => keepToastsAbove(this, 0),
+    );
     super.dispose();
   }
 
@@ -74,6 +79,15 @@ class _ComposerState extends State<Composer> {
 
   @override
   Widget build(BuildContext context) {
+    final onScreen =
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        TickerMode.valuesOf(context).enabled;
+    final inset = MediaQuery.paddingOf(context).bottom;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final height = this.context.size?.height ?? 0;
+      keepToastsAbove(this, onScreen ? height - inset : 0);
+    });
     final colors = context.colors;
     final type = context.type;
     final reason = widget.disabledReason;

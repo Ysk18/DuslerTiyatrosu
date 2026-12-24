@@ -11,6 +11,14 @@ describe('C-SPOILER-VEIL', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Spoiler: Aftersun. Show' }));
     expect(screen.getByText('The father never comes back.')).toBeInTheDocument();
   });
+
+  // WPR-046: the focus fell to the top of the page.
+  test('the keyboard focus goes to the text it shows', async () => {
+    render(<SpoilerVeil film="Aftersun">The father never comes back.</SpoilerVeil>);
+    screen.getByRole('button').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByText('The father never comes back.')).toHaveFocus();
+  });
 });
 
 describe('C-SENSITIVE-VEIL', () => {

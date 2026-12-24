@@ -67,7 +67,23 @@ export default function EventPage() {
   return <EventLoader key={eventId} eventId={eventId} />;
 }
 
-type Change = { kind: 'time'; to: string } | { kind: 'venue'; to: string };
+/** What changed while the page was open; the venue with the one it replaced. */
+interface Change {
+  time: string | null;
+  venue: { to: string; was: string } | null;
+}
+
+/** The changes from `before` to `event`, added to what the page already told (`told`). */
+function changesOf(told: Change | null, before: FilmEvent, event: FilmEvent): Change | null {
+  const time = before.starts_at !== event.starts_at ? event.starts_at : (told?.time ?? null);
+  // The same hall name at another address is a new venue too.
+  const key = before.venue_name !== event.venue_name ? 'venue_name' : 'venue_address';
+  const venue =
+    before[key] !== event[key]
+      ? { to: event[key], was: told?.venue?.was ?? before[key] }
+      : (told?.venue ?? null);
+  return time || venue ? { time, venue } : null;
+}
 
 function EventLoader({ eventId }: { eventId: string }) {
   const [load, reload, set] = useLoad<FilmEvent>(eventPath(eventId));
@@ -93,10 +109,7 @@ function EventLoader({ eventId }: { eventId: string }) {
     if (event.me.has_ticket || before.me.has_ticket) {
       setHadTicket(before.me.has_ticket || event.me.has_ticket);
     }
-    if (before.starts_at !== event.starts_at) setChange({ kind: 'time', to: event.starts_at });
-    else if (before.venue_name !== event.venue_name) {
-      setChange({ kind: 'venue', to: event.venue_name });
-    }
+    setChange((told) => changesOf(told, before, event));
   }, [event]);
 
   if (load.kind === 'missing') return <NotFound />;
@@ -142,7 +155,8 @@ function EventDetail({
   const [note, setNote] = useState('');
   const creator = useIsCreator(event);
   const cancelled = Boolean(event.cancelled);
-  const manageable = event.me.can_manage && !cancelled && !isPast(event, now);
+  const past = isPast(event, now);
+  const manageable = event.me.can_manage && !cancelled && !past;
   const reportable = event.me.can_report && !event.me.can_manage;
 
   async function cancel() {
@@ -169,7 +183,7 @@ function EventDetail({
     >
       <header className="flex items-start justify-between gap-3">
         <div className="flex min-w-0 flex-col">
-          <span className="hidden tablet:block">
+          <span className="hidden laptop-compact:block">
             <BackToRoom roomId={event.room} testId="W-EVENT-02.back" />
           </span>
           {label && (
@@ -217,13 +231,16 @@ function EventDetail({
           tone="warning"
           icon="update"
           title={
-            change.kind === 'time'
-              ? `Time changed to ${clock(change.to)}.`
-              : 'Venue changed just now.'
+            [
+              change.time && `Time changed to ${clock(change.time)}`,
+              change.venue && 'Venue changed just now',
+            ]
+              .filter(Boolean)
+              .join(' · ') + '.'
           }
           testId="W-EVENT-02.changed"
         >
-          {change.kind === 'venue' ? `Now at ${change.to}.` : null}
+          {change.venue ? `Now at ${change.venue.to} (was ${change.venue.was}).` : null}
           {event.me.has_ticket ? ' Your ticket card is updated.' : null}
         </Banner>
       )}
@@ -266,13 +283,15 @@ function EventDetail({
 
       {!cancelled && event.going.length > 0 && (
         <section aria-labelledby="event-people" className="flex flex-col gap-3">
-          <SectionLabel id="event-people">{`${event.going_count} GOING`}</SectionLabel>
+          <SectionLabel id="event-people">
+            {`${event.going_count} ${past ? 'WENT' : 'GOING'}`}
+          </SectionLabel>
           <PeopleChips
             users={event.going}
             me={me}
             creatorId={event.created_by?.id}
             testId="W-EVENT-02.people"
-            label="Who is going"
+            label={past ? 'Who went' : 'Who is going'}
           />
         </section>
       )}
@@ -381,6 +400,8 @@ function EditEventDialog({
   const [busy, setBusy] = useState(false);
   const [limited, setLimited] = useState<number | null>(null);
   const id = 'W-EVENT-02.edit-dialog';
+  // SR-24 (#440): only the creator changes the texts and links; a room moderator moves the event.
+  const texts = event.me.can_edit_texts;
   const edit = (field: keyof EventDraft) => (value: string) => {
     setDraft((current) => ({ ...current, [field]: value }));
     setProblems({});
@@ -440,6 +461,11 @@ function EditEventDialog({
       }
     >
       <div className="flex flex-col gap-5">
+        {!texts && (
+          <p className="type-body-m text-text-secondary" data-testid={`${id}.creator-only`}>
+            Only the creator can change the venue, the links and the note.
+          </p>
+        )}
         <DateTimeField
           label="Date and time"
           value={draft.starts}
@@ -455,6 +481,7 @@ function EditEventDialog({
           onChange={edit('venueName')}
           counterLimit={VENUE_NAME_MAX}
           error={problems.venueName}
+          readOnly={!texts}
           testId={`${id}.venue-name`}
         />
         <TextField
@@ -463,33 +490,37 @@ function EditEventDialog({
           onChange={edit('venueAddress')}
           counterLimit={VENUE_ADDRESS_MAX}
           error={problems.venueAddress}
+          readOnly={!texts}
           testId={`${id}.venue-address`}
         />
         <TextField
-          label="Ticket link (optional)"
+          label="Ticket link · optional"
           type="url"
-          icon="confirmation_number"
+          icon="link"
           value={draft.ticket}
           onChange={edit('ticket')}
           error={problems.ticket}
+          readOnly={!texts}
           testId={`${id}.ticket-url`}
         />
         <TextField
-          label="Festival link (optional)"
+          label="Festival link · optional"
           type="url"
           icon="link"
           value={draft.festival}
           onChange={edit('festival')}
           error={problems.festival}
+          readOnly={!texts}
           testId={`${id}.festival-url`}
         />
         <TextField
-          label="Note (optional)"
+          label="Note · optional"
           multiline
           rows={3}
           value={draft.note}
           onChange={edit('note')}
           counterLimit={NOTE_MAX}
+          readOnly={!texts}
           testId={`${id}.note`}
         />
         <FormError message={problems.form ?? null} testId={`${id}.error`} />

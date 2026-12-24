@@ -34,7 +34,7 @@ void main() {
     });
 
     testWidgets(
-      'a match under 10% stays listed with a quieter Send request (UI-168)',
+      'in a row Send request is quiet, only Accept is red (MOB-029)',
       (tester) async {
         await openSocial(
           tester,
@@ -61,7 +61,7 @@ void main() {
             ?.resolve({});
         final colors = Theme.of(tester.element(sends.first))
             .extension<SolarisColors>()!;
-        expect(fill(0), colors.accentFill);
+        expect(fill(0), isNot(colors.accentFill));
         expect(fill(1), isNot(colors.accentFill));
       },
     );

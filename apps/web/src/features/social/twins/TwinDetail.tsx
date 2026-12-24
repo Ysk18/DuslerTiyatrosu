@@ -36,7 +36,7 @@ type Loaded =
  * W-TWINS-01 · a twin's detail (FR-09.3): the match ring, the relation button and Visit cinema,
  * the shared favorites, and the films the twin loved that the viewer has not seen, each with a
  * watchlist toggle. Not one of the viewer's twins, or hidden from them: "Nothing here".
- * `sheet`: the name is the sheet's title, so it is not repeated here.
+ * `sheet`: on a phone the name sits beside the ring instead of under it.
  */
 export function TwinDetail({
   userId,
@@ -138,16 +138,19 @@ function Twin({
       >
         <MatchBadge percent={twin.match_percent} variant="ring" />
         <div className={cx('flex min-w-0 flex-col gap-1', !sheet && 'items-center')}>
-          {!sheet && (
-            <h2 className="flex max-w-full items-center gap-2 type-display-l text-text-primary uppercase">
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                {user.display_name || user.username}
-              </span>
-            </h2>
-          )}
-          <p className="flex items-center gap-1 type-body-m text-text-tertiary">
-            <span className="min-w-0 [overflow-wrap:anywhere]">@{user.username}</span>
-            {user.verified && <BlueTick size={16} accountType={user.account_type} />}
+          <h2
+            className={cx(
+              'flex max-w-full items-center gap-2 text-text-primary uppercase',
+              sheet ? 'pr-10 type-display-m' : 'type-display-l',
+            )}
+          >
+            <span className="min-w-0 [overflow-wrap:anywhere]">
+              {user.display_name || user.username}
+            </span>
+            {user.verified && <BlueTick size={sheet ? 20 : 24} accountType={user.account_type} />}
+          </h2>
+          <p className="type-body-m [overflow-wrap:anywhere] text-text-tertiary">
+            @{user.username}
           </p>
           <p className="type-body-l text-text-secondary">
             {bothRated(twin) ??

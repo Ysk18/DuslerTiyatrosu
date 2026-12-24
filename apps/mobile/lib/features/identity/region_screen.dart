@@ -116,6 +116,13 @@ class _RegionScreenState extends State<RegionScreen> {
                 onChanged: (_) => setState(() {}),
               ),
               const SizedBox(height: SolarisSpacing.s3),
+              if (shown.isEmpty)
+                EmptyState(
+                  id: '$_id.no-match',
+                  icon: Symbols.search_off_rounded,
+                  title: 'No country matches “${_search.text.trim()}”',
+                  text: 'Check the spelling.',
+                ),
               for (final (index, (code, name)) in shown.indexed) ...[
                 if (index > 0)
                   Divider(height: 1, thickness: 1, color: colors.outlineSubtle),

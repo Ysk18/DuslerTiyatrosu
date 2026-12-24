@@ -2,7 +2,7 @@ import type { Schemas } from '@solaris/api-types';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { callWithFreshToken } from '../auth/bearer.ts';
 import { ApiError } from './errors.ts';
-import { getSession, markSuspended, onSessionChange, signOutLocally } from './session.ts';
+import { getSession, markSuspended, onSessionChange, sessionRevoked } from './session.ts';
 
 /**
  * The app's one live connection (`/ws`, WBS-16.6): every screen that wants live updates listens
@@ -16,7 +16,8 @@ import { getSession, markSuspended, onSessionChange, signOutLocally } from './se
  *   suspension); a temporary one (offline, `429`) waits as below.
  * - Delivery is best effort: every time it opens, the screens are asked to `resync` (reload
  *   over REST what they show), since frames may have been missed while it was closed.
- * - Close codes: `4001` the session ended (sign out), `4003` suspended (the suspended screen),
+ * - Close codes: `4001` the session ended (sign out, and Log in says why,
+ *   unless this tab ended it itself), `4003` suspended (the suspended screen),
  *   `4008` a sixth connection replaced it (reconnect only when the tab is used again); anything
  *   else, also a failed ticket request, retries after a random 1–5 s, doubling up to 60 s,
  *   and never sooner than a `429`'s `Retry-After`.
@@ -197,7 +198,7 @@ function closed(code: number) {
   switch (code) {
     case 4001:
       stop();
-      signOutLocally();
+      sessionRevoked();
       return;
     case 4003:
       stop();

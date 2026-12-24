@@ -315,3 +315,47 @@ describe('W-MOD-01 item panel: a reported profile (WST-063)', () => {
     expect(row).not.toHaveTextContent('Display name');
   });
 });
+
+describe('W-MOD-01 item panel: what the content filter matched (#467)', () => {
+  test('names the list, the masked entry, how it matched and the action', async () => {
+    const detail = itemDetail(MESSAGE, {
+      reports: [],
+      flags: [
+        {
+          reasons: ['flagged_word'],
+          text: 'You idiot, bedava bilet here',
+          created_at: '2026-11-12T22:16:00Z',
+          matches: [
+            { list: 'en', entry: 'idiot', how: 'whole_word', action: 'flag' },
+            { list: 'tr', entry: 'bedava bilet', how: 'phrase', action: 'block' },
+          ],
+        },
+      ],
+    });
+    await openItem(MESSAGE, detail);
+
+    const lines = screen.getAllByTestId('W-MOD-01.flag-match').map((line) => line.textContent);
+    expect(lines).toEqual([
+      'English list · matched “i***t” (whole word) · Flag',
+      'Turkish list · matched “b****a b***t” (phrase) · Block',
+    ]);
+  });
+
+  test('a flag stored before matches were kept shows no match line', async () => {
+    const detail = itemDetail(MESSAGE, {
+      reports: [],
+      flags: [
+        {
+          reasons: ['flagged_word'],
+          text: 'a rude word here',
+          created_at: '2026-11-12T22:16:00Z',
+          matches: [],
+        },
+      ],
+    });
+    const { panel } = await openItem(MESSAGE, detail);
+
+    expect(panel).toHaveTextContent('Content filter');
+    expect(screen.queryByTestId('W-MOD-01.flag-match')).not.toBeInTheDocument();
+  });
+});

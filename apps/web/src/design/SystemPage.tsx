@@ -5,7 +5,7 @@ import { Logo } from './Logo.tsx';
 
 /**
  * The calm full-height message of the W-SYSTEM pages (not found, error, offline, the admin
- * gate, suspended): a soft accent glow at the top, an icon or a drawing, a display title, one or
+ * gate, suspended): a soft accent glow, an icon or a drawing, a display title, one or
  * two lines and full-width buttons, centred in a 420 px column.
  */
 export function SystemPage({
@@ -19,6 +19,7 @@ export function SystemPage({
   actions,
   fullScreen = false,
   logo = false,
+  glow = true,
   role,
 }: {
   testId?: string;
@@ -35,6 +36,8 @@ export function SystemPage({
   fullScreen?: boolean;
   /** The SOLARIS wordmark over the message (pages without the shell). */
   logo?: boolean;
+  /** The accent glow behind the message; the 404 inside the shell has none (W-SYSTEM-01). */
+  glow?: boolean;
   role?: 'alert';
 }) {
   return (
@@ -46,10 +49,18 @@ export function SystemPage({
         fullScreen ? 'min-h-dvh bg-surface-0' : 'min-h-[60dvh]',
       )}
     >
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-2/3 bg-[radial-gradient(ellipse_at_top,var(--color-accent-container),transparent_65%)] opacity-70"
-      />
+      {glow && (
+        <div
+          aria-hidden="true"
+          className={cx(
+            'pointer-events-none absolute inset-0 -z-10 opacity-60',
+            // Under the bars of the shell it fades out before every edge, so no edge shows.
+            fullScreen
+              ? 'bg-[radial-gradient(60%_55%_at_50%_20%,var(--color-accent-container),transparent)]'
+              : 'bg-[radial-gradient(closest-side_at_50%_40%,var(--color-accent-container),transparent)]',
+          )}
+        />
+      )}
       <div className="flex w-full max-w-105 flex-col items-center gap-4">
         {logo && <Logo variant="wordmark" className="mb-2 opacity-80" />}
         {art ?? (icon && <Icon name={icon} size={48} className={iconClassName} />)}

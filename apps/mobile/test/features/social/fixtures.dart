@@ -2,6 +2,8 @@
 /// the DTOs in `contracts/openapi.json`.
 library;
 
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -207,7 +209,7 @@ Future<TestApp> openSocial(
       final key = '${request.method} ${request.path}';
       final answer = routes['$key$query'] ?? routes[key];
       if (answer is ResponseBody) return answer;
-      if (answer is ResponseBody Function(RequestOptions)) {
+      if (answer is FutureOr<ResponseBody> Function(RequestOptions)) {
         return answer(request);
       }
       if (answer != null) return json(200, answer);
