@@ -10884,7 +10884,7 @@
       },
       "NotificationFrame": {
         "type": "object",
-        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",
+        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one, or an unread removal notice that took the reason\nof a later removal, #465), sent to `Topic::User` (FR-12.3).",
         "required": ["notification", "unread"],
         "properties": {
           "notification": {
