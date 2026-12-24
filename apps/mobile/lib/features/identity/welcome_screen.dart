@@ -8,16 +8,18 @@ import '../../app/app_scope.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/session/session_controller.dart';
+import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'google.dart';
+import 'poster_wall.dart';
 
 const _id = ScreenIds.welcome;
 
-/// M-AUTH-01 Welcome: the first screen of a signed-out user (FR-01.17). A tilted wall of poster
-/// frames, the SOLARIS wordmark and the tagline, then Continue with Google (when this phone can),
-/// Log in with e-mail and Create account. The app has no guest browsing (#56, question 7). After
-/// an account was deleted it says so once ("Your account was deleted.").
+/// M-AUTH-01 Welcome: the first screen of a signed-out user (FR-01.17). A tilted wall of drifting
+/// film posters ([PosterWall]), the SOLARIS wordmark and the tagline, then Continue with Google
+/// (when this phone can), Log in with e-mail and Create account. The app has no guest browsing
+/// (#56, question 7). After an account was deleted it says so once ("Your account was deleted.").
 ///
 /// The design's "By continuing you agree to our Terms and Privacy Policy" line is left out: the
 /// project has no Terms or Privacy Policy page to open yet.
@@ -59,7 +61,7 @@ class _WelcomeScreenState extends State<WelcomeScreen>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          const Positioned.fill(child: _PosterWall()),
+          const Positioned.fill(child: PosterWall()),
           SafeArea(
             child: LayoutBuilder(
               builder: (context, constraints) => SingleChildScrollView(
@@ -127,6 +129,17 @@ class _WelcomeScreenState extends State<WelcomeScreen>
                             : () =>
                                   unawaited(context.push(Paths.createAccount)),
                       ),
+                      const SizedBox(height: SolarisSpacing.s3),
+                      TestId(
+                        '$_id.attribution',
+                        child: Text(
+                          'This product uses the TMDB API but is not endorsed or certified by TMDB.',
+                          textAlign: TextAlign.center,
+                          style: type.monoS.copyWith(
+                            color: colors.textTertiary,
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -134,154 +147,6 @@ class _WelcomeScreenState extends State<WelcomeScreen>
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The poster wall behind the wordmark: a tilted grid of empty poster frames in the theme's
-/// container colours (no images), fading into the page towards the buttons. On opening, the
-/// house lights come up (a dark layer goes from 40% to 0 in 1.2 s) while the wall drifts up to its
-/// place, then everything is still; under reduced motion it is still from the start. Decorative.
-class _PosterWall extends StatefulWidget {
-  const _PosterWall();
-
-  @override
-  State<_PosterWall> createState() => _PosterWallState();
-}
-
-class _PosterWallState extends State<_PosterWall>
-    with SingleTickerProviderStateMixin {
-  static const _darkness = 0.4;
-
-  /// How far under its place the wall starts: about 8 dp a second, as the design draws it.
-  static const _drift = 10.0;
-
-  late final AnimationController _lights = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1200),
-  );
-  late final Animation<double> _up = _lights.drive(
-    CurveTween(curve: Curves.easeOut),
-  );
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (context.reduceMotion) {
-      _lights.value = 1;
-    } else if (_lights.isDismissed) {
-      _lights.forward();
-    }
-  }
-
-  @override
-  void dispose() {
-    _lights.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    final tints = [
-      colors.dangerContainer,
-      colors.verifiedContainer,
-      colors.warningContainer,
-      colors.accentContainer,
-      colors.successContainer,
-      colors.surface3,
-      colors.warningContainer,
-      colors.accentContainer,
-      colors.verifiedContainer,
-      colors.surface2,
-      colors.successContainer,
-      colors.dangerContainer,
-    ];
-    return ExcludeSemantics(
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final width = constraints.maxWidth;
-          final posterWidth = width / 3.2;
-          final posterHeight = posterWidth / SolarisSize.posterRatio;
-          const gap = SolarisSpacing.s3;
-          return ClipRect(
-            child: Stack(
-              children: [
-                Positioned(
-                  left: -posterWidth * 0.55,
-                  top: -posterHeight * 0.35,
-                  child: AnimatedBuilder(
-                    animation: _up,
-                    builder: (context, wall) => Transform.translate(
-                      offset: Offset(0, _drift * (1 - _up.value)),
-                      child: wall,
-                    ),
-                    child: Transform.rotate(
-                      angle: -0.06,
-                      alignment: Alignment.topLeft,
-                      child: Column(
-                        children: [
-                          for (var row = 0; row < 4; row++)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: gap),
-                              child: Row(
-                                children: [
-                                  for (var col = 0; col < 4; col++)
-                                    Container(
-                                      width: posterWidth,
-                                      height: posterHeight,
-                                      margin: const EdgeInsets.only(right: gap),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(
-                                          SolarisRadius.s,
-                                        ),
-                                        gradient: LinearGradient(
-                                          begin: Alignment.topLeft,
-                                          end: Alignment.bottomRight,
-                                          colors: [
-                                            tints[(row * 4 + col + row) %
-                                                tints.length],
-                                            colors.surface1,
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned.fill(
-                  child: FadeTransition(
-                    opacity: _up.drive(Tween(begin: _darkness, end: 0)),
-                    child: ColoredBox(color: colors.surface0),
-                  ),
-                ),
-                // The wall fades into the page under the wordmark.
-                Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: const [0, 0.3, 0.55],
-                        colors: [
-                          colors.surface0.withValues(alpha: 0.15),
-                          colors.surface0.withValues(alpha: 0.45),
-                          colors.surface0,
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          );
-        },
       ),
     );
   }
