@@ -512,6 +512,7 @@ impl ScreeningsService {
         let visible: HashSet<UserId> = self.visible(actor.id, named).await?.into_iter().collect();
         let people = self
             .people(
+                actor,
                 visible
                     .iter()
                     .copied()

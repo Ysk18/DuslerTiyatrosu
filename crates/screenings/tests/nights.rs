@@ -153,11 +153,13 @@ async fn people_on_a_night_show_their_username_and_blue_tick(db: PgPool) {
         id: r.bob.id,
         username: "bob".into(),
         verified: true,
+        photo_version: None,
     };
     let cem = ScreeningUser {
         id: r.cem.id,
         username: "cem".into(),
         verified: false,
+        photo_version: None,
     };
     assert_eq!(seen.participants, vec![bob.clone(), cem]);
     assert_eq!(seen.created_by, Some(bob.clone()));

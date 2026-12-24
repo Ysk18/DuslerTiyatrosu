@@ -13,6 +13,7 @@ import '../../core/api/api_error.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import 'data.dart';
 
 /// Opens [location] and keeps the way back (#451): when it is a screen below this one (the
@@ -247,6 +248,14 @@ class _ProgrammeLine extends StatelessWidget {
   );
 }
 
+/// A person's avatar: the photo the API gave me a version of, else the initials (#483).
+Widget _avatar(api.ScreeningUser user, double size) => ChatAvatar(
+  name: user.username,
+  username: user.username,
+  photoVersion: user.photoVersion,
+  size: size,
+);
+
 /// Up to six overlapping avatars; the text next to them says how many.
 class AvatarRow extends StatelessWidget {
   const AvatarRow({super.key, required this.users, this.max = 6});
@@ -275,7 +284,7 @@ class AvatarRow extends StatelessWidget {
                       width: 2,
                     ),
                   ),
-                  child: Avatar(name: shown[i].username, size: size),
+                  child: _avatar(shown[i], size),
                 ),
               ),
           ],
@@ -338,6 +347,7 @@ extension on PeopleWrap {
       displayName: user.username == me
           ? '${user.username} (you)'
           : user.username,
+      avatar: _avatar(user, SolarisSize.avatarS - 4),
       verified: user.verified,
       size: UserChipSize.s,
       role: user.id == creatorId ? 'Host' : null,

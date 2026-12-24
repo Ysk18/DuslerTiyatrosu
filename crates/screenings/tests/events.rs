@@ -146,11 +146,13 @@ async fn people_going_show_their_username_and_blue_tick(db: PgPool) {
                 id: r.bob.id,
                 username: "bob".into(),
                 verified: false,
+                photo_version: None,
             },
             ScreeningUser {
                 id: r.ada.id,
                 username: "ada".into(),
                 verified: true,
+                photo_version: None,
             },
         ]
     );

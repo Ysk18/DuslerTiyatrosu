@@ -5114,6 +5114,11 @@ export interface components {
     ScreeningUser: {
       /** Format: uuid */
       id: string;
+      /**
+       * @description `null`: no photo, or the viewer may not see it; show initials. Otherwise the photo is at
+       *     `GET /api/profiles/{username}/photo?v={photo_version}` (profile's lobby rule).
+       */
+      photo_version?: string | null;
       username: string;
       verified: boolean;
     };

@@ -4,7 +4,6 @@ import { Link, useLocation } from 'react-router';
 import { paths } from '../../app/paths.ts';
 import { loginPath } from '../../auth/next.ts';
 import {
-  Avatar,
   BlueTick,
   ButtonLink,
   cx,
@@ -15,6 +14,7 @@ import {
   TextField,
   tmdbImage,
   useReducedMotion,
+  UserAvatar,
   UserLink,
 } from '../../design/index.ts';
 import {
@@ -77,9 +77,9 @@ export function AvatarStack({ users, max = 5 }: { users: ScreeningUser[]; max?: 
   return (
     <span aria-hidden="true" className="flex shrink-0 items-center">
       {users.slice(0, max).map((user, index) => (
-        <Avatar
+        <UserAvatar
           key={user.id}
-          name={user.username}
+          user={user}
           size="xs"
           className={cx('ring-2 ring-surface-1', index > 0 && '-ml-2')}
         />
@@ -119,7 +119,7 @@ export function PeopleChips({
             testId={`${testId}.${user.id}`}
             className="flex h-9 min-w-0 max-w-full items-center gap-2 rounded-full bg-surface-2 py-1 pr-3 pl-1 type-body-m text-text-primary hover:bg-surface-3"
           >
-            <Avatar name={user.username} size="xs" />
+            <UserAvatar user={user} size="xs" />
             <span className="truncate">
               {user.username}
               {user.username === me ? ' (you)' : ''}

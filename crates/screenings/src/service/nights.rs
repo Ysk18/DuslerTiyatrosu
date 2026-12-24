@@ -885,6 +885,7 @@ impl ScreeningsService {
             .collect();
         let people = self
             .people(
+                actor,
                 visible
                     .iter()
                     .copied()
