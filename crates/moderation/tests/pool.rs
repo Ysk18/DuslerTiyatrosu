@@ -115,7 +115,7 @@ async fn a_restore_needs_no_second_connection(options: PgPoolOptions, connect: P
 /// two connections too. Not fixed with #444: the lock is what lets only one of two moderators
 /// decide (SEC-MOD-02), so the fix needs its own design.
 #[sqlx::test(migrations = "../../db/migrations")]
-#[ignore = "#444 follow-up: decide holds the item's transaction while the owner area removes"]
+#[ignore = "#478: decide holds the item's transaction while the owner area removes"]
 async fn a_removal_needs_no_second_connection(options: PgPoolOptions, connect: PgConnectOptions) {
     let db = one_connection(options, connect).await;
     let w = World::new(db.clone());
