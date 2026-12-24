@@ -14,6 +14,7 @@ import '../../core/api/conversations.dart';
 import '../../core/live/live_connection.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import 'data.dart';
 import 'twin_sheets.dart';
 
@@ -637,7 +638,12 @@ class _PersonRow extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 72),
           child: Row(
             children: [
-              Avatar(name: name, size: 48),
+              ChatAvatar(
+                name: name,
+                username: user.username,
+                photoVersion: user.photoVersion,
+                size: 48,
+              ),
               const SizedBox(width: SolarisSpacing.s3),
               Expanded(
                 child: Column(

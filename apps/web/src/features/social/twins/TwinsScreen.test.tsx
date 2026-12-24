@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { empty, failure, json, user } from '../../../test/api.ts';
+import { photo, photoIn, photoUrls } from '../../../test/photo.ts';
 import { renderApp } from '../../../test/render.tsx';
 import {
   CLUB,
@@ -9,6 +10,7 @@ import {
   MERT,
   SELIN,
   forYou,
+  hoursAgo,
   matches,
   requests,
   socialApi,
@@ -113,6 +115,48 @@ describe('W-TWINS-02 film twins', () => {
       expect(screen.queryByTestId('W-TWINS-02.withdraw-confirmation')).not.toBeInTheDocument(),
     );
     expect(api.count(`DELETE /api/matches/requests/${DENIZ}`)).toBe(0);
+  });
+
+  // #431 (FR-07.4): a user without a version (no photo, or hidden from me) keeps the initial.
+  test('twins, requests, matches and the matched moment show the photos, else the initial', async () => {
+    const withPhoto = (username: string, id: string, version: string | null) =>
+      userCard(id, username, false, { photo_version: version });
+    const api = socialApi({
+      [TWINS]: json(
+        twinList([
+          twinCard({ user: withPhoto('deniz', DENIZ, 'v1') }),
+          twinCard({ user: withPhoto('selin', SELIN, null), match_percent: 70 }),
+        ]),
+      ),
+      [REQUESTS]: json(
+        requests({ received: [{ user: withPhoto('mert', MERT, 'v2'), sent_at: hoursAgo(2) }] }),
+      ),
+      [MATCHES]: json({
+        matches: [{ user: withPhoto('kadikoyfilmclub', CLUB, 'v3'), matched_at: hoursAgo(30) }],
+      }),
+      'GET /api/profiles/deniz/photo?v=v1': photo,
+      'GET /api/profiles/mert/photo?v=v2': photo,
+      'GET /api/profiles/kadikoyfilmclub/photo?v=v3': photo,
+      'POST /api/matches/requests': json({ outcome: 'matched' }),
+    });
+    photoUrls();
+    renderApp('/twins', { as: user() });
+
+    const twins = await cards();
+    await waitFor(() => expect(photoIn(twins[0])).toHaveAttribute('src', 'blob:photo'));
+    expect(photoIn(twins[1])).toBeNull();
+
+    fireEvent.click(within(twins[0]).getByTestId('C-RELATION-BUTTON.send'));
+    const moment = await screen.findByTestId('W-TWINS-02.matched');
+    await waitFor(() => expect(photoIn(moment)).toHaveAttribute('src', 'blob:photo'));
+    fireEvent.keyDown(moment, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByTestId('W-TWINS-02.matched')).not.toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId('W-TWINS-02.tab.requests'));
+    await waitFor(() => expect(api.count('GET /api/profiles/mert/photo?v=v2')).toBe(1));
+    fireEvent.click(screen.getByTestId('W-TWINS-02.tab.matches'));
+    await waitFor(() => expect(api.count('GET /api/profiles/kadikoyfilmclub/photo?v=v3')).toBe(1));
+    expect(document.querySelector('img[src="blob:photo"]')).not.toBeNull();
   });
 
   test('a request that matches at once shows the matched moment', async () => {

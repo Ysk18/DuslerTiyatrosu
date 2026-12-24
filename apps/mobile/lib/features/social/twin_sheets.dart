@@ -11,6 +11,7 @@ import '../../app/screen_ids.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import 'data.dart';
 
 /// M-TWINS-01 · a twin's detail as a sheet over the twins (FR-09.3): the match ring, the
@@ -451,7 +452,12 @@ Future<void> showMatchedMoment(
                     Positioned(left: 0, child: Avatar(name: me, size: 84)),
                     Positioned(
                       right: 0,
-                      child: Avatar(name: user.username, size: 84),
+                      child: ChatAvatar(
+                        name: user.username,
+                        username: user.username,
+                        photoVersion: user.photoVersion,
+                        size: 84,
+                      ),
                     ),
                     if (percent != null)
                       Container(
