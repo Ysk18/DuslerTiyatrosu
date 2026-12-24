@@ -16,6 +16,7 @@ import {
   useReducedMotion,
   UserAvatar,
   UserLink,
+  fadeInImage,
 } from '../../design/index.ts';
 import {
   CANCEL_NOTE_MAX,
@@ -170,7 +171,14 @@ export function FilmPoster({
 /** The image of a poster, or the striped placeholder; decorative. */
 export function PosterFill({ src }: { src: string | null }) {
   return src ? (
-    <img src={src} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+    <img
+      ref={fadeInImage}
+      src={src}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      className="size-full object-cover"
+    />
   ) : (
     <span
       aria-hidden="true"

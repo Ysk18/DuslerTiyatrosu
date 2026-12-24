@@ -19,6 +19,7 @@ import {
   useLayout,
   useMediaQuery,
   useToast,
+  fadeInImage,
 } from '../../design/index.ts';
 import { useFilmStates } from '../profile/filmStates.ts';
 import { calendarDate, failureText, useApi, useMember } from './data.ts';
@@ -384,7 +385,13 @@ function Month({
 function Poster({ film, className }: { film: Film; className?: string }) {
   const src = tmdbImage(film.poster_path, 'w342');
   return src ? (
-    <img src={src} alt="" loading="lazy" className={cx('object-cover', className)} />
+    <img
+      ref={fadeInImage}
+      src={src}
+      alt=""
+      loading="lazy"
+      className={cx('object-cover', className)}
+    />
   ) : (
     <span
       className={cx(

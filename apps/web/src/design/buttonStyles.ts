@@ -5,7 +5,7 @@ export type ButtonVariant =
 export type ButtonSize = 'm' | 's';
 
 const BASE =
-  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap select-none transition-colors duration-fast ease-standard';
+  'inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap select-none press';
 
 const VARIANTS: Record<ButtonVariant, string> = {
   primary: 'bg-accent-fill text-accent-on-fill hover:bg-accent-fill/88 active:bg-accent-fill/80',
@@ -22,10 +22,14 @@ const VARIANTS: Record<ButtonVariant, string> = {
 export const SIZES: Record<ButtonSize, { text: string; icon: string; glyph: number }> = {
   m: {
     text: 'h-12 rounded-m px-5 type-body-l font-semibold',
-    icon: 'size-12 rounded-full',
+    icon: 'size-12 rounded-full [--press-scale:0.92]',
     glyph: 22,
   },
-  s: { text: 'h-10 rounded-m px-4 type-label-l', icon: 'size-11 rounded-full', glyph: 20 },
+  s: {
+    text: 'h-10 rounded-m px-4 type-label-l',
+    icon: 'size-11 rounded-full [--press-scale:0.92]',
+    glyph: 20,
+  },
 };
 
 /** Waiting for a rate limit to pass: grey, not a dimmed version of the variant (WID-021). */

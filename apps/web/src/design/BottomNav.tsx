@@ -63,7 +63,7 @@ export function BottomNav({ items }: { items: BottomNavItem[] }) {
 
 function tabClasses(on: boolean) {
   return cx(
-    'relative flex flex-1 flex-col items-center justify-center gap-1 type-label-m transition-colors duration-fast',
+    'relative flex flex-1 flex-col items-center justify-center gap-1 type-label-m press',
     on ? 'text-text-primary' : 'text-text-tertiary hover:text-text-secondary',
   );
 }

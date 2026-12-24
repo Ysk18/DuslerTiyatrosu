@@ -251,8 +251,10 @@ export default function ShellBell({
           data-testid="W-NOTIF-01.panel"
           aria-label="Latest notifications"
           className={cx(
-            'absolute z-40 flex w-95 max-w-[calc(100vw-var(--spacing)*4)] flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 shadow-2',
-            placement === 'side' ? 'bottom-0 left-full ml-3' : 'top-full right-0 mt-2',
+            'absolute z-40 flex enter-menu w-95 max-w-[calc(100vw-var(--spacing)*4)] flex-col overflow-hidden rounded-ticket border border-outline-subtle bg-surface-3 shadow-2',
+            placement === 'side'
+              ? 'bottom-0 left-full ml-3 origin-bottom-left'
+              : 'top-full right-0 mt-2 origin-top-right',
           )}
         >
           <div className="flex items-center justify-between gap-2 border-b border-outline-subtle px-4 py-3">

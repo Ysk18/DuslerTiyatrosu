@@ -12,6 +12,7 @@ import {
   Skeleton,
   tmdbImage,
   useLayout,
+  fadeInImage,
 } from '../../design/index.ts';
 import { type FilmStates, useFilmStates, watchedLabel } from '../profile/filmStates.ts';
 import { calendarDate, parseId, personInitials, useApi, useMember } from './data.ts';
@@ -118,7 +119,12 @@ function PersonPage({ person }: { person: Person }) {
             className="w-28 shrink-0 overflow-hidden rounded-m bg-surface-2 laptop-compact:w-full"
           >
             {photo ? (
-              <img src={photo} alt="" className="aspect-poster w-full object-cover" />
+              <img
+                ref={fadeInImage}
+                src={photo}
+                alt=""
+                className="aspect-poster w-full object-cover"
+              />
             ) : (
               <span className="flex aspect-poster w-full flex-col items-center justify-center gap-1 border border-outline-subtle bg-[repeating-linear-gradient(135deg,var(--color-surface-2)_0_8px,var(--color-surface-1)_8px_16px)] text-text-tertiary">
                 <Icon name="person" size={32} />

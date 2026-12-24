@@ -5,6 +5,7 @@ import { RouterProvider } from 'react-router/dom';
 import './index.css';
 import { startSession } from './api/session.ts';
 import { appRoutes } from './app/router.tsx';
+import { Splash } from './app/splash.ts';
 
 const router = createBrowserRouter(appRoutes);
 
@@ -14,5 +15,6 @@ void startSession();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <RouterProvider router={router} />
+    <Splash />
   </StrictMode>,
 );

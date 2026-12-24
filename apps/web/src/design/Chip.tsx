@@ -2,7 +2,7 @@ import { cx } from './cx.ts';
 import { Icon } from './Icon.tsx';
 
 const BASE =
-  'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 type-label-l transition-colors duration-fast';
+  'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 type-label-l press';
 const OFF = 'border-outline-subtle bg-surface-1 text-text-secondary hover:bg-surface-2';
 /** The spoiler tag of a message (W-CHAT-07.spoiler-tag-and-near-the-limit): not red like an error. */
 const SPOILER = 'border-spoiler-veil bg-spoiler-veil text-spoiler-text';

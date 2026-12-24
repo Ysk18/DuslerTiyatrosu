@@ -51,6 +51,9 @@ The answers above that change frames. Since ADR 0029 the repository's copy of th
 source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
 and move the entry to "Drawn" below.
 
+- Web start: while the app starts, the Solaris mark is shown in the middle of the page (`apps/web/index.html`, `src/app/splash.ts`), after 200 ms and only until there is something to show. The frames have only the app's launch screen (M-SYSTEM-02).
+- W-HOME-01 and the other C-SHELF rows: their posters slide in as W-PROFILE-06 `.shelves` draws it for a cinema.
+- M-AUTH-01: the poster wall drifts only while the house lights come up (1.2 s), then rests; the frame's note lets it drift on.
 - W-AUTH-01 feature boxes (#488): the web shows a picture of the app in each box (cinema, film twins, Movie Night result; `apps/web/src/features/identity/landing/`); the frames still show the "APP SCREENSHOT" placeholders.
 - `accent.fill` → #C0242F (11): the token file has it (frontend rebuild, 2026-12-15); frames still show the old red.
 - E-01 to E-04: sender "Solaris Team", no `{{support_text}}` line (16, 17).

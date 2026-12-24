@@ -77,7 +77,7 @@ export function Toast({
       onFocus={() => setPaused((now) => ({ ...now, focus: true }))}
       onBlur={() => setPaused((now) => ({ ...now, focus: false }))}
       className={cx(
-        'fixed z-60 flex w-[calc(100vw-var(--spacing)*8)] max-w-100 items-center gap-3 rounded-ticket border border-outline-subtle bg-surface-3 py-2 pr-2 pl-4 text-text-primary shadow-2',
+        'fixed z-60 flex enter-toast w-[calc(100vw-var(--spacing)*8)] max-w-100 items-center gap-3 rounded-ticket border border-outline-subtle bg-surface-3 py-2 pr-2 pl-4 text-text-primary shadow-2',
         'bottom-[calc(var(--spacing-bottom-nav)+var(--spacing-4)+var(--toast-lift,0px))] laptop-compact:bottom-[calc(var(--spacing-6)+var(--toast-lift,0px))]',
         placement === 'corner'
           ? 'right-4 laptop-compact:right-6'

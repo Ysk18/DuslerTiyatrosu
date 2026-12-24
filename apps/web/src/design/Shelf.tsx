@@ -75,7 +75,7 @@ export function Shelf({
       ) : hasItems ? (
         <div
           ref={setRow}
-          className="-mx-1 flex snap-x scroll-px-1 gap-3 overflow-x-auto scroll-smooth px-1 pb-2 [scrollbar-width:thin] [&>*]:snap-start"
+          className="-mx-1 flex snap-x scroll-px-1 gap-3 overflow-x-auto overflow-y-hidden scroll-smooth px-1 pb-2 [scrollbar-width:thin] [&>*]:snap-start"
         >
           {children}
         </div>
