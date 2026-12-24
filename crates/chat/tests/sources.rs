@@ -155,6 +155,96 @@ async fn anyone_sees_a_public_room_and_only_members_a_private_one(db: PgPool) {
     assert_not_found(source.snapshot(&user(&db).await, private.0).await);
 }
 
+/// SEC-CHAT-15 (#516): the owner writes a description and leaves; a report of the room names
+/// them, not the member who inherited it, until the new owner writes texts of their own.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_report_names_who_wrote_its_texts_not_the_new_owner(db: PgPool) {
+    let h = harness(&db);
+    let (writer, heir, moderator) = (user(&db).await, user(&db).await, staff(&db).await);
+    let room = private_room(&h.chat, &writer, &[&heir]).await;
+    h.chat
+        .edit_room(
+            &writer,
+            room,
+            "Night Owls",
+            Some("Words nobody should read"),
+        )
+        .await
+        .unwrap();
+    h.chat.leave_room(&writer, room).await.unwrap();
+    let source = RoomSource::new(&h.chat);
+
+    let seen = source.snapshot(&moderator, room.0).await.unwrap();
+    assert_eq!(
+        seen.author,
+        Some(writer.id),
+        "who wrote the texts, not the owner now"
+    );
+    assert_eq!(seen.text, "Night Owls\nWords nobody should read");
+
+    // Saving the same texts again writes nothing.
+    h.chat
+        .edit_room(&heir, room, "Night Owls", Some("Words nobody should read"))
+        .await
+        .unwrap();
+    let seen = source.snapshot(&moderator, room.0).await.unwrap();
+    assert_eq!(seen.author, Some(writer.id));
+
+    h.chat
+        .edit_room(&heir, room, "Night Owls", Some("A friendly club"))
+        .await
+        .unwrap();
+    let seen = source.snapshot(&moderator, room.0).await.unwrap();
+    assert_eq!(seen.author, Some(heir.id), "new texts have a new writer");
+
+    let created = h
+        .chat
+        .create_room(&moderator, new_private_room("Staff Picks"))
+        .await
+        .unwrap();
+    let seen = source.snapshot(&moderator, created.0).await.unwrap();
+    assert_eq!(
+        seen.author,
+        Some(moderator.id),
+        "the creator wrote a new room's texts"
+    );
+}
+
+/// SEC-CHAT-15 (#516), ADR 0020: the writer deletes their account and the room passes on; the
+/// report still names them, by the username they had, and nobody else.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_room_report_keeps_the_writers_name_after_their_account_is_deleted(db: PgPool) {
+    let h = harness(&db);
+    let (writer, heir) = (user(&db).await, user(&db).await);
+    let name = h
+        .identity
+        .usernames(&[writer.id])
+        .await
+        .unwrap()
+        .remove(&writer.id)
+        .unwrap();
+    let room = private_room(&h.chat, &writer, &[&heir]).await;
+    h.chat
+        .edit_room(
+            &writer,
+            room,
+            "Night Owls",
+            Some("Words nobody should read"),
+        )
+        .await
+        .unwrap();
+
+    delete_account(&db, &h, &writer).await;
+
+    let seen = RoomSource::new(&h.chat)
+        .snapshot(&staff(&db).await, room.0)
+        .await
+        .unwrap();
+    assert_eq!(seen.author, None);
+    assert_eq!(seen.author_name.as_deref(), Some(name.as_str()));
+    assert_eq!(seen.text, "Night Owls\nWords nobody should read");
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_conversation_is_not_a_reportable_room(db: PgPool) {
     let h = harness(&db);

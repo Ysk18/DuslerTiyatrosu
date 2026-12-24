@@ -312,9 +312,16 @@ async fn a_failed_deletion_hands_nothing_over_and_announces_nothing(db: PgPool) 
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_room_whose_owner_deleted_their_account_can_still_be_reported(db: PgPool) {
     // @itu-itis23-ciftcia22 on #78: an ownerless room made `RoomSource::snapshot` answer
-    // `NotFound`, so it could not be reported.
+    // `NotFound`, so it could not be reported. Its texts stay the deleted owner's, by the
+    // username they had, not the new owner's (SEC-CHAT-15, #516).
     let h = harness(&db);
     let (owner, ada) = (user(&db).await, user(&db).await);
+    let name = h
+        .identity
+        .usernames(&[owner.id])
+        .await
+        .unwrap()
+        .remove(&owner.id);
     let room = private_room(&h.chat, &owner, &[&ada]).await;
 
     delete_account(&db, &h, &owner).await;
@@ -323,7 +330,8 @@ async fn a_room_whose_owner_deleted_their_account_can_still_be_reported(db: PgPo
         .snapshot(&ada, room.0)
         .await
         .unwrap();
-    assert_eq!(snapshot.author, Some(ada.id), "the new owner");
+    assert_eq!(snapshot.author, None, "not the new owner");
+    assert_eq!(snapshot.author_name, name);
     let staff = staff(&db).await;
     RoomSource::new(&h.chat)
         .snapshot(&staff, room.0)

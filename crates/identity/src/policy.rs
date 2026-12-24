@@ -255,6 +255,26 @@ impl AccessPolicy {
         Ok(suspensions::is_active(&mut conn, user.0, self.clock.now()).await?)
     }
 
+    /// Which of `users` are suspended now, read on the caller's connection: for an area that
+    /// holds a transaction or a row lock, like [`crate::VerificationService::is_verified_on`].
+    /// Chat leaves them out of a room's succession (SR-42). Callers pass one room's members at
+    /// most.
+    pub async fn suspended_among_on(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        users: &[UserId],
+    ) -> Result<HashSet<UserId>, AppError> {
+        if users.is_empty() {
+            return Ok(HashSet::new());
+        }
+        let ids: Vec<Uuid> = users.iter().map(|user| user.0).collect();
+        Ok(suspensions::active_among(conn, &ids, self.clock.now())
+            .await?
+            .into_iter()
+            .map(UserId)
+            .collect())
+    }
+
     /// Every user suspended now (FR-02.10). For aggregates that must leave suspended users
     /// out without a check per user, such as a film's average rating (FR-08.7): the caller
     /// excludes the set in its own query. It grows with moderation actions, not with a

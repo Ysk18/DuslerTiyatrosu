@@ -474,12 +474,13 @@ pub(crate) struct Heir {
 /// Who becomes the owner when the owner leaves (FR-11.7): the room moderators who have been
 /// members longest come first, then the other members, longest-standing first. A public room
 /// passes only to a verified member (SR-41, SR-42); with none, it becomes private and passes by
-/// the same order. `members` are the remaining members, longest-standing first; `None` when
-/// nobody is left.
+/// the same order. A suspended member never inherits (SR-42). `members` are the remaining
+/// members, longest-standing first; `None` when nobody else is left to take it.
 pub(crate) fn next_owner(
     members: &[(Uuid, RoomRole)],
     public: bool,
     verified: &HashSet<Uuid>,
+    suspended: &HashSet<Uuid>,
 ) -> Option<Heir> {
     let candidates: Vec<Uuid> = members
         .iter()
@@ -490,6 +491,7 @@ pub(crate) fn next_owner(
                 .filter(|(_, role)| *role != RoomRole::Moderator),
         )
         .map(|(user, _)| *user)
+        .filter(|user| !suspended.contains(user))
         .collect();
     if public && let Some(user) = candidates.iter().find(|user| verified.contains(user)) {
         return Some(Heir {
@@ -712,15 +714,21 @@ mod tests {
             (moderator, RoomRole::Moderator),
             (later, RoomRole::Moderator),
         ];
-        assert_eq!(next_owner(&members, false, &none()), heir(moderator, false));
+        assert_eq!(
+            next_owner(&members, false, &none(), &none()),
+            heir(moderator, false)
+        );
     }
 
     #[test]
     fn without_room_moderators_the_longest_standing_member_becomes_the_owner() {
         let (first, second) = (Uuid::now_v7(), Uuid::now_v7());
         let members = [(first, RoomRole::Member), (second, RoomRole::Member)];
-        assert_eq!(next_owner(&members, false, &none()), heir(first, false));
-        assert_eq!(next_owner(&[], false, &none()), None);
+        assert_eq!(
+            next_owner(&members, false, &none(), &none()),
+            heir(first, false)
+        );
+        assert_eq!(next_owner(&[], false, &none(), &none()), None);
     }
 
     #[test]
@@ -733,14 +741,45 @@ mod tests {
             (verified, RoomRole::Member),
         ];
         let ticks = HashSet::from([verified]);
-        assert_eq!(next_owner(&members, true, &ticks), heir(verified, false));
+        assert_eq!(
+            next_owner(&members, true, &ticks, &none()),
+            heir(verified, false)
+        );
     }
 
     #[test]
     fn a_public_room_without_a_verified_member_becomes_private() {
         let (moderator, member) = (Uuid::now_v7(), Uuid::now_v7());
         let members = [(member, RoomRole::Member), (moderator, RoomRole::Moderator)];
-        assert_eq!(next_owner(&members, true, &none()), heir(moderator, true));
+        assert_eq!(
+            next_owner(&members, true, &none(), &none()),
+            heir(moderator, true)
+        );
+    }
+
+    #[test]
+    fn a_suspended_member_never_inherits() {
+        // SR-42: the next one in line takes the room, verified or not by the same rule.
+        let (moderator, member, verified) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+        let members = [
+            (moderator, RoomRole::Moderator),
+            (member, RoomRole::Member),
+            (verified, RoomRole::Member),
+        ];
+        let banned = HashSet::from([moderator]);
+        assert_eq!(
+            next_owner(&members, false, &none(), &banned),
+            heir(member, false)
+        );
+        let ticks = HashSet::from([verified]);
+        let banned = HashSet::from([verified]);
+        assert_eq!(
+            next_owner(&members, true, &ticks, &banned),
+            heir(moderator, true)
+        );
+        // Only suspended members left: nobody takes the room.
+        let banned = HashSet::from([moderator, member, verified]);
+        assert_eq!(next_owner(&members, false, &none(), &banned), None);
     }
 
     #[test]
