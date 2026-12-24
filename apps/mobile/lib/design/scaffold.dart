@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../app/connection.dart';
 import '../theme/solaris_theme.dart';
 import 'ids.dart';
+import 'toast.dart';
 
 /// The widest a screen's body gets (UI-067): the design draws phones only, so on a tablet the
 /// body is a centred column of this width, while the app bar and the bottom navigation stay
@@ -56,7 +57,8 @@ class SolarisScaffold extends StatelessWidget {
   final PreferredSizeWidget? appBar;
   final Widget body;
 
-  /// Docked at the bottom, above the keyboard (a form's primary button, a composer).
+  /// Docked at the bottom, above the keyboard (a form's primary button, a composer). A bottom
+  /// toast stands above it ([ToastClearance]).
   final Widget? bottomAction;
 
   /// The side margin of [bottomAction]: the screen's 16 dp, or a form's own gutter so the
@@ -143,18 +145,22 @@ class SolarisScaffold extends StatelessWidget {
                       : content,
                 ),
                 if (action != null)
-                  DecoratedBox(
-                    decoration: BoxDecoration(color: context.colors.surface0),
-                    child: SafeArea(
-                      top: false,
-                      child: Padding(
-                        padding: EdgeInsets.fromLTRB(
-                          bottomGutter,
-                          SolarisSpacing.s2,
-                          bottomGutter,
-                          SolarisSpacing.s4,
+                  // A toast stands above the docked buttons, also one shown on the page
+                  // before ("Username saved.", #515).
+                  ToastClearance(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(color: context.colors.surface0),
+                      child: SafeArea(
+                        top: false,
+                        child: Padding(
+                          padding: EdgeInsets.fromLTRB(
+                            bottomGutter,
+                            SolarisSpacing.s2,
+                            bottomGutter,
+                            SolarisSpacing.s4,
+                          ),
+                          child: action,
                         ),
-                        child: action,
                       ),
                     ),
                   ),

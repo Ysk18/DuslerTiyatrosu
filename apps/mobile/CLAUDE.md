@@ -96,8 +96,9 @@ assets/brand/          launcher icon and splash images, rendered by test/visual/
 - **Data changed elsewhere:** mix `OnDataChange` (`app/data_changes.dart`) into a screen that shows
   what another screen can change (a rating, a watchlist mark, a block): it is told when it is shown
   again after a write.
-- **Toasts:** `showToast` decides the place: above the tab bar or the page's `Composer`, at the top
-  when a sheet is open. Do not call `ScaffoldMessenger` yourself.
+- **Toasts:** `showToast` decides the place: above the tab bar, the page's `Composer` or the
+  scaffold's docked `bottomAction` (`ToastClearance`), at the top when a sheet is open. Do not call
+  `ScaffoldMessenger` yourself.
 - **API calls only through the generated client** (`AppScope.of(context).api`). Never hand-write
   DTOs; when the contract changes, run `yarn api:generate`. Show failures with
   `ApiError.from(error).message`: the API's messages are written for users.
