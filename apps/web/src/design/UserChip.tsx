@@ -1,6 +1,6 @@
 import type { Schemas } from '@solaris/api-types';
 import { useProfilePhoto } from '../api/useProfilePhoto.ts';
-import { initials } from './labels.ts';
+import { avatarColour, initials } from './labels.ts';
 import { BlueTick } from './BlueTick.tsx';
 import { cx } from './cx.ts';
 import { MatchBadge } from './MatchBadge.tsx';
@@ -27,7 +27,7 @@ const AVATAR_SIZES = {
 } as const;
 
 /**
- * A round avatar: the photo, or the initial on a warm surface. Decorative: the name next to it
+ * A round avatar: the photo, or the initial on the person's own colour. Decorative: the name next to it
  * is what is read.
  */
 export function Avatar({
@@ -45,10 +45,11 @@ export function Avatar({
     <span
       aria-hidden="true"
       className={cx(
-        'grid shrink-0 place-items-center overflow-hidden rounded-full bg-accent-container font-body text-text-primary',
+        'grid shrink-0 place-items-center overflow-hidden rounded-full font-body text-accent-on-fill',
         AVATAR_SIZES[size],
         className,
       )}
+      style={{ backgroundColor: avatarColour(name) }}
     >
       {src ? <img src={src} alt="" className="size-full object-cover" /> : initials(name)}
     </span>

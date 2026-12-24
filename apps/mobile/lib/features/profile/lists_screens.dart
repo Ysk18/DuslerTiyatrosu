@@ -8,6 +8,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
+import '../../app/connection.dart';
 import '../../app/paths.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_config.dart';
@@ -19,6 +20,7 @@ import 'data.dart';
 import 'film_search.dart';
 import 'list_editor.dart';
 import 'parts.dart';
+import 'refresh.dart';
 
 /// The most pages of a watchlist read to mark the films already on it.
 const _watchlistPages = 10;
@@ -48,11 +50,11 @@ class ListsScreen extends StatefulWidget {
   State<ListsScreen> createState() => _ListsScreenState();
 }
 
-class _ListsScreenState extends State<ListsScreen> {
-  Load<List<ListSummaryDto>> _lists = const Loading();
-  bool _hasMore = false;
-  int _page = 1;
-  bool _more = false;
+class _ListsScreenState extends State<ListsScreen>
+    with OnReconnect, ShownAgain {
+  late final _lists = PagedList<ListSummaryDto>(() {
+    if (mounted) setState(() {});
+  });
   String? _me;
   bool _started = false;
 
@@ -66,70 +68,64 @@ class _ListsScreenState extends State<ListsScreen> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
-    final api = AppScope.of(context).api;
+  @override
+  void onShownAgain() => unawaited(_load());
+
+  @override
+  void onReconnect() => unawaited(_load());
+
+  Future<PageOf<ListSummaryDto>> Function(int page) _reader() {
+    final profile = AppScope.of(context).api.profile;
+    return (page) async {
+      final answer = await profile.lists(
+        username: widget.username,
+        page: page == 1 ? null : page,
+      );
+      return (
+        items: answer.lists,
+        hasMore: answer.hasMore,
+        total: answer.total,
+      );
+    };
+  }
+
+  Future<ApiError?> _load() async {
     try {
-      _me ??= await myUsername(context);
+      _me = await myUsername(context);
     } on DioException {
       // Read as a visitor.
     }
-    if (!mounted) return;
-    final result = await load(
-      () => api.profile.lists(username: widget.username),
-    );
-    if (!mounted) return;
-    setState(() {
-      _lists = switch (result) {
-        Ready(:final data) => Ready(data.lists),
-        Hidden() => const Hidden(),
-        Failed(:final error) => Failed(error),
-        Loading() => const Loading(),
-      };
-      if (result case Ready(:final data)) {
-        _hasMore = data.hasMore;
-        _page = data.page;
-      }
-    });
+    return mounted ? _lists.load(_reader()) : null;
   }
 
-  Future<void> _loadMore() async {
-    final lists = _lists;
-    if (lists is! Ready<List<ListSummaryDto>>) return;
-    setState(() => _more = true);
-    try {
-      final next = await AppScope.of(context).api.profile
-          .lists(username: widget.username, page: _page + 1);
-      if (!mounted) return;
-      setState(() {
-        _lists = Ready([...lists.data, ...next.lists]);
-        _hasMore = next.hasMore;
-        _page = next.page;
-      });
-    } on DioException catch (error) {
-      if (mounted) {
-        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
-      }
-    } finally {
-      if (mounted) setState(() => _more = false);
+  /// Pull to refresh: a failure says why, what is loaded stays.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
     }
   }
 
-  Future<void> _newList() async {
-    await context.push(Paths.newList);
-    if (mounted) await _load();
+  Future<void> _loadMore() async {
+    final error = await _lists.more(_reader());
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
+
+  Future<void> _newList() => context.push(Paths.newList);
 
   @override
   Widget build(BuildContext context) {
     final title = _owner ? 'My lists' : 'Lists';
-    final lists = _lists;
+    final lists = _lists.items;
     return switch (lists) {
       Loading() => LoadingScreen(id: _listsId, title: title),
       Hidden() => const HiddenScreen(id: _listsId),
       Failed() => FailedScreen(id: _listsId, title: title, onRetry: _load),
       Ready(:final data) => SolarisScaffold(
         id: _listsId,
-        onRefresh: _load,
+        onRefresh: _refresh,
         appBar: SolarisAppBar(
           id: _listsId,
           title: title,
@@ -161,13 +157,13 @@ class _ListsScreenState extends State<ListsScreen> {
                 children: [
                   for (final list in data)
                     ListRow(id: '$_listsId.list-${list.id}', list: list),
-                  if (_hasMore)
+                  if (_lists.hasMore)
                     Padding(
                       padding: const EdgeInsets.only(top: SolarisSpacing.s4),
                       child: Button.secondary(
                         id: '$_listsId.load-more',
                         label: 'Show more lists',
-                        loading: _more,
+                        loading: _lists.loadingMore,
                         onPressed: _loadMore,
                       ),
                     ),
@@ -197,11 +193,13 @@ class ListScreen extends StatefulWidget {
   State<ListScreen> createState() => _ListScreenState();
 }
 
-class _ListScreenState extends State<ListScreen> {
+class _ListScreenState extends State<ListScreen> with OnReconnect, ShownAgain {
   Load<ListDto> _list = const Loading();
   List<ProfileFilmCard> _films = [];
   String? _me;
-  Set<int> _watchlist = {};
+
+  /// The films on my watchlist; `null` while unknown: then no bookmark shows, so none lies.
+  Set<int>? _watchlist;
   final Set<int> _watchlistBusy = {};
   _View _view = _View.list;
   bool _started = false;
@@ -221,16 +219,23 @@ class _ListScreenState extends State<ListScreen> {
     unawaited(_load());
   }
 
-  Future<void> _load() async {
+  @override
+  void onShownAgain() => unawaited(_load());
+
+  @override
+  void onReconnect() => unawaited(_load());
+
+  /// Reads the list. Answers the error of a failed read; the loaded list stays then.
+  Future<ApiError?> _load() async {
     final api = AppScope.of(context).api;
     try {
-      _me ??= await myUsername(context);
+      _me = await myUsername(context);
     } on DioException {
       // Read as a visitor.
     }
-    if (!mounted) return;
+    if (!mounted) return null;
     final result = await load(() => readWholeList(api, widget.listId));
-    if (!mounted) return;
+    if (!mounted) return null;
     setState(() {
       switch (result) {
         case Ready(data: (final first, final films)):
@@ -239,21 +244,31 @@ class _ListScreenState extends State<ListScreen> {
         case Hidden():
           _list = const Hidden();
         case Failed(:final error):
-          _list = Failed(error);
+          _list = keepShown(_list, Failed(error));
         case Loading():
           break;
       }
     });
+    if (result is Failed<(ListDto, List<ProfileFilmCard>)>) return result.error;
     final list = _list;
     final me = _me;
-    if (list is! Ready<ListDto> || me == null || _owner) return;
+    if (list is! Ready<ListDto> || me == null || _owner) return null;
     // A visitor: my watchlist for the bookmarks. The owner's id for Report and Block comes
     // with the list (BG-PROF-10).
     try {
       final ids = await myWatchlistIds(api, me);
       if (mounted) setState(() => _watchlist = ids);
     } on DioException {
-      // The bookmarks show as not on the watchlist.
+      // Without it the bookmarks stay as they are, or away.
+    }
+    return null;
+  }
+
+  /// Pull to refresh: a failure says why, what is loaded stays.
+  Future<void> _refresh() async {
+    final error = await _load();
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
     }
   }
 
@@ -262,10 +277,7 @@ class _ListScreenState extends State<ListScreen> {
     _ => null,
   };
 
-  Future<void> _edit() async {
-    await context.push(Paths.listEdit(widget.listId));
-    if (mounted) await _load();
-  }
+  Future<void> _edit() => context.push(Paths.listEdit(widget.listId));
 
   Future<void> _delete() async {
     final list = _data;
@@ -327,9 +339,10 @@ class _ListScreenState extends State<ListScreen> {
     ProfileFilmCard film, {
     bool undo = false,
   }) async {
-    if (_watchlistBusy.contains(film.id)) return;
+    final watchlist = _watchlist;
+    if (watchlist == null || _watchlistBusy.contains(film.id)) return;
     final api = AppScope.of(context).api;
-    final on = _watchlist.contains(film.id);
+    final on = watchlist.contains(film.id);
     setState(() => _watchlistBusy.add(film.id));
     try {
       if (on) {
@@ -339,11 +352,8 @@ class _ListScreenState extends State<ListScreen> {
       }
       if (!mounted) return;
       setState(() {
-        if (on) {
-          _watchlist = {..._watchlist}..remove(film.id);
-        } else {
-          _watchlist = {..._watchlist, film.id};
-        }
+        final now = _watchlist ?? watchlist;
+        _watchlist = on ? ({...now}..remove(film.id)) : {...now, film.id};
       });
       if (!undo) {
         showToast(
@@ -485,8 +495,8 @@ class _ListScreenState extends State<ListScreen> {
             _GridItem(
               index: i,
               film: _films[i],
-              bookmark: signedIn && !owner,
-              onWatchlist: _watchlist.contains(_films[i].id),
+              bookmark: signedIn && !owner && _watchlist != null,
+              onWatchlist: _watchlist?.contains(_films[i].id) ?? false,
               onBookmark: () => unawaited(_toggleWatchlist(_films[i])),
             ),
         ],
@@ -498,8 +508,8 @@ class _ListScreenState extends State<ListScreen> {
             _FilmRow(
               index: i,
               film: _films[i],
-              bookmark: signedIn && !owner,
-              onWatchlist: _watchlist.contains(_films[i].id),
+              bookmark: signedIn && !owner && _watchlist != null,
+              onWatchlist: _watchlist?.contains(_films[i].id) ?? false,
               onBookmark: () => unawaited(_toggleWatchlist(_films[i])),
             ),
         ],
@@ -508,7 +518,7 @@ class _ListScreenState extends State<ListScreen> {
 
     return SolarisScaffold(
       id: _listId,
-      onRefresh: _load,
+      onRefresh: _refresh,
       appBar: SolarisAppBar(
         id: _listId,
         actions: [

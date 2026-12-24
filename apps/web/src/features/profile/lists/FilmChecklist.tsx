@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button, cx, Icon, TextField } from '../../../design/index.ts';
 import { type FilmCard, filmCardOf } from '../data.ts';
 import { resultLine, useFilmSearch } from '../hooks.ts';
@@ -6,32 +6,46 @@ import { Thumb } from '../parts.tsx';
 
 /**
  * The "Add films" panel (W-LISTS-04.edit-list-drag-and-add): search, tick several films, then
- * "Add N films". Ticks survive a new search. Films already on the list are marked and locked.
+ * "Add N films". Ticks survive a new search: a ticked film the search does not show stays above
+ * the results, so it can be seen and unticked (WPR-029). Films already on the list are marked
+ * and locked. The page holds the ticks, since saving it counts them too (WPR-010).
  */
 export function FilmChecklist({
   id,
   onList,
+  ticked,
+  onTicked,
   busy = false,
   onAdd,
 }: {
   /** The test-id prefix: `<id>.search`, `<id>.result-<film>`, `<id>.done`. */
   id: string;
   onList: Set<number>;
+  ticked: FilmCard[];
+  onTicked: (films: FilmCard[]) => void;
   busy?: boolean;
   onAdd: (films: FilmCard[]) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [ticked, setTicked] = useState<Map<number, FilmCard>>(new Map());
+  const search = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const { results, searching } = useFilmSearch(query);
 
   function toggle(film: FilmCard) {
-    const next = new Map(ticked);
-    if (next.has(film.id)) next.delete(film.id);
-    else next.set(film.id, film);
-    setTicked(next);
+    onTicked(isTicked(film.id) ? ticked.filter((f) => f.id !== film.id) : [...ticked, film]);
   }
 
-  const count = ticked.size;
+  const isTicked = (film: number) => ticked.some((f) => f.id === film);
+  const found = Array.isArray(results) ? results : [];
+  const rows = [
+    ...ticked
+      .filter((film) => !found.some((result) => result.id === film.id))
+      .map((film) => ({
+        film,
+        line: [film.release_year, film.directors[0]?.name].filter(Boolean).join(' · '),
+      })),
+    ...found.map((result) => ({ film: filmCardOf(result), line: resultLine(result) })),
+  ];
+  const count = ticked.length;
   return (
     <div className="flex flex-col gap-3">
       <TextField
@@ -42,6 +56,7 @@ export function FilmChecklist({
         value={query}
         onChange={setQuery}
         testId={`${id}.search`}
+        inputRef={search}
       />
       {searching && <p className="type-body-m text-text-secondary">Searching…</p>}
       {results === 'failed' && (
@@ -50,26 +65,25 @@ export function FilmChecklist({
       {Array.isArray(results) && results.length === 0 && (
         <p className="type-body-m text-text-secondary">No films match “{query.trim()}”.</p>
       )}
-      {Array.isArray(results) && results.length > 0 && (
+      {rows.length > 0 && (
         <ul className="flex max-h-90 flex-col overflow-y-auto">
-          {results.map((result) => {
-            const film: FilmCard = filmCardOf(result);
-            const already = onList.has(result.id);
-            const checked = already || ticked.has(result.id);
+          {rows.map(({ film, line }) => {
+            const already = onList.has(film.id);
+            const checked = already || isTicked(film.id);
             return (
-              <li key={result.id}>
+              <li key={film.id}>
                 <label
-                  data-testid={`${id}.result-${result.id}`}
+                  data-testid={`${id}.result-${film.id}`}
                   className={cx(
                     'flex cursor-pointer items-center gap-3 rounded-m p-2 hover:bg-surface-2',
                     already && 'cursor-default opacity-70',
                   )}
                 >
-                  <Thumb film={result} className="w-10" />
+                  <Thumb film={film} className="w-10" />
                   <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="type-title-m [overflow-wrap:anywhere]">{result.title}</span>
+                    <span className="type-title-m [overflow-wrap:anywhere]">{film.title}</span>
                     <span className="type-body-m text-text-tertiary">
-                      {already ? 'Already on the list' : resultLine(result)}
+                      {already ? 'Already on the list' : line}
                     </span>
                   </span>
                   <input
@@ -104,9 +118,11 @@ export function FilmChecklist({
         loadingLabel="Adding"
         disabledReason={count === 0 ? 'Tick the films to add' : undefined}
         onClick={() => {
-          onAdd([...ticked.values()]);
-          setTicked(new Map());
+          onAdd(ticked);
+          onTicked([]);
           setQuery('');
+          // The button is replaced by a disabled one: on to the next search (WPR-046).
+          search.current?.focus();
         }}
       >
         {count === 0 ? 'Add films' : count === 1 ? 'Add 1 film' : `Add ${count} films`}

@@ -16,6 +16,8 @@ export interface DialogProps {
   children?: ReactNode;
   /** The buttons at the bottom: Cancel first, then the verb. */
   actions?: ReactNode;
+  /** Keeps the actions side by side on a phone too, instead of one above the other. */
+  actionsInRow?: boolean;
   testId?: string;
   /** `m` 480 px wide (forms, confirmations), `l` 640 px (pickers, longer forms). */
   size?: 'm' | 'l';
@@ -50,6 +52,7 @@ export function Dialog({
   onClose,
   children,
   actions,
+  actionsInRow = false,
   testId,
   size = 'm',
   presentation = 'auto',
@@ -122,8 +125,12 @@ export function Dialog({
   return createPortal(
     <div
       className={cx(
-        'fixed inset-0 z-50 flex justify-center bg-scrim-default',
-        sheet ? 'items-end' : 'items-center p-6',
+        'fixed inset-0 z-50 flex justify-center',
+        // The dark layer. In a staff area it covers only the content: the sidebar and the staff
+        // bar stay bright and the dialog is centred beside them (W-ADMIN, W-MOD; `--layer-*` is
+        // set by the shell). This element still covers the window, so nothing else is clickable.
+        'pt-(--layer-top,0px) pl-(--layer-left,0px) before:pointer-events-none before:absolute before:top-(--layer-top,0px) before:right-0 before:bottom-0 before:left-(--layer-left,0px) before:bg-scrim-default before:content-[""]',
+        sheet ? 'items-end' : 'items-center',
       )}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close.current();
@@ -138,11 +145,12 @@ export function Dialog({
         data-testid={testId}
         data-presentation={sheet ? 'sheet' : 'dialog'}
         className={cx(
+          !sheet && 'mx-6 my-3',
           'relative flex w-full flex-col gap-4 overflow-y-auto bg-surface-3 text-text-primary shadow-4',
           sheet
             ? 'max-h-[92dvh] rounded-t-sheet px-5 pt-3 pb-[calc(var(--spacing-5)+env(safe-area-inset-bottom))]'
             : cx(
-                'max-h-[calc(100dvh-var(--spacing-12))] rounded-sheet p-6',
+                'max-h-[calc(100dvh-var(--layer-top,0px)-var(--spacing-6))] rounded-sheet p-6',
                 size === 'l' ? 'max-w-160' : 'max-w-120',
               ),
         )}
@@ -180,7 +188,12 @@ export function Dialog({
         </div>
         {children}
         {actions && (
-          <div className="flex flex-col-reverse gap-3 tablet:flex-row tablet:justify-end">
+          <div
+            className={cx(
+              'flex gap-3 tablet:flex-row tablet:justify-end',
+              actionsInRow ? 'flex-row' : 'flex-col-reverse',
+            )}
+          >
             {actions}
           </div>
         )}

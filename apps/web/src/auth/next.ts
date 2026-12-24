@@ -29,6 +29,14 @@ export function safeNext(raw: string | null): string {
 
 /** The Log in address that comes back to `next` afterwards (`/login` alone for home). */
 export function loginPath(next: string): string {
+  return withNext('/login', next);
+}
+
+/**
+ * An entry page (Create account, Forgot password) that hands `next` on to Log in, so the way back
+ * is not lost there (WID-005).
+ */
+export function withNext(page: string, next: string): string {
   const target = safeNext(next);
-  return target === '/' ? '/login' : `/login?next=${encodeURIComponent(target)}`;
+  return target === '/' ? page : `${page}?next=${encodeURIComponent(target)}`;
 }

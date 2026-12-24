@@ -1,16 +1,15 @@
 import type { ReactNode } from 'react';
 import { cx } from './cx.ts';
 import { Icon } from './Icon.tsx';
-import { Spinner } from './Spinner.tsx';
 
 export type BannerKind = 'offline' | 'reconnecting' | 'online' | 'info' | 'warning';
 
 /** The tones of the inline card: problems (`warning`, `danger`) are alerts, the rest status. */
 export type BannerTone = 'neutral' | 'success' | 'warning' | 'danger';
 
-const KINDS: Record<BannerKind, { icon: string | null; className: string }> = {
+const KINDS: Record<BannerKind, { icon: string; className: string }> = {
   offline: { icon: 'wifi_off', className: 'bg-warning-container text-warning-text' },
-  reconnecting: { icon: null, className: 'bg-surface-2 text-text-secondary' },
+  reconnecting: { icon: 'sync', className: 'bg-warning-container text-warning-text' },
   online: { icon: 'wifi', className: 'bg-success-container text-success-text' },
   info: { icon: 'info', className: 'bg-surface-2 text-text-secondary' },
   warning: { icon: 'flag', className: 'bg-warning-container text-warning-text' },
@@ -88,14 +87,20 @@ export function Banner({
     );
   }
   const look = KINDS[kind];
+  // The connection bars of a chat are centred, their action right beside the text (W-CHAT-07).
+  const centred = kind === 'reconnecting' || kind === 'online';
   return (
     <div
       role="status"
       data-testid={testId}
-      className={cx('flex min-h-11 items-center gap-3 px-4 py-2 type-label-l', look.className)}
+      className={cx(
+        'flex min-h-11 items-center gap-3 px-4 py-2 type-label-l',
+        centred && 'justify-center',
+        look.className,
+      )}
     >
-      {look.icon ? <Icon name={look.icon} size={20} /> : <Spinner />}
-      <div className="min-w-0 flex-1">{children}</div>
+      <Icon name={look.icon} size={20} />
+      <div className={cx('min-w-0', !centred && 'flex-1')}>{children}</div>
       {action}
     </div>
   );

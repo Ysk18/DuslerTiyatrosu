@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fakeSockets } from '../test/fakeSocket.ts';
 import { type LiveFrame, listen, liveStatus, onLiveStatus } from './live.ts';
-import { getAccessToken, getSession, signIn, signOutLocally } from './session.ts';
+import {
+  endingSessionHere,
+  endSession,
+  getAccessToken,
+  getSession,
+  signIn,
+  signOutLocally,
+} from './session.ts';
 
 type Handler = () => Response | Promise<Response>;
 
@@ -172,6 +179,37 @@ describe('closing', () => {
     await vi.advanceTimersByTimeAsync(120_000);
 
     expect(getSession().status).toBe('anonymous');
+    expect(sockets.all()).toHaveLength(1);
+  });
+
+  test('4001 from outside this tab says why the session ended (WID-001)', async () => {
+    ticketRoute(ticket('t-1'));
+    const sockets = fakeSockets();
+    screen();
+    await settle();
+
+    sockets.last().open();
+    sockets.last().serverClose(4001);
+
+    expect(getSession()).toEqual({ status: 'anonymous', ended: 'elsewhere' });
+  });
+
+  test('4001 for the end this tab asked for leaves it to the caller, without a reason (WID-001)', async () => {
+    ticketRoute(ticket('t-1'));
+    const sockets = fakeSockets();
+    screen();
+    await settle();
+    sockets.last().open();
+
+    // The server closes the connection before it answers the request that ended the session.
+    await endingSessionHere(async () => {
+      sockets.last().serverClose(4001);
+      expect(getSession().status).toBe('authenticated');
+    });
+    endSession();
+
+    expect(getSession()).toEqual({ status: 'anonymous' });
+    await vi.advanceTimersByTimeAsync(120_000);
     expect(sockets.all()).toHaveLength(1);
   });
 

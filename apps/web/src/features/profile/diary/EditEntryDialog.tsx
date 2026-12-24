@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { api } from '../../../api/client.ts';
 import { Button, Confirmation, Dialog } from '../../../design/index.ts';
 import { type DiaryEntry, endpoints, failureText, rateLimitUntil } from '../data.ts';
@@ -27,10 +27,16 @@ export default function EditEntryDialog({
   const [error, setError] = useState<string | null>(null);
   const [limited, setLimited] = useState<number | null>(null);
   const [leaving, setLeaving] = useState(false);
+  const dateInput = useRef<HTMLInputElement>(null);
   const dirty =
     date !== entry.watched_on || rating !== (entry.rating ?? null) || rewatch !== entry.rewatch;
 
   async function save() {
+    // The typed date cannot be read: its field says so (WPR-001).
+    if (!date) {
+      dateInput.current?.focus();
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -87,7 +93,7 @@ export default function EditEntryDialog({
           <Thumb film={entry.film} className="w-12" />
           <span className="type-title-l [overflow-wrap:anywhere]">{entry.film.title}</span>
         </div>
-        <WatchedDate value={date} onChange={setDate} testId={`${ID}.date`} />
+        <WatchedDate value={date} onChange={setDate} testId={`${ID}.date`} inputRef={dateInput} />
         <Stars value={rating} onChange={setRating} testId={`${ID}.rating`} />
         <Switch
           label="Rewatch"

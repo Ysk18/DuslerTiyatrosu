@@ -113,12 +113,84 @@ describe('W-NOTIF-02 notifications', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('W-NOTIF-02.mark-all-read')).not.toBeInTheDocument(),
     );
-    expect(screen.queryByTestId('W-NOTIF-02.unread')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-NOTIF-02.unread')).toHaveTextContent('0 unread');
 
     fireEvent.click(screen.getByTestId('W-NOTIF-02.tab.unread'));
     const caughtUp = await screen.findByTestId('W-NOTIF-02.all-caught-up');
     expect(within(caughtUp).getByText("You're all caught up")).toBeInTheDocument();
     expect(api.count(UNREAD)).toBe(1);
+  });
+
+  test('Mark all as read in Unread empties it, and the focus stays near (WDI-016, WDI-020)', async () => {
+    socialApi({
+      [UNREAD]: json(page([matchRequest, messages], 2)),
+      [COUNT]: json({ unread: 2 }),
+      'POST /api/notifications/read-all': empty(204),
+    });
+    renderApp('/notifications?filter=unread', { as: user() });
+
+    await screen.findByTestId('W-NOTIF-02.row.match-requested');
+    const all = screen.getByTestId('W-NOTIF-02.mark-all-read');
+    act(() => all.focus());
+    fireEvent.click(all);
+    expect(await screen.findByTestId('W-NOTIF-02.all-caught-up')).toBeInTheDocument();
+    expect(screen.queryByTestId('W-NOTIF-02.row.match-requested')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-NOTIF-02.tab.unread')).toHaveFocus();
+  });
+
+  test('the filter is in the address (WDI-016)', async () => {
+    socialApi({ [ALL]: json(page(rows, 3)), [UNREAD]: json(page([matchRequest], 1)) });
+    const router = renderApp('/notifications', { as: user() });
+
+    fireEvent.click(await screen.findByTestId('W-NOTIF-02.tab.unread'));
+    await waitFor(() => expect(router.state.location.search).toBe('?filter=unread'));
+    fireEvent.click(screen.getByTestId('W-NOTIF-02.tab.all'));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+  });
+
+  // "See all" in the bell goes to the same page without the tab's own press.
+  test('leaving Unread by its address never shows the unread rows under All', async () => {
+    let answer: (response: Response) => void = () => {};
+    const held = new Promise<Response>((resolve) => (answer = resolve));
+    socialApi({ [ALL]: () => held, [UNREAD]: json(page([matchRequest], 1)) });
+    const router = renderApp('/notifications?filter=unread', { as: user() });
+    await screen.findByTestId('W-NOTIF-02.row.match-requested');
+
+    await act(() => router.navigate('/notifications'));
+    expect(screen.queryByTestId('W-NOTIF-02.row.match-requested')).not.toBeInTheDocument();
+    expect(screen.getByTestId('W-NOTIF-02')).toHaveAttribute('aria-busy', 'true');
+
+    await act(async () => answer(await failure(500, 'internal')({})));
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.queryByTestId('W-NOTIF-02.row.match-requested')).not.toBeInTheDocument();
+  });
+
+  test('Mark all as read and Load more say when they fail (WDI-015)', async () => {
+    socialApi({
+      [ALL]: json(page([matchRequest], 1, { has_more: true })),
+      [COUNT]: json({ unread: 1 }),
+      'GET /api/notifications?page=2': failure(500, 'internal'),
+      'POST /api/notifications/read-all': failure(500, 'internal'),
+    });
+    renderApp('/notifications', { as: user() });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more' }));
+    expect(await screen.findByText('Couldn’t load more. Try again.')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('W-NOTIF-02.mark-all-read'));
+    expect(await screen.findByText("Couldn't mark them as read. Try again.")).toBeInTheDocument();
+  });
+
+  test('the last page moves the focus to its first row (WDI-020)', async () => {
+    socialApi({
+      [ALL]: json(page([matchRequest], 1, { has_more: true })),
+      'GET /api/notifications?page=2': json(page([removedReview], 1, { page: 2 })),
+    });
+    renderApp('/notifications', { as: user() });
+
+    const more = await screen.findByRole('button', { name: 'Load more' });
+    act(() => more.focus());
+    fireEvent.click(more);
+    await waitFor(() => expect(screen.getByTestId('W-NOTIF-02.row.content-removed')).toHaveFocus());
   });
 
   test('more pages load on demand', async () => {

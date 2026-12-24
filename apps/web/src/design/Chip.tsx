@@ -4,6 +4,8 @@ import { Icon } from './Icon.tsx';
 const BASE =
   'inline-flex h-9 max-w-full items-center gap-1.5 rounded-full border px-3.5 type-label-l transition-colors duration-fast';
 const OFF = 'border-outline-subtle bg-surface-1 text-text-secondary hover:bg-surface-2';
+/** The spoiler tag of a message (W-CHAT-07.spoiler-tag-and-near-the-limit): not red like an error. */
+const SPOILER = 'border-spoiler-veil bg-spoiler-veil text-spoiler-text';
 const ON = 'border-accent-text bg-accent-container text-text-primary';
 
 /**
@@ -18,6 +20,7 @@ export function Chip({
   selected = false,
   disabled = false,
   icon,
+  tone = 'accent',
   onToggle,
   onRemove,
   testId,
@@ -27,13 +30,15 @@ export function Chip({
   selected?: boolean;
   disabled?: boolean;
   icon?: string;
+  /** The colours of a `removable` chip; `spoiler` for a message's spoiler tag. */
+  tone?: 'accent' | 'spoiler';
   onToggle?: (selected: boolean) => void;
   onRemove?: () => void;
   testId?: string;
 }) {
   if (variant === 'removable') {
     return (
-      <span data-testid={testId} className={cx(BASE, ON, 'pr-1')}>
+      <span data-testid={testId} className={cx(BASE, tone === 'spoiler' ? SPOILER : ON, 'pr-1')}>
         {icon && <Icon name={icon} size={18} />}
         <span className="truncate">{label}</span>
         <button

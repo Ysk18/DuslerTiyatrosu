@@ -1,19 +1,9 @@
 import type { Schemas } from '@solaris/api-types';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/client.ts';
 import { paths } from '../../app/paths.ts';
-import { useShellOptions } from '../../app/shellOptions.ts';
-import {
-  Button,
-  ButtonLink,
-  DateTimeField,
-  ErrorState,
-  NotFound,
-  SystemPage,
-  TextField,
-} from '../../design/index.ts';
-import { FormSkeleton } from './CreateNightPage.tsx';
+import { Button, DateTimeField, ErrorState, TextField } from '../../design/index.ts';
 import {
   EVENT_DAYS,
   type FilmEvent,
@@ -24,7 +14,7 @@ import {
   VENUE_ADDRESS_MAX,
   VENUE_NAME_MAX,
 } from './data.ts';
-import { FilmLine, FilmSearch, FormPanel } from './forms.tsx';
+import { FilmLine, FilmSearch, FormDialog, FormNotice } from './forms.tsx';
 import { fromLocalInput, horizonEnd, optional, toLocalInput } from './format.ts';
 import { FormError } from './parts.tsx';
 import {
@@ -39,40 +29,28 @@ import {
 type FilmCard = Schemas['FilmCardDto'];
 
 /**
- * W-EVENT-01 · Create Film Event (FR-14.1): the film (searched here), the date within a year
+ * W-EVENT-01 · Create Film Event (FR-14.1), in a dialog over the room (WSO-040): the film (searched here), the date within a year
  * (decision 37), the venue and address, the ticket and festival links (https only) and a note.
  * A private conversation has no Film Events (decision 3); a room I cannot see is not found.
  */
 export default function CreateEventPage() {
   const { roomId = '' } = useParams();
   const [context, retry] = useRoomContext(roomId);
-  const shell = useMemo(
-    () => ({ appBar: { title: 'New Film Event', backTo: paths.room(roomId) } }),
-    [roomId],
-  );
-  useShellOptions(shell);
 
-  if (context.kind === 'missing') return <NotFound />;
+  // The room behind says it is not found; the form waits for the room's name and kind.
+  if (context.kind === 'missing' || context.kind === 'loading') return null;
   if (context.kind === 'failed') {
-    return <ErrorState variant="page" onRetry={retry} testId="W-EVENT-01.error" />;
+    return (
+      <FormNotice testId="W-EVENT-01.error" title="New Film Event" roomId={roomId}>
+        <ErrorState onRetry={retry} />
+      </FormNotice>
+    );
   }
-  if (context.kind === 'loading') return <FormSkeleton />;
   if (context.data.direct) {
     return (
-      <SystemPage
-        testId="W-EVENT-01.direct"
-        icon="local_activity"
-        iconClassName="text-text-secondary"
-        eyebrow="FILM EVENT"
-        title="Not in a private conversation"
-        actions={
-          <ButtonLink to={paths.room(roomId)} variant="primary" fullWidth>
-            Back to the conversation
-          </ButtonLink>
-        }
-      >
-        <p>Film Events can be created in rooms.</p>
-      </SystemPage>
+      <FormNotice testId="W-EVENT-01.direct" title="Not in a private conversation" roomId={roomId}>
+        <p className="type-body-l text-text-secondary">Film Events can be created in rooms.</p>
+      </FormNotice>
     );
   }
   return <EventForm key={roomId} roomId={roomId} context={context.data} />;
@@ -120,7 +98,7 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
           note: optional(draft.note),
         },
       });
-      void navigate(paths.event(event.id));
+      void navigate(paths.event(event.id), { replace: true });
     } catch (failure) {
       const until = retryAt(failure);
       if (until) setLimited(until);
@@ -130,34 +108,17 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
   }
 
   return (
-    <FormPanel
+    <FormDialog
       testId="W-EVENT-01"
-      eyebrow={context.label}
+      size="l"
+      room={context.label}
+      roomId={roomId}
       title="New Film Event"
-      closeTo={paths.room(roomId)}
+      verb="Create Film Event"
+      busy={busy}
+      limitedUntil={limited}
       onSubmit={() => void create()}
-      actions={
-        <>
-          <ButtonLink to={paths.room(roomId)} variant="ghost" testId="W-EVENT-01.cancel">
-            Cancel
-          </ButtonLink>
-          <Button
-            type="submit"
-            variant="primary"
-            loading={busy}
-            loadingLabel="Creating"
-            rateLimitedUntil={limited}
-            testId="W-EVENT-01.create"
-          >
-            Create
-          </Button>
-        </>
-      }
     >
-      <p className="type-body-m text-text-secondary">
-        A real screening: a festival, a cinema, a film society. People mark that they are going and
-        can keep a ticket card on Home.
-      </p>
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-1.5 type-label-l text-text-secondary">Film</legend>
         {film ? (
@@ -213,6 +174,7 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
       />
       <TextField
         label="Venue"
+        icon="location_on"
         placeholder="Cinema or venue name"
         value={draft.venueName}
         onChange={edit('venueName', 'venueName')}
@@ -230,9 +192,9 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
         testId="W-EVENT-01.venue-address"
       />
       <TextField
-        label="Ticket link (optional)"
+        label="Ticket link · optional"
         type="url"
-        icon="confirmation_number"
+        icon="link"
         placeholder="https://"
         value={draft.ticket}
         onChange={edit('ticket', 'ticket')}
@@ -240,7 +202,7 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
         testId="W-EVENT-01.ticket-url"
       />
       <TextField
-        label="Festival link (optional)"
+        label="Festival link · optional"
         type="url"
         icon="link"
         placeholder="https://"
@@ -250,15 +212,16 @@ function EventForm({ roomId, context }: { roomId: string; context: RoomContext }
         testId="W-EVENT-01.festival-url"
       />
       <TextField
-        label="Note (optional)"
+        label="Note · optional"
         multiline
-        rows={3}
+        rows={2}
         value={draft.note}
         onChange={edit('note', 'form')}
         counterLimit={NOTE_MAX}
+        alwaysCount
         testId="W-EVENT-01.note"
       />
       <FormError message={problems.form ?? null} testId="W-EVENT-01.form-error" />
-    </FormPanel>
+    </FormDialog>
   );
 }

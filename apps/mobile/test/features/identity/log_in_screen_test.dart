@@ -272,6 +272,54 @@ void main() {
     },
   );
 
+  // MCA-029: the usual case, the session ran out while the app was closed.
+  testWidgets('a session that ended before the app start fills in the e-mail', (
+    tester,
+  ) async {
+    final store = MemoryTokenStore(storedTokens);
+    await store.writeEmail('ece@solaris.test');
+    await TestApp.pump(
+      tester,
+      handler: (_) => apiError(401, 'unauthorized'),
+      store: store,
+    );
+    expect(byId('$_id.session-expired'), findsOneWidget);
+    expect(find.text('ece@solaris.test'), findsOneWidget);
+  });
+
+  testWidgets('logging out forgets the e-mail', (tester) async {
+    final app = await _openLogIn(tester, (_) => json(200, tokenJson()));
+    await _fillAndSubmit(tester);
+    await tester.pumpAndSettle();
+    expect(await app.store.readEmail(), 'ece@solaris.test');
+    unawaited(app.session.logOut());
+    await tester.pumpAndSettle();
+    expect(await app.store.readEmail(), isNull);
+    expect(app.session.lastEmail, isNull);
+  });
+
+  // MCA-030
+  testWidgets('Log in opened later is the plain one, with Back', (
+    tester,
+  ) async {
+    final app = await TestApp.pump(
+      tester,
+      handler: (_) => json(200, tokenJson()),
+      stored: storedTokens,
+    );
+    await app.session.expire();
+    await tester.pumpAndSettle();
+    expect(byId('$_id.session-expired'), findsOneWidget);
+    await tester.tap(byId('$_id.create-account'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(byId('${ScreenIds.createAccount}.log-in'));
+    await tester.tap(byId('${ScreenIds.createAccount}.log-in'));
+    await tester.pumpAndSettle();
+    expect(byId(_id), findsOneWidget);
+    expect(byId('$_id.session-expired'), findsNothing);
+    expect(byId('$_id.back'), findsOneWidget);
+  });
+
   testWidgets('after logging out everywhere, Log in shows no banner', (
     tester,
   ) async {

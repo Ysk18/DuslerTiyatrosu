@@ -1,7 +1,9 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { failure, json, user } from '../../../test/api.ts';
+import { blueTickRemoved } from '../../../notifications/testing.ts';
+import { fakeSockets } from '../../../test/fakeSocket.ts';
 import { renderApp } from '../../../test/render.tsx';
 import { application, offline, socialApi } from '../testing.ts';
 
@@ -106,19 +108,104 @@ describe('W-VERIFIED-02 form', () => {
     expect(screen.getByTestId('W-VERIFIED-02.link')).toHaveValue('https://k.org');
   });
 
-  test('a description the server refuses shows its reason under the field', async () => {
+  test('a short description is told the minimum before anything is sent (WDI-012)', async () => {
+    const api = socialApi({ [ME]: json({ application: null }) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    expect(screen.getByText('At least 20 characters.')).toBeInTheDocument();
+    fill('Short text.', 'https://k.org');
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    expect(
+      await screen.findByText('Tell us a little about the account, in at least 20 characters.'),
+    ).toBeInTheDocument();
+    expect(api.count(SEND)).toBe(0);
+  });
+
+  test.each([
+    [
+      'description must be 20–500 characters',
+      'Tell us a little about the account, in at least 20 characters.',
+    ],
+    [
+      'link must be an https address of at most 500 characters',
+      'Enter a full web address, like https://example.com',
+    ],
+    ['This site is blocked', 'This site is blocked'],
+  ])("the server's refusal %s is said in the page's words (WDI-012)", async (sent, shown) => {
+    socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    fill('We run weekly screenings and discussions.', 'https://k.org');
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+    if (sent !== shown) expect(screen.queryByText(sent)).not.toBeInTheDocument();
+  });
+
+  test('a refusal without words of its own is the general failure, not a wrong field error', async () => {
+    const sent = 'description must not contain control characters';
+    socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    fill('We run weekly \u0007screenings and discussions.', 'https://k.org');
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    const error = await screen.findByTestId('W-VERIFIED-02.error');
+    expect(error).toHaveTextContent("Couldn't send your application");
+    expect(error).not.toHaveTextContent(/connection/);
+    expect(screen.queryByText(/Tell us a little about the account/)).not.toBeInTheDocument();
+    expect(screen.queryByText(sent)).not.toBeInTheDocument();
+  });
+
+  test('a link that is too long is not called a wrong address, nor the connection blamed', async () => {
+    const sent = 'link must be an https address of at most 500 characters';
+    socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    fill('We run weekly screenings and discussions.', `https://k.org/${'a'.repeat(500)}`);
+    expect(screen.queryByText('Looks good')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
+    const error = await screen.findByTestId('W-VERIFIED-02.error');
+    expect(error).toHaveTextContent("Couldn't send your application");
+    expect(error).toHaveTextContent('Your answers are kept.');
+    expect(error).not.toHaveTextContent(/connection/);
+    expect(screen.queryByText(/Enter a full web address/)).not.toBeInTheDocument();
+  });
+
+  test('after Send the focus is on the first field to fix (WDI-014)', async () => {
+    socialApi({ [ME]: json({ application: null }) });
+    renderApp('/settings/verified/apply', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-02');
+    const send = screen.getByTestId('W-VERIFIED-02.send');
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByTestId('W-VERIFIED-02.type.film-club')).toHaveFocus());
+    fireEvent.click(screen.getByTestId('W-VERIFIED-02.type.film-club'));
+    expect(screen.queryByText('Choose the kind of account.')).not.toBeInTheDocument();
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByTestId('W-VERIFIED-02.description')).toHaveFocus());
+    fireEvent.change(screen.getByTestId('W-VERIFIED-02.description'), {
+      target: { value: 'We run weekly screenings and discussions.' },
+    });
+    fireEvent.click(send);
+    await waitFor(() => expect(screen.getByTestId('W-VERIFIED-02.link')).toHaveFocus());
+  });
+
+  test('after sending, the focus is on the status (WDI-019)', async () => {
     socialApi({
-      [ME]: json({ application: null }),
-      [SEND]: failure(422, 'validation', 'The description must be at least 20 characters.'),
+      [ME]: [json({ application: null }), json({ application: application() })],
+      [SEND]: json(application(), 201),
     });
     renderApp('/settings/verified/apply', { as: user() });
 
     await screen.findByTestId('W-VERIFIED-02');
-    fill('Short text.', 'https://k.org');
+    fill('We run weekly screenings and discussions.', 'https://k.org');
     fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
-    expect(
-      await screen.findByText('The description must be at least 20 characters.'),
-    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Application sent' })).toHaveFocus(),
+    );
   });
 
   test('opening the form while pending lands on the status', async () => {
@@ -278,6 +365,33 @@ describe('W-VERIFIED-03 status', () => {
     const reason = within(removed).getByText(long);
     expect(reason.className).toMatch(/overflow-wrap|break/);
     expect(screen.getByTestId('W-VERIFIED-03.apply-again')).toBeInTheDocument();
+  });
+
+  test('the page follows a decision that arrives live (WDI-013)', async () => {
+    const sockets = fakeSockets();
+    const api = socialApi({
+      'POST /api/auth/ws-ticket': json({ ticket: 't-1', expires_in: 30 }),
+      [ME]: [
+        json({ application: application() }),
+        json({ application: application() }),
+        json({
+          application: application({ status: 'approved', decided_at: '2026-11-15T09:00:00Z' }),
+        }),
+      ],
+    });
+    renderApp('/settings/verified', { as: user() });
+
+    await screen.findByTestId('W-VERIFIED-03.pending');
+    await vi.waitFor(() => expect(sockets.all().length).toBeGreaterThan(0));
+    act(() => sockets.last().open());
+    await vi.waitFor(() => expect(api.count(ME)).toBe(2));
+    act(() =>
+      sockets.last().receive({
+        type: 'notification.created',
+        data: { notification: { ...blueTickRemoved, kind: 'verification_approved' }, unread: 1 },
+      }),
+    );
+    expect(await screen.findByTestId('W-VERIFIED-03.approved')).toBeInTheDocument();
   });
 
   test('a failed load offers Try again', async () => {

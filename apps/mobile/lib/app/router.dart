@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 
@@ -73,11 +75,14 @@ String? returnLocation(
   if (Paths.public.contains(path) ||
       path == Paths.launch ||
       path == Paths.suspended ||
+      path == Paths.chooseUsername ||
       path == Paths.home) {
     return null;
   }
   return location;
 }
+
+const _tabRoots = {Paths.home, Paths.searchPattern, Paths.rooms, Paths.profile};
 
 /// The app's routes. The router listens to [session], so signing in, out or a suspension moves
 /// the user at once.
@@ -106,10 +111,14 @@ GoRouter buildRouter(SessionController session) {
   );
 
   // The member screen a signed-out user was sent away from, until they are in again (UI-171).
-  // Memory only: a restart starts at Home.
+  // Memory only: a restart starts at Home. It belongs to the account whose session ended
+  // ([returnFor]): somebody else who logs in on this phone starts at Home, not on that person's
+  // screen. A link opened while nobody was signed in belongs to whoever logs in.
   String? returnTo;
+  String? returnFor;
 
-  return GoRouter(
+  late final GoRouter router;
+  return router = GoRouter(
     navigatorKey: root,
     initialLocation: Paths.launch,
     refreshListenable: routing,
@@ -120,22 +129,45 @@ GoRouter buildRouter(SessionController session) {
         if (ended == SessionEnd.loggedOut || ended == SessionEnd.deleted) {
           returnTo = null;
         }
-        returnTo =
-            returnLocation(status, state.uri.toString(), ended: ended) ??
-            returnTo;
+        final location = returnLocation(
+          status,
+          state.uri.toString(),
+          ended: ended,
+        );
+        // Without the account of the ended session, nobody can be recognised: forget it.
+        if (location != null) {
+          returnFor = ended == null ? null : session.lastAccountId;
+          returnTo = ended != null && returnFor == null ? null : location;
+        }
       }
+      if (status == SessionStatus.signedIn &&
+          returnFor != null &&
+          session.me?.id != returnFor) {
+        returnTo = null;
+      }
+      final back = returnTo;
+      final isTab = back != null && _tabRoots.contains(Uri.parse(back).path);
       final target = redirectFor(
         status,
         state.uri.path,
         ended: ended,
         choosingUsername: session.choosingUsername,
-        returnTo: returnTo,
+        returnTo: isTab ? back : null,
       );
       // Used once: the next public screen while signed in goes Home.
       if (status == SessionStatus.signedIn &&
           !session.choosingUsername &&
           target != null) {
         returnTo = null;
+        // The screen goes over Home, so it has a way back.
+        if (back != null && !isTab) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (root.currentContext != null &&
+                session.status == SessionStatus.signedIn) {
+              unawaited(router.push(back));
+            }
+          });
+        }
       }
       return target;
     },

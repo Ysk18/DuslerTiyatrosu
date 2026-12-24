@@ -41,11 +41,27 @@ function Settings() {
   const phone = layout === 'phone';
   const atList = useMatch({ path: '/settings', end: true }) !== null;
 
-  if (phone) {
-    return <div className="flex flex-col px-4 py-4">{atList ? <SettingsList /> : <Outlet />}</div>;
-  }
+  // One tree for every width: the open section, with what is typed in it, stays mounted when the
+  // window crosses a layout width (a turned phone; WID-012, WDI-006).
   return (
-    <div className="flex min-h-full flex-1">
+    <div className={cx('flex', !phone && 'min-h-full flex-1')}>
+      {!phone && <SectionsColumn />}
+      <div
+        className={cx(
+          'min-w-0 flex-1',
+          phone ? 'flex flex-col p-4' : 'px-6 py-8 laptop-compact:px-10',
+        )}
+      >
+        {phone && atList ? <SettingsList /> : <Outlet />}
+      </div>
+    </div>
+  );
+}
+
+/** From 768 px: the sections and Log out in a column beside the open section. */
+function SectionsColumn() {
+  return (
+    <>
       {/* The column's border runs the page's full height; the list stays in view. */}
       <div className="w-60 shrink-0 self-stretch laptop-compact:w-72 laptop-compact:border-r laptop-compact:border-surface-2">
         <nav
@@ -75,10 +91,7 @@ function Settings() {
           <LogOutButton className="mt-6 laptop-compact:mt-auto" />
         </nav>
       </div>
-      <div className="min-w-0 flex-1 px-6 py-8 laptop-compact:px-10">
-        <Outlet />
-      </div>
-    </div>
+    </>
   );
 }
 
