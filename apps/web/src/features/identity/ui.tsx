@@ -71,7 +71,10 @@ export function AuthLayout({
   children: ReactNode;
 }) {
   useDocumentTitle(title);
-  const posters = usePopularPosters();
+  // Only the wall of this layout is drawn: a hidden one would still load its posters.
+  const layout = useLayout();
+  const wall = layout === 'phone' ? null : layout === 'tablet' ? 'band' : 'side';
+  const posters = usePopularPosters(wall !== null);
   return (
     <main
       id="content"
@@ -80,13 +83,15 @@ export function AuthLayout({
       className="min-h-dvh bg-surface-0 text-text-primary focus:outline-none laptop-compact:grid laptop-compact:grid-cols-2"
     >
       <div className="relative hidden min-h-dvh overflow-hidden laptop-compact:block">
-        <PosterWall
-          posters={posters}
-          columns={5}
-          copies={3}
-          size="w342"
-          className="-inset-x-15 -top-15 -rotate-6 grid-cols-5 opacity-70 [--wall-gap:--spacing(3)]"
-        />
+        {wall === 'side' && (
+          <PosterWall
+            posters={posters}
+            columns={5}
+            copies={3}
+            size="w342"
+            className="-inset-x-15 -top-15 -rotate-6 grid-cols-5 opacity-70 [--wall-gap:--spacing(3)]"
+          />
+        )}
         <ProjectorLight className="bg-[radial-gradient(60%_50%_at_30%_0,var(--light),transparent_70%)]" />
         <div
           aria-hidden="true"
@@ -112,11 +117,13 @@ export function AuthLayout({
       </div>
       <div className="flex min-h-dvh flex-col">
         <div className="relative hidden h-60 shrink-0 overflow-hidden tablet:block laptop-compact:hidden">
-          <PosterWall
-            posters={posters}
-            columns={8}
-            className="-inset-x-10 -top-10 -rotate-5 grid-cols-8 opacity-60 [--wall-gap:--spacing(2.5)]"
-          />
+          {wall === 'band' && (
+            <PosterWall
+              posters={posters}
+              columns={8}
+              className="-inset-x-10 -top-10 -rotate-5 grid-cols-8 opacity-60 [--wall-gap:--spacing(2.5)]"
+            />
+          )}
           <div
             aria-hidden="true"
             className="absolute inset-0 bg-linear-to-b from-transparent to-surface-0"
