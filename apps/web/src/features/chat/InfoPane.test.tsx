@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json } from '../../test/api.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import { ada, chatApi, club, deniz, details, kadikoy, me, members, selin } from './testing.ts';
 
@@ -343,19 +344,22 @@ describe('W-CHAT-05 removed users', () => {
 // BG-CHAT-01: member rows show the photo when the member has one.
 describe('W-CHAT-05 member photos', () => {
   test('a member with a photo shows it; one without shows initials', async () => {
+    photoUrls();
     chatApi({
       roomMembers: [
         members[0],
         { ...members[1], user: { ...deniz, photo_version: 'v2' } },
         members[2],
       ],
+      extra: { 'GET /api/profiles/deniz/photo?v=v2': photo },
     });
     renderApp('/rooms/r-club', { as: me, width: 1600 });
 
     const pane = await openInfo();
     await userEvent.click(within(pane).getByTestId('W-CHAT-07.info-members'));
     const row = await screen.findByTestId('W-CHAT-05.member-u-deniz');
-    expect(row.querySelector('img')).toHaveAttribute('src', '/api/profiles/deniz/photo?v=v2');
+    // #482: read with my session, not a plain address.
+    await waitFor(() => expect(photoIn(row)).toHaveAttribute('src', 'blob:photo'));
     expect(screen.getByTestId('W-CHAT-05.member-u-selin').querySelector('img')).toBeNull();
   });
 });

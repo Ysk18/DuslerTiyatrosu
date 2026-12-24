@@ -1,5 +1,4 @@
 import {
-  Avatar,
   BlueTick,
   Button,
   ButtonLink,
@@ -9,9 +8,9 @@ import {
   UserLink,
 } from '../../design/index.ts';
 import { paths } from '../../app/paths.ts';
-import { type ChatUser, photoOf, shortDate } from './data.ts';
+import { type ChatUser, shortDate } from './data.ts';
 import type { ConversationInfo } from './useConversation.ts';
-import { DangerButton, MuteSwitch, PaneHeader } from './parts.tsx';
+import { ChatAvatar, DangerButton, MuteSwitch, PaneHeader } from './parts.tsx';
 
 /** W-CHAT-06's right pane: the other person's cinema in short, Visit cinema, Report, Block. */
 export function ConversationPane({
@@ -46,7 +45,7 @@ export function ConversationPane({
           tabIndex={-1}
           className="rounded-full ring-2 ring-accent-fill ring-offset-4 ring-offset-surface-1"
         >
-          <Avatar name={user.username} src={photoOf(user)} size="l" />
+          <ChatAvatar user={user} size="l" />
         </UserLink>
         <p className="mt-2 flex max-w-full items-center gap-1.5 type-display-s">
           <span className="min-w-0 truncate">{user.username}</span>

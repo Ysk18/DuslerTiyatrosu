@@ -12,8 +12,22 @@ import {
   useToast,
 } from '../../design/index.ts';
 import { avatarColour } from '../../design/labels.ts';
-import type { RoomKind, RoomRole } from './data.ts';
+import type { ChatUser, RoomKind, RoomRole } from './data.ts';
 import { roleBadge, roomInitials, setRoomMuted } from './data.ts';
+import { useChatPhoto } from './photos.ts';
+
+/** A chat user's avatar: the photo read with the session (#482), else the initials. */
+export function ChatAvatar({
+  user,
+  name = user?.username ?? ' ',
+  size,
+}: {
+  user: Pick<ChatUser, 'username' | 'photo_version'> | null | undefined;
+  name?: string;
+  size: 's' | 'm' | 'l';
+}) {
+  return <Avatar name={name} src={useChatPhoto(user)} size={size} />;
+}
 
 /** A room's tile: its initials in white on its own colour (WSO-015), square with soft corners. */
 export function RoomTile({

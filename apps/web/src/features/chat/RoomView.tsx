@@ -14,7 +14,6 @@ import { ApiError } from '../../api/errors.ts';
 import { useLiveStatus } from '../../api/live.ts';
 import { paths } from '../../app/paths.ts';
 import {
-  Avatar,
   Banner,
   BlueTick,
   Button,
@@ -44,7 +43,6 @@ import {
   dayKey,
   dayLabel,
   type Message,
-  photoOf,
   type PublicRoom,
   quoteText,
   refusalText,
@@ -57,7 +55,7 @@ import { InfoPane, type InfoView } from './InfoPane.tsx';
 import { type MessageActions, menuEntries, type Pending } from './actions.ts';
 import { MessageItem, PendingItem } from './Message.tsx';
 import { MessageComposer, type SpoilerTag } from './MessageComposer.tsx';
-import { RoomGone, RoomTile } from './parts.tsx';
+import { ChatAvatar, RoomGone, RoomTile } from './parts.tsx';
 import { useRoomsContext } from './roomsContext.ts';
 import { type RoomEnd, useRoom } from './useRoom.ts';
 
@@ -442,7 +440,7 @@ export function RoomView({ roomId }: { roomId: string }) {
     <header className="flex h-16 shrink-0 items-center gap-3 border-b border-surface-3 px-3 tablet:px-5">
       {phone && <PhoneBack />}
       {direct ? (
-        <Avatar name={name || ' '} src={photoOf(other)} size="m" />
+        <ChatAvatar user={other} name={name || ' '} size="m" />
       ) : (
         <RoomTile id={roomId} name={name || ' '} size="s" />
       )}
