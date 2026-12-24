@@ -34,7 +34,9 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   `chat.message_deleted` and `chat.message_removed` (`MessageGoneFrame`), `chat.member_left`
   (`MemberLeftFrame` with the new `owner` when the owner left, also to the user who left, before
   their sockets leave the room),
-  `chat.room_closed` (`RoomClosedFrame`), `chat.spoiler_mark` (`SpoilerMarkFrame { room, id,
+  `chat.room_closed` (`RoomClosedFrame`), `chat.room_changed` (`RoomChangedFrame { room }`
+  after a join, a room role change or a new name or description: read the room again; it names nobody, #466),
+  `chat.spoiler_mark` (`SpoilerMarkFrame { room, id,
 marked }`). Other areas send their own frames with
   `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 

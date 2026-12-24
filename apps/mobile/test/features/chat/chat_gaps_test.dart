@@ -12,6 +12,7 @@ import 'package:solaris/app/live_updates.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
 import 'package:solaris/core/live/live_connection.dart';
+import 'package:solaris/features/chat/members_screen.dart';
 import 'package:solaris/features/chat/room_info_screen.dart';
 import 'package:solaris/features/chat/room_screen.dart';
 
@@ -694,6 +695,84 @@ void main() {
       });
       await tester.pumpAndSettle();
       expect(byId('M-CHAT-07.edit'), findsOne);
+    });
+  });
+  // #466 (WSO-004, WSO-005, WSO-006): the server tells the open room that somebody joined, a
+  // role changed or it was renamed, with `chat.room_changed` carrying only the room.
+  group('chat.room_changed reads the open room again', () {
+    void changed(WidgetTester tester, Type screen, String room) {
+      final state = tester.state(find.byType(screen));
+      (state as LiveUpdates).onLiveFrame(
+        LiveFrame('chat.room_changed', {'room': room}),
+      );
+    }
+
+    testWidgets('the room shows its new name and my new tools (M-CHAT-10)', (
+      tester,
+    ) async {
+      var room = {...kadikoy, 'role': 'member'};
+      await openChat(
+        tester,
+        Paths.room('r-kadikoy'),
+        roomAnswers(
+          room: kadikoy,
+          messages: [message('m-1', selin, 'hi', room: 'r-kadikoy')],
+          extra: {
+            'GET /api/rooms/r-kadikoy': (RequestOptions _) =>
+                json(200, details(room)),
+          },
+        ),
+      );
+      expect(findText('Slower Cinema Club'), findsNothing);
+
+      room = {...kadikoy, 'role': 'moderator', 'name': 'Slower Cinema Club'};
+      changed(tester, RoomScreen, 'r-kadikoy');
+      await tester.pumpAndSettle();
+      expect(findText('Slower Cinema Club'), findsWidgets);
+      await tester.longPress(byId('M-CHAT-10.message.m-1'));
+      await tester.pumpAndSettle();
+      expect(byId('M-CHAT-10.menu.delete'), findsOne);
+    });
+
+    testWidgets('Members shows who joined (M-CHAT-08)', (tester) async {
+      Map<String, Object?> person(Map<String, Object?> user) => {
+        'user': user,
+        'role': 'member',
+        'joined_at': '2026-09-02T10:00:00Z',
+      };
+      var people = [person(deniz), person(selin)];
+      await openChat(tester, Paths.roomMembers('r-club'), {
+        ...roomAnswers(room: club),
+        'GET /api/rooms/r-club/members': (RequestOptions _) =>
+            json(200, people),
+      });
+      final newcomer = chatUser('u-new', 'newcomer');
+      final row = byId('${ScreenIds.members}.member.u-new');
+      expect(row, findsNothing);
+
+      people = [person(deniz), person(selin), person(newcomer)];
+      changed(tester, MembersScreen, 'r-other');
+      await tester.pumpAndSettle();
+      expect(row, findsNothing);
+
+      changed(tester, MembersScreen, 'r-club');
+      await tester.pumpAndSettle();
+      expect(row, findsOne);
+    });
+
+    testWidgets('Room info shows the new name (M-CHAT-07)', (tester) async {
+      var room = kadikoy;
+      await openChat(tester, Paths.roomInfo('r-kadikoy'), {
+        ...roomAnswers(room: kadikoy),
+        'GET /api/rooms/r-kadikoy': (RequestOptions _) =>
+            json(200, details(room)),
+      });
+      expect(findText('Slower Cinema Club'), findsNothing);
+
+      room = {...kadikoy, 'name': 'Slower Cinema Club'};
+      changed(tester, RoomInfoScreen, 'r-kadikoy');
+      await tester.pumpAndSettle();
+      expect(findText('Slower Cinema Club'), findsWidgets);
     });
   });
 }

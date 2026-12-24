@@ -91,14 +91,17 @@ pub async fn update_room(
     room: Uuid,
     name: &str,
     description: Option<&str>,
-) -> sqlx::Result<()> {
-    sqlx::query("UPDATE chat.rooms SET name = $2, description = $3 WHERE id = $1")
-        .bind(room)
-        .bind(name)
-        .bind(description)
-        .execute(db)
-        .await?;
-    Ok(())
+) -> sqlx::Result<bool> {
+    let done = sqlx::query(
+        "UPDATE chat.rooms SET name = $2, description = $3 \
+         WHERE id = $1 AND (name, description) IS DISTINCT FROM ($2, $3)",
+    )
+    .bind(room)
+    .bind(name)
+    .bind(description)
+    .execute(db)
+    .await?;
+    Ok(done.rows_affected() > 0)
 }
 
 /// Makes a public room private (SR-41): its new owner has no blue tick, so it leaves Discover and

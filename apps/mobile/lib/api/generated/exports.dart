@@ -110,6 +110,7 @@ export 'models/message_gone_frame.dart';
 export 'models/notification_deleted_frame.dart';
 export 'models/notification_frame.dart';
 export 'models/notification_read_frame.dart';
+export 'models/room_changed_frame.dart';
 export 'models/room_closed_frame.dart';
 export 'models/spoiler_mark_frame.dart';
 export 'moderation/models/blocked_domain.dart';

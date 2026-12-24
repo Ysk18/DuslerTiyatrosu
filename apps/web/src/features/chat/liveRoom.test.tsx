@@ -261,7 +261,7 @@ describe('a block', () => {
   });
 });
 
-describe('a room that changed without a frame', () => {
+describe('a room that changed', () => {
   function changing() {
     const room = { value: details(club) };
     const people = { value: members };
@@ -363,6 +363,52 @@ describe('a room that changed without a frame', () => {
     await waitFor(() =>
       expect(screen.queryByTestId('W-CHAT-07.room-r-club')).not.toBeInTheDocument(),
     );
+  });
+
+  // #466: the server tells the open room with `chat.room_changed`, which carries only the room.
+  const changed = (room = 'r-club') => ({ type: 'chat.room_changed', data: { room } });
+
+  test('somebody who joins is counted when the room tells it changed (WSO-004)', async () => {
+    const { room, people } = changing();
+    const receive = await openRoom();
+    await userEvent.click(screen.getByTestId('W-CHAT-07.info'));
+    await userEvent.click(await screen.findByTestId('W-CHAT-07.info-members'));
+    expect(await screen.findByTestId('W-CHAT-05')).toHaveTextContent('3 / 100');
+
+    room.value = details(club, { members: 4 });
+    people.value = [
+      ...members,
+      { user: newcomer, role: 'member', joined_at: '2026-11-14T10:00:00Z' },
+    ];
+    receive(changed());
+    expect(await screen.findByTestId('W-CHAT-05.member-u-new')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByTestId('W-CHAT-05')).toHaveTextContent('4 / 100'));
+  });
+
+  test('a new role and a new name show when the room tells it changed (WSO-005, WSO-006)', async () => {
+    const { room, rooms } = changing();
+    room.value = details(club, { role: 'member' });
+    const receive = await openRoom();
+    await userEvent.click(screen.getByTestId('W-CHAT-07.info'));
+    expect(screen.queryByTestId('W-CHAT-07.info-invites')).not.toBeInTheDocument();
+
+    room.value = details(club, { role: 'moderator', name: 'Slower Cinema Club' });
+    rooms.value = [{ ...club, name: 'Slower Cinema Club' }];
+    receive(changed());
+    expect(await screen.findByTestId('W-CHAT-07.info-invites')).toBeInTheDocument();
+    expect(screen.getByTestId('W-CHAT-07.room-name')).toHaveTextContent('Slower Cinema Club');
+    await waitFor(() =>
+      expect(screen.getByTestId('W-CHAT-07.room-r-club')).toHaveTextContent('Slower Cinema Club'),
+    );
+  });
+
+  test('another room that changed leaves this one as it is', async () => {
+    const { room } = changing();
+    const receive = await openRoom();
+    room.value = details(club, { name: 'Slower Cinema Club' });
+    receive(changed('r-other'));
+    await act(() => new Promise((done) => setTimeout(done, 200)));
+    expect(screen.getByTestId('W-CHAT-07.room-name')).not.toHaveTextContent('Slower Cinema Club');
   });
 });
 

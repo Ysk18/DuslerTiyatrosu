@@ -4,7 +4,9 @@ use std::net::IpAddr;
 
 use kernel::{Actor, AppError, DomainEvent, RoomId, UserId};
 
-use super::{ChatService, MemberLeftFrame, commit_leave, parse_kind, parse_role, push};
+use super::{
+    ChatService, MemberLeftFrame, RoomChangedFrame, commit_leave, parse_kind, parse_role, push,
+};
 use crate::domain::{
     self, ACTIVE_INVITES_PER_ROOM, EARLIER_INVITE_DAYS, EARLIER_INVITES_MAX, EarlierInvite,
     INVITE_CODE_LEN, INVITE_VALID_DAYS, Invite, InviteEnd, Member, Membership, REMOVALS_PAGE,
@@ -154,8 +156,9 @@ impl ChatService {
         Ok(())
     }
 
-    /// The owner appoints `target` as a room moderator or dismisses them (FR-11.6). Ownership
-    /// is not given away this way: it passes only when the owner leaves (FR-11.7).
+    /// The owner appoints `target` as a room moderator or dismisses them (FR-11.6), at most 30
+    /// times an hour (#466: a change tells every member with the room open). Ownership is not
+    /// given away this way: it passes only when the owner leaves (FR-11.7).
     pub async fn set_room_role(
         &self,
         actor: &Actor,
@@ -163,6 +166,7 @@ impl ChatService {
         target: UserId,
         role: RoomRole,
     ) -> Result<(), AppError> {
+        self.limits.room_roles.check(&actor.id.to_string())?;
         if role == RoomRole::Owner {
             return Err(AppError::Validation(
                 "The owner role passes only when the owner leaves.".into(),
@@ -190,6 +194,7 @@ impl ChatService {
         store::set_role(&mut *tx, room.0, target.0, role.as_str()).await?;
         tx.commit().await?;
 
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         if role == RoomRole::Moderator {
             self.events
                 .publish(DomainEvent::RoomModeratorAppointed { room, user: target });
@@ -321,6 +326,7 @@ impl ChatService {
         self.add_member(&mut tx, room, actor.id).await?;
         tx.commit().await?;
 
+        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
         self.hub.join_room(actor.id, room);
         Ok(Some(Membership {
             room,
