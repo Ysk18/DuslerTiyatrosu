@@ -8,6 +8,7 @@ File name: `YYYY-MM-DD-<topic>.md`. Keep each entry under a page; link PRs.
 
 | Date       | Entry                                                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-24 | [The web app was a black page after a deploy](2026-12-24-black-page-after-a-deploy.md)                                  |
 | 2026-12-18 | [Several worktrees with one cargo target dir: a red test passed](2026-12-18-worktree-target-dir.md)                     |
 | 2026-12-16 | [The rebuilt frontend in the live acceptance run](2026-12-16-frontend-rebuild-live-run.md)                              |
 | 2026-12-16 | [Two checkouts sharing one `target/` ran a stale test binary](2026-12-16-shared-target-dir.md)                          |
