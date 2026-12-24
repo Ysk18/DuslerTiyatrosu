@@ -3,6 +3,11 @@
 /// The caller's own part in an event, and what they may do with it.
 class MyAttendance {
   const MyAttendance({
+    /// May change its venue, address, links and note (SR-24, #440): only its creator, while
+    /// `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+    /// read-only.
+    required this.canEditTexts,
+
     /// May change or cancel (E4): the creator or a room moderator, before the start of an
     /// event that is not cancelled.
     required this.canManage,
@@ -17,6 +22,7 @@ class MyAttendance {
   });
 
   factory MyAttendance.fromJson(Map<String, Object?> json) => MyAttendance(
+    canEditTexts: json["can_edit_texts"] as bool,
     canManage: json["can_manage"] as bool,
     canReport: json["can_report"] as bool,
     going: json["going"] as bool,
@@ -26,6 +32,11 @@ class MyAttendance {
         if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
     },
   );
+
+  /// May change its venue, address, links and note (SR-24, #440): only its creator, while
+  /// `can_manage`. A room moderator moves or cancels it, and the apps show them those fields
+  /// read-only.
+  final bool canEditTexts;
 
   /// May change or cancel (E4): the creator or a room moderator, before the start of an
   /// event that is not cancelled.
@@ -40,13 +51,20 @@ class MyAttendance {
 
   final bool hasTicket;
 
-  static const _knownKeys = <String>{"can_manage", "can_report", "going", "has_ticket"};
+  static const _knownKeys = <String>{
+    "can_edit_texts",
+    "can_manage",
+    "can_report",
+    "going",
+    "has_ticket",
+  };
 
   final Map<String, Object?> additionalProperties;
 
   Map<String, Object?> toJson() => {
     for (final entry in additionalProperties.entries)
       if (!_knownKeys.contains(entry.key)) entry.key: entry.value,
+    "can_edit_texts": this.canEditTexts,
     "can_manage": this.canManage,
     "can_report": this.canReport,
     "going": this.going,

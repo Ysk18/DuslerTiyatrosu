@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { paths } from '../../../app/paths.ts';
+import { type ShellOptions, useShellOptions } from '../../../app/shellOptions.ts';
 import {
   Avatar,
   BlueTick,
@@ -24,6 +25,7 @@ import SafetyMenu from '../../../safety/SafetyMenu.tsx';
 import { blockedToast } from '../../../safety/safety.ts';
 import {
   cinemaOf,
+  countOf,
   endpoints,
   type FilmCard,
   sameUser,
@@ -36,14 +38,18 @@ import {
 } from '../data.ts';
 import { BackLink, Caption, Directors, FilmTitle, LoadMore, RowMenu, Thumb } from '../parts.tsx';
 import AddToListDialog from './AddToListDialog.tsx';
+import { useListSize } from './listSize.ts';
 import { FilmChecklist } from './FilmChecklist.tsx';
 
 const ID = 'W-LISTS-03';
 type View = 'list' | 'grid';
+/** My own list belongs to Profile in the main navigation (WPR-055); another's to nothing. */
+const MINE: ShellOptions = { section: 'profile' };
+const THEIRS: ShellOptions = {};
 
 /**
- * W-LISTS-03 · one list: its numbered films (or a grid), the owner's Add films and Edit list,
- * and for a signed-in visitor "Add to my watchlist" on each film and the ⋯ menu with Share list
+ * W-LISTS-03 · one list: its numbered films (or a grid), the owner's Edit list (and Add films
+ * while the list is empty), and for a signed-in visitor "Add to my watchlist" on each film and the ⋯ menu with Share list
  * and Report list. A list the API hides is not found.
  */
 export default function ListPage() {
@@ -63,9 +69,18 @@ export default function ListPage() {
   const [view, setView] = useState<View>('list');
   const [adding, setAdding] = useState(false);
   const [addBusy, setAddBusy] = useState(false);
+  const [ticked, setTicked] = useState<FilmCard[]>([]);
   const [toList, setToList] = useState<FilmCard | null>(null);
   const [gone, setGone] = useState(false);
   const phone = useLayout() === 'phone';
+  const owner = me !== null && first !== null && sameUser(me.username, first.username);
+  useShellOptions(owner ? MINE : THEIRS);
+  // The list answers no total: a list of several pages reads its size from its card.
+  const size = useListSize(
+    first?.username ?? null,
+    listId,
+    list.state.status === 'ready' && list.state.data.hasMore,
+  );
 
   if (list.state.status === 'hidden' || gone) return <NotFound />;
   if (list.state.status === 'failed')
@@ -88,7 +103,6 @@ export default function ListPage() {
     );
 
   const films = list.state.data.items;
-  const owner = me !== null && sameUser(me.username, first.username);
   const fromLobby = lobby.status === 'ready' ? lobby.data : null;
   const ownerName =
     first.owner.display_name?.trim() || (fromLobby ? shownName(fromLobby) : first.username);
@@ -173,14 +187,16 @@ export default function ListPage() {
       </header>
       <div className="flex flex-wrap items-center gap-3">
         <Caption>
-          {films.length}
-          {list.state.data.hasMore ? '+' : ''} {films.length === 1 ? 'film' : 'films'}
+          {size !== null && size >= films.length
+            ? countOf(size, false, 'film')
+            : countOf(films.length, list.state.data.hasMore, 'film')}
         </Caption>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {films.length > 0 && (
             <Segmented<View>
               label="View"
               hideLabel
+              iconOnly
               size="s"
               value={view}
               onChange={setView}
@@ -191,29 +207,25 @@ export default function ListPage() {
             />
           )}
           {owner && (
-            <>
-              <Button
-                variant="secondary"
-                icon="add"
-                testId={`${ID}.add-films`}
-                onClick={() => setAdding(true)}
-              >
-                Add films
-              </Button>
-              <ButtonLink
-                to={paths.editList(listId)}
-                variant="secondary"
-                icon="edit"
-                testId={`${ID}.edit`}
-              >
-                Edit list
-              </ButtonLink>
-            </>
+            <ButtonLink
+              to={paths.editList(listId)}
+              variant="secondary"
+              size="s"
+              icon="edit"
+              testId={`${ID}.edit`}
+            >
+              Edit list
+            </ButtonLink>
           )}
           {!owner && me && (
             <SafetyMenu
               id={`${ID}.more`}
-              report={{ target: { kind: 'list', id: listId }, username: first.username }}
+              report={{
+                target: { kind: 'list', id: listId },
+                username: first.username,
+                // Says what is reported, as for a review (WID-017, WID-035).
+                context: `List by @${first.username}: ${first.title}`,
+              }}
               reportLabel="Report list"
               blockable={{ id: first.owner.id, username: first.username }}
               items={[
@@ -235,7 +247,7 @@ export default function ListPage() {
 
       {films.length === 0 ? (
         <EmptyState
-          icon="format_list_bulleted"
+          icon="playlist_add"
           title="This list is empty"
           text={
             owner
@@ -244,7 +256,12 @@ export default function ListPage() {
           }
           action={
             owner ? (
-              <Button variant="primary" icon="add" onClick={() => setAdding(true)}>
+              <Button
+                variant="primary"
+                icon="add"
+                testId={`${ID}.add-films`}
+                onClick={() => setAdding(true)}
+              >
                 Add films
               </Button>
             ) : undefined
@@ -274,8 +291,11 @@ export default function ListPage() {
                 <FilmTitle film={film} />
                 <Directors film={film} />
               </div>
-              {me && phone ? (
-                owner ? (
+              {me && !owner && !phone && <WatchlistToggle film={film} />}
+              {me &&
+                (phone && !owner ? (
+                  <PhoneRowActions film={film} onAddToList={() => setToList(film)} />
+                ) : (
                   <RowMenu
                     title={film.title}
                     entries={[
@@ -287,31 +307,22 @@ export default function ListPage() {
                       },
                     ]}
                   />
-                ) : (
-                  <PhoneRowActions film={film} onAddToList={() => setToList(film)} />
-                )
-              ) : null}
-              {me && !owner && !phone && <WatchlistToggle film={film} />}
-              {me && !phone && (
-                <Button
-                  size="s"
-                  variant="ghost"
-                  icon="playlist_add"
-                  label={`Add to a list: ${film.title}`}
-                  onClick={() => setToList(film)}
-                />
-              )}
+                ))}
             </li>
           ))}
         </ol>
       )}
-      {list.state.data.hasMore && <LoadMore loading={list.loadingMore} onClick={list.loadMore} />}
+      {list.state.data.hasMore && (
+        <LoadMore loading={list.loadingMore} failed={list.moreFailed} onClick={list.loadMore} />
+      )}
 
       {adding && (
         <Dialog title="Add films" testId={`${ID}.add-dialog`} onClose={() => setAdding(false)}>
           <FilmChecklist
             id={`${ID}.add-dialog`}
             onList={onList}
+            ticked={ticked}
+            onTicked={setTicked}
             busy={addBusy}
             onAdd={(picked) => void addFilms(picked)}
           />

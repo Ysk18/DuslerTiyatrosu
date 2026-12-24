@@ -124,6 +124,67 @@ describe('C-DATE-TIME-FIELD', () => {
     expect(screen.getByText('Type a date like 20 Nov, or pick one.')).toBeInTheDocument();
   });
 
+  // WPR-001: the form kept the last readable date and saved it.
+  test('unreadable text empties the value, so the form cannot save the old one', () => {
+    const seen: string[] = [];
+    render(<Harness onValue={(value) => seen.push(value)} />);
+    const date = screen.getByTestId('X.starts');
+    fireEvent.change(date, { target: { value: '31/12/20xx' } });
+    expect(seen.at(-1)).toBe('');
+    fireEvent.blur(date);
+    expect(date).toHaveValue('31/12/20xx');
+    expect(screen.getByTestId('X.starts-time')).toHaveValue('21:00');
+
+    fireEvent.change(date, { target: { value: '3 Dec' } });
+    expect(seen.at(-1)).toBe('2026-12-03T21:00');
+    expect(date).not.toHaveAttribute('aria-invalid');
+  });
+
+  test('an unreadable time empties the value until it can be read, whatever the date does', () => {
+    const seen: string[] = [];
+    render(<Harness onValue={(value) => seen.push(value)} />);
+    const date = screen.getByTestId('X.starts');
+    const time = screen.getByTestId('X.starts-time');
+    fireEvent.change(time, { target: { value: 'late' } });
+    fireEvent.blur(time);
+    expect(seen.at(-1)).toBe('');
+    expect(date).toHaveValue('Fri 20 Nov 2026');
+
+    fireEvent.change(date, { target: { value: '3 Dec' } });
+    fireEvent.blur(date);
+    expect(seen.at(-1)).toBe('');
+    expect(time).toHaveValue('late');
+    expect(time).toHaveAttribute('aria-invalid', 'true');
+
+    fireEvent.change(time, { target: { value: '19:30' } });
+    expect(seen.at(-1)).toBe('2026-12-03T19:30');
+  });
+
+  test('a day picked in the calendar replaces unreadable text', () => {
+    const seen: string[] = [];
+    render(<Harness onValue={(value) => seen.push(value)} />);
+    fireEvent.change(screen.getByTestId('X.starts'), { target: { value: 'soon' } });
+    fireEvent.click(screen.getByTestId('X.starts.calendar'));
+    fireEvent.click(screen.getByRole('button', { name: 'Friday 27 November 2026' }));
+    expect(seen.at(-1)).toBe('2026-11-27T21:00');
+    expect(screen.getByTestId('X.starts')).toHaveValue('Fri 27 Nov 2026');
+  });
+
+  test("how to write it is said before the form's own error", () => {
+    render(
+      <DateTimeField
+        label="Starts"
+        value="2026-11-20T21:00"
+        onChange={() => {}}
+        error="Pick a date and time."
+        testId="X.starts"
+      />,
+    );
+    fireEvent.change(screen.getByTestId('X.starts'), { target: { value: 'soon' } });
+    fireEvent.blur(screen.getByTestId('X.starts'));
+    expect(screen.getByTestId('X.starts-error')).toHaveTextContent('Type a date like 20 Nov');
+  });
+
   test('the calendar starts on Monday, strikes out the days that cannot be picked', () => {
     const seen: string[] = [];
     render(<Harness onValue={(value) => seen.push(value)} />);

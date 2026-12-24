@@ -166,9 +166,13 @@ Feature: Reviews
     When I tap on "LOG_FILM"
     Then I should be on "LogFilmPage" page
     When I tap on "RATING_4"
-    And I send "${diary.review}" to "REVIEW"
+    And I tap on "ADD_REVIEW"
+    Then I should be on "ReviewEditorPage" page
+    When I send "${diary.review}" to "TEXT"
     And I tap on "SPOILER"
     And I tap on "SAVE"
+    Then I should be on "LogFilmPage" page
+    When I tap on "SAVE"
     Then I should be on "FilmDiaryPage" page
     And I verify page for following items
       | AVERAGE       |
@@ -181,7 +185,9 @@ Feature: Reviews
     When I tap on "EDIT_IN_DIARY"
     Then I should be on "DiaryPage" page
     And I verify page for following items
-      | SHOW_SPOILER |
-    When I tap on "DELETE_ENTRY"
+      | SPOILER_LABEL |
+      | REVIEW_TEXT   |
+    When I tap on "ENTRY_MORE"
+    And I tap on "DELETE_ENTRY"
     And I tap on "CONFIRM_DELETE"
     Then I should be on "DiaryPage" page

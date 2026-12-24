@@ -14,7 +14,13 @@ afterEach(() => {
 
 const PAGE = `/film-events/${EVENT}`;
 const base = `/api/film-events/${EVENT}`;
-const going = { going: true, has_ticket: false, can_manage: false, can_report: true };
+const going = {
+  going: true,
+  has_ticket: false,
+  can_manage: false,
+  can_edit_texts: false,
+  can_report: true,
+};
 const ticket = { ...going, has_ticket: true };
 
 describe('W-EVENT-02 · Film Event detail', () => {
@@ -93,7 +99,9 @@ describe('W-EVENT-02 · Film Event detail', () => {
 
   test('the creator edits the event with its current values', async () => {
     const calls = screeningsApi({
-      [EVENT_GET]: json(event({ me: { ...going, can_manage: true, can_report: false } })),
+      [EVENT_GET]: json(
+        event({ me: { ...going, can_manage: true, can_edit_texts: true, can_report: false } }),
+      ),
       [`PATCH ${base}`]: json(event({ venue_name: 'Kadıköy Sineması, Hall 2', changed: true })),
     });
     renderApp(PAGE, { as: user() });
@@ -116,6 +124,50 @@ describe('W-EVENT-02 · Film Event detail', () => {
       festival_url: 'https://festival.example/kairo',
     });
     expect(await screen.findByText('Kadıköy Sineması, Hall 2')).toBeInTheDocument();
+  });
+
+  test('a room moderator sees the texts read-only and still moves the event (#440, SR-24)', async () => {
+    const calls = screeningsApi({
+      [EVENT_GET]: json(event({ me: { ...going, can_manage: true } })),
+      [`PATCH ${base}`]: json(event({ changed: true })),
+    });
+    renderApp(PAGE, { as: user() });
+
+    fireEvent.click(await screen.findByTestId('W-EVENT-02.edit'));
+    const dialog = await screen.findByTestId('W-EVENT-02.edit-dialog');
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.creator-only')).toHaveTextContent(
+      'Only the creator can change the venue, the links and the note.',
+    );
+    for (const field of ['venue-name', 'venue-address', 'ticket-url', 'festival-url', 'note']) {
+      expect(within(dialog).getByTestId(`W-EVENT-02.edit-dialog.${field}`)).toHaveAttribute(
+        'readonly',
+      );
+    }
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.starts')).not.toHaveAttribute(
+      'readonly',
+    );
+    fireEvent.click(within(dialog).getByTestId('W-EVENT-02.edit-dialog.save'));
+    await waitFor(() => expect(calls.count(`PATCH ${base}`)).toBe(1));
+    expect(calls.bodies(`PATCH ${base}`)[0]).toMatchObject({
+      venue_name: 'Kadıköy Sineması, Hall 1',
+      venue_address: 'Caferağa, Bahariye Cd. No: 23, Kadıköy, İstanbul',
+    });
+  });
+
+  test('the creator gets no read-only note', async () => {
+    screeningsApi({
+      [EVENT_GET]: json(
+        event({ me: { ...going, can_manage: true, can_edit_texts: true, can_report: false } }),
+      ),
+    });
+    renderApp(PAGE, { as: user() });
+
+    fireEvent.click(await screen.findByTestId('W-EVENT-02.edit'));
+    const dialog = await screen.findByTestId('W-EVENT-02.edit-dialog');
+    expect(within(dialog).queryByTestId('W-EVENT-02.edit-dialog.creator-only')).toBeNull();
+    expect(within(dialog).getByTestId('W-EVENT-02.edit-dialog.venue-name')).not.toHaveAttribute(
+      'readonly',
+    );
   });
 
   test('Cancel event asks first, then the event shows as cancelled without who is going', async () => {
@@ -232,6 +284,58 @@ describe('W-EVENT-02 · Film Event detail', () => {
     expect(await screen.findByTestId('W-EVENT-02.changed')).toHaveTextContent(
       `Time changed to ${clock(moved)}`,
     );
+  });
+
+  test('time and venue changed together: both are named, with the old venue (WSO-034)', async () => {
+    const sockets = fakeSockets();
+    const moved = inDays(6);
+    screeningsApi({
+      'POST /api/auth/ws-ticket': json({ ticket: 't', expires_in: 30 }),
+      [EVENT_GET]: [
+        json(event({ me: ticket, venue_name: 'Hall 1' })),
+        json(event({ me: ticket, venue_name: 'Rexx Hall', starts_at: moved, changed: true })),
+      ],
+    });
+    renderApp(PAGE, { as: user() });
+
+    await screen.findByTestId('W-EVENT-02');
+    await vi.waitFor(() => expect(sockets.all().length).toBeGreaterThan(0));
+    act(() => sockets.last().open());
+    act(() => sockets.last().receive({ type: 'screenings.event_updated', data: { id: EVENT } }));
+    const banner = await screen.findByTestId('W-EVENT-02.changed');
+    expect(banner).toHaveTextContent(`Time changed to ${clock(moved)} · Venue changed just now.`);
+    expect(banner).toHaveTextContent('Now at Rexx Hall (was Hall 1).');
+    expect(banner).toHaveTextContent('Your ticket card is updated.');
+  });
+
+  test('a past event counts who went, not who is going (WSO-037)', async () => {
+    screeningsApi({ [EVENT_GET]: json(event({ starts_at: inDays(-4) })) });
+    renderApp(PAGE, { as: user() });
+
+    await screen.findByTestId('W-EVENT-02.people');
+    expect(screen.getByRole('heading', { name: '2 WENT' })).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Who went' })).toBeInTheDocument();
+    expect(screen.queryByText(/GOING/)).toBeNull();
+  });
+
+  test('who cancelled it and the note are said once (WSO-038)', async () => {
+    const cancelled = event({ cancelled: 'creator', cancel_note: 'Hall flooded' });
+    screeningsApi({ [EVENT_GET]: json(cancelled) });
+    renderApp(PAGE, { as: user() });
+
+    const root = await screen.findByTestId('W-EVENT-02');
+    expect(within(root).getAllByText(/Hall flooded/)).toHaveLength(1);
+    expect(within(root).getAllByText(/deniz cancelled it|Cancelled by deniz/)).toHaveLength(1);
+  });
+
+  test('a marked ticket is green with a filled check (WSO-035)', async () => {
+    screeningsApi({ [EVENT_GET]: json(event({ me: ticket })) });
+    renderApp(PAGE, { as: user() });
+
+    const mark = await screen.findByTestId('W-EVENT-02.ticket');
+    expect(mark).toHaveClass('bg-success-container', 'text-success-text');
+    expect(mark).not.toHaveClass('bg-surface-2');
+    expect(mark).not.toHaveClass('text-text-primary');
   });
 
   test('cancelled while open: the banner says who cancelled it and that the ticket card went', async () => {

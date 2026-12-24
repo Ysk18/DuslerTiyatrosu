@@ -41,7 +41,7 @@ export interface TextFieldProps {
   counterLimit?: number;
   /** Always shows the counter (report comment), not only near the limit. */
   alwaysCount?: boolean;
-  /** The counter at the top right, on the label's row (W-VERIFIED-02), not under the field. */
+  /** The counter at the right of the label's row, as the forms draw it; `false`: under the field. */
   counterBesideLabel?: boolean;
   multiline?: boolean;
   rows?: number;
@@ -96,7 +96,7 @@ export function TextField({
   error,
   refusal,
   counterLimit,
-  counterBesideLabel = false,
+  counterBesideLabel = true,
   alwaysCount = false,
   multiline = false,
   rows = 4,
@@ -127,13 +127,17 @@ export function TextField({
   const [shown, setShown] = useState(false);
   const message = error || refusal || hint;
   const problem = Boolean(error || refusal);
+  const beside = counterBesideLabel && !hideLabel;
   const showCounter =
     counterLimit !== undefined && (alwaysCount || value.length >= counterLimit * 0.8);
 
   const fieldClasses = cx(
     'w-full rounded-m border bg-surface-1 px-4 type-body-l text-text-primary placeholder:text-text-tertiary transition-colors duration-fast',
-    'focus:border-accent-text focus:outline-none focus-visible:outline-none',
-    problem ? 'border-danger-text' : 'border-outline-subtle',
+    'focus:outline-none focus-visible:outline-none',
+    // Focused and wrong fields have a 2 px border; the ring adds the second pixel without moving the text.
+    problem
+      ? 'border-danger-text ring-1 ring-danger-text'
+      : 'border-outline-subtle focus:border-accent-text focus:ring-1 focus:ring-accent-text',
     readOnly && 'border-dashed text-text-secondary',
     disabled && 'opacity-55',
   );
@@ -167,14 +171,20 @@ export function TextField({
   const labelText = (
     <label
       htmlFor={fieldId}
-      className={cx('type-label-l text-text-secondary', hideLabel && 'sr-only')}
+      className={cx(
+        'type-label-l',
+        problem
+          ? 'text-danger-text'
+          : 'text-text-secondary group-focus-within/field:text-accent-text',
+        hideLabel && 'sr-only',
+      )}
     >
       {label}
     </label>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      {counterBesideLabel ? (
+    <div className="group/field flex min-w-0 flex-col gap-1.5">
+      {beside ? (
         <div className="flex items-baseline gap-3">
           {labelText}
           {counter}
@@ -204,7 +214,9 @@ export function TextField({
           <div
             className={cx(
               fieldClasses,
-              'flex h-12 items-center gap-1 pr-0.5 focus-within:border-accent-text',
+              'flex h-12 items-center gap-1 pr-0.5',
+              !problem &&
+                'focus-within:border-accent-text focus-within:ring-1 focus-within:ring-accent-text',
               icon && 'pl-11',
             )}
           >
@@ -306,8 +318,15 @@ export function TextField({
           ))}
         </ul>
       )}
-      {(message || (showCounter && !counterBesideLabel)) && (
-        <div className="flex items-start gap-3">
+      {(message || (showCounter && !beside)) && (
+        <div className="flex items-start gap-1.5">
+          {message && (
+            <Icon
+              name={problem ? 'error' : 'info'}
+              size={16}
+              className={cx('mt-0.5 shrink-0', problem ? 'text-danger-text' : 'text-text-tertiary')}
+            />
+          )}
           {message && (
             <p
               id={messageId}
@@ -322,7 +341,7 @@ export function TextField({
               {message}
             </p>
           )}
-          {!counterBesideLabel && counter}
+          {!beside && counter}
         </div>
       )}
     </div>

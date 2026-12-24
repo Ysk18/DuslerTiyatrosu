@@ -6,6 +6,7 @@ import '../core/session/google_auth.dart';
 import '../core/session/session_controller.dart';
 import 'app_shell.dart';
 import 'connection.dart';
+import 'data_changes.dart';
 import 'notification_center.dart';
 
 /// Gives every screen the session, the generated API client (`AppScope.of(context).api`) and
@@ -19,6 +20,7 @@ class AppScope extends InheritedWidget {
     this.google = const NoGoogle(),
     this.notifications,
     this.connection,
+    this.changes,
     this.badges,
     required super.child,
   });
@@ -43,6 +45,10 @@ class AppScope extends InheritedWidget {
   /// back (UI-178). Tests that do not need it leave it out (always online).
   final ConnectionMonitor? connection;
 
+  /// What writes changed, for the screens below or in another tab (`OnDataChange`). Tests that
+  /// do not need it leave it out.
+  final DataChanges? changes;
+
   /// The Rooms tab's unread badge; the chat area sets it.
   final ShellBadges? badges;
 
@@ -60,5 +66,6 @@ class AppScope extends InheritedWidget {
       google != oldWidget.google ||
       notifications != oldWidget.notifications ||
       connection != oldWidget.connection ||
+      changes != oldWidget.changes ||
       badges != oldWidget.badges;
 }

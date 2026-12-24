@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { empty, failure, fakeApi, json, user } from '../../../test/api.ts';
@@ -635,5 +635,222 @@ describe('W-PROFILE-01/05 backend gaps contract (BG-PROF-01..04)', () => {
     expect(
       screen.queryByTestId(`W-PROFILE-01.watchlist-${PAST_LIVES.id}.soon`),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('W-PROFILE-03 (UI audit)', () => {
+  const four = [1, 2, 3, 4].map((id) => ({ ...INCEPTION, id, title: `Film ${id}` }));
+  const routes = {
+    'GET /api/films?q=Inter': json({
+      films: [{ ...INTERSTELLAR, genres: [], original_title: 'Interstellar' }],
+      has_more: false,
+      page: 1,
+    }),
+    'PUT /api/profiles/me/favorites': empty(204),
+  };
+  const transfer = () => ({ dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+
+  async function openPicker(favorites = four) {
+    const api = fakeApi(cinemaRoutes('ada', routes, { favorites }));
+    renderApp('/u/ada', { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-PROFILE-05.edit-favorites'));
+    return { api, picker: await screen.findByTestId('W-PROFILE-03') };
+  }
+  const slot = (n: number, title: string) =>
+    screen.getByRole('button', { name: `Slot ${n}, ${title}` });
+  const saved = async (api: ReturnType<typeof fakeApi>, films: number[]) => {
+    await userEvent.click(screen.getByTestId('W-PROFILE-03.save'));
+    await waitFor(() => expect(api.bodies('PUT /api/profiles/me/favorites')).toEqual([{ films }]));
+  };
+
+  test('Escape asks before changed favorites are lost, and not without changes (WPR-007)', async () => {
+    const { picker } = await openPicker();
+    await userEvent.click(within(picker).getByRole('button', { name: 'Move right: Film 1' }));
+    await userEvent.keyboard('{Escape}');
+    expect(await screen.findByText('Leave without saving?')).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-PROFILE-03.leave-dialog.cancel'));
+    expect(slot(1, 'Film 2')).toBeInTheDocument();
+    await userEvent.click(within(picker).getByRole('button', { name: 'Move left: Film 1' }));
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByTestId('W-PROFILE-03')).toBeNull();
+  });
+
+  test('Replace on a frame in edit mode swaps that frame (WPR-008)', async () => {
+    fakeApi(cinemaRoutes('ada', routes, { favorites: four }));
+    renderApp('/u/ada', { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-PROFILE-05.edit-cinema'));
+    await userEvent.click(screen.getByRole('button', { name: 'Replace: Film 3' }));
+    const picker = await screen.findByTestId('W-PROFILE-03');
+    expect(within(picker).getByText('Pick a film to swap for Film 3.')).toBeInTheDocument();
+    await userEvent.type(within(picker).getByTestId('W-PROFILE-03.search'), 'Inter');
+    await userEvent.click(await within(picker).findByTestId('W-PROFILE-03.result-157336'));
+    expect(within(picker).queryByText('Replace which one?')).toBeNull();
+    expect(slot(3, 'Interstellar')).toBeInTheDocument();
+  });
+
+  test('a full four asks in the title, with the focus on the first frame (WPR-022, WPR-050)', async () => {
+    const { picker } = await openPicker();
+    await userEvent.type(within(picker).getByTestId('W-PROFILE-03.search'), 'Inter');
+    await userEvent.click(await within(picker).findByTestId('W-PROFILE-03.result-157336'));
+    expect(screen.getByRole('dialog', { name: 'Replace which one?' })).toBeInTheDocument();
+    expect(
+      within(picker).getByRole('button', { name: 'Replace Film 1 with Interstellar' }),
+    ).toHaveFocus();
+    expect(within(picker).queryByTestId('W-PROFILE-03.save')).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'Your four favorites' })).toBeInTheDocument();
+  });
+
+  test('a selected frame moves with the arrow keys and goes with Delete (WPR-023)', async () => {
+    const { api } = await openPicker();
+    await userEvent.click(slot(1, 'Film 1'));
+    expect(screen.getByText(/Film 1 selected in slot 1\./)).toBeInTheDocument();
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}');
+    expect(slot(3, 'Film 1')).toHaveFocus();
+    expect(slot(3, 'Film 1')).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.keyboard('{Delete}');
+    expect(slot(3, 'Film 4')).toHaveFocus();
+    await saved(api, [2, 3, 4]);
+  });
+
+  test('Escape on a selected frame only lets it go', async () => {
+    await openPicker();
+    await userEvent.click(slot(2, 'Film 2'));
+    await userEvent.keyboard('{Escape}');
+    expect(slot(2, 'Film 2')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a frame is dragged to another place, a result into an empty slot (WPR-023)', async () => {
+    const { api, picker } = await openPicker(four.slice(0, 3));
+    fireEvent.dragStart(slot(3, 'Film 3'), transfer());
+    fireEvent.dragOver(slot(1, 'Film 1'), transfer());
+    fireEvent.drop(slot(1, 'Film 1'), transfer());
+    expect(slot(1, 'Film 3')).toBeInTheDocument();
+    await userEvent.type(within(picker).getByTestId('W-PROFILE-03.search'), 'Inter');
+    const result = await within(picker).findByTestId('W-PROFILE-03.result-157336');
+    fireEvent.dragStart(result.closest('li')!, transfer());
+    fireEvent.drop(within(picker).getByText('Slot 4, empty'), transfer());
+    await saved(api, [3, 1, 2, INTERSTELLAR.id]);
+  });
+});
+
+describe('W-PROFILE-05 edit mode (UI audit)', () => {
+  const ABOUT = 'PUT /api/profiles/me/about';
+  const refused = failure(422, 'validation', 'This text contains a word that is not allowed.');
+
+  async function edit(
+    routes: Parameters<typeof fakeApi>[0] = {},
+    shown: Parameters<typeof cinemaRoutes>[2] = {},
+  ) {
+    const api = fakeApi(cinemaRoutes('ada', routes, shown));
+    renderApp('/u/ada', { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-PROFILE-05.edit-cinema'));
+    return api;
+  }
+  const save = () => userEvent.click(screen.getByTestId('W-PROFILE-05.edit.save'));
+
+  test('the name is focused, and Edit cinema again after leaving (WPR-046)', async () => {
+    await edit();
+    expect(screen.getByTestId('W-PROFILE-05.edit.name')).toHaveFocus();
+    await userEvent.click(screen.getByTestId('W-PROFILE-05.edit.cancel'));
+    expect(screen.getByTestId('W-PROFILE-05.edit-cinema')).toHaveFocus();
+  });
+
+  test('a refused name is blamed on the name, also when the bio changed (WPR-009)', async () => {
+    await edit({ [ABOUT]: refused });
+    await userEvent.type(screen.getByTestId('W-PROFILE-05.edit.name'), ' bet now');
+    await userEvent.type(screen.getByTestId('W-PROFILE-05.edit.bio'), ' Clean.');
+    await save();
+    expect(await screen.findByText('Fix the name to save')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('This name can’t be saved yet');
+    expect(screen.getByTestId('W-PROFILE-05.edit.name')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByTestId('W-PROFILE-05.edit.bio')).not.toHaveAttribute('aria-invalid');
+  });
+
+  test('a refused bio beside a clean new name is blamed on the bio (WPR-009)', async () => {
+    await edit({ [ABOUT]: [refused, json({ display_name: 'x', bio: 'x' })] });
+    await userEvent.type(screen.getByTestId('W-PROFILE-05.edit.name'), ' K');
+    await userEvent.type(screen.getByTestId('W-PROFILE-05.edit.bio'), ' bet now');
+    await save();
+    expect(await screen.findByText('Fix the bio to save')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('This bio can’t be saved yet');
+  });
+
+  test('a half-failed save says which half, and shows what is stored (WPR-045)', async () => {
+    await edit({
+      [ABOUT]: json({ display_name: 'Ada L.', bio: null }),
+      'PUT /api/profiles/me/favorites': failure(500, 'internal'),
+    });
+    const name = screen.getByTestId('W-PROFILE-05.edit.name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Ada L.');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove favorite: Past Lives' }));
+    await save();
+    expect(
+      await screen.findByText('Your name and bio are saved. Couldn’t save your favorites.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId('W-PROFILE-05.edit.cancel'));
+    await userEvent.click(screen.getByTestId('W-PROFILE-05.leave-dialog.confirm'));
+    expect(screen.getByTestId('W-PROFILE-05.name')).toHaveTextContent('Ada L.');
+    expect(screen.getByRole('link', { name: 'Past Lives' })).toBeInTheDocument();
+  });
+
+  test('a frame is moved with the keys, by drag and from the handle’s menu (WPR-023)', async () => {
+    await edit();
+    const frame = (n: number, title: string) =>
+      screen.getByRole('button', { name: `Slot ${n}, ${title}` });
+    await userEvent.click(frame(1, 'Past Lives'));
+    await userEvent.keyboard('{ArrowRight}');
+    expect(frame(2, 'Past Lives')).toHaveFocus();
+    const data = () => ({ dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    fireEvent.dragStart(frame(2, 'Past Lives'), data());
+    fireEvent.dragOver(frame(1, 'Inception'), data());
+    fireEvent.drop(frame(1, 'Inception'), data());
+    expect(frame(1, 'Past Lives')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reorder: Past Lives' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move right' }));
+    expect(frame(1, 'Inception')).toBeInTheDocument();
+  });
+
+  test('the shelves stay under the favorites (WPR-025)', async () => {
+    await edit();
+    expect(await screen.findByTestId('W-PROFILE-05.watchlist')).toBeInTheDocument();
+  });
+
+  test('the hint about a missing name goes with the first letter (WPR-037)', async () => {
+    await edit({}, { display_name: null });
+    const hint = 'No name yet: your cinema shows your username.';
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await userEvent.type(screen.getByTestId('W-PROFILE-05.edit.name'), 'A');
+    expect(screen.queryByText(hint)).toBeNull();
+  });
+});
+
+describe('the lobby’s Diary card (UI audit)', () => {
+  const count = (total: number) => ({
+    [`GET /api/profiles/deniz/diary?page=1&year=${thisYear}`]: json({
+      entries: [],
+      has_more: false,
+      page: 1,
+      total,
+    }),
+  });
+
+  test('private statistics leave no trace on it (WPR-026)', async () => {
+    const api = fakeApi(
+      cinemaRoutes('deniz', count(18), {
+        sections: { diary: true, reviews: true, lists: true, watchlist: true, stats: false },
+      }),
+    );
+    renderApp('/u/deniz', { as: ada() });
+    expect(await screen.findByText(`18 entries in ${thisYear}`)).toBeInTheDocument();
+    expect(api.count(`GET /api/profiles/deniz/stats?year=${thisYear}`)).toBe(0);
+  });
+
+  test('large counts are grouped (WPR-048)', async () => {
+    fakeApi(cinemaRoutes('deniz', count(12017), { film_count: 1086 }));
+    renderApp('/u/deniz', { as: ada() });
+    expect(await screen.findByText(`12,017 entries in ${thisYear}`)).toBeInTheDocument();
+    expect(screen.getByTestId('W-PROFILE-01.counts')).toHaveTextContent('1,086 films');
   });
 });

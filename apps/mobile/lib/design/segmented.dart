@@ -54,6 +54,9 @@ class Segmented<T> extends StatelessWidget {
     final colors = context.colors;
     final type = context.type;
     final hasIcons = options.any((o) => o.icon != null);
+    // Three words side by side have no room for the check: it goes to the corner
+    // (M-PRIVACY-01.saving).
+    final corner = !hasIcons && options.length > 2;
     final tiles = <Widget>[];
     for (final option in options) {
       final selected = option.value == value;
@@ -68,8 +71,8 @@ class Segmented<T> extends StatelessWidget {
         constraints: BoxConstraints(
           minHeight: hasIcons ? 72 : SolarisSize.touchMin,
         ),
-        padding: const EdgeInsets.symmetric(
-          horizontal: SolarisSpacing.s2,
+        padding: EdgeInsets.symmetric(
+          horizontal: corner ? SolarisSpacing.s1 : SolarisSpacing.s2,
           vertical: SolarisSpacing.s2,
         ),
         decoration: BoxDecoration(
@@ -82,6 +85,16 @@ class Segmented<T> extends StatelessWidget {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
+            if (corner && selected)
+              Positioned(
+                top: -SolarisSpacing.s1,
+                right: 0,
+                child: Icon(
+                  Symbols.check_rounded,
+                  size: 14,
+                  color: colors.textPrimary,
+                ),
+              ),
             Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -99,7 +112,7 @@ class Segmented<T> extends StatelessWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      if (selected && !hasIcons) ...[
+                      if (selected && !hasIcons && !corner) ...[
                         Icon(
                           Symbols.check_rounded,
                           size: 16,

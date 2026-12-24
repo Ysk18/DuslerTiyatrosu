@@ -45,21 +45,22 @@ export default function TopBarSearch({ inputRef }: { inputRef?: Ref<HTMLInputEle
   const navigate = useNavigate();
   const location = useLocation();
   const baseId = useId();
-  const [text, setText] = useState('');
+  // On the results page the field shows its words, also when the page is opened by its address.
+  const shownWords =
+    location.pathname === paths.search() ? readQuery(new URLSearchParams(location.search)).q : '';
+  const [text, setText] = useState(shownWords);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [recent, setRecent] = useState<string[]>(recentSearches);
   const [genres, setGenres] = useState<Genre[] | null>(null);
   const [seen, setSeen] = useState(location.key);
 
-  // A new page closes the dropdown; on the results page the field shows its words.
+  // A new page closes the dropdown.
   if (seen !== location.key) {
     setSeen(location.key);
     setOpen(false);
     setActive(-1);
-    setText(
-      location.pathname === paths.search() ? readQuery(new URLSearchParams(location.search)).q : '',
-    );
+    setText(shownWords);
   }
 
   const people = useTypedSearch(text, searchPeople);
@@ -344,7 +345,11 @@ export default function TopBarSearch({ inputRef }: { inputRef?: Ref<HTMLInputEle
                             type="button"
                             aria-label={`Remove ${item} from recent searches`}
                             title="Remove"
-                            onClick={() => setRecent(forgetSearch(item))}
+                            onClick={(event) => {
+                              // The button goes away with its row: back to the field.
+                              event.currentTarget.form?.querySelector('input')?.focus();
+                              setRecent(forgetSearch(item));
+                            }}
                             className="grid size-11 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-surface-2"
                           >
                             <Icon name="close" size={18} />

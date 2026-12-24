@@ -11,7 +11,7 @@ import {
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { logOut, type Session, useSession } from '../api/session.ts';
 import { leaveForHome } from '../auth/leave.ts';
-import { loginPath } from '../auth/next.ts';
+import { loginPath, withNext } from '../auth/next.ts';
 import {
   AppBar,
   Banner,
@@ -33,6 +33,7 @@ import TopBarSearch from '../features/discovery/TopBarSearch.tsx';
 import { useMyPhoto } from './myPhoto.ts';
 import { paths } from './paths.ts';
 import { useRoomsUnread } from './roomsUnread.ts';
+import { type Section, sectionOf } from './section.ts';
 import ShellBell from './ShellBell.tsx';
 import { type ShellOptions, ShellOptionsContext } from './shellOptions.ts';
 
@@ -103,7 +104,10 @@ export default function Shell() {
         className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-3 border-b border-surface-2 bg-surface-0 px-6"
       >
         <div className="flex min-w-0 flex-1">
-          <TopBarSearch inputRef={search} />
+          {/* 440 px, as every member frame draws it (W-SYSTEM-05). */}
+          <div className="flex w-full max-w-110 min-w-0">
+            <TopBarSearch inputRef={search} />
+          </div>
         </div>
         {options?.topBarAction}
         <ShellBell />
@@ -137,12 +141,12 @@ export default function Shell() {
     location.pathname.startsWith('/admin') || location.pathname.startsWith('/moderation');
   const inAdmin = location.pathname.startsWith('/admin');
   const collapsed = layout === 'compact' || options?.sidebar === 'collapsed';
+  useStaffLayers(staffArea && member && desktop, collapsed);
   const profile = user ? paths.cinema(user.username) : paths.settings();
-  // Settings sits under Profile in the frames, so Profile is the current tab there (RR-032).
-  const onOwnCinema = user
-    ? location.pathname.startsWith(paths.cinema(user.username)) ||
-      /^\/settings(\/|$)/.test(location.pathname)
-    : false;
+  const section =
+    options?.section ?? sectionOf(location.pathname, user && paths.cinema(user.username));
+  /** Forces an entry on or off when the page's section is known; else its own address decides. */
+  const current = (entry: Section) => (section ? section === entry : undefined);
 
   const sidebar =
     member && desktop ? (
@@ -151,21 +155,36 @@ export default function Shell() {
         wide={staffArea}
         nav={
           <>
-            <SidebarLink to="/" end icon="home" label="Home" collapsed={collapsed} />
-            <SidebarLink to={paths.search()} icon="search" label="Search" collapsed={collapsed} />
+            <SidebarLink
+              to="/"
+              end
+              icon="home"
+              label="Home"
+              collapsed={collapsed}
+              current={current('home')}
+            />
+            <SidebarLink
+              to={paths.search()}
+              icon="search"
+              label="Search"
+              collapsed={collapsed}
+              current={current('search')}
+            />
             <SidebarLink
               to={paths.chat()}
               icon="forum"
               label="Rooms"
               badge={rooms}
               collapsed={collapsed}
+              current={current('rooms')}
             />
             <SidebarLink
               to={profile}
               icon="person"
               label="Profile"
               collapsed={collapsed}
-              current={onOwnCinema}
+              // Only my own cinema, and what belongs to it .
+              current={section === 'profile'}
             />
           </>
         }
@@ -178,6 +197,7 @@ export default function Shell() {
                   icon="admin_panel_settings"
                   label="Admin"
                   staff
+                  parent={inAdmin && Boolean(options?.staffNav)}
                   newTab={!staffArea}
                   collapsed={collapsed}
                 />
@@ -186,9 +206,10 @@ export default function Shell() {
               {inAdmin && options?.staffNav}
               <SidebarLink
                 to={paths.moderation()}
-                icon="shield"
+                icon="gavel"
                 label="Moderation"
                 staff
+                parent={staffArea && !inAdmin && Boolean(options?.staffNav)}
                 newTab={!staffArea}
                 collapsed={collapsed}
               />
@@ -203,7 +224,7 @@ export default function Shell() {
                 data-testid="W-SYSTEM-05.sidebar-tools"
                 className={cx(
                   'mb-2 flex items-center gap-1',
-                  collapsed ? 'flex-col' : 'justify-between px-1',
+                  collapsed ? 'flex-col' : staffArea ? 'flex-row-reverse' : 'justify-between px-1',
                 )}
               >
                 <ShellBell placement="side" />
@@ -212,11 +233,12 @@ export default function Shell() {
                   photoVersion={photoVersion}
                   layout={layout}
                   placement="side"
+                  card={staffArea && !collapsed}
                 />
               </div>
             )}
-            {!collapsed && (
-              <p aria-hidden="true" className="px-3 type-mono-s text-outline-strong">
+            {!collapsed && !staffArea && (
+              <p aria-hidden="true" className="px-3 type-mono-s text-text-tertiary">
                 / Search · Esc close
               </p>
             )}
@@ -229,10 +251,36 @@ export default function Shell() {
     member && !desktop ? (
       <BottomNav
         items={[
-          { name: 'home', to: '/', end: true, label: 'Home', icon: 'home' },
-          { name: 'search', to: paths.search(), label: 'Search', icon: 'search' },
-          { name: 'rooms', to: paths.chat(), label: 'Rooms', icon: 'forum', badge: rooms },
-          { name: 'profile', to: profile, label: 'Profile', icon: 'person', current: onOwnCinema },
+          {
+            name: 'home',
+            to: '/',
+            end: true,
+            label: 'Home',
+            icon: 'home',
+            current: current('home'),
+          },
+          {
+            name: 'search',
+            to: paths.search(),
+            label: 'Search',
+            icon: 'search',
+            current: current('search'),
+          },
+          {
+            name: 'rooms',
+            to: paths.chat(),
+            label: 'Rooms',
+            icon: 'forum',
+            badge: rooms,
+            current: current('rooms'),
+          },
+          {
+            name: 'profile',
+            to: profile,
+            label: 'Profile',
+            icon: 'person',
+            current: section === 'profile',
+          },
         ]}
       />
     ) : undefined;
@@ -280,6 +328,8 @@ function GuestTopBar({
   const known = session.status !== 'unknown';
   // From the landing page and the Log in page itself, Log in needs no way back.
   const login = next === '/' || next.startsWith('/login') ? '/login' : loginPath(next);
+  // An entry page itself hands on the way back it was given, not its own address.
+  const back = new URLSearchParams(next.split('?')[1] ?? '').get('next') ?? next;
   return (
     <header
       data-testid="W-SYSTEM-05.header"
@@ -311,7 +361,7 @@ function GuestTopBar({
           </ButtonLink>
           {!phone && (
             <ButtonLink
-              to={paths.register()}
+              to={withNext(paths.register(), back)}
               variant="primary"
               size="s"
               testId="W-SYSTEM-05.create-account"
@@ -348,6 +398,7 @@ function AccountMenu({
   photoVersion,
   layout,
   placement = 'top',
+  card = false,
 }: {
   user: Me | null;
   /** My photo (`useMyPhoto`), or `null` for the initial. */
@@ -355,6 +406,8 @@ function AccountMenu({
   layout: Layout;
   /** `side`: at the sidebar's foot, the menu opens upwards (a page without the top bar). */
   placement?: 'top' | 'side';
+  /** In the staff areas: photo, name and role, so it says who works here (W-ADMIN, W-MOD). */
+  card?: boolean;
 }) {
   const navigate = useNavigate();
   const desktop = layout === 'wide' || layout === 'compact';
@@ -385,7 +438,7 @@ function AccountMenu({
           kind: 'link',
           to: paths.moderation(),
           label: 'Moderation',
-          icon: 'shield',
+          icon: 'gavel',
           testId: 'W-SYSTEM-05.moderation',
         });
       }
@@ -417,21 +470,29 @@ function AccountMenu({
   return (
     <Menu
       testId="W-SYSTEM-05.user-menu"
-      label={`@${name}`}
+      label={card && user ? `@${name}, ${user.role}` : `@${name}`}
+      className={cx(card && 'min-w-0 flex-1')}
       entries={entries}
       align={side ? 'start' : 'end'}
       placement={side ? 'above' : 'below'}
       buttonClassName={cx(
-        'flex items-center gap-1 rounded-full text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2',
-        desktop && !side ? 'h-11 pr-2 pl-1' : 'size-12 justify-center',
+        'flex items-center text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2',
+        card ? 'w-full gap-2.5 rounded-m bg-surface-2/50 p-2 text-left' : 'gap-1 rounded-full',
+        card ? '' : desktop && !side ? 'h-11 pr-2 pl-1' : 'size-12 justify-center',
       )}
       button={
         <>
           <UserAvatar
             user={{ username: name, photo_version: photoVersion }}
             size="s"
-            className={desktop ? 'size-9' : undefined}
+            className={desktop && !card ? 'size-9' : undefined}
           />
+          {card && user && (
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate type-label-l text-text-primary">{user.username}</span>
+              <span className="type-mono-s text-text-secondary">{user.role}</span>
+            </span>
+          )}
           {desktop && !side && <Icon name="expand_more" size={20} />}
         </>
       }
@@ -455,6 +516,26 @@ function isTyping(target: EventTarget | null): boolean {
     target.tagName === 'TEXTAREA' ||
     target.tagName === 'SELECT'
   );
+}
+
+/**
+ * In a staff area the dialogs' dark layer leaves the sidebar and the staff bar bright, and the
+ * toasts sit bottom right (W-ADMIN, W-MOD). Both are drawn on `document.body`, outside the shell,
+ * so the shell says where they are on the root element.
+ */
+function useStaffLayers(on: boolean, collapsed: boolean) {
+  useEffect(() => {
+    if (!on) return;
+    const root = document.documentElement;
+    root.dataset.area = 'staff';
+    root.style.setProperty('--layer-left', collapsed ? '4.5rem' : '16rem');
+    root.style.setProperty('--layer-top', '3.5rem');
+    return () => {
+      delete root.dataset.area;
+      root.style.removeProperty('--layer-left');
+      root.style.removeProperty('--layer-top');
+    };
+  }, [on, collapsed]);
 }
 
 /** `navigator.onLine`, updated by the browser's online and offline events. */

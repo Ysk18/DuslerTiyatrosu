@@ -65,7 +65,7 @@ describe('C-RELATION-BUTTON', () => {
         <RelationButton relation="received" username="can" look="outline" />
       </MemoryRouter>,
     );
-    expect(screen.getByRole('button', { name: 'Send match request to deniz' }).className).toContain(
+    expect(screen.getByRole('button', { name: 'Send request to deniz' }).className).toContain(
       'border-outline-strong',
     );
     expect(screen.getByRole('link', { name: 'Message ece' }).className).toContain(

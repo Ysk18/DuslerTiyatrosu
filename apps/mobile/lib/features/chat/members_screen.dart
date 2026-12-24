@@ -39,6 +39,24 @@ class _MembersScreenState extends State<MembersScreen> with LiveUpdates {
   Object? _error;
   var _missing = false;
 
+  /// The members' search (M-CHAT-08); null while it is closed.
+  TextEditingController? _search;
+
+  @override
+  void dispose() {
+    _search?.dispose();
+    super.dispose();
+  }
+
+  void _toggleSearch() => setState(() {
+    final open = _search;
+    _search = open == null ? TextEditingController() : null;
+    if (open != null) {
+      // Its field is still in the tree until this build is done.
+      WidgetsBinding.instance.addPostFrameCallback((_) => open.dispose());
+    }
+  });
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -227,10 +245,25 @@ class _MembersScreenState extends State<MembersScreen> with LiveUpdates {
     final room = _room;
     final members = _members;
     final error = _error;
+    final search = _search;
+    final query = search?.text.trim().toLowerCase() ?? '';
+    final found = [
+      for (final member in members ?? const <api.MemberView>[])
+        if (member.user.username.toLowerCase().contains(query)) member,
+    ];
     return SolarisScaffold(
       id: id,
       appBar: SolarisAppBar(
         id: id,
+        actions: [
+          if (members != null)
+            AppBarAction(
+              id: '$id.search',
+              icon: Symbols.person_search_rounded,
+              label: 'Search members',
+              onPressed: _toggleSearch,
+            ),
+        ],
         title: members == null ? 'Members' : 'Members · ${members.length}',
       ),
       onRefresh: _load,
@@ -241,16 +274,35 @@ class _MembersScreenState extends State<MembersScreen> with LiveUpdates {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (search != null)
+                  SolarisTextField(
+                    id: '$id.search-field',
+                    label: 'Search members',
+                    hint: 'Search members',
+                    kind: TextFieldKind.search,
+                    controller: search,
+                    autofocus: true,
+                    onChanged: (_) => setState(() {}),
+                  ),
+                ..._group(room, 'Owner', found, api.RoomRole.owner),
                 ..._group(
                   room,
                   'Room moderators',
-                  members.where((member) => member.role != api.RoomRole.member),
+                  found,
+                  api.RoomRole.moderator,
                 ),
-                ..._group(
-                  room,
-                  'Members',
-                  members.where((member) => member.role == api.RoomRole.member),
-                ),
+                ..._group(room, 'Members', found, api.RoomRole.member),
+                if (found.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: SolarisSpacing.s6),
+                    child: Text(
+                      'Nothing for "${search?.text.trim() ?? ''}"',
+                      textAlign: TextAlign.center,
+                      style: context.type.bodyL.copyWith(
+                        color: context.colors.textSecondary,
+                      ),
+                    ),
+                  ),
               ],
             ),
     );
@@ -259,11 +311,15 @@ class _MembersScreenState extends State<MembersScreen> with LiveUpdates {
   List<Widget> _group(
     api.RoomDetails room,
     String title,
-    Iterable<api.MemberView> members,
+    Iterable<api.MemberView> all,
+    api.RoomRole role,
   ) {
+    final members = all.where((member) => member.role == role).toList();
     if (members.isEmpty) return const [];
     return [
-      SectionLabel(title),
+      SectionLabel(
+        role == api.RoomRole.member ? '$title · ${members.length}' : title,
+      ),
       for (final member in members)
         _MemberRow(
           member: member,

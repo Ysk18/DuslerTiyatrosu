@@ -43,6 +43,11 @@ class _EventScreenState extends State<EventScreen>
   String? _busy;
   DateTime? _retryAt;
   bool _started = false;
+  Timer? _clock;
+
+  /// What changed while the page was open; before that only the old start is known.
+  bool _newTime = false;
+  bool _newVenue = false;
 
   @override
   void didChangeDependencies() {
@@ -50,7 +55,29 @@ class _EventScreenState extends State<EventScreen>
     if (!_started) {
       _started = true;
       unawaited(_load());
+      // The start and the end of the event change the page (M-EVENT-03.already-started).
+      _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted) setState(() {});
+      });
     }
+  }
+
+  @override
+  void dispose() {
+    _clock?.cancel();
+    super.dispose();
+  }
+
+  void _show(api.FilmEvent event) {
+    final before = _event;
+    if (before != null) {
+      if (before.startsAt != event.startsAt) _newTime = true;
+      if (before.venueName != event.venueName ||
+          before.venueAddress != event.venueAddress) {
+        _newVenue = true;
+      }
+    }
+    _event = event;
   }
 
   @override
@@ -64,13 +91,15 @@ class _EventScreenState extends State<EventScreen>
   @override
   void onLiveResync() => unawaited(_load());
 
-  Future<void> _load() async {
+  /// Reads the event. With [asked] (a pull to refresh, my own action) a failure is said; an
+  /// event that is gone for me is "Nothing here", also when it was on the screen.
+  Future<void> _load({bool asked = false}) async {
     final scope = AppScope.of(context);
     try {
       final event = await scope.api.screenings.filmEvent(id: widget.eventId);
       if (!mounted) return;
       setState(() {
-        _event = event;
+        _show(event);
         _error = null;
       });
       if (_room == null) {
@@ -82,7 +111,14 @@ class _EventScreenState extends State<EventScreen>
         }
       }
     } on Object catch (error) {
-      if (mounted) setState(() => _error = error);
+      if (!mounted) return;
+      setState(() {
+        _error = error;
+        if (isNotFound(error)) _event = null;
+      });
+      if (asked && _event != null) {
+        showToast(context, failureText(error), kind: ToastKind.error);
+      }
     }
   }
 
@@ -97,7 +133,7 @@ class _EventScreenState extends State<EventScreen>
       await action(screenings);
       if (!mounted) return;
       if (done != null) showToast(context, done, kind: ToastKind.success);
-      await _load();
+      await _load(asked: true);
     } on DioException catch (error) {
       if (!mounted) return;
       final failure = ApiError.from(error);
@@ -106,7 +142,7 @@ class _EventScreenState extends State<EventScreen>
       } else if (failure.status != 404) {
         showToast(context, failureText(error), kind: ToastKind.error);
       }
-      await _load();
+      await _load(asked: true);
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -129,13 +165,13 @@ class _EventScreenState extends State<EventScreen>
         send: (body) =>
             scope.api.screenings.cancelEvent(id: event.id, body: body),
       );
-      if (mounted && cancelled != null) setState(() => _event = cancelled);
+      if (mounted && cancelled != null) setState(() => _show(cancelled));
     } on DioException catch (error) {
       if (!mounted) return;
       if (ApiError.from(error).status != 404) {
         showToast(context, failureText(error), kind: ToastKind.error);
       }
-      await _load();
+      await _load(asked: true);
     } finally {
       if (mounted) setState(() => _busy = null);
     }
@@ -145,9 +181,23 @@ class _EventScreenState extends State<EventScreen>
     context: context,
     builder: (_) => _EditSheet(
       event: event,
-      onSaved: (fresh) => setState(() => _event = fresh),
+      onSaved: (fresh) => setState(() => _show(fresh)),
     ),
   );
+
+  /// "Time changed to Fri 20 Nov, 21:00 · Venue changed just now." (copy.md, M-EVENT-02). For a
+  /// change from before the page was opened the server only keeps the old start, so without one
+  /// it may be the venue, a link or the note.
+  String _changeTitle(api.FilmEvent event) {
+    final changes = [
+      if (_newTime || event.previousStartsAt != null)
+        'Time changed to ${dayTime(event.startsAt)}',
+      if (_newVenue) 'Venue changed just now',
+    ];
+    return changes.isEmpty
+        ? 'This event was changed'
+        : '${changes.join(' · ')}.';
+  }
 
   void _showPeople(api.FilmEvent event) => unawaited(
     showSolarisSheet<void>(
@@ -222,7 +272,7 @@ class _EventScreenState extends State<EventScreen>
             ),
         ],
       ),
-      onRefresh: _load,
+      onRefresh: () => _load(asked: true),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -253,7 +303,7 @@ class _EventScreenState extends State<EventScreen>
               id: '$_id.changed',
               tone: BannerTone.warning,
               icon: Symbols.update_rounded,
-              title: 'This event was changed',
+              title: _changeTitle(event),
               text: [
                 'It is now ${dayTime(event.startsAt)} at ${event.venueName}.',
                 // The old start, while the server keeps it (BG-SCR-05, UI-082).
@@ -726,8 +776,14 @@ class _EditSheetState extends State<_EditSheet> {
         _problems = {
           switch (problem.field) {
             'start' => EventField.start,
-            'link' when _ticket.text.trim().isNotEmpty => EventField.ticket,
-            'link' => EventField.festival,
+            'link' => linkField(
+              failure.message,
+              ticket: _ticket.text,
+              festival: _festival.text,
+              venueName: _venueName.text,
+              venueAddress: _venueAddress.text,
+              note: _note.text,
+            ),
             _ => EventField.form,
           }: failure.status == 400 || failure.status == 422
               ? problem.text
@@ -741,6 +797,9 @@ class _EditSheetState extends State<_EditSheet> {
   Widget build(BuildContext context) {
     const gap = SizedBox(height: SolarisSpacing.s4);
     const sheet = '$_id.edit-sheet';
+    // SR-24 (#440): only the creator changes the texts and links; a room moderator moves the
+    // event.
+    final texts = widget.event.me.canEditTexts;
     return SolarisBottomSheet(
       id: sheet,
       title: 'Edit the event',
@@ -749,6 +808,18 @@ class _EditSheetState extends State<_EditSheet> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (!texts) ...[
+            TestId(
+              '$sheet.creator-only',
+              child: Text(
+                'Only the creator can change the venue, the links and the note.',
+                style: context.type.bodyM.copyWith(
+                  color: context.colors.textSecondary,
+                ),
+              ),
+            ),
+            gap,
+          ],
           DateTimeFields(
             id: '$sheet.starts',
             label: 'Date and time',
@@ -760,6 +831,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.venue-name',
+            readOnly: !texts,
             label: 'Venue',
             controller: _venueName,
             maxLength: venueNameMax,
@@ -768,6 +840,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.venue-address',
+            readOnly: !texts,
             label: 'Address',
             controller: _venueAddress,
             maxLength: venueAddressMax,
@@ -776,6 +849,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.ticket-url',
+            readOnly: !texts,
             label: 'Ticket link (optional)',
             controller: _ticket,
             keyboardType: TextInputType.url,
@@ -784,6 +858,7 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.festival-url',
+            readOnly: !texts,
             label: 'Festival link (optional)',
             controller: _festival,
             keyboardType: TextInputType.url,
@@ -792,8 +867,10 @@ class _EditSheetState extends State<_EditSheet> {
           gap,
           SolarisTextField(
             id: '$sheet.note',
+            readOnly: !texts,
             label: 'Note (optional)',
             controller: _note,
+            errorText: _problems[EventField.note],
             kind: TextFieldKind.multiline,
             maxLength: noteMax,
             minLines: 2,

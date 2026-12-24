@@ -39,6 +39,14 @@ const list = (overrides: Record<string, unknown> = {}) => {
   };
 };
 
+/** Add to a list for Interstellar, from its ⋯ menu on a phone's watchlist. */
+async function openAddToList() {
+  renderApp('/u/ada?tab=watchlist', { as: ada(), width: 390, touch: true });
+  await userEvent.click(await screen.findByRole('button', { name: 'Actions: Interstellar' }));
+  await userEvent.click(screen.getByRole('menuitem', { name: 'Add to a list' }));
+  return screen.findByTestId('W-LISTS-01');
+}
+
 const search = (query: string, film: typeof INCEPTION) => ({
   [`GET /api/films?q=${query}`]: json({
     films: [{ ...film, genres: [], original_title: film.title }],
@@ -79,7 +87,7 @@ describe('W-LISTS-02 lists of a cinema', () => {
 });
 
 describe('W-LISTS-03 a list', () => {
-  test('the owner sees the numbered films as links, Edit list and Add films', async () => {
+  test('the owner sees the numbered films as links and Edit list', async () => {
     fakeApi({ ...cinemaRoutes('ada'), [`GET /api/lists/${LIST}?page=1`]: json(list()) });
     renderApp(`/lists/${LIST}`, { as: ada() });
     const page = await screen.findByTestId('W-LISTS-03');
@@ -337,11 +345,7 @@ describe('W-LISTS-01 add to list', () => {
       [`GET /api/lists/${LIST}?page=1`]: json(list({ films: [INCEPTION] })),
       [`POST /api/lists/${LIST}/films`]: empty(204),
     });
-    renderApp('/u/ada?tab=watchlist', { as: ada() });
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Add to a list: Interstellar' }),
-    );
-    const dialog = await screen.findByTestId('W-LISTS-01');
+    const dialog = await openAddToList();
     const box = await within(dialog).findByRole('checkbox', { name: /Slow cinema starter pack/ });
     expect(box).not.toBeChecked();
     await userEvent.click(box);
@@ -438,11 +442,7 @@ describe('W-LISTS backend gaps contract', () => {
       }),
       [`DELETE /api/lists/${LIST}/films/${INTERSTELLAR.id}`]: empty(204),
     });
-    renderApp('/u/ada?tab=watchlist', { as: ada() });
-    await userEvent.click(
-      await screen.findByRole('button', { name: 'Add to a list: Interstellar' }),
-    );
-    const dialog = await screen.findByTestId('W-LISTS-01');
+    const dialog = await openAddToList();
     const box = await within(dialog).findByRole('checkbox', { name: /Slow cinema starter pack/ });
     await waitFor(() => expect(box).toBeChecked());
     expect(api.count(`GET /api/lists/${LIST}?page=1`)).toBe(0);
@@ -450,5 +450,98 @@ describe('W-LISTS backend gaps contract', () => {
     await waitFor(() =>
       expect(api.count(`DELETE /api/lists/${LIST}/films/${INTERSTELLAR.id}`)).toBe(1),
     );
+  });
+});
+
+describe('W-LISTS (UI audit)', () => {
+  test('films ticked in Add films are saved with the list (WPR-010)', async () => {
+    const api = fakeApi({
+      ...cinemaRoutes('ada'),
+      ...search('Inception', INCEPTION),
+      'POST /api/lists': json({ id: 'new-list' }, 201),
+      'PUT /api/lists/new-list/films': empty(204),
+    });
+    renderApp('/lists/new', { as: ada() });
+    await userEvent.type(await screen.findByTestId('W-LISTS-04.title'), 'Rainy days');
+    await userEvent.type(screen.getByTestId('W-LISTS-04.add.search'), 'Inception');
+    await userEvent.click(await screen.findByTestId(`W-LISTS-04.add.result-${INCEPTION.id}`));
+    await userEvent.click(screen.getByTestId('W-LISTS-04.save'));
+    await waitFor(() =>
+      expect(api.bodies('PUT /api/lists/new-list/films')).toEqual([{ films: [INCEPTION.id] }]),
+    );
+  });
+
+  test('a ticked film stays in sight in a new search; Add keeps the keyboard in the panel (WPR-029, WPR-046)', async () => {
+    fakeApi({
+      ...cinemaRoutes('ada'),
+      ...search('Inception', INCEPTION),
+      ...search('Interstellar', INTERSTELLAR),
+    });
+    renderApp('/lists/new', { as: ada() });
+    const field = await screen.findByTestId('W-LISTS-04.add.search');
+    await userEvent.type(field, 'Inception');
+    await userEvent.click(await screen.findByTestId(`W-LISTS-04.add.result-${INCEPTION.id}`));
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Interstellar');
+    await screen.findByTestId(`W-LISTS-04.add.result-${INTERSTELLAR.id}`);
+    expect(screen.getByRole('checkbox', { name: /Inception/ })).toBeChecked();
+    await userEvent.click(screen.getByTestId('W-LISTS-04.add.done'));
+    expect(field).toHaveFocus();
+    // Removing the only film goes back to the search, not to the top of the page.
+    await userEvent.click(screen.getByRole('button', { name: 'Remove from list: Inception' }));
+    expect(field).toHaveFocus();
+  });
+
+  test('Add to list offers every list and counts the added film (WPR-011, WPR-030)', async () => {
+    const late = summary({ id: 'late', title: 'List 35', film_count: 0 });
+    fakeApi({
+      ...cinemaRoutes('ada', {
+        'GET /api/profiles/ada/lists?page=1': json({ ...listsPage(), has_more: true }),
+        'GET /api/profiles/ada/lists?page=2': json(listsPage([late])),
+      }),
+      'POST /api/lists/late/films': empty(204),
+    });
+    const dialog = await openAddToList();
+    const box = await within(dialog).findByRole('checkbox', { name: /List 35/ });
+    expect(box.closest('label')).toHaveTextContent('0 films');
+    await waitFor(() => expect(box).toBeEnabled());
+    await userEvent.click(box);
+    await waitFor(() => expect(box.closest('label')).toHaveTextContent(/1 film$/));
+  });
+
+  test('a list of several pages gives its whole size (WPR-027)', async () => {
+    fakeApi({
+      ...cinemaRoutes('deniz', {
+        'GET /api/profiles/deniz/lists?page=1': json(listsPage([summary({ film_count: 35 })])),
+      }),
+      [`GET /api/lists/${LIST}?page=1`]: json(list({ username: 'deniz', has_more: true })),
+    });
+    renderApp(`/lists/${LIST}`);
+    expect(await screen.findByText('35 films')).toBeInTheDocument();
+  });
+
+  test('reporting a list names it and its owner (WID-017, WID-035)', async () => {
+    fakeApi({
+      ...cinemaRoutes('deniz'),
+      [`GET /api/lists/${LIST}?page=1`]: json(list({ username: 'deniz' })),
+    });
+    renderApp(`/lists/${LIST}`, { as: ada() });
+    await userEvent.click(await screen.findByTestId('W-LISTS-03.more'));
+    await userEvent.click(screen.getByTestId('W-LISTS-03.more.report'));
+    expect(await screen.findByRole('dialog')).toHaveTextContent(
+      'List by @deniz: Slow cinema starter pack',
+    );
+  });
+
+  test('my own list belongs to Profile in the navigation (WPR-055)', async () => {
+    fakeApi({ ...cinemaRoutes('ada'), [`GET /api/lists/${LIST}?page=1`]: json(list()) });
+    renderApp(`/lists/${LIST}`, { as: ada() });
+    await screen.findByTestId('W-LISTS-03');
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: 'Profile' })).toHaveAttribute('aria-current', 'page'),
+    );
+    // Only Edit list in the header; the films are added there or on an empty list (WPR-056).
+    expect(screen.queryByTestId('W-LISTS-03.add-films')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Actions: Inception' })).toBeInTheDocument();
   });
 });

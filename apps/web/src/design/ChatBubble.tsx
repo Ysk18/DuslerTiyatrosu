@@ -7,7 +7,7 @@ import { linkParts } from './linkParts.ts';
 import { FilmLink, UserLink } from './links.tsx';
 import type { MenuEntry } from './Menu.tsx';
 import { Avatar } from './UserChip.tsx';
-import { useMediaQuery } from './hooks.ts';
+import { useFocusOnReveal, useMediaQuery } from './hooks.ts';
 
 export type BubbleState = 'sent' | 'sending' | 'failed' | 'refused';
 
@@ -62,13 +62,17 @@ export function LinkedText({ text, testId }: { text: string; testId?: string }) 
 function MessageSpoiler({
   spoiler,
   text,
+  corner,
   testId,
 }: {
   spoiler: BubbleSpoiler;
   text: string;
+  /** The bubble's corners: the small one is at the sender's side. */
+  corner: string;
   testId?: string;
 }) {
   const [shown, setShown] = useState(false);
+  const [content, takeFocus] = useFocusOnReveal<HTMLDivElement>(shown);
   const markedOnly = Boolean(spoiler.marked) && !spoiler.title;
   const label = markedOnly ? 'Marked as spoiler' : `Spoiler: ${spoiler.title ?? 'a film'}`;
   if (!shown) {
@@ -77,19 +81,30 @@ function MessageSpoiler({
         type="button"
         data-testid={testId && `${testId}.show-spoiler`}
         aria-label={`${label}. Show`}
-        onClick={() => setShown(true)}
-        className="flex min-h-14 w-full max-w-90 items-center gap-3 rounded-l bg-spoiler-veil px-4 py-2.5 text-left text-spoiler-text hover:brightness-110"
+        onClick={() => {
+          takeFocus();
+          setShown(true);
+        }}
+        className={cx(
+          'flex min-h-14 w-full max-w-90 min-w-60 items-center gap-3 px-3.5 py-3 text-left text-spoiler-text hover:brightness-110',
+          'bg-[repeating-linear-gradient(135deg,var(--color-spoiler-veil)_0_2px,color-mix(in_srgb,var(--color-spoiler-veil)_82%,var(--color-surface-0))_2px_9px)]',
+          corner,
+        )}
       >
         <Icon name="visibility_off" size={22} />
         <span className="flex min-w-0 flex-col">
           <span className="truncate type-label-l">{label}</span>
-          <span className="type-body-m opacity-80">Click or press Enter to reveal</span>
+          <span className="type-label-m font-regular">Click or press Enter to reveal</span>
         </span>
       </button>
     );
   }
   return (
-    <div className="flex flex-col gap-1 rounded-l bg-spoiler-veil px-3.5 py-2.5">
+    <div
+      ref={content}
+      tabIndex={-1}
+      className={cx('flex flex-col gap-1 bg-spoiler-veil px-3.5 py-2.5 focus:outline-none', corner)}
+    >
       <span className="type-mono-s text-spoiler-text uppercase">
         {markedOnly ? (
           'Marked as spoiler'
@@ -123,8 +138,8 @@ function MessageSpoiler({
  * Actions (`actions`, the button entries of the message's menu) appear in a bar over the
  * message on hover and while it has the keyboard focus. Screens without hover
  * (`(hover: none)`) get no bar: there the ⋯ More button in the bubble's row (and a long press,
- * the context menu) opens them. Every message with `onMore` has that visible ⋯ More button,
- * which opens the same actions as a menu (W-CHAT-07.hover-bar-and-right-click-menu).
+ * the context menu) opens them. With a mouse the ⋯ shows only while the row is hovered
+ * or focused, so the timeline stays quiet (W-CHAT-07.hover-bar-and-right-click-menu).
  *
  * Test ids: `testId` on the root; `partsTestId` (default `testId`) prefixes `.text`,
  * `.show-spoiler` and `.more`.
@@ -191,10 +206,16 @@ export function ChatBubble({
     (entry): entry is Extract<MenuEntry, { kind: 'button' }> => entry.kind === 'button',
   );
 
+  const corner = mine ? 'rounded-l rounded-br-xs' : 'rounded-l rounded-bl-xs';
   let body: ReactNode;
   if (deleted) {
     body = (
-      <p className="inline-flex items-center gap-2 rounded-l border border-dashed border-outline-strong px-3.5 py-2 type-body-m text-text-tertiary italic">
+      <p
+        className={cx(
+          'inline-flex items-center gap-2 border border-dashed border-outline-subtle px-3.5 py-2 type-body-m text-text-tertiary italic',
+          corner,
+        )}
+      >
         <Icon name="block" size={18} />
         {deletedText}
       </p>
@@ -202,17 +223,18 @@ export function ChatBubble({
   } else if (children) {
     body = children;
   } else if (spoiler) {
-    body = <MessageSpoiler spoiler={spoiler} text={text ?? ''} testId={ids} />;
+    body = <MessageSpoiler spoiler={spoiler} text={text ?? ''} corner={corner} testId={ids} />;
   } else {
     body = (
       <div
         className={cx(
-          'rounded-l px-3.5 py-2.5',
+          'px-3.5 py-2.5',
+          corner,
           state === 'failed' || state === 'refused'
             ? 'border border-danger-text bg-danger-container'
             : mine
-              ? 'rounded-br-xs bg-accent-container'
-              : 'rounded-bl-xs bg-surface-2',
+              ? 'bg-accent-container'
+              : 'bg-surface-2',
           state === 'sending' && 'opacity-70',
         )}
       >
@@ -228,11 +250,14 @@ export function ChatBubble({
       <div
         className={cx(
           'z-10 flex',
-          // Mouse: over the message's top edge, on hover or keyboard focus only.
-          'pointer-events-none absolute -top-4 opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
+          // Mouse: on hover or keyboard focus only. Beside my own bubble; at the row's right
+          // edge for the others' messages, whose bubbles are at the left.
+          mine
+            ? 'absolute top-1/2 right-[calc(100%+var(--spacing-2))] -translate-y-1/2'
+            : 'absolute -top-3.5 right-3',
+          'pointer-events-none opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100',
           // A focused message item around the bubble (↑ from the composer) shows it too.
           'in-focus-visible:pointer-events-auto in-focus-visible:opacity-100',
-          mine ? 'left-2' : 'right-2',
         )}
       >
         <div className="flex w-fit items-center gap-0.5 rounded-m border border-outline-subtle bg-surface-3 p-0.5 shadow-2">
@@ -245,7 +270,7 @@ export function ChatBubble({
               label={entry.label}
               testId={entry.testId}
               onClick={entry.onSelect}
-              className={cx('size-10', entry.danger && 'text-danger-text')}
+              className={cx('size-9!', entry.danger && 'text-danger-text')}
             />
           ))}
         </div>
@@ -262,17 +287,17 @@ export function ChatBubble({
       )}
     >
       {!mine && (
-        <span className="w-9 shrink-0">
+        <span className="w-8 shrink-0">
           {showHeader && author && (
             <UserLink username={author.username} tabIndex={-1} aria-hidden="true">
-              <Avatar name={author.username} src={author.avatarUrl} size="s" className="size-9" />
+              <Avatar name={author.username} src={author.avatarUrl} size="s" />
             </UserLink>
           )}
         </span>
       )}
       <div
         className={cx(
-          'flex max-w-[min(85%,var(--spacing)*140)] min-w-0 flex-col gap-1',
+          'relative flex max-w-[min(85%,var(--spacing)*140)] min-w-0 flex-col gap-1',
           mine ? 'items-end' : 'items-start',
         )}
       >
@@ -289,7 +314,7 @@ export function ChatBubble({
             {time && (
               <time
                 dateTime={time.iso}
-                className="shrink-0 type-mono-s text-text-tertiary normal-case"
+                className="shrink-0 type-label-m font-regular text-text-tertiary"
               >
                 {time.label}
               </time>
@@ -304,7 +329,7 @@ export function ChatBubble({
           </time>
         )}
         {state === 'sending' && (
-          <span className="inline-flex items-center gap-1 type-mono-s text-text-tertiary normal-case">
+          <span className="inline-flex items-center gap-1 type-label-m font-regular text-text-tertiary">
             <Icon name="progress_activity" size={14} /> Sending…
           </span>
         )}
@@ -326,6 +351,7 @@ export function ChatBubble({
         {state === 'refused' && refusal && (
           <span className="type-label-m text-danger-text">{refusal}</span>
         )}
+        {mine && bar}
       </div>
       {onMore && !deleted && (
         <button
@@ -335,12 +361,19 @@ export function ChatBubble({
           title="More actions"
           aria-haspopup="menu"
           onClick={onMore}
-          className="grid size-8 shrink-0 place-items-center self-center rounded-full text-text-tertiary hover:bg-surface-2 hover:text-text-primary pointer-coarse:size-11"
+          className={cx(
+            'grid size-8 shrink-0 place-items-center self-center rounded-full pointer-coarse:size-11',
+            touch
+              ? 'text-text-tertiary'
+              : // Quiet until the row is hovered or focused (WSO-012). Its colour is hidden, not the
+                // button, so it keeps its place and drivers without a pointer still reach it.
+                'text-transparent group-focus-within:text-text-tertiary group-hover:text-text-tertiary hover:bg-surface-2 hover:text-text-primary in-focus-visible:text-text-tertiary',
+          )}
         >
           <Icon name="more_horiz" size={20} />
         </button>
       )}
-      {bar}
+      {!mine && bar}
     </div>
   );
 }

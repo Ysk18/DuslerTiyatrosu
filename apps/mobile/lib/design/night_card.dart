@@ -5,6 +5,7 @@ import '../app/paths.dart';
 import '../theme/solaris_theme.dart';
 import 'countdown.dart';
 import 'links.dart';
+import 'poster_card.dart';
 import 'user_chip.dart';
 
 /// The states of a Movie Night as C-NIGHT-CARD shows them (`awaiting_pick` included).
@@ -406,6 +407,7 @@ class _Thumb extends StatelessWidget {
             errorBuilder: (_, _, _) => placeholder,
           );
     if (fill) return image;
+    if (url == null) return const PosterImage(posterUrl: null, width: 40);
     return ClipRRect(
       borderRadius: BorderRadius.circular(SolarisRadius.poster),
       child: SizedBox(width: 40, height: 60, child: image),

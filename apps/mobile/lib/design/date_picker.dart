@@ -1,5 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import '../theme/solaris_theme.dart';
+import 'bottom_sheet.dart';
+import 'chip.dart';
 
 /// British English for the Material pickers (UI-190): the calendar starts on Monday, dates read
 /// "Fri 20 Nov 2026" and typed dates are dd/mm/yyyy, as everywhere else in the app.
@@ -93,24 +99,122 @@ class _Delegate extends LocalizationsDelegate<MaterialLocalizations> {
   bool shouldReload(_Delegate old) => false;
 }
 
-/// `showDatePicker` in British English (UI-190): Monday first, dd/mm/yyyy when typed. Every
-/// date picker in the app goes through it.
+/// The app's date picker in British English (UI-190): Monday first, dd/mm/yyyy when typed. Every
+/// date picker goes through it. For a past day ([lastDate] is today) it is the drawn sheet with
+/// Today and Yesterday (M-DIARY-01.date-picker-no-future), else the Material dialog. The keyboard
+/// closes first, so that it does not open again over the page afterwards.
 Future<DateTime?> showSolarisDatePicker({
   required BuildContext context,
   required DateTime initialDate,
   required DateTime firstDate,
   required DateTime lastDate,
   String? helpText,
-}) => showDatePicker(
-  context: context,
-  initialDate: initialDate,
-  firstDate: firstDate,
-  lastDate: lastDate,
-  helpText: helpText,
-  builder: (context, child) => Localizations.override(
+}) {
+  FocusManager.instance.primaryFocus?.unfocus();
+  Widget british(BuildContext context, Widget? child) => Localizations.override(
     context: context,
     locale: const Locale('en', 'GB'),
     delegates: const [SolarisMaterialLocalizations.delegate],
     child: child,
-  ),
-);
+  );
+  if (!lastDate.isAfter(DateTime.now())) {
+    return showSolarisSheet<DateTime>(
+      context: context,
+      builder: (context) => british(
+        context,
+        _PastDaySheet(
+          title: helpText,
+          initial: initialDate,
+          first: firstDate,
+          today: DateUtils.dateOnly(lastDate),
+        ),
+      ),
+    );
+  }
+  return showDatePicker(
+    context: context,
+    initialDate: initialDate,
+    firstDate: firstDate,
+    lastDate: lastDate,
+    helpText: helpText,
+    builder: british,
+  );
+}
+
+/// The calendar of past days: a tap on a day, Today or Yesterday chooses it and closes the sheet.
+class _PastDaySheet extends StatefulWidget {
+  const _PastDaySheet({
+    required this.title,
+    required this.initial,
+    required this.first,
+    required this.today,
+  });
+
+  final String? title;
+  final DateTime initial;
+  final DateTime first;
+  final DateTime today;
+
+  @override
+  State<_PastDaySheet> createState() => _PastDaySheetState();
+}
+
+class _PastDaySheetState extends State<_PastDaySheet> {
+  static const _id = 'C-DATE-SHEET';
+
+  /// The calendar also reports a day when only another year was chosen, right after it turned to
+  /// that month: that is no choice of a day yet.
+  bool _turned = false;
+
+  void _choose(DateTime day) => Navigator.of(context).pop(day);
+
+  @override
+  Widget build(BuildContext context) {
+    final today = widget.today;
+    final yesterday = DateTime(today.year, today.month, today.day - 1);
+    return SolarisBottomSheet(
+      id: _id,
+      title: widget.title,
+      content: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(
+            spacing: SolarisSpacing.s2,
+            children: [
+              SolarisChip(
+                id: '$_id.today',
+                label: 'Today',
+                onTap: () => _choose(today),
+              ),
+              if (!yesterday.isBefore(widget.first))
+                SolarisChip(
+                  id: '$_id.yesterday',
+                  label: 'Yesterday',
+                  onTap: () => _choose(yesterday),
+                ),
+            ],
+          ),
+          CalendarDatePicker(
+            initialDate: widget.initial,
+            firstDate: widget.first,
+            lastDate: today,
+            currentDate: today,
+            onDisplayedMonthChanged: (_) {
+              _turned = true;
+              scheduleMicrotask(() => _turned = false);
+            },
+            onDateChanged: (day) {
+              if (!_turned) _choose(day);
+            },
+          ),
+          Text(
+            "Future dates aren't available.",
+            style: context.type.labelM.copyWith(
+              color: context.colors.textTertiary,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

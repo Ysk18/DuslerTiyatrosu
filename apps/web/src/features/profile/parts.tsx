@@ -187,17 +187,18 @@ export function ListCard({ list, testId }: { list: ListSummary; testId?: string 
   );
 }
 
-/** The head of a shelf, list or diary page: the way back, a red kicker and the title. */
+/** The head of a shelf page: the way back, then the title, its caption and the controls. */
 export function PageHead({
   back,
-  kicker,
+  hideTitle = false,
   title,
   caption,
   actions,
   titleTestId,
 }: {
   back?: { to: string; label: string };
-  kicker?: string;
+  /** The app bar already shows the title (phones and tablets). */
+  hideTitle?: boolean;
   title: string;
   caption?: ReactNode;
   actions?: ReactNode;
@@ -206,21 +207,19 @@ export function PageHead({
   return (
     <div className="flex flex-col gap-3">
       {back && <BackLink to={back.to}>{back.label}</BackLink>}
-      <div className="flex flex-col gap-1">
-        {kicker && <span className="type-mono-s text-accent-text uppercase">{kicker}</span>}
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <h1
           data-testid={titleTestId}
-          className="type-display-xl text-text-primary uppercase [overflow-wrap:anywhere]"
+          className={cx(
+            'type-display-xl text-text-primary uppercase [overflow-wrap:anywhere]',
+            hideTitle && 'sr-only',
+          )}
         >
           {title}
         </h1>
+        {caption && <Caption>{caption}</Caption>}
+        {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {(caption || actions) && (
-        <div className="flex flex-wrap items-center gap-3">
-          {caption && <Caption>{caption}</Caption>}
-          {actions && <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>}
-        </div>
-      )}
     </div>
   );
 }
@@ -228,15 +227,23 @@ export function PageHead({
 /** "Load more" under a paged list (30 items a page). */
 export function LoadMore({
   loading,
+  failed = false,
   onClick,
   testId,
 }: {
   loading: boolean;
+  /** The last try failed. */
+  failed?: boolean;
   onClick: () => void;
   testId?: string;
 }) {
   return (
-    <div className="flex justify-center py-4">
+    <div className="flex flex-col items-center gap-2 py-4">
+      {failed && (
+        <p role="alert" className="type-body-m text-danger-text">
+          Couldn’t load more. Check your connection and try again.
+        </p>
+      )}
       <button
         type="button"
         data-testid={testId}
@@ -244,7 +251,7 @@ export function LoadMore({
         onClick={onClick}
         className="inline-flex h-10 items-center rounded-m border border-outline-subtle px-4 type-label-l text-text-primary hover:bg-surface-2"
       >
-        {loading ? 'Loading…' : 'Load more'}
+        {loading ? 'Loading…' : failed ? 'Try again' : 'Load more'}
       </button>
     </div>
   );
@@ -258,6 +265,7 @@ export function PillSelect({
   value,
   onChange,
   options,
+  block = false,
 }: {
   id: string;
   label: string;
@@ -265,9 +273,16 @@ export function PillSelect({
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
+  /** Fills its column from 1024 px, square-cornered (the diary's year). */
+  block?: boolean;
 }) {
   return (
-    <span className="relative inline-flex items-center self-start">
+    <span
+      className={cx(
+        'relative inline-flex shrink-0 items-center',
+        block ? 'laptop-compact:w-full' : 'self-start',
+      )}
+    >
       <label htmlFor={id} className="sr-only">
         {label}
       </label>
@@ -283,8 +298,9 @@ export function PillSelect({
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className={cx(
-          'h-10 appearance-none rounded-full border border-outline-subtle bg-surface-1 pr-9 type-label-l text-text-primary hover:bg-surface-2',
-          icon ? 'pl-9' : 'pl-4',
+          'h-10 appearance-none rounded-full border border-outline-strong bg-surface-0 pr-8 type-label-l text-text-primary hover:bg-surface-2',
+          icon ? 'pl-9' : 'pl-3',
+          block && 'max-laptop-compact:h-9 laptop-compact:w-full laptop-compact:rounded-m',
         )}
       >
         {options.map((option) => (
@@ -296,7 +312,7 @@ export function PillSelect({
       <Icon
         name="expand_more"
         size={18}
-        className="pointer-events-none absolute right-3 text-text-secondary"
+        className="pointer-events-none absolute right-2.5 text-text-secondary"
       />
     </span>
   );
@@ -309,10 +325,12 @@ export function PillSelect({
 export function RowMenu({
   title,
   entries,
+  icon = 'more_vert',
   testId,
 }: {
   title: string;
   entries: MenuEntry[];
+  icon?: string;
   testId?: string;
 }) {
   return (
@@ -321,7 +339,7 @@ export function RowMenu({
       testId={testId}
       entries={entries}
       buttonClassName="grid size-11 shrink-0 place-items-center rounded-full text-text-secondary hover:bg-surface-2 aria-expanded:bg-surface-2"
-      button={<Icon name="more_vert" size={22} />}
+      button={<Icon name={icon} size={22} />}
     />
   );
 }

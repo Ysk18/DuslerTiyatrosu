@@ -117,8 +117,13 @@ Map<String, Answer> _routes() => {
     'has_more': false,
     'page': 1,
   }),
-  'GET /api/profiles/me/films/666277': (_) =>
-      json(200, {'logged': true, 'on_watchlist': false, 'rating': 4.5}),
+  'GET /api/profiles/me/films/666277': (_) => json(200, {
+    'logged': true,
+    'on_watchlist': false,
+    'rating': 4.5,
+    'viewings': 1,
+    'lists': <Object?>[],
+  }),
 };
 
 /// The app around one location, with the fake API: AppScope above a router MaterialApp as in
@@ -404,6 +409,19 @@ void main() {
         tester,
         'M-DIARY-03.edit-entry-$label',
         '/diary/entries/e1',
+        size: size,
+        then: () async {
+          await _tap(tester, 'M-DIARY-03.more');
+          await _tap(tester, 'M-DIARY-03.edit');
+        },
+      );
+    });
+
+    testWidgets('M-DIARY-03 at $label', (tester) async {
+      await _shot(
+        tester,
+        'M-DIARY-03.entry-detail-$label',
+        '/diary/entries/e3',
         size: size,
       );
     });
