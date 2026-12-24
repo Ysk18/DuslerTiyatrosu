@@ -3,9 +3,10 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
 import { fakeSockets } from '../../test/fakeSocket.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import { clock } from './format.ts';
-import { event, EVENT, EVENT_GET, inDays, ROOM, screeningsApi } from './testing.ts';
+import { deniz, event, EVENT, EVENT_GET, inDays, ROOM, screeningsApi, selin } from './testing.ts';
 
 afterEach(() => {
   signOutLocally();
@@ -362,5 +363,23 @@ describe('W-EVENT-02 · Film Event detail', () => {
 
     const venue = await screen.findByText(long);
     expect(venue.closest('span')?.className).toContain('[overflow-wrap:anywhere]');
+  });
+});
+
+describe('W-EVENT-02 · photos of the people (#483)', () => {
+  test('a person with a photo I may see shows it; the others keep their initials', async () => {
+    screeningsApi({
+      [EVENT_GET]: json(event({ going: [{ ...deniz, photo_version: 'v1' }, selin] })),
+      'GET /api/profiles/deniz/photo?v=v1': photo,
+    });
+    photoUrls();
+    renderApp(PAGE, { as: user() });
+
+    const people = await screen.findByTestId('W-EVENT-02.people');
+    const denizChip = within(people).getByRole('link', { name: /deniz/ });
+    await waitFor(() => expect(photoIn(denizChip)).toHaveAttribute('src', 'blob:photo'));
+    const selinChip = within(people).getByRole('link', { name: /selin/ });
+    expect(photoIn(selinChip)).toBeNull();
+    expect(selinChip).toHaveTextContent(/^SE/);
   });
 });
