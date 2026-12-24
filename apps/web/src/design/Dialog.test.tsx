@@ -111,4 +111,29 @@ describe('C-CONFIRMATION', () => {
     await userEvent.click(cancel);
     expect(onCancel).toHaveBeenCalled();
   });
+
+  // The page scrolled no more after a review: two dialogs closed in the order they opened, and
+  // the second put back the `hidden` the first had set.
+  test('the page scrolls again when the last dialog closes, in any order', () => {
+    function Two({ a, b }: { a: boolean; b: boolean }) {
+      return (
+        <>
+          {a && <Dialog title="First" onClose={() => {}} />}
+          {b && <Dialog title="Second" onClose={() => {}} />}
+        </>
+      );
+    }
+    const { rerender } = render(<Two a={false} b={false} />);
+    rerender(<Two a b={false} />);
+    expect(document.body.style.overflow).toBe('hidden');
+    rerender(<Two a b />);
+    rerender(<Two a={false} b />);
+    expect(document.body.style.overflow).toBe('hidden');
+    rerender(<Two a={false} b={false} />);
+    expect(document.body.style.overflow).toBe('');
+    // A dialog and the confirmation over it closing together (Discard).
+    rerender(<Two a b />);
+    rerender(<Two a={false} b={false} />);
+    expect(document.body.style.overflow).toBe('');
+  });
 });

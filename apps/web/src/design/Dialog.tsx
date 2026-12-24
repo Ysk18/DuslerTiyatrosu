@@ -9,6 +9,12 @@ const FOCUSABLE =
 
 /** Open modals, newest last: only the top one answers Escape and Tab. */
 const stack: symbol[] = [];
+/**
+ * The page's own `overflow`, saved when the first dialog opens and put back when the last one
+ * closes. Each dialog saving and restoring its own left the page locked when two dialogs closed
+ * in the order they opened (the second put back the first's `hidden`).
+ */
+let pageOverflow = '';
 
 export interface DialogProps {
   title: string;
@@ -83,10 +89,10 @@ export function Dialog({
 
   useEffect(() => {
     const me = Symbol('dialog');
+    if (stack.length === 0) pageOverflow = document.body.style.overflow;
     stack.push(me);
     const root = box.current;
     (initialFocus?.current ?? root?.querySelector<HTMLElement>(FOCUSABLE))?.focus();
-    const overflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
     function onKey(event: KeyboardEvent) {
@@ -115,7 +121,7 @@ export function Dialog({
     return () => {
       document.removeEventListener('keydown', onKey);
       stack.splice(stack.indexOf(me), 1);
-      document.body.style.overflow = overflow;
+      if (stack.length === 0) document.body.style.overflow = pageOverflow;
       if (opener?.isConnected) opener.focus();
     };
     // `initialFocus` is read once, on open.
