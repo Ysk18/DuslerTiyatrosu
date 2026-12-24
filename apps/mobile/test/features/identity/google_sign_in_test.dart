@@ -12,11 +12,9 @@ import 'package:solaris/core/session/google_auth.dart';
 import 'package:solaris/core/session/session_controller.dart';
 import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/design/design.dart';
-
-import '../../support/accounts.dart';
-
 import 'package:solaris/features/identity/poster_wall.dart';
 
+import '../../support/accounts.dart';
 import '../../support/app.dart';
 import '../../support/google.dart';
 

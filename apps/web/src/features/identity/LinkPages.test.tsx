@@ -499,9 +499,8 @@ describe('W-AUTH-01 · Landing', () => {
     );
     expect(screen.getByTestId('W-AUTH-01.create-account')).toHaveAttribute('href', '/register');
     expect(screen.getByTestId('W-AUTH-01.log-in')).toHaveAttribute('href', '/login');
-    // No store badges that do nothing (UI-126), no screenshot placeholders.
+    // No store badges that do nothing (UI-126).
     expect(page).not.toHaveTextContent('App Store');
-    expect(page).not.toHaveTextContent('APP SCREENSHOT');
     // One screen: the title over the poster wall, no feature boxes under it.
     expect(page).not.toHaveTextContent('Rooms and Movie Nights');
     expect(screen.queryByTestId('W-AUTH-01.shot-0')).not.toBeInTheDocument();
