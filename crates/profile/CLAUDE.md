@@ -158,7 +158,8 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
 - `ProfileService::watchers(&[film])`: every `(user, film)` pair waiting for those films, for catalog's release reminders (FR-06.7)
 - Lookups for other areas (BG-PROF-19, BG-STAFF-02, SEC-PROF-13): `display_names(viewer, &[user])`
   (recommender's twin and match cards), `photo_versions(viewer, &[user])` (the same cards, and
-  chat's `ChatPhotos` through `ProfileChatPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
+  chat's `ChatPhotos` through `ProfileChatPhotos`, screenings' `ScreeningPhotos` through
+  `ProfileScreeningPhotos`), and `ProfileCardLookup::new(db, policy)`, identity's
   `ProfileCards` for the verification queue and the moderation panel (pool and policy only, no
   service: no reference cycle). All three go through one helper, `cards::visible_cards`
   (`visible_owners(viewer, Scope::Profile)`, then one query on `about` and `photos`), so a name

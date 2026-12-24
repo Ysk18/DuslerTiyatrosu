@@ -10,6 +10,7 @@ mod counts;
 mod domain;
 mod http;
 pub mod jobs;
+mod photos;
 mod service;
 mod store;
 mod subjects;
@@ -17,6 +18,7 @@ mod subjects;
 pub use counts::ScreeningsCounts;
 pub use domain::{MAX_PAGE, NightState, ROOM_LIST_PAGE, Source as CandidateSource, TieScore};
 pub use http::{ApiDoc, router};
+pub use photos::ScreeningPhotos;
 pub use service::due::DueReport;
 pub use service::events::{
     EventCancelReason, FilmEvent, FilmEventChange, FilmEventPage, MyAttendance, NewFilmEvent,

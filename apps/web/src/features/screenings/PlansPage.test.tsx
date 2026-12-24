@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
+import { photo, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import { dayTime, fullDayTime } from './format.ts';
 import {
@@ -475,5 +476,18 @@ describe("W-NIGHT-01 / W-NIGHT-02 / W-EVENT-03 · a room's nights and events", (
 
     const title = await screen.findByRole('link', { name: long });
     expect(title.closest('h3')?.className).toContain('[overflow-wrap:anywhere]');
+  });
+});
+
+describe('W-NIGHT-01 · photos on a night card (#483)', () => {
+  test('the avatar stack shows the photos I may see and initials for the rest', async () => {
+    plans([night({ participants: [{ ...deniz, photo_version: 'v1' }, selin] })], [], {
+      'GET /api/profiles/deniz/photo?v=v1': photo,
+    });
+    photoUrls();
+    renderApp(PLANS, { as: user() });
+
+    const card = await screen.findByTestId(`W-NIGHT-01.card-${NIGHT}`);
+    await waitFor(() => expect(card.querySelectorAll('img[src="blob:photo"]')).toHaveLength(1));
   });
 });

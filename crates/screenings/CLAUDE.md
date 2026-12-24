@@ -42,12 +42,15 @@ jobs, routes).
 
 - `ScreeningsService::new(db, identity, verification, catalog, chat, moderation, films)`,
   `.with_clock(clock)`, `.with_events(bus)` (the notices; `services/api` passes the shared bus,
-  tests read them with `World::listen` and `notices`)
+  tests read them with `World::listen` and `notices`), `.with_photos(photos)` (the
+  `ScreeningPhotos` port; `services/api` passes `ProfileScreeningPhotos`, without it every
+  `photo_version` is `null`)
   (tests: `identity::testing::FixedClock`). `films: Arc<dyn GroupFilms>` gives the group
   suggestions: `RecommendedFilms` (recommender's `group_suggestions`, which falls back to
   popular films itself); tests use `FakeFilms` from `tests/common`. Every film in an answer
   is a `ScreeningFilm` (title, year, poster, runtime from catalog's `summaries`); every person
-  is a `ScreeningUser` (current username and blue tick, FR-03.4).
+  is a `ScreeningUser` (current username, blue tick, FR-03.4, and the `photo_version` the viewer
+  may see, #483).
 - `ScreeningSubjects::new(db)` (BG-SCR-08): `night_subject` and `event_subject`, a night's or an
   event's room, title, winner, film and venue in any state, for notification's subjects. No actor
   check: it must never back an HTTP answer.

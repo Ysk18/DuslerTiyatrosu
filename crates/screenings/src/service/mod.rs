@@ -23,6 +23,8 @@ pub mod sources;
 
 use films::GroupFilms;
 
+use crate::photos::ScreeningPhotos;
+
 /// Writes per user and minute on every screenings write route (SEC-SCR-01, FR-02.9): enough
 /// for swiping through ten candidates, too few to flood a room.
 pub const WRITES_PER_MINUTE: u32 = 60;
@@ -56,6 +58,9 @@ pub struct ScreeningsService {
     clock: Arc<dyn Clock>,
     /// Where the notices go (design J2); `None` publishes nothing (tests that do not read them).
     pub(crate) events: Option<EventBus>,
+    /// The profile photos next to the names (#483); `None` until [`Self::with_photos`], then
+    /// every `photo_version` is `null`.
+    photos: Option<Arc<dyn ScreeningPhotos>>,
 }
 
 impl ScreeningsService {
@@ -86,7 +91,15 @@ impl ScreeningsService {
             ),
             clock: Arc::new(SystemClock),
             events: None,
+            photos: None,
         }
+    }
+
+    /// Sets where the profile photos of the people come from (`ProfileScreeningPhotos` in
+    /// `services/api`, #483).
+    pub fn with_photos(mut self, photos: Arc<dyn ScreeningPhotos>) -> Self {
+        self.photos = Some(photos);
+        self
     }
 
     /// Publishes the notices (`ScreeningNotice`, design J2) on the shared bus (`services/api`).
@@ -148,12 +161,20 @@ impl ScreeningsService {
         Ok(self.identity.me(actor).await?.username)
     }
 
-    /// Usernames and blue ticks of `users` (FR-03.4).
+    /// Usernames, blue ticks and the photos `viewer` may see of `users` (FR-03.4, #483).
     pub(crate) async fn people(
         &self,
+        viewer: &Actor,
         users: impl IntoIterator<Item = UserId>,
     ) -> Result<people::People, AppError> {
-        people::People::of(&self.identity, &self.verification, users).await
+        people::People::of(
+            &self.identity,
+            &self.verification,
+            self.photos.as_deref(),
+            viewer,
+            users,
+        )
+        .await
     }
 
     /// A2: of `users`, the ones `viewer` may see in a list: not blocked with the viewer, not
