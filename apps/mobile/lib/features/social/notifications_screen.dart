@@ -13,6 +13,7 @@ import '../../core/live/live_connection.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import '../chat/widgets.dart' show ChatAvatar;
 import 'data.dart';
 
 /// M-NOTIF-01 · the notification center (FR-12.1, FR-12.4, FR-12.5, FR-12.9): every
@@ -404,7 +405,18 @@ NotifLeading leadingOf(api.NotificationView notification) {
   final poster = tmdbImage(notification.posterPath, size: TmdbSize.w92);
   if (poster != null) return NotifPoster(poster);
   final actor = notification.actor;
-  if (actor != null) return NotifAvatar(actor.username);
+  if (actor != null) {
+    // The photo the reader may see (#485), read with the session as in chat.
+    return NotifAvatar(
+      actor.username,
+      photo: (size) => ChatAvatar(
+        name: actor.username,
+        username: actor.username,
+        photoVersion: actor.photoVersion,
+        size: size,
+      ),
+    );
+  }
   return NotifIcon(
     iconOf(notification.kind),
     danger: isDanger(notification.kind),
