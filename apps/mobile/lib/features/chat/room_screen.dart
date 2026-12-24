@@ -393,6 +393,9 @@ class _RoomScreenState extends State<RoomScreen>
         } else {
           setState(() => _ended = _Ended.closed);
         }
+      case 'chat.room_changed':
+        // Somebody joined, a role changed or the room was renamed (#466).
+        _refreshSoon();
     }
   }
 
@@ -415,8 +418,8 @@ class _RoomScreenState extends State<RoomScreen>
     }
   }
 
-  /// No frame says that a role or the name changed, or that a member blocked me: coming back to
-  /// the room reads it again.
+  /// No frame says that a member blocked me, and a frame may be missed: coming back to the room
+  /// reads it again.
   @override
   void onReturn() {
     if (_room != null && _ended == null) unawaited(_reread());
