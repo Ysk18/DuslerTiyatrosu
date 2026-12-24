@@ -110,7 +110,7 @@ export default function ComingSoonScreen() {
               Coming soon
             </h1>
           </div>
-          {/* #486: the order of UI-053, Turkish dates before worldwide ones inside a month. */}
+          {/* Issue 486: the order of UI-053, Turkish dates before worldwide ones inside a month. */}
           <p className="type-body-m text-text-secondary">
             By month: Turkish dates first, then worldwide dates, nearest first
           </p>
@@ -205,7 +205,7 @@ export default function ComingSoonScreen() {
                 key={group.key}
                 title={group.title}
                 films={group.films}
-                // #489: the last month may go on on the next page: no count until it is whole.
+                // Issue 489: the last month may go on on the next page: no count until it is whole.
                 count={reel.hasMore && index === all.length - 1 ? null : group.films.length}
                 view={view}
                 member={member}
