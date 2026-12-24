@@ -12,6 +12,10 @@ enforced and the test that proves it. This is the input for the plan's "OWASP ch
 - **Status:** `planned (<session>)` → `done` once the code and the named test are on `develop`.
   A row is `done` only when its test exists and passes in CI. `accepted risk (<date>)`: a known
   exposure the area owner chose to keep; the row says why, and its test pins the behaviour.
+- **Reviews:** a finding of a security review is a GitHub issue labelled `security`, with an
+  `SR-nn` number. The PR that fixes it updates the rows it concerns and names the finding there;
+  a risk we keep is an `accepted risk` row. Reviews so far:
+  [2026-12](security-review-2026-12.md) (tracking issue #253).
 - **Where** names the crate/module or config file; **Test** names the test file (and function
   when useful). Design details live in the linked spec or ADR, not here.
 - **Ids:** a new row takes the prefix of the area that enforces it, `SEC-<AREA>-nn`, numbered
