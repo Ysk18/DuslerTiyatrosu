@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
-import { failure, fakeApi, type Handler, json, user } from '../../test/api.ts';
+import { empty, failure, fakeApi, type Handler, json, user } from '../../test/api.ts';
 import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 
@@ -169,12 +169,12 @@ describe('W-HOME-01 Home', () => {
     expect(rows[1]).toHaveTextContent('SE@selin');
   });
 
-  test('greets the member with the date and shows every section', async () => {
+  test('shows every section', async () => {
     home();
     renderApp('/', { as: user() });
 
-    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Welcome back, ada');
-    expect(screen.getByText('Sat 14 Nov · Turkey')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('Home');
+    expect(screen.queryByText(/Welcome back/)).not.toBeInTheDocument();
 
     const tickets = await screen.findByTestId('W-HOME-01.tickets');
     expect(within(tickets).getByRole('link', { name: /Kairo/ })).toHaveAttribute(
@@ -461,14 +461,162 @@ describe('W-HOME-01 Home', () => {
     fireEvent.click(within(error).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByTestId('W-HOME-01.for-you.27205')).toBeInTheDocument();
   });
+});
 
-  test('a long name without spaces fits the greeting', async () => {
-    const long = 'averyveryverylongusernamewithoutanyspaces';
+describe("W-HOME-01.pick · today's pick", () => {
+  const films = [
+    { id: 11, title: 'Arrival', poster_path: '/a.jpg', predicted_rating: 4.6, release_year: 2016 },
+    { id: 12, title: 'Seven', poster_path: '/s.jpg', predicted_rating: 4.5, release_year: 1995 },
+    { id: 13, title: 'Alien', poster_path: '/l.jpg', predicted_rating: 4.4, release_year: 1979 },
+  ];
+  const list = (more: Record<string, unknown> = {}) =>
+    json({ source: 'personal', reason: null, ratings: 40, ratings_needed: 0, films, ...more });
+  const page = (film: (typeof films)[number], backdrop_path: string | null) =>
+    json({
+      film: { ...film, directors: [{ id: 1, name: 'A Director' }], runtime_minutes: 116 },
+      details: backdrop_path && { backdrop_path },
+    });
+  const pages = {
+    'GET /api/films/11': page(films[0], '/wide-a.jpg'),
+    'GET /api/films/12': page(films[1], '/wide-s.jpg'),
+    'GET /api/films/13': page(films[2], null),
+  };
+  const shown = async () => {
+    const pick = await screen.findByTestId('W-HOME-01.pick');
+    return within(pick).getByRole('heading', { level: 2 }).textContent;
+  };
+
+  test('is another film of For you every day, the same all day', async () => {
+    const seen: (string | null)[] = [];
+    for (const at of ['14T01:00', '14T20:00', '15T09:00', '16T09:00', '17T09:00']) {
+      vi.setSystemTime(new Date(`2026-11-${at}:00Z`));
+      home({ 'GET /api/recommendations/for-you': list(), ...pages });
+      renderApp('/', { as: user() });
+      seen.push(await shown());
+      cleanup();
+    }
+    expect(seen[1]).toBe(seen[0]);
+    expect(new Set(seen.slice(1, 4))).toEqual(new Set(['Arrival', 'Seven', 'Alien']));
+    expect(seen[4]).toBe(seen[1]);
+  });
+
+  test('shows its wide picture, director and runtime, and opens the film', async () => {
+    home({ 'GET /api/recommendations/for-you': list({ films: films.slice(0, 1) }), ...pages });
+    renderApp('/', { as: user() });
+
+    const pick = await screen.findByTestId('W-HOME-01.pick');
+    expect(pick).toHaveTextContent("Today's pick for you");
+    expect(await within(pick).findByText('2016 · A Director · 116 min')).toBeInTheDocument();
+    expect(pick.querySelector('img')?.src).toMatch(/w1280\/wide-a\.jpg$/);
+    expect(within(pick).getByRole('link', { name: 'See film' })).toHaveAttribute(
+      'href',
+      '/film/11',
+    );
+  });
+
+  test('without the film page the poster stands behind the title', async () => {
+    home({
+      'GET /api/recommendations/for-you': list({ films: films.slice(1, 2) }),
+      'GET /api/films/12': failure(500, 'internal'),
+    });
+    renderApp('/', { as: user() });
+
+    const pick = await screen.findByTestId('W-HOME-01.pick');
+    await waitFor(() => expect(pick.querySelector('img')?.src).toMatch(/w500\/s\.jpg$/));
+    expect(pick).toHaveTextContent('Seven');
+    expect(pick).toHaveTextContent('1995');
+  });
+
+  test('saves the film to my watchlist, on a touch screen too', async () => {
+    const server = home({
+      'GET /api/recommendations/for-you': list({ films: films.slice(0, 1) }),
+      ...pages,
+      'PUT /api/watchlist/11': empty(204),
+    });
+    renderApp('/', { as: user(), width: 390, touch: true });
+
+    const pick = await screen.findByTestId('W-HOME-01.pick');
+    fireEvent.click(within(pick).getByRole('button', { name: 'Watchlist' }));
+    expect(await within(pick).findByRole('button', { name: 'On watchlist' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(server.count('PUT /api/watchlist/11')).toBe(1);
+  });
+
+  test('popular films are not called a pick for me; without films there is no pick', async () => {
+    home({
+      'GET /api/recommendations/for-you': list({ source: 'popular', ratings: 3 }),
+      ...pages,
+    });
+    renderApp('/', { as: user() });
+    const pick = await screen.findByTestId('W-HOME-01.pick');
+    expect(pick).toHaveTextContent("Today's pick");
+    expect(pick).not.toHaveTextContent('for you');
+    cleanup();
+
+    home({ 'GET /api/recommendations/for-you': list({ films: [] }) });
+    renderApp('/', { as: user() });
+    await screen.findByTestId('W-HOME-01.coming-soon');
+    expect(screen.queryByTestId('W-HOME-01.pick')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Home');
+  });
+});
+
+describe('W-HOME-01.nights · posters and place', () => {
+  const film = (id: number, title: string) => ({
+    id,
+    title,
+    original_title: title,
+    poster_path: `/${id}.jpg`,
+    release_year: 2000,
+    runtime_minutes: 100,
+  });
+  const nights = (overrides: Record<string, unknown>) => ({
+    'GET /api/rooms/r-1/movie-nights': json({
+      items: [night(overrides)],
+      page: 1,
+      has_more: false,
+    }),
+  });
+  const posters = async () => {
+    const section = await screen.findByTestId('W-HOME-01.nights');
+    return [...section.querySelectorAll('img')].map((image) => image.src.split('/').at(-1));
+  };
+  const candidates = [1, 2, 3, 4].map((id) => ({
+    film: film(id, `Film ${id}`),
+    source: 'suggested',
+  }));
+
+  test('a vote shows the first candidates, a decided night only its film', async () => {
+    home(nights({ candidates }));
+    renderApp('/', { as: user() });
+    expect(await posters()).toEqual(['1.jpg', '2.jpg', '3.jpg']);
+    cleanup();
+
+    home(nights({ candidates, state: 'scheduled', winner: film(4, 'Film 4') }));
+    renderApp('/', { as: user() });
+    expect(await posters()).toEqual(['4.jpg']);
+  });
+
+  test('it stands over the tickets, in the rail on a wide screen', async () => {
     home();
-    renderApp('/', { as: user({ username: long }), width: 360, touch: true });
+    renderApp('/', { as: user() });
+    const rail = await screen.findByRole('complementary', { name: /Movie Nights/ });
+    await within(rail).findByTestId('W-HOME-01.nights');
+    const order = () =>
+      [...document.querySelectorAll('[data-testid]')]
+        .map((element) => element.getAttribute('data-testid'))
+        .filter((id) => id === 'W-HOME-01.nights' || id === 'W-HOME-01.tickets');
+    await screen.findByTestId('W-HOME-01.tickets');
+    expect(order()).toEqual(['W-HOME-01.nights', 'W-HOME-01.tickets']);
+    cleanup();
 
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(long));
-    expect(screen.getByRole('heading', { level: 1 }).className).toMatch(/overflow-wrap:anywhere/);
+    home();
+    renderApp('/', { as: user(), width: 390, touch: true });
+    await screen.findByTestId('W-HOME-01.nights');
+    await screen.findByTestId('W-HOME-01.tickets');
+    expect(order()).toEqual(['W-HOME-01.nights', 'W-HOME-01.tickets']);
   });
 });
 
@@ -537,7 +685,7 @@ describe('W-HOME-01 · what Home says and hides', () => {
     expect(await screen.findByTestId('W-HOME-01.twins')).toBeInTheDocument();
   });
 
-  test('on the day the ticket has its poster and the ticket page (WDI-026)', async () => {
+  test('a ticket has its poster (FR-14.4), on the day also the ticket page (WDI-026)', async () => {
     const film = { ...ticket().film, poster_path: '/kairo.jpg' };
     home({
       'GET /api/film-events/tickets': json([
@@ -556,7 +704,8 @@ describe('W-HOME-01 · what Home says and hides', () => {
       'href',
       'https://tickets.example/kairo',
     );
-    expect(tickets.querySelectorAll('img')).toHaveLength(1);
+    expect(tickets.querySelectorAll('img')).toHaveLength(2);
+    expect(within(tickets).getAllByRole('link', { name: /Open ticket page/ })).toHaveLength(1);
   });
 
   test('Coming soon marks the films of my watchlist (WDI-028)', async () => {
