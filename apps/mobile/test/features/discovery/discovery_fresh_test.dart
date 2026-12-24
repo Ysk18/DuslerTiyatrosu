@@ -492,7 +492,7 @@ void main() {
         for (final (id, title) in [(1, 'Alien'), (2, 'Seven')])
           {'id': id, 'title': title, 'poster_path': null, 'release_year': 1990},
       ];
-      await open(
+      final app = await open(
         tester,
         Paths.home,
         (r) => r.path == '/api/recommendations/for-you'
@@ -505,11 +505,20 @@ void main() {
             .evaluate()
             .isNotEmpty,
       );
+      // The film page fails here: the minutes of the day do not ask for it again.
+      int pages() =>
+          app.to('/api/films/1').length + app.to('/api/films/2').length;
       final today = picked();
+      now = start.add(const Duration(minutes: 5));
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pump(const Duration(minutes: 1));
+      expect(picked(), today);
+      expect(pages(), 1);
       expect(byId('M-HOME-01.night.n-1.vote'), findsOneWidget);
       now = start.add(const Duration(hours: 5));
       await tester.pump(const Duration(minutes: 1));
       expect(picked(), isNot(today));
+      expect(pages(), 2);
       expect(byId('M-HOME-01.night.n-1.vote'), findsNothing);
       expect(find.textContaining('Voting has closed.'), findsOneWidget);
     });

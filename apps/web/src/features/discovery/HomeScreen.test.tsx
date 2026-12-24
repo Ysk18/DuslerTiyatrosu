@@ -615,7 +615,9 @@ describe('W-HOME-01.nights · posters and place', () => {
     home();
     renderApp('/', { as: user(), width: 390, touch: true });
     await screen.findByTestId('W-HOME-01.nights');
-    await screen.findByTestId('W-HOME-01.tickets');
+    const tickets = await screen.findByTestId('W-HOME-01.tickets');
+    const title = within(tickets).getByRole('heading', { name: 'Your tickets' });
+    expect(title.closest('.sr-only')).toBeNull();
     expect(order()).toEqual(['W-HOME-01.nights', 'W-HOME-01.tickets']);
   });
 });
