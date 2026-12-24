@@ -65,7 +65,7 @@ class _DiscoverRoomsScreenState extends State<DiscoverRoomsScreen> {
         ),
         chat.myRooms().catchError((Object _) => <api.MyRoomView>[]),
       ]);
-      if (!mounted || query != _query) return;
+      if (!mounted) return;
       final rooms = results[0] as List<api.PublicRoomView>;
       setState(() {
         _rooms = rooms;
@@ -134,6 +134,10 @@ class _DiscoverRoomsScreenState extends State<DiscoverRoomsScreen> {
             maxLength: 100,
             textInputAction: TextInputAction.search,
             onSubmitted: _submit,
+            // Cleared: all rooms again, without the keyboard's search key.
+            onChanged: (text) {
+              if (text.isEmpty && _query.isNotEmpty) _submit('');
+            },
           ),
           if (rooms != null && rooms.isEmpty)
             Padding(

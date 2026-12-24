@@ -58,6 +58,7 @@ Feature: Coming Soon
     Then I should be on "ComingSoonPage" page
     When I tap on "VIEW_LIST"
     And I tap on "HARBOUR_BOOKMARK"
+    And I tap on "GUEST_PROMPT_LOG_IN"
     Then I should be on "LogInPage" page
 
   @web @FR-06.6

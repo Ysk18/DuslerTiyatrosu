@@ -1,5 +1,13 @@
 import { vi } from 'vitest';
 
+const changed = new Set<() => void>();
+
+/** Resizes the pretended screen while the page is open: its media queries answer anew. */
+export function resizeTo(width: number) {
+  screenIs({ width });
+  for (const listener of [...changed]) listener();
+}
+
 /**
  * Pretends to be a screen `width` px wide (1440 when not given), and a touch screen without
  * hover with `touch` (phones and tablets). Answers `(min-width: …)`, `(max-width: …)`,
@@ -29,8 +37,8 @@ export function screenIs(kind: { touch?: boolean; width?: number; reducedMotion?
       matches,
       media: query,
       onchange: null,
-      addEventListener: () => {},
-      removeEventListener: () => {},
+      addEventListener: (_: string, listener: () => void) => changed.add(listener),
+      removeEventListener: (_: string, listener: () => void) => changed.delete(listener),
       addListener: () => {},
       removeListener: () => {},
       dispatchEvent: () => false,

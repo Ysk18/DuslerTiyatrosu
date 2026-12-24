@@ -23,17 +23,19 @@ public class DiaryPage {
     /** Web: the tab itself, to open the diary from another tab of the cinema. */
     public static final Locator DIARY_TAB = Locator.css("#tab-diary");
 
-    /** "Log a film": the app's floating button; on the web the button in the header of one's own cinema. */
+    /** "Log a film": the app's button at the top of the diary; on the web the button in the header of one's own cinema. */
     public static final Locator LOG = Locator.testId("M-DIARY-04.log").web(Locator.testId("W-PROFILE-05.log-film"));
 
     // ---- The diary film's entry (diary.film.title = Arrival) ----
 
+    /** In the app inside {@link #ENTRY_MORE}: a tap on the entry itself opens it to read (M-DIARY-03). */
     public static final Locator EDIT_ENTRY = Locator.accessibilityId("Edit entry: Arrival")
             .web(Locator.css("#panel-diary button[aria-label='Edit entry: Arrival']"));
 
     /**
-     * App only: the entry's ⋮ ("More actions: Arrival"), which holds Write / Edit review and Delete
-     * entry (UI-071); the web shows those actions on the row.
+     * App only: the entry's ⋮ ("More actions: Arrival"), which holds Edit entry, Write / Edit
+     * review and Delete entry (UI-071); the web shows those actions on the row. Every entry has it, so
+     * it also shows that the diary has the film.
      */
     public static final Locator ENTRY_MORE = Locator.accessibilityId("More actions: Arrival");
 
@@ -72,10 +74,12 @@ public class DiaryPage {
 
     /**
      * The SPOILER label on the author's own spoiler review, which the author reads open in their
-     * diary (W-DIARY-03.entry-in-a-side-panel); visitors get "Show spoiler" instead. Web only.
+     * diary (W-DIARY-03.entry-in-a-side-panel); visitors get "Show spoiler" instead.
      */
-    public static final Locator SPOILER_LABEL =
-            Locator.css("#panel-diary [data-testid^='W-DIARY-03.entry-'][data-testid$='.spoiler-label']");
+    public static final Locator SPOILER_LABEL = Locator.androidUiAutomator(
+                    "new UiSelector().resourceIdMatches(\"M-DIARY-04\\.entry-.+\\.spoiler\")")
+            .ios(Locator.iosPredicate("name BEGINSWITH 'M-DIARY-04.entry-' AND name ENDSWITH '.spoiler'"))
+            .web(Locator.css("#panel-diary [data-testid^='W-DIARY-03.entry-'][data-testid$='.spoiler-label']"));
 
     /**
      * The text of an entry's review, once shown ({@code M-DIARY-04.entry-<id>.text},

@@ -14,16 +14,17 @@ import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 import 'diary_parts.dart';
+import 'diary_screen.dart';
 import 'film_search.dart';
 import 'parts.dart';
 
 const _id = ScreenIds.logFilm;
 
-/// Log a film (M-DIARY-01, FR-08.1): find the film (unless the film page gave it), the date
-/// (no future day), stars, rewatch and an optional review with its spoiler switch. A film on
-/// the watchlist leaves it ("Logged. Removed from your watchlist."). A failed save keeps
-/// everything; when the log was saved but its review was refused, Try again sends only the
-/// review.
+/// Log a film (M-DIARY-01, FR-08.1), a sheet over the page it was opened from: find the film
+/// (unless the film page gave it), the date (no future day), stars, rewatch and an optional review,
+/// written in the review editor (M-DIARY-02). A film on the watchlist leaves it ("Logged. Removed
+/// from your watchlist."). A failed save keeps everything; when the entry was saved but its review
+/// was not, the next Save sends the review and what else was changed meanwhile.
 class LogFilmScreen extends StatefulWidget {
   const LogFilmScreen({super.key, this.film});
 
@@ -33,17 +34,20 @@ class LogFilmScreen extends StatefulWidget {
   State<LogFilmScreen> createState() => _LogFilmScreenState();
 }
 
+/// What an entry says besides its review.
+typedef _Log = ({DateTime date, double? rating, bool rewatch});
+
 class _LogFilmScreenState extends State<LogFilmScreen> {
-  final _review = TextEditingController();
   FilmRef? _film;
   FilmStateDto? _state;
-  DateTime _date = today();
-  double? _rating;
-  bool _rewatch = false;
-  bool _spoiler = false;
+  _Log _log = (date: today(), rating: null, rewatch: false);
+
+  /// What the form filled in by itself, or what the entry has once it is saved: only a difference
+  /// from this is a change of the user's.
+  _Log _base = (date: today(), rating: null, rewatch: false);
+  ReviewDto? _review;
   bool _saving = false;
   String? _error;
-  String? _reviewError;
   DateTime? _retryAt;
 
   /// The entry saved by an earlier try whose review failed.
@@ -59,45 +63,91 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
     if (film != null) unawaited(_choose(film));
   }
 
-  @override
-  void dispose() {
-    _review.dispose();
-    super.dispose();
-  }
-
   Future<void> _choose(FilmRef film) async {
     setState(() {
       _film = film;
       _state = null;
       _error = null;
-      _savedEntry = null;
+      // The rating and the rewatch mark belong to the film chosen before.
+      _log = (date: _log.date, rating: null, rewatch: false);
+      _base = (date: _base.date, rating: null, rewatch: false);
     });
     try {
       final state = await AppScope.of(context).api.profile
           .filmState(filmId: film.id);
-      if (!mounted || _film?.id != film.id) return;
+      if (!mounted || _film?.id != film.id || _savedEntry != null) return;
       setState(() {
         _state = state;
-        // Logged before: this is most likely a rewatch.
-        _rewatch = state.logged;
-        _rating ??= state.rating?.toDouble();
+        // The film's rating, and logged before: this is most likely a rewatch. What the user set
+        // while this was read stays.
+        final rating = state.rating?.toDouble();
+        _log = (
+          date: _log.date,
+          rating: _log.rating == _base.rating ? rating : _log.rating,
+          rewatch: _log.rewatch == _base.rewatch ? state.logged : _log.rewatch,
+        );
+        _base = (date: _base.date, rating: rating, rewatch: state.logged);
       });
     } on DioException {
       // Without the state the form still logs.
     }
   }
 
-  bool get _dirty =>
-      (_film != null && widget.film == null) ||
-      _rating != null ||
-      _review.text.trim().isNotEmpty;
+  void _change({DateTime? date, double? Function()? rating, bool? rewatch}) =>
+      setState(
+        () => _log = (
+          date: date ?? _log.date,
+          rating: rating == null ? _log.rating : rating(),
+          rewatch: rewatch ?? _log.rewatch,
+        ),
+      );
+
+  bool get _logChanged =>
+      _log != _base ||
+      (_savedEntry == null && _film != null && widget.film == null);
+
+  bool get _dirty => _logChanged || _review != null;
 
   Future<void> _leave() async {
-    if (_dirty &&
-        !await confirmDiscard(context, id: '$_id.discard', fields: 'log')) {
-      return;
+    if (_dirty) {
+      final discard = _logChanged
+          ? await confirmDiscard(context, id: '$_id.discard', fields: 'log')
+          // The entry is in the diary; only its review is not saved.
+          : await showConfirmation(
+              context,
+              id: '$_id.discard',
+              title: 'Discard this review?',
+              text: "You'll lose what you wrote.",
+              confirmLabel: 'Discard',
+              cancelLabel: 'Keep writing',
+              confirmElement: 'discard',
+              cancelElement: 'keep-writing',
+            );
+      if (!discard) return;
     }
-    if (mounted) leaveScreen<void>(context);
+    // The page below shows an entry that was saved.
+    if (mounted) {
+      leaveScreen<bool>(context, result: _savedEntry == null ? null : true);
+    }
+  }
+
+  Future<void> _openReview() async {
+    final film = _film;
+    if (film == null) return;
+    final review = await context.push<ReviewDto?>(
+      Paths.review(film.id),
+      extra: ReviewDraft(
+        film: film,
+        watchedOn: _log.date,
+        rating: _log.rating,
+        review: _review,
+      ),
+    );
+    if (review == null || !mounted) return;
+    setState(() {
+      _review = review.text.isEmpty ? null : review;
+      _error = null;
+    });
   }
 
   Future<void> _save() async {
@@ -106,59 +156,67 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
       setState(() => _error = 'Choose the film you watched.');
       return;
     }
-    final text = _review.text.trim();
-    if (text.characters.length > reviewLimit) {
-      setState(() => _reviewError = 'Use at most 5,000 characters.');
-      return;
-    }
     setState(() {
       _saving = true;
       _error = null;
-      _reviewError = null;
     });
     final api = AppScope.of(context).api;
+    final review = _review;
+    final log = _log;
     try {
       var entry = _savedEntry;
       if (entry == null) {
         final logged = await api.profile.logFilm(
           body: LogFilmRequest(
             filmId: film.id,
-            watchedOn: dayText(_date),
-            rating: _rating,
-            rewatch: _rewatch,
+            watchedOn: dayText(log.date),
+            rating: log.rating,
+            rewatch: log.rewatch,
           ),
         );
         entry = _savedEntry = logged.id;
+      } else if (log != _base) {
+        await api.profile.editEntry(
+          entryId: entry,
+          body: EditEntryRequest(
+            watchedOn: dayText(log.date),
+            rating: log.rating,
+            rewatch: log.rewatch,
+          ),
+        );
       }
-      if (text.isNotEmpty) {
+      _base = log;
+      if (review != null) {
         await api.profile.writeReview(
           entryId: entry,
-          body: ReviewRequest(text: text, spoiler: _spoiler),
+          body: ReviewRequest(text: review.text, spoiler: review.spoiler),
         );
       }
       if (!mounted) return;
       final wasOnWatchlist = _state?.onWatchlist ?? false;
       final router = GoRouter.of(context);
+      final year = log.date.year;
       showToast(
-        context,
+        Navigator.of(context).context,
         wasOnWatchlist ? 'Logged. Removed from your watchlist.' : 'Logged.',
         actionLabel: 'View in diary',
-        onAction: () => unawaited(router.push(Paths.diary())),
+        onAction: () => showMyDiary(router, year: year),
       );
       leaveScreen(context, result: true);
     } on DioException catch (error) {
       final apiError = ApiError.from(error);
       if (!mounted) return;
+      final saved = _savedEntry != null && log == _base;
       setState(() {
         _retryAt = retryAt(apiError);
-        if (_savedEntry != null && isRefusal(apiError)) {
-          _reviewError =
+        if (saved && isRefusal(apiError)) {
+          _error =
               "This review can't be saved yet: ${refusalReason(apiError.message)}. "
               'Your text is still here.';
         } else if (isRefusal(apiError)) {
           _error = apiError.message;
         } else if (apiError.status != 429) {
-          _error = _savedEntry != null
+          _error = saved
               ? "Logged, but the review didn't save. Your text is still here. "
                     'Try again.'
               : "Couldn't save. Your log is still here. Try again.";
@@ -173,28 +231,31 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
   Widget build(BuildContext context) {
     final film = _film;
     return PopScope(
-      canPop: !_dirty,
+      canPop: !_dirty && _savedEntry == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_leave());
       },
-      child: SolarisScaffold(
+      child: SolarisBottomSheet(
         id: _id,
-        appBar: SolarisAppBar(
-          id: _id,
-          title: 'Log a film',
-          leading: AppBarLeading.close,
-          onBack: _leave,
+        title: film == null ? 'Log a film' : null,
+        showClose: true,
+        onClose: _leave,
+        pinActions: true,
+        content: AbsorbPointer(
+          absorbing: _saving,
+          child: film == null ? _search() : _form(film),
         ),
-        bottomAction: Button.primary(
-          id: '$_id.save',
-          label: _savedEntry == null ? 'Save' : 'Save review',
-          loading: _saving,
-          loadingLabel: 'Saving',
-          rateLimitedUntil: _retryAt,
-          expand: true,
-          onPressed: _save,
-        ),
-        body: film == null ? _search() : _form(film),
+        actions: [
+          Button.primary(
+            id: '$_id.save',
+            label: _savedEntry == null ? 'Save' : 'Save review',
+            loading: _saving,
+            loadingLabel: 'Saving',
+            rateLimitedUntil: _retryAt,
+            expand: true,
+            onPressed: _save,
+          ),
+        ],
       ),
     );
   }
@@ -206,20 +267,26 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
         FormBanner(id: '$_id.error', text: _error!),
         const SizedBox(height: SolarisSpacing.s3),
       ],
-      FilmSearchPanel(
-        id: _id,
-        queryId: '$_id.search',
-        label: 'Which film did you watch?',
-        autofocus: true,
-        columns: 3,
-        onPick: (film) => unawaited(_choose(FilmRef.fromCatalog(film))),
+      ConstrainedBox(
+        // The sheet keeps its height while results come and go.
+        constraints: BoxConstraints(
+          minHeight: MediaQuery.sizeOf(context).height * 0.45,
+        ),
+        child: FilmSearchPanel(
+          id: _id,
+          queryId: '$_id.search',
+          label: 'Which film did you watch?',
+          autofocus: true,
+          columns: 3,
+          onPick: (film) => unawaited(_choose(FilmRef.fromCatalog(film))),
+        ),
       ),
     ],
   );
 
   Widget _form(FilmRef film) {
     final colors = context.colors;
-    final logged = _state?.logged ?? false;
+    final review = _review;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -228,11 +295,11 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           kicker: 'Log film',
           trailing: WatchDateChip(
             id: '$_id.date',
-            value: _date,
-            onChanged: (day) => setState(() => _date = day),
+            value: _log.date,
+            onChanged: (day) => _change(date: day),
           ),
         ),
-        if (widget.film == null)
+        if (widget.film == null && _savedEntry == null)
           Align(
             alignment: Alignment.centerLeft,
             child: QuietLink(
@@ -241,7 +308,6 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
               onTap: () => setState(() {
                 _film = null;
                 _state = null;
-                _savedEntry = null;
               }),
             ),
           ),
@@ -253,8 +319,8 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
         Center(
           child: StarsField(
             id: '$_id.rating',
-            value: _rating,
-            onChanged: (value) => setState(() => _rating = value),
+            value: _log.rating,
+            onChanged: (value) => _change(rating: () => value),
           ),
         ),
         const SizedBox(height: SolarisSpacing.s3),
@@ -262,35 +328,17 @@ class _LogFilmScreenState extends State<LogFilmScreen> {
           id: '$_id.rewatch',
           icon: Symbols.replay_rounded,
           label: 'Rewatch',
-          detail: logged ? 'You have logged this film before.' : null,
-          value: _rewatch,
-          onChanged: _savedEntry == null
-              ? (value) => setState(() => _rewatch = value)
+          detail: _state?.logged ?? false
+              ? 'You have logged this film before.'
               : null,
+          value: _log.rewatch,
+          onChanged: (value) => _change(rewatch: value),
         ),
         Divider(color: colors.outlineSubtle, height: 1),
-        const SizedBox(height: SolarisSpacing.s4),
-        SolarisTextField(
-          id: '$_id.review',
-          label: 'Review (optional)',
-          hint: 'What stayed with you?',
-          controller: _review,
-          kind: TextFieldKind.multiline,
-          minLines: 3,
-          maxLines: 10,
-          maxLength: reviewLimit,
-          textCapitalization: TextCapitalization.sentences,
-          errorText: _reviewError,
-          onChanged: (_) => setState(() => _reviewError = null),
-        ),
-        SwitchRow(
-          id: '$_id.spoiler',
-          icon: Symbols.visibility_off_rounded,
-          label: 'Contains spoilers',
-          detail: 'Readers see it blurred until they tap to show it.',
-          value: _spoiler,
-          spoiler: true,
-          onChanged: (value) => setState(() => _spoiler = value),
+        ReviewRow(
+          id: '$_id.add-review',
+          review: review,
+          onTap: () => unawaited(_openReview()),
         ),
       ],
     );

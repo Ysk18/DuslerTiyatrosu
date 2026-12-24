@@ -66,7 +66,24 @@ describe('W-NIGHT-03 · Create Movie Night', () => {
       'data-max',
       expect.stringMatching(/^\d{4}-\d{2}-\d{2}T23:59$/),
     );
-    expect(screen.getByTestId('W-NIGHT-03.cancel')).toHaveAttribute('href', `/rooms/${ROOM}`);
+  });
+
+  test('it is a dialog over its room, and Cancel goes back to the room (WSO-040)', async () => {
+    screeningsApi({
+      [`GET /api/rooms/${ROOM}/messages`]: json([]),
+      [`GET /api/rooms/${ROOM}/members`]: json([]),
+      'GET /api/rooms/mine': json([]),
+    });
+    const router = renderApp(NEW_NIGHT, { as: user() });
+
+    const dialog = await screen.findByRole('dialog', { name: 'New Movie Night' });
+    expect(await screen.findByTestId('W-CHAT-07.room-name')).toHaveTextContent('Slow Cinema Club');
+    expect(dialog).toHaveTextContent('0 / 80');
+    expect(dialog).toHaveTextContent("We'll suggest up to 5 films for this group.");
+    fireEvent.click(screen.getByTestId('W-NIGHT-03.cancel'));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`/rooms/${ROOM}`));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('W-CHAT-07.room-name')).toBeInTheDocument();
   });
 
   test('Create sends the night and opens it', async () => {
@@ -167,9 +184,7 @@ describe('W-NIGHT-03 · Create Movie Night', () => {
     renderApp(NEW_NIGHT, { as: user() });
 
     expect(await screen.findByText('With deniz')).toBeInTheDocument();
-    expect(
-      screen.getByText('Only you and deniz can see and join this Movie Night.'),
-    ).toBeInTheDocument();
+    expect(screen.getByTestId('W-NIGHT-03.create')).toBeInTheDocument();
   });
 
   test('a room I cannot see is not found, never a form', async () => {

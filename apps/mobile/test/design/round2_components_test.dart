@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solaris/app/screen_ids.dart';
@@ -260,5 +262,120 @@ void main() {
           .toList();
       expect(heads, ['M', 'T', 'W', 'T', 'F', 'S', 'S']);
     });
+
+    group('for a past day is the drawn sheet (MOB-016)', () {
+      late List<DateTime?> picked;
+      Future<void> open(WidgetTester tester) async {
+        picked = [];
+        await pumpDesign(
+          tester,
+          Builder(
+            builder: (context) => Column(
+              children: [
+                const TextField(),
+                TextButton(
+                  onPressed: () async => picked.add(
+                    await showSolarisDatePicker(
+                      context: context,
+                      initialDate: DateTime(2026, 11, 10),
+                      firstDate: DateTime(1900),
+                      lastDate: DateTime(2026, 11, 20),
+                      helpText: 'Watched on',
+                    ),
+                  ),
+                  child: const Text('pick'),
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.tap(find.byType(TextField));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('pick'));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('a day closes it; future days are not there to pick', (
+        tester,
+      ) async {
+        await open(tester);
+        expect(findText('Watched on'), findsOneWidget);
+        expect(find.text("Future dates aren't available."), findsOneWidget);
+        await tester.tap(find.text('21'));
+        await tester.pumpAndSettle();
+        expect(picked, isEmpty);
+        await tester.tap(find.text('12'));
+        await tester.pumpAndSettle();
+        expect(picked, [DateTime(2026, 11, 12)]);
+        // The field under it does not open the keyboard again (MOB-017).
+        expect(tester.testTextInput.isVisible, isFalse);
+      });
+
+      testWidgets('Yesterday, and a year alone chooses nothing yet', (
+        tester,
+      ) async {
+        await open(tester);
+        await tester.tap(find.text('November 2026'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2025'));
+        await tester.pumpAndSettle();
+        expect(picked, isEmpty);
+        await tester.tap(byId('C-DATE-SHEET.yesterday'));
+        await tester.pumpAndSettle();
+        expect(picked, [DateTime(2026, 11, 19)]);
+      });
+    });
+  });
+
+  testWidgets('a toast stands above the composer, also one from the page '
+      'before (MOB-046)', (tester) async {
+    late BuildContext page;
+    await pumpDesign(
+      tester,
+      Builder(
+        builder: (context) {
+          page = context;
+          return const SizedBox.expand();
+        },
+      ),
+    );
+    final sent = <String>[];
+    void clear() => expect(
+      tester.getRect(find.text('You joined the room')).bottom,
+      lessThan(tester.getRect(byId('M-CHAT-10.composer')).top),
+    );
+    showToast(page, 'You joined the room');
+    await tester.pumpAndSettle();
+    unawaited(
+      Navigator.of(page).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: Column(
+              children: [
+                const Spacer(),
+                Composer(id: 'M-CHAT-10.composer', onSend: sent.add),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    clear();
+    await tester.enterText(byId('M-CHAT-10.composer.field'), 'hello');
+    await tester.pump();
+    await tester.tap(byId('M-CHAT-10.composer.send'));
+    expect(sent, ['hello']);
+
+    // Back on a page without a composer it is at the bottom again.
+    Navigator.of(page).pop();
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.text('You joined the room')).bottom,
+      greaterThan(780),
+    );
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(find.text('You joined the room'), findsNothing);
   });
 }

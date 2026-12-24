@@ -1,7 +1,7 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -19,9 +19,13 @@ import '../../core/api/api_error.dart';
 import '../../design/design.dart';
 import '../../safety/safety.dart';
 import '../../theme/solaris_theme.dart';
+import 'about_editor.dart';
+import 'favorites_screen.dart';
 import 'data.dart';
+import 'diary_parts.dart';
 import 'parts.dart';
 import 'photo.dart';
+import 'refresh.dart';
 import 'web_handoff.dart';
 
 /// The order of the Watched shelf (`GET /api/profiles/{u}/shelves?sort=`).
@@ -50,7 +54,8 @@ class CinemaScreen extends StatefulWidget {
   State<CinemaScreen> createState() => _CinemaScreenState();
 }
 
-class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
+class _CinemaScreenState extends State<CinemaScreen>
+    with OnReconnect, ShownAgain {
   final _scroll = ScrollController();
   final _sectionKeys = {
     'watched': GlobalKey(),
@@ -63,17 +68,27 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
   String? _username;
   Load<LobbyDto> _lobby = const Loading();
   Load<WatchlistPageDto> _watchlist = const Loading();
-  Load<ShelvesPageDto> _shelf = const Loading();
   Load<ListsPageDto> _lists = const Loading();
   Load<DiaryPageDto> _diaryYear = const Loading();
   Load<TwinDetail> _twin = const Loading();
   ShelfSort _sort = ShelfSort.watched;
   int? _year;
   Relation? _relation;
+  bool _relationFailed = false;
   bool _relationBusy = false;
   String? _relationError;
   bool _editing = false;
+
+  /// What edit mode changed and its Save has not sent yet; `null`: nothing.
+  AboutText? _newAbout;
+  List<ProfileFilmCard>? _newFavorites;
+  bool _savingEdit = false;
   bool _started = false;
+
+  /// The Watched shelf, page by page; the answer to an earlier sort or year is dropped.
+  late final _shelf = PagedList<ShelfFilmDto>(() {
+    if (mounted) setState(() {});
+  });
 
   bool get _owner =>
       _me != null && _username != null && sameUser(_me!, _username!);
@@ -86,6 +101,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
   void initState() {
     super.initState();
     photoUploads.addListener(_uploadChanged);
+    entryRestored.addListener(_entryRestored);
   }
 
   @override
@@ -100,12 +116,20 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
   @override
   void dispose() {
     photoUploads.removeListener(_uploadChanged);
+    entryRestored.removeListener(_entryRestored);
     _scroll.dispose();
     super.dispose();
   }
 
+  void _entryRestored() {
+    if (mounted) unawaited(_loadAll());
+  }
+
   @override
   void onReconnect() => unawaited(_loadAll());
+
+  @override
+  void onShownAgain() => unawaited(_loadAll());
 
   void _uploadChanged() {
     if (!mounted) return;
@@ -118,26 +142,31 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     }
   }
 
-  Future<void> _loadAll() async {
+  /// Reads the lobby and its sections. Answers the error of a lobby that could not be read.
+  Future<ApiError?> _loadAll() async {
     try {
-      _me ??= await myUsername(context);
+      // Read every time: the username can change in the settings.
+      _me = await myUsername(context);
     } on DioException {
       // Without the account the page reads as a visitor's.
     }
-    if (!mounted) return;
+    if (!mounted) return null;
     final username = widget.username ?? _me;
     if (username == null) {
-      setState(
-        () => _lobby = const Failed(
-          ApiError(status: null, code: 'network', message: ''),
-        ),
-      );
-      return;
+      const error = ApiError(status: null, code: 'network', message: '');
+      setState(() => _lobby = keepShown(_lobby, const Failed(error)));
+      return null;
+    }
+    final before = _username;
+    if (before != null && !sameUser(before, username)) {
+      // My own cinema under my new name: nothing of the old one is kept.
+      _lobby = const Loading();
+      _endEdit();
     }
     _username = username;
-    await _loadLobby();
+    final error = await _loadLobby();
     final lobby = _lobby;
-    if (!mounted || lobby is! Ready<LobbyDto>) return;
+    if (error != null || !mounted || lobby is! Ready<LobbyDto>) return error;
     // The lobby says which sections this viewer may open (BG-PROF-01): a hidden one is not
     // asked at all. A lobby with every section false does not know them yet (the contract
     // placeholder): then each section is asked and a 404 leaves it out (SC-02.1).
@@ -151,7 +180,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     setState(() {
       if (known && !sections.watchlist) _watchlist = const Hidden();
       if (known && !sections.diary) {
-        _shelf = const Hidden();
+        _shelf.items = const Hidden();
         _diaryYear = const Hidden();
       }
       if (known && !sections.lists) _lists = const Hidden();
@@ -162,33 +191,57 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
       if (!known || sections.lists) _loadLists(),
       if (!_owner) _loadVisitor(),
     ]);
+    return null;
   }
 
   SolarisApi get _api => AppScope.of(context).api;
 
-  Future<void> _loadLobby() async {
+  Future<ApiError?> _loadLobby() async {
     final username = _username;
-    if (username == null) return;
+    if (username == null) return null;
     final result = await load(() => _api.profile.lobby(username: username));
-    if (mounted) setState(() => _lobby = result);
+    // The answer about my former username is late.
+    if (!mounted || username != _username) return null;
+    setState(() => _lobby = keepShown(_lobby, result));
+    return result is Failed<LobbyDto> ? result.error : null;
   }
 
   Future<void> _loadWatchlist() async {
     final result = await load(
       () => _api.profile.watchlist(username: _username!),
     );
-    if (mounted) setState(() => _watchlist = result);
+    if (mounted) setState(() => _watchlist = keepShown(_watchlist, result));
   }
 
-  Future<void> _loadShelf() async {
-    final result = await load(
-      () => _api.profile.shelves(
-        username: _username!,
-        sort: _sort.query,
-        year: _year,
-      ),
-    );
-    if (mounted) setState(() => _shelf = result);
+  /// The films of the chosen sort and year.
+  Future<PageOf<ShelfFilmDto>> Function(int page) _shelfReader() {
+    final profile = _api.profile;
+    final username = _username!;
+    final sort = _sort.query;
+    final year = _year;
+    return (page) async {
+      final answer = await profile.shelves(
+        username: username,
+        sort: sort,
+        year: year,
+        page: page == 1 ? null : page,
+      );
+      return (
+        items: answer.films,
+        hasMore: answer.hasMore,
+        total: answer.total,
+      );
+    };
+  }
+
+  Future<void> _loadShelf({bool fresh = false}) =>
+      _shelf.load(_shelfReader(), fresh: fresh);
+
+  Future<void> _moreShelf() async {
+    final error = await _shelf.more(_shelfReader());
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
 
   /// This year's diary, for the Diary row's "212 entries in 2026" (BG-PROF-03).
@@ -196,12 +249,12 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     final result = await load(
       () => _api.profile.diary(username: _username!, year: profileClock().year),
     );
-    if (mounted) setState(() => _diaryYear = result);
+    if (mounted) setState(() => _diaryYear = keepShown(_diaryYear, result));
   }
 
   Future<void> _loadLists() async {
     final result = await load(() => _api.profile.lists(username: _username!));
-    if (mounted) setState(() => _lists = result);
+    if (mounted) setState(() => _lists = keepShown(_lists, result));
   }
 
   Future<void> _loadVisitor() async {
@@ -211,16 +264,19 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     final matches = _api.matches;
     final twin = await load(() => matches.twinDetail(userId: userId));
     Relation? relation;
+    var failed = false;
     try {
       // Exact for any visible user; the match lists stop at 200 matches and 100 requests.
       relation = (await matches.relation(userId: userId)).relation;
-    } on DioException {
-      relation = twin is Ready<TwinDetail> ? twin.data.relation : null;
+    } on DioException catch (error) {
+      relation = twin is Ready<TwinDetail> ? twin.data.relation : _relation;
+      failed = relation == null && ApiError.from(error).status != 404;
     }
     if (!mounted) return;
     setState(() {
-      _twin = twin;
+      _twin = keepShown(_twin, twin);
       _relation = relation;
+      _relationFailed = failed;
     });
   }
 
@@ -255,9 +311,166 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     }
   }
 
-  Future<void> _open(String path, {Object? extra}) async {
-    await context.push(path, extra: extra);
-    if (mounted) await _loadAll();
+  /// The cinema reads itself again when the opened page is left ([onShownAgain]).
+  Future<void> _open(String path, {Object? extra}) =>
+      context.push(path, extra: extra);
+
+  // ── Edit mode: its Save sends name, bio and favorites, its Cancel drops them. A photo is
+  // changed on its own (M-PROFILE-02.uploading-in-edit-mode). ──
+
+  void _endEdit() {
+    _editing = false;
+    _newAbout = null;
+    _newFavorites = null;
+  }
+
+  /// The lobby with the changes of edit mode.
+  LobbyDto _edited(LobbyDto lobby) {
+    final about = _newAbout;
+    final favorites = _newFavorites;
+    if (about == null && favorites == null) return lobby;
+    return LobbyDto(
+      accountType: lobby.accountType,
+      bio: about == null ? lobby.bio : about.bio,
+      displayName: about == null ? lobby.displayName : about.name,
+      favorites: favorites ?? lobby.favorites,
+      filmCount: lobby.filmCount,
+      id: lobby.id,
+      listCount: lobby.listCount,
+      photoVersion: lobby.photoVersion,
+      reviewCount: lobby.reviewCount,
+      sections: lobby.sections,
+      username: lobby.username,
+      verified: lobby.verified,
+    );
+  }
+
+  Future<void> _editAbout(
+    LobbyDto lobby, {
+    String? nameError,
+    String? bioError,
+  }) async {
+    if (!_editing) return _open(Paths.profileEdit, extra: lobby);
+    final text = await context.push<AboutText>(
+      Paths.profileEdit,
+      extra: AboutDraft(
+        _edited(lobby),
+        nameError: nameError,
+        bioError: bioError,
+      ),
+    );
+    if (text == null || !mounted) return;
+    final same =
+        text.name == (lobby.displayName ?? '').trim() &&
+        text.bio == (lobby.bio ?? '').trim();
+    setState(() => _newAbout = same ? null : text);
+  }
+
+  Future<void> _editFavorites(LobbyDto lobby) async {
+    if (!_editing) return _open(Paths.favorites, extra: lobby.favorites);
+    final films = await context.push<List<ProfileFilmCard>>(
+      Paths.favorites,
+      extra: FavoritesDraft(_edited(lobby).favorites),
+    );
+    if (films == null || !mounted) return;
+    final same = listEquals(
+      [for (final f in films) f.id],
+      [for (final f in lobby.favorites) f.id],
+    );
+    setState(() => _newFavorites = same ? null : films);
+  }
+
+  Future<void> _cancelEdit() async {
+    final lobby = _lobby;
+    if (_savingEdit || lobby is! Ready<LobbyDto>) return;
+    final about = _newAbout;
+    final fields = [
+      if (_newFavorites != null) 'favorites',
+      if (about != null && about.name != (lobby.data.displayName ?? '').trim())
+        'name',
+      if (about != null && about.bio != (lobby.data.bio ?? '').trim()) 'bio',
+    ];
+    if (fields.isNotEmpty) {
+      final last = fields.removeLast();
+      final names = fields.isEmpty ? last : '${fields.join(', ')} and $last';
+      final discard = await showConfirmation(
+        context,
+        id: '$_screenId.edit-discard',
+        title: 'Discard changes?',
+        text: 'You changed your $names. Leave without saving?',
+        confirmLabel: 'Discard',
+        cancelLabel: 'Keep editing',
+      );
+      if (!discard || !mounted) return;
+    }
+    setState(_endEdit);
+  }
+
+  Future<void> _saveEdit() async {
+    final lobby = _lobby;
+    if (lobby is! Ready<LobbyDto>) return;
+    final about = _newAbout;
+    final favorites = _newFavorites;
+    if (about == null && favorites == null) {
+      setState(_endEdit);
+      return;
+    }
+    setState(() => _savingEdit = true);
+    final api = _api;
+    AboutRefusal? refusal;
+    try {
+      if (about != null) {
+        try {
+          await sendAbout(api, about);
+        } on DioException catch (error) {
+          final apiError = ApiError.from(error);
+          if (!isRefusal(apiError)) rethrow;
+          refusal = await aboutRefusal(
+            api,
+            text: about,
+            saved: aboutOf(lobby.data),
+            error: apiError,
+          );
+        }
+        if (refusal == null) _newAbout = null;
+      }
+      if (refusal == null && favorites != null) {
+        await api.profile.setFavorites(
+          body: FavoritesRequest(films: [for (final f in favorites) f.id]),
+        );
+        _newFavorites = null;
+      }
+      if (!mounted) return;
+      if (refusal == null) {
+        setState(_endEdit);
+        showToast(context, 'Your lobby is saved');
+      }
+    } on DioException catch (error) {
+      if (mounted) {
+        showToast(context, ApiError.from(error).message, kind: ToastKind.error);
+      }
+    } finally {
+      // What was saved shows as saved, also after a failure half way.
+      if (mounted) await _loadLobby();
+      if (mounted) setState(() => _savingEdit = false);
+    }
+    // The refused text opens again with its reason.
+    if (refusal != null && mounted) {
+      final now = _lobby;
+      await _editAbout(
+        now is Ready<LobbyDto> ? now.data : lobby.data,
+        nameError: refusal.nameError,
+        bioError: refusal.bioError,
+      );
+    }
+  }
+
+  /// Pull to refresh: a failure says why, what is loaded stays.
+  Future<void> _refresh() async {
+    final error = await _loadAll();
+    if (error != null && mounted) {
+      showToast(context, error.message, kind: ToastKind.error);
+    }
   }
 
   void _jump(String section) {
@@ -304,20 +517,22 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     if (sort == null || sort == _sort) return;
     setState(() {
       _sort = sort;
-      _shelf = const Loading();
     });
-    await _loadShelf();
+    await _loadShelf(fresh: true);
   }
 
   Future<void> _pickYear() async {
-    final now = profileClock().year;
+    int? first;
+    try {
+      first = await firstDiaryYear(_api, _username!);
+    } on DioException {
+      // The last years are offered then.
+    }
+    if (!mounted) return;
     final year = await _choose<int>(
       id: '$_screenId.shelf-year',
       title: 'Watched in',
-      options: [
-        (0, 'All years'),
-        for (var y = now; y > now - 10; y--) (y, '$y'),
-      ],
+      options: [(0, 'All years'), for (final y in diaryYears(first)) (y, '$y')],
       current: _year ?? 0,
     );
     if (year == null) return;
@@ -325,9 +540,8 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     if (next == _year) return;
     setState(() {
       _year = next;
-      _shelf = const Loading();
     });
-    await _loadShelf();
+    await _loadShelf(fresh: true);
   }
 
   Future<T?> _choose<T>({
@@ -378,7 +592,13 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         scrollable: false,
         body: ErrorState(id: '$id.error-state', onRetry: _loadAll),
       ),
-      Ready(data: final data) => _page(data),
+      Ready(data: final data) => PopScope(
+        canPop: !(_owner && _editing),
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) unawaited(_cancelEdit());
+        },
+        child: _page(data),
+      ),
     };
   }
 
@@ -391,7 +611,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         leading: AppBarLeading.none,
         titleWidget: TextButton(
           key: ValueKey('$id.edit-cancel'),
-          onPressed: () => setState(() => _editing = false),
+          onPressed: () => unawaited(_cancelEdit()),
           child: Text(
             'Cancel',
             style: context.type.labelL.copyWith(
@@ -403,10 +623,9 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         trailing: Button.primary(
           id: '$id.edit-save',
           label: 'Save',
-          onPressed: () {
-            setState(() => _editing = false);
-            showToast(context, 'Your lobby is saved');
-          },
+          loading: _savingEdit,
+          loadingLabel: 'Saving',
+          onPressed: _saveEdit,
         ),
       );
     }
@@ -418,7 +637,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         actions: [
           if (lobby != null)
             // On a narrow phone the labelled button would crowd the title.
-            if (MediaQuery.sizeOf(context).width >= 380)
+            if (MediaQuery.sizeOf(context).width >= 430)
               Padding(
                 padding: const EdgeInsets.only(right: SolarisSpacing.s1),
                 child: Button.secondary(
@@ -435,6 +654,13 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
                 label: 'Edit cinema',
                 onPressed: () => setState(() => _editing = true),
               ),
+          if (lobby != null)
+            AppBarAction(
+              id: '$id.share',
+              icon: Symbols.ios_share_rounded,
+              label: 'Share cinema',
+              onPressed: () => unawaited(_share(lobby)),
+            ),
           SettingsAction(screenId: id),
           if (tab) NotificationsBell(screenId: id),
         ],
@@ -472,24 +698,30 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
     );
   }
 
-  Widget _page(LobbyDto lobby) {
+  Widget _page(LobbyDto saved) {
+    final lobby = _edited(saved);
     final id = _screenId;
     final owner = _owner;
     final sections = <Widget>[];
     final watchlist = _watchlist;
-    final shelf = _shelf;
+    final shelf = _shelf.items;
     final lists = _lists;
 
     // In the order the sections come below (RR-079): the watchlist shelf, the watched shelf,
     // the lists, then the diary row.
     final chips = <(String, String)>[
-      if (watchlist is! Hidden<WatchlistPageDto>) ('watchlist', 'Watchlist'),
-      if (shelf is! Hidden<ShelvesPageDto>) ('watched', 'Watched'),
+      // Someone else's empty watchlist has no section, so no tab either (M-PROFILE-01).
+      if (watchlist is Failed<WatchlistPageDto> ||
+          (owner && watchlist is! Hidden<WatchlistPageDto>) ||
+          (watchlist is Ready<WatchlistPageDto> &&
+              watchlist.data.films.isNotEmpty))
+        ('watchlist', 'Watchlist'),
+      if (shelf is! Hidden<List<ShelfFilmDto>>) ('watched', 'Watched'),
       if (lists is! Hidden<ListsPageDto> &&
           (owner ||
               (lists is Ready<ListsPageDto> && lists.data.lists.isNotEmpty)))
         ('lists', 'Lists'),
-      if (shelf is! Hidden<ShelvesPageDto>) ('diary', 'Diary'),
+      if (shelf is! Hidden<List<ShelfFilmDto>>) ('diary', 'Diary'),
     ];
 
     sections.add(
@@ -499,11 +731,10 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         owner: owner,
         editing: _editing,
         uploading: owner && photoUploads.uploading,
-        pending: owner ? photoUploads.bytes : null,
+        // A photo that did not go up is not my photo; Change photo offers it again.
+        pending: owner && !photoUploads.failed ? photoUploads.bytes : null,
         onPhoto: owner ? () => unawaited(_changePhoto(lobby)) : null,
-        onAbout: owner
-            ? () => unawaited(_open(Paths.profileEdit, extra: lobby))
-            : null,
+        onAbout: owner ? () => unawaited(_editAbout(saved)) : null,
         visitor: owner ? null : _visitorPart(lobby),
       ),
     );
@@ -526,7 +757,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
       films: lobby.favorites,
       owner: owner,
       editing: _editing,
-      onEdit: () => unawaited(_open(Paths.favorites, extra: lobby.favorites)),
+      onEdit: () => unawaited(_editFavorites(saved)),
       onSetUp: () => setState(() => _editing = true),
     );
     if (owner || lobby.favorites.isNotEmpty) sections.add(favorites);
@@ -606,18 +837,27 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
       }
     } else if (watchlist is Failed<WatchlistPageDto>) {
       sections.add(
-        _SectionFailed(id: '$id.watchlist-error', onRetry: _loadWatchlist),
+        KeyedSubtree(
+          key: _sectionKeys['watchlist'],
+          child: _SectionFailed(
+            id: '$id.watchlist-error',
+            onRetry: _loadWatchlist,
+          ),
+        ),
       );
     }
 
     // Watched shelf.
-    if (shelf is! Hidden<ShelvesPageDto>) {
+    if (shelf is! Hidden<List<ShelfFilmDto>>) {
       sections.add(
         KeyedSubtree(
           key: _sectionKeys['watched'],
           child: _WatchedShelf(
             id: id,
             shelf: shelf,
+            hasMore: _shelf.hasMore,
+            loadingMore: _shelf.loadingMore,
+            onMore: _moreShelf,
             owner: owner,
             sort: _sort,
             year: _year,
@@ -646,12 +886,17 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
         );
       }
     } else if (lists is Failed<ListsPageDto>) {
-      sections.add(_SectionFailed(id: '$id.lists-error', onRetry: _loadLists));
+      sections.add(
+        KeyedSubtree(
+          key: _sectionKeys['lists'],
+          child: _SectionFailed(id: '$id.lists-error', onRetry: _loadLists),
+        ),
+      );
     }
 
     // Diary and Watchlist entries, with their totals (BG-PROF-03).
     final rows = <Widget>[
-      if (shelf is! Hidden<ShelvesPageDto>)
+      if (shelf is! Hidden<List<ShelfFilmDto>>)
         EntryRow(
           id: '$id.diary',
           icon: Symbols.menu_book_rounded,
@@ -665,7 +910,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
           icon: Symbols.bookmark_rounded,
           label: 'Watchlist',
           detail: _watchlistDetail(),
-          divider: shelf is! Hidden<ShelvesPageDto>,
+          divider: shelf is! Hidden<List<ShelfFilmDto>>,
           onTap: () =>
               unawaited(_open(Paths.watchlist(owner ? null : _username))),
         ),
@@ -698,7 +943,7 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
       appBar: _bar(lobby),
       padding: SolarisScaffold.bleed.copyWith(top: 0),
       scrollController: _scroll,
-      onRefresh: _loadAll,
+      onRefresh: _refresh,
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: sections,
@@ -811,7 +1056,11 @@ class _CinemaScreenState extends State<CinemaScreen> with OnReconnect {
             }),
             onMessage: () => unawaited(_message(userId)),
           ),
-        ],
+        ] else if (_relationFailed)
+          _SectionFailed(
+            id: '$_screenId.relation-error',
+            onRetry: _loadVisitor,
+          ),
       ],
     );
   }
@@ -1590,6 +1839,9 @@ class _WatchedShelf extends StatelessWidget {
   const _WatchedShelf({
     required this.id,
     required this.shelf,
+    required this.hasMore,
+    required this.loadingMore,
+    required this.onMore,
     required this.owner,
     required this.sort,
     required this.year,
@@ -1599,7 +1851,10 @@ class _WatchedShelf extends StatelessWidget {
   });
 
   final String id;
-  final Load<ShelvesPageDto> shelf;
+  final Load<List<ShelfFilmDto>> shelf;
+  final bool hasMore;
+  final bool loadingMore;
+  final VoidCallback onMore;
   final bool owner;
   final ShelfSort sort;
   final int? year;
@@ -1614,17 +1869,29 @@ class _WatchedShelf extends StatelessWidget {
     final shelf = this.shelf;
     Widget body;
     switch (shelf) {
-      case Ready(:final data) when data.films.isNotEmpty:
+      case Ready(:final data) when data.isNotEmpty:
         body = SizedBox(
           height: 110,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: SolarisSpacing.s4),
-            itemCount: data.films.length,
+            itemCount: data.length + (hasMore ? 1 : 0),
             separatorBuilder: (_, _) =>
                 const SizedBox(width: SolarisSpacing.s2),
             itemBuilder: (context, i) {
-              final item = data.films[i];
+              if (i == data.length) {
+                return loadingMore
+                    ? const Skeleton.poster()
+                    : Center(
+                        child: IconAction(
+                          id: '$id.watched-more',
+                          icon: Symbols.chevron_right_rounded,
+                          label: 'Show more films',
+                          onPressed: onMore,
+                        ),
+                      );
+              }
+              final item = data[i];
               return SizedBox(
                 width: 72,
                 child: PosterCard(
