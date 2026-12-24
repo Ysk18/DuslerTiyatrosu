@@ -4,6 +4,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../theme/solaris_theme.dart';
 import 'ids.dart';
 import 'links.dart';
+import 'motion.dart';
 
 /// C-SWIPE-CARD: one Movie Night candidate. The Yes and No buttons are always visible; dragging
 /// the card sideways is the optional shortcut (right Yes, left No) and shows the stamp. [vote]
@@ -89,6 +90,7 @@ class _SwipeCardState extends State<SwipeCard> {
                       widget.posterUrl!,
                       fit: BoxFit.cover,
                       errorBuilder: (_, _, _) => placeholder,
+                      frameBuilder: fadeInImage,
                     ),
                   Positioned(
                     left: 0,

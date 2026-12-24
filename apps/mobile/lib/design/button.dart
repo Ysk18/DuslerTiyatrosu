@@ -6,6 +6,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../theme/solaris_theme.dart';
 import 'ids.dart';
+import 'motion.dart';
 
 /// The kinds of C-BUTTON. One [primary] per screen or sheet; destructive actions use the
 /// outlined [destructive] style, also as the verb of a confirmation sheet (the M-DIARY-04,
@@ -29,8 +30,8 @@ String formatWait(Duration wait) {
 
 /// C-BUTTON: 48 dp high, radius m, label from `copy.md`.
 ///
-/// States: pressed (the surface steps up), focus (2 dp `accent.text` ring), [loading] (spinner
-/// and [loadingLabel], "Saving"), disabled ([onPressed] `null`, with a visible
+/// States: pressed (the surface steps up and gives way a little), focus (2 dp `accent.text` ring),
+/// [loading] (spinner and [loadingLabel], "Saving"), disabled ([onPressed] `null`, with a visible
 /// [disabledReason] when it matters), and rate-limited: until [rateLimitedUntil] it reads
 /// "Try again in 0:42", counts down once a second and cannot be pressed; screen readers hear it
 /// once, not every second. Build [rateLimitedUntil] from `ApiError.retryAfter`
@@ -319,7 +320,7 @@ class _ButtonState extends State<Button> {
         : variant == ButtonVariant.ghost
         ? SolarisSpacing.s4
         : SolarisSpacing.s5;
-    final Widget button = Material(
+    Widget button(BuildContext context, ValueChanged<bool> onPress) => Material(
       color: background,
       // Keyboard focus: a 2 dp accent.text ring (components.md, common rules).
       shape: RoundedRectangleBorder(
@@ -333,6 +334,7 @@ class _ButtonState extends State<Button> {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: enabled ? widget.onPressed : null,
+        onHighlightChanged: onPress,
         autofocus: widget.autofocus,
         onFocusChange: (focused) => setState(() => _focused = focused),
         highlightColor: colors.textPrimary.withValues(alpha: 0.08),
@@ -383,7 +385,7 @@ class _ButtonState extends State<Button> {
       hint: !enabled && reason != null ? reason : null,
       excludeSemantics: true,
       onTap: enabled ? widget.onPressed : null,
-      child: button,
+      child: PressScale(builder: button),
     );
 
     Widget result = semantics;

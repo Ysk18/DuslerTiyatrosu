@@ -537,6 +537,7 @@ class _Hero extends StatelessWidget {
                         fit: BoxFit.cover,
                         excludeFromSemantics: true,
                         errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        frameBuilder: fadeInImage,
                       ),
                     ),
             ),
@@ -569,6 +570,7 @@ class _Hero extends StatelessWidget {
                               fit: BoxFit.cover,
                               errorBuilder: (_, _, _) =>
                                   const SizedBox.shrink(),
+                              frameBuilder: fadeInImage,
                             )
                           else
                             Icon(

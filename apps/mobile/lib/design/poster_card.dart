@@ -5,6 +5,7 @@ import '../theme/solaris_theme.dart';
 import 'dashed_border.dart';
 import 'ids.dart';
 import 'links.dart';
+import 'motion.dart';
 import 'skeleton.dart';
 
 /// The sizes of C-POSTER-CARD: S 72×108, M 104×156, L 140×210, or [grid] (fills its column).
@@ -184,15 +185,15 @@ class _Poster extends StatelessWidget {
             children: [
               if (url == null)
                 placeholder
-              else
+              else ...[
+                ColoredBox(color: colors.surface2),
                 Image.network(
                   url,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => placeholder,
-                  loadingBuilder: (context, child, progress) => progress == null
-                      ? child
-                      : ColoredBox(color: colors.surface2),
+                  frameBuilder: fadeInImage,
                 ),
+              ],
               if (hasScrim)
                 Positioned(
                   left: 0,
@@ -395,6 +396,7 @@ class PosterImage extends StatelessWidget {
                   url,
                   fit: BoxFit.cover,
                   errorBuilder: (_, _, _) => const _Placeholder(),
+                  frameBuilder: fadeInImage,
                 ),
         ),
       ),

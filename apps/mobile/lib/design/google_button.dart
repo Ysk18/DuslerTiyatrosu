@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/solaris_theme.dart';
 import 'ids.dart';
+import 'motion.dart';
 
 /// C-GOOGLE-BUTTON: Google's own dark "Continue with Google" button (Google's sign-in branding,
 /// dark theme: `#131314` fill, `#8E918F` stroke, `#E3E3E3` Roboto Medium 14 text and the
@@ -44,53 +45,56 @@ class GoogleButton extends StatelessWidget {
         onTap: enabled ? onPressed : null,
         child: Opacity(
           opacity: enabled || busy ? 1 : 0.55,
-          child: Material(
-            color: fill,
-            shape: RoundedRectangleBorder(
-              borderRadius: radius,
-              side: const BorderSide(color: stroke),
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: enabled ? onPressed : null,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minHeight: SolarisSize.touchMin,
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: SolarisSpacing.s3,
+          child: PressScale(
+            builder: (context, onPress) => Material(
+              color: fill,
+              shape: RoundedRectangleBorder(
+                borderRadius: radius,
+                side: const BorderSide(color: stroke),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: enabled ? onPressed : null,
+                onHighlightChanged: onPress,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: SolarisSize.touchMin,
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const GoogleLogo(),
-                      const SizedBox(width: SolarisSpacing.s3),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontFamily: 'Roboto',
-                            fontWeight: FontWeight.w500,
-                            fontSize: 14,
-                            height: 20 / 14,
-                            color: text,
-                          ),
-                        ),
-                      ),
-                      if (busy) ...[
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: SolarisSpacing.s3,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        const GoogleLogo(),
                         const SizedBox(width: SolarisSpacing.s3),
-                        const SizedBox.square(
-                          dimension: 16,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            color: text,
+                        Flexible(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontFamily: 'Roboto',
+                              fontWeight: FontWeight.w500,
+                              fontSize: 14,
+                              height: 20 / 14,
+                              color: text,
+                            ),
                           ),
                         ),
+                        if (busy) ...[
+                          const SizedBox(width: SolarisSpacing.s3),
+                          const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: text,
+                            ),
+                          ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
               ),
