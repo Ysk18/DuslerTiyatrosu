@@ -15,6 +15,27 @@ import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
 
+/// Opens [location] and keeps the way back (#451): when it is a screen below this one (the
+/// room a night was opened from, the night a vote was opened from), goes back to it; otherwise
+/// pushes it, so Back returns here. Never `context.go`: the routes outside the tabs are flat, so
+/// `go` leaves the screen alone on the stack, with no Back and no bottom bar.
+void openWithBack(BuildContext context, String location) {
+  final matches = GoRouter.of(context)
+      .routerDelegate
+      .currentConfiguration
+      .matches;
+  final below = matches.lastIndexWhere(
+    (match) => match.matchedLocation == location,
+  );
+  if (below < 0 || below == matches.length - 1) {
+    context.push(location);
+    return;
+  }
+  // Every match above `below` is one page of the root navigator, where these screens live.
+  var above = matches.length - 1 - below;
+  Navigator.of(context, rootNavigator: true).popUntil((_) => above-- == 0);
+}
+
 /// The room a night or event belongs to, as its screens name it: "Slow Cinema Club", or the
 /// other person of a private conversation ("With deniz").
 class RoomContext {
