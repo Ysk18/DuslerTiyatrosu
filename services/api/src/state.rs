@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use crate::adapters::{
     MetInChatOrMatches, ModerationFilmScreen, ModerationTextScreen, NoticeSubjectsAdapter,
     ProfileAboutSource, ProfileChatPhotos, ProfileListSource, ProfileNotificationPhotos,
-    ProfileRatingsSource, ProfileReviewSource, WatchlistReleaseWatchers,
+    ProfileRatingsSource, ProfileReviewSource, ProfileScreeningPhotos, WatchlistReleaseWatchers,
 };
 use crate::limits::RequestLimits;
 
@@ -214,7 +214,9 @@ impl AppState {
                 Arc::new(screenings::RecommendedFilms::new(recommender.clone())),
             )
             // The Movie Night and Film Event notices (screenings J2) for notification.
-            .with_events(events.clone()),
+            .with_events(events.clone())
+            // The profile photos next to the names (#483).
+            .with_photos(Arc::new(ProfileScreeningPhotos::new(profile.clone()))),
             notification,
             identity,
             verification,

@@ -2,27 +2,41 @@ import { useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { paths } from '../../app/paths.ts';
 import { type ShellOptions, useShellOptions } from '../../app/shellOptions.ts';
-import { ButtonLink, Icon, useToast } from '../../design/index.ts';
+import { ButtonLink, cx, Icon, useToast } from '../../design/index.ts';
 import { useDocumentTitle } from './authState.ts';
+import cinemaShot from './landing/cinema.webp';
+import nightShot from './landing/night.webp';
+import twinsShot from './landing/twins.webp';
 import { PosterWall, ProjectorLight } from './ui.tsx';
 
 /** The hero and the poster wall run to the edges of the guest shell. */
 const SHELL: ShellOptions = { bleed: true };
 
-/** The three features, each with an icon instead of an app screenshot (UI-160). */
+/**
+ * The three features, each with a picture of the app (#488): demo accounts and placeholder
+ * posters only, no TMDB posters or real people (NFR-29). The pictures are 390 × 560 at 2×; the
+ * boxes have a fixed height, so nothing moves while one loads.
+ */
 const FEATURES = [
   {
-    icon: 'theaters',
+    shot: cinemaShot,
+    position: 'object-center',
+    alt: "A cinema: Ada's name, a line about her taste and her four favorite films.",
     title: 'Your cinema',
     text: 'Four favorites in the lobby, your watchlist, shelves that fill themselves from your diary.',
   },
   {
-    icon: 'diversity_1',
+    shot: twinsShot,
+    // The tabs and the best match stay in view in the low phone box.
+    position: 'object-top',
+    alt: 'Film twins: people with a match percent and the favorites they share.',
     title: 'Film twins',
     text: 'Get matched with people whose taste is close to yours, and see what they loved that you have not seen yet.',
   },
   {
-    icon: 'confirmation_number',
+    shot: nightShot,
+    position: 'object-center',
+    alt: "A Movie Night result: tonight's film, who said yes, the countdown and where to watch it.",
     title: 'Rooms and Movie Nights',
     text: 'Chat in rooms, vote on a film, count down together, and plan real screenings with a ticket card.',
   },
@@ -31,8 +45,8 @@ const FEATURES = [
 /**
  * W-AUTH-01 · Landing: what logged-out visitors see at the root address, inside the guest shell
  * (logo, Coming soon, Log in, Create account). The app is not in the stores yet, so instead of
- * store badges that do nothing a line says so (UI-126); the feature sections have icons instead
- * of the frame's screenshot placeholders (UI-160). After an account deletion it says so once.
+ * store badges that do nothing a line says so (UI-126); each feature shows a picture of the app.
+ * After an account deletion it says so once.
  */
 export default function LandingScreen() {
   const location = useLocation();
@@ -104,14 +118,21 @@ export default function LandingScreen() {
         aria-label="What you can do"
         className="mx-auto grid w-full max-w-300 gap-7 px-5 pb-12 tablet:grid-cols-3 tablet:px-12 tablet:pb-15"
       >
-        {FEATURES.map((feature) => (
+        {FEATURES.map((feature, index) => (
           <article key={feature.title} className="flex flex-col gap-2.5 tablet:gap-3">
-            <div
-              aria-hidden="true"
-              className="grid h-50 place-items-center tablet:h-60 laptop-compact:h-90 rounded-l border border-outline-subtle bg-surface-1 text-accent-text"
-            >
-              <Icon name={feature.icon} size={48} />
-            </div>
+            <img
+              src={feature.shot}
+              alt={feature.alt}
+              width={780}
+              height={1120}
+              loading="lazy"
+              decoding="async"
+              data-testid={`W-AUTH-01.shot-${index}`}
+              className={cx(
+                'h-50 w-full rounded-l border border-outline-subtle bg-surface-1 object-cover tablet:h-60 laptop-compact:h-90',
+                feature.position,
+              )}
+            />
             <h2 className="type-display-m text-text-primary uppercase">{feature.title}</h2>
             <p className="type-body-m text-text-secondary tablet:type-body-l">{feature.text}</p>
           </article>

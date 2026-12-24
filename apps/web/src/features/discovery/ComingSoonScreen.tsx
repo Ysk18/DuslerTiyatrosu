@@ -110,7 +110,10 @@ export default function ComingSoonScreen() {
               Coming soon
             </h1>
           </div>
-          <p className="type-body-m text-text-secondary">Turkish release dates, nearest first</p>
+          {/* Issue 486: the order of UI-053, Turkish dates before worldwide ones inside a month. */}
+          <p className="type-body-m text-text-secondary">
+            By month: Turkish dates first, then worldwide dates, nearest first
+          </p>
         </div>
         <div className="w-48 shrink-0">
           <Segmented
@@ -197,11 +200,13 @@ export default function ComingSoonScreen() {
           )
         ) : (
           <div ref={months} className="flex flex-col gap-6">
-            {byMonth(reel.films).map((group) => (
+            {byMonth(reel.films).map((group, index, all) => (
               <Month
                 key={group.key}
                 title={group.title}
                 films={group.films}
+                // Issue 489: the last month may go on on the next page: no count until it is whole.
+                count={reel.hasMore && index === all.length - 1 ? null : group.films.length}
                 view={view}
                 member={member}
                 states={states}
@@ -324,16 +329,18 @@ function byMonth(films: Film[]) {
   return groups;
 }
 
-/** A month: its marquee title, how many films, then the wall or the list. */
+/** A month: its marquee title, how many films (`null`: not all loaded yet), then the wall or the list. */
 function Month({
   title,
   films,
+  count,
   view,
   member,
   states,
 }: {
   title: string;
   films: Film[];
+  count: number | null;
   view: View;
   member: string | null;
   states: States;
@@ -349,9 +356,11 @@ function Month({
           {title}
         </h2>
         <span aria-hidden="true" className="h-px flex-1 bg-surface-3" />
-        <span className="type-mono-s text-text-tertiary">
-          {films.length} {films.length === 1 ? 'film' : 'films'}
-        </span>
+        {count !== null && (
+          <span className="type-mono-s text-text-tertiary">
+            {count} {count === 1 ? 'film' : 'films'}
+          </span>
+        )}
       </div>
       {view === 'wall' ? (
         <ul className="grid grid-cols-2 gap-x-4 gap-y-6 tablet:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] laptop:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]">

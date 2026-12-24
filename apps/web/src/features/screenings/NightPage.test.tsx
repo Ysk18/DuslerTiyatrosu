@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json, user } from '../../test/api.ts';
 import { fakeSockets } from '../../test/fakeSocket.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import {
   ada,
@@ -20,6 +21,7 @@ import {
   perfectDays,
   ROOM,
   screeningsApi,
+  selin,
 } from './testing.ts';
 
 afterEach(() => {
@@ -817,5 +819,23 @@ describe('W-NIGHT-05 · result and countdown', () => {
     // RR-067: one state label.
     expect(within(root).getAllByText('NOW PLAYING')).toHaveLength(1);
     expect(within(root).getByTestId('W-NIGHT-05.room')).toHaveAttribute('href', `/rooms/${ROOM}`);
+  });
+});
+
+describe('W-NIGHT-04 · photos of the people (#483)', () => {
+  test('a person with a photo I may see shows it; the others keep their initials', async () => {
+    screeningsApi({
+      [NIGHT_GET]: json(night({ participants: [{ ...deniz, photo_version: 'v1' }, selin] })),
+      'GET /api/profiles/deniz/photo?v=v1': photo,
+    });
+    photoUrls();
+    renderApp(PAGE, { as: user() });
+
+    const people = await screen.findByTestId('W-NIGHT-04.people');
+    const denizChip = within(people).getByRole('link', { name: /deniz/ });
+    await waitFor(() => expect(photoIn(denizChip)).toHaveAttribute('src', 'blob:photo'));
+    const selinChip = within(people).getByRole('link', { name: /selin/ });
+    expect(photoIn(selinChip)).toBeNull();
+    expect(selinChip).toHaveTextContent(/^SE/);
   });
 });

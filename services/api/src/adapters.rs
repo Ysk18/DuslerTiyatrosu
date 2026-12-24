@@ -17,7 +17,7 @@ use notification::{
 };
 use profile::{AboutSource, ListSource, ProfileService, ProfileText, ReviewSource, TextScreen};
 use recommender::{Ratings, RatingsSource};
-use screenings::ScreeningSubjects;
+use screenings::{ScreeningPhotos, ScreeningSubjects};
 use uuid::Uuid;
 
 /// `profile`'s text screen, implemented by the moderation filter (moderation contract, K1).
@@ -265,6 +265,30 @@ impl ChatPhotos for ProfileChatPhotos {
         users: &[UserId],
     ) -> Result<HashMap<UserId, String>, AppError> {
         self.profile.photo_versions(viewer, users).await
+    }
+}
+
+/// Screenings' `ScreeningPhotos` over profile's photo versions (#483): the lobby's privacy rule
+/// for the viewer is profile's. It only forwards.
+#[derive(Clone)]
+pub struct ProfileScreeningPhotos {
+    profile: ProfileService,
+}
+
+impl ProfileScreeningPhotos {
+    pub fn new(profile: ProfileService) -> Self {
+        Self { profile }
+    }
+}
+
+#[async_trait]
+impl ScreeningPhotos for ProfileScreeningPhotos {
+    async fn photo_versions(
+        &self,
+        viewer: &Actor,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        self.profile.photo_versions(Some(viewer), users).await
     }
 }
 
