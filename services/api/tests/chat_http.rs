@@ -1013,3 +1013,58 @@ async fn a_failing_photo_port_leaves_the_photos_out(db: PgPool) {
     assert_eq!(photos.len(), 2, "the list still answers");
     assert!(photos.values().all(Value::is_null), "{photos:?}");
 }
+
+/// SEC-CHAT-16 end to end: blocking over HTTP makes the blocked side's open shared room read
+/// again (the `chat.room_changed` of a join or a rename), and that read no longer has the
+/// blocker's messages. Nothing names the block.
+#[sqlx::test(migrator = "api::MIGRATOR")]
+async fn a_block_makes_the_blocked_sides_open_room_read_again(db: PgPool) {
+    let app = TestApp::new(db);
+    api::jobs::reread_blocked_rooms(&app.state);
+    let (ada, bob, cem) = (
+        app.user("ada").await,
+        app.user("bob").await,
+        app.user("cem").await,
+    );
+    let room = app.private_room(&cem, "Film club").await;
+    app.invite(&cem, &room, &ada).await;
+    app.invite(&cem, &room, &bob).await;
+    let (status, _) = app
+        .post(
+            &format!("/api/rooms/{room}/messages"),
+            &ada,
+            json!({"text": "The ending is a dream"}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let mut phone = app
+        .state
+        .realtime
+        .connect(bob.id, SessionId(Uuid::now_v7()));
+
+    let (status, _, _) = app
+        .call(
+            Method::PUT,
+            &format!("/api/users/me/blocks/{}", bob.id.0),
+            &ada,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(5), phone.recv())
+        .await
+        .expect("a frame within 5 s")
+        .expect("the connection is open");
+    let realtime::Outgoing::Frame(frame) = frame else {
+        panic!("the connection was closed");
+    };
+    assert_eq!(frame.kind, "chat.room_changed");
+    assert_eq!(frame.data, json!({ "room": room }));
+    let (status, history) = app.get(&format!("/api/rooms/{room}/messages"), &bob).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        !history.to_string().contains("The ending is a dream"),
+        "{history}"
+    );
+}

@@ -7,7 +7,7 @@ mod common;
 
 use chat::{ItemContent, RoomRole, testing};
 use common::*;
-use kernel::{Actor, RoomId, UserId};
+use kernel::{Actor, DomainEvent, RoomId, UserId};
 use sqlx::PgPool;
 
 /// The authors of `actor`'s history in `room`, oldest first.
@@ -374,4 +374,67 @@ async fn a_suspended_members_messages_stay_hidden_from_the_room_staff(db: PgPool
 
     // Suspensions are platform moderation (FR-02.10), not the room's: unchanged.
     assert_eq!(seen(&h, &ada, room).await, []);
+}
+
+// SEC-CHAT-16: an open room reads again after a block, without being told why
+
+/// The rooms of the `chat.room_changed` frames waiting in `phone`, in order.
+fn changed_rooms(phone: &mut realtime::Connection) -> Vec<String> {
+    frames(phone)
+        .into_iter()
+        .filter(|frame| frame.kind == "chat.room_changed")
+        .map(|frame| frame.data["room"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_block_asks_both_sides_open_shared_rooms_to_read_again(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
+    let shared = private_room(&h.chat, &cem, &[&ada, &bob]).await;
+    // A room bob is in without ada changes nothing.
+    private_room(&h.chat, &cem, &[&bob]).await;
+    let (mut ada_phone, mut bob_phone, mut cem_phone) =
+        (h.connect(&ada), h.connect(&bob), h.connect(&cem));
+    for (actor, phone) in [(&ada, &ada_phone), (&bob, &bob_phone), (&cem, &cem_phone)] {
+        h.chat.subscribe_rooms(actor, phone.id()).await.unwrap();
+    }
+    identity::testing::block(&db, ada.id, bob.id).await;
+
+    h.chat
+        .handle_event(&DomainEvent::UserBlocked {
+            blocker: ada.id,
+            blocked: bob.id,
+        })
+        .await
+        .unwrap();
+
+    // The frame says only that the room changed, as on a join or a rename: nothing names the
+    // block, and it goes only to the two of them, for the rooms they share.
+    assert_eq!(changed_rooms(&mut bob_phone), [shared.0.to_string()]);
+    assert_eq!(changed_rooms(&mut ada_phone), [shared.0.to_string()]);
+    assert!(frames(&mut cem_phone).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn other_events_and_a_block_without_shared_rooms_send_nothing(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bob, cem) = (user(&db).await, user(&db).await, user(&db).await);
+    private_room(&h.chat, &cem, &[&bob]).await;
+    let mut bob_phone = h.connect(&bob);
+    h.chat.subscribe_rooms(&bob, bob_phone.id()).await.unwrap();
+
+    h.chat
+        .handle_event(&DomainEvent::UserBlocked {
+            blocker: ada.id,
+            blocked: bob.id,
+        })
+        .await
+        .unwrap();
+    h.chat
+        .handle_event(&DomainEvent::UserSuspended { user: ada.id })
+        .await
+        .unwrap();
+
+    assert!(frames(&mut bob_phone).is_empty());
 }

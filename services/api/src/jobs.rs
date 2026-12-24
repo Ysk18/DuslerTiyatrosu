@@ -11,6 +11,7 @@ use crate::AppState;
 pub fn spawn(state: &AppState) {
     forward_events(state);
     notify_from_events(state);
+    reread_blocked_rooms(state);
     close_ended_connections(state);
     recompute_twins(state);
     screenings_steps(state);
@@ -131,6 +132,30 @@ pub fn notify_from_events(state: &AppState) {
                 }
                 Err(RecvError::Lagged(missed)) => {
                     tracing::warn!(missed, "notification handler lagged; notifications lost");
+                }
+                Err(RecvError::Closed) => break,
+            }
+        }
+    });
+}
+
+/// Asks the open shared rooms of both sides of a new block to read again (SEC-CHAT-16). Its own
+/// subscription, so a slow recommender cannot delay it. A lagged subscription loses only the
+/// frames: those rooms drop the hidden messages at their next read, as before. Public for
+/// `tests/chat_http.rs`.
+pub fn reread_blocked_rooms(state: &AppState) {
+    let mut events = state.events.subscribe();
+    let chat = state.chat.clone();
+    tokio::spawn(async move {
+        loop {
+            match events.recv().await {
+                Ok(event) => {
+                    if let Err(error) = chat.handle_event(&event).await {
+                        tracing::error!(%error, "chat could not handle an event");
+                    }
+                }
+                Err(RecvError::Lagged(missed)) => {
+                    tracing::warn!(missed, "chat event handler lagged; room re-reads lost");
                 }
                 Err(RecvError::Closed) => break,
             }

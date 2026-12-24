@@ -734,6 +734,36 @@ void main() {
       expect(byId('M-CHAT-10.menu.delete'), findsOne);
     });
 
+    // SEC-CHAT-16: after a block the server sends the same frame, without saying why; the
+    // messages read again no longer have the blocker's.
+    testWidgets('the room reads its messages again (SEC-CHAT-16)', (
+      tester,
+    ) async {
+      var messages = [
+        message('m-1', selin, 'The ending is a dream', room: 'r-kadikoy'),
+        message('m-2', deniz, 'hi', room: 'r-kadikoy'),
+      ];
+      await openChat(
+        tester,
+        Paths.room('r-kadikoy'),
+        roomAnswers(
+          room: kadikoy,
+          extra: {
+            'GET /api/rooms/r-kadikoy/messages': (RequestOptions _) =>
+                json(200, messages.reversed.toList()),
+          },
+        ),
+      );
+      expect(byId('M-CHAT-10.message.m-1'), findsOne);
+
+      messages = [message('m-2', deniz, 'hi', room: 'r-kadikoy')];
+      changed(tester, RoomScreen, 'r-kadikoy');
+      await tester.pumpAndSettle();
+      expect(byId('M-CHAT-10.message.m-1'), findsNothing);
+      expect(findText('The ending is a dream'), findsNothing);
+      expect(byId('M-CHAT-10.message.m-2'), findsOne);
+    });
+
     testWidgets('Members shows who joined (M-CHAT-08)', (tester) async {
       Map<String, Object?> person(Map<String, Object?> user) => {
         'user': user,
