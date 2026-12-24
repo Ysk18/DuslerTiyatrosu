@@ -13,10 +13,13 @@ sealed class NotifLeading {
 
 /// A person (match requests, messages).
 class NotifAvatar extends NotifLeading {
-  const NotifAvatar(this.name, {this.photoUrl});
+  const NotifAvatar(this.name, {this.photo});
 
   final String name;
-  final String? photoUrl;
+
+  /// The person's photo at a size, drawn by the screen (it reads it with the session, #485);
+  /// without it, the initials.
+  final Widget Function(double size)? photo;
 }
 
 /// A film (nights, events, releases).
@@ -88,10 +91,8 @@ class NotifRow extends StatelessWidget {
     final colors = context.colors;
     final type = context.type;
     final Widget start = switch (leading) {
-      NotifAvatar(:final name, :final photoUrl) => Avatar(
-        name: name,
-        photoUrl: photoUrl,
-      ),
+      NotifAvatar(:final name, :final photo) =>
+        photo?.call(SolarisSize.avatarM) ?? Avatar(name: name),
       NotifPoster(:final url) => ClipRRect(
         borderRadius: BorderRadius.circular(SolarisRadius.poster),
         child: SizedBox(

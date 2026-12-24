@@ -43,6 +43,10 @@ One row per recipient in `notification.notifications`:
   name, and the recipient could see the name at that moment. The cost: a later rename does not
   reach an older notice. Older rows and failed lookups have no subject and read with a generic
   text ("a room", "a Movie Night").
+- **The actor's photo (#485):** unlike the subject, the photo is not kept: every list read and
+  live notice asks the `NotificationPhotos` port for the `photo_version` the reader may see now
+  (profile's lobby rule: privacy, blocks, suspension), so a photo hidden later is not shown. A
+  page names at most 20 users; a failed lookup sends the notices with initials.
 - **No IP, no message body:** a notification stores ids, the removal reason the author must see
   and the subject's name and poster (NFR-12).
 

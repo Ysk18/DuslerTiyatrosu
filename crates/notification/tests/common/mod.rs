@@ -5,7 +5,10 @@
     reason = "each test file uses a different part of the helpers"
 )]
 
-use std::sync::{Arc, Mutex};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
 
 use async_trait::async_trait;
 use identity::{
@@ -13,8 +16,8 @@ use identity::{
 };
 use kernel::{Actor, AppError, DomainEvent, FilmId, MessageId, Role, RoomId, SessionId, UserId};
 use notification::{
-    NoticeSubjects, NotificationKind, NotificationService, NotificationView, Subject, SubjectFilm,
-    SubjectOf,
+    NoticeSubjects, NotificationKind, NotificationPhotos, NotificationService, NotificationView,
+    Subject, SubjectFilm, SubjectOf,
 };
 use realtime::{Connection, Envelope, Hub, Outgoing};
 use sqlx::PgPool;
@@ -71,6 +74,35 @@ impl NoticeSubjects for FakeSubjects {
     }
 }
 
+/// The photos profile would give (#485): `version` for every user asked about, or an error for
+/// `None`. It keeps who asked.
+pub struct FakePhotos {
+    version: Option<String>,
+    readers: Mutex<Vec<UserId>>,
+}
+
+impl FakePhotos {
+    pub fn readers(&self) -> Vec<UserId> {
+        self.readers.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl NotificationPhotos for FakePhotos {
+    async fn photo_versions(
+        &self,
+        reader: UserId,
+        users: &[UserId],
+    ) -> Result<HashMap<UserId, String>, AppError> {
+        self.readers.lock().unwrap().push(reader);
+        let version = self
+            .version
+            .clone()
+            .ok_or_else(|| AppError::Internal("the lookup failed".into()))?;
+        Ok(users.iter().map(|user| (*user, version.clone())).collect())
+    }
+}
+
 /// A subject's film with a poster.
 pub fn subject_film(id: i64, title: &str) -> SubjectFilm {
     SubjectFilm {
@@ -99,6 +131,16 @@ impl Harness {
             asked: Mutex::default(),
         });
         self.notifications = self.notifications.clone().with_subjects(fake.clone());
+        fake
+    }
+
+    /// From now on notices ask for photos and get `version` (`None`: the lookup fails).
+    pub fn show_photos(&mut self, version: Option<&str>) -> Arc<FakePhotos> {
+        let fake = Arc::new(FakePhotos {
+            version: version.map(str::to_owned),
+            readers: Mutex::default(),
+        });
+        self.notifications = self.notifications.clone().with_photos(fake.clone());
         fake
     }
 

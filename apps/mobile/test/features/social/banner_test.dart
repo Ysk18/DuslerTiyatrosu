@@ -6,6 +6,7 @@ import 'package:solaris/api/generated/solaris_api.dart';
 import 'package:solaris/app/notification_center.dart';
 import 'package:solaris/app/paths.dart';
 import 'package:solaris/app/screen_ids.dart';
+import 'package:solaris/features/chat/widgets.dart' show ChatAvatar;
 import 'package:solaris/features/social/overlay.dart';
 import 'package:solaris/theme/solaris_theme.dart';
 
@@ -84,6 +85,26 @@ void main() {
     await tester.tap(byId(id));
     await tester.pumpAndSettle();
     expect(opened, ['/twins?tab=requests']);
+  });
+
+  // #485: the banner leads with the actor's photo, read with the session like chat's.
+  testWidgets('the banner shows the actor\'s photo version', (tester) async {
+    final (arrival, _, _) = await _pump(tester);
+    arrival.value = Arrival(
+      NotificationView.fromJson(
+        notice(
+          id: 'n-photo',
+          kind: 'match_requested',
+          text: 'Match request from mert',
+          actor: {...user(mert, 'mert'), 'photo_version': 'v1'},
+          ago: Duration.zero,
+        ),
+      ),
+      9,
+    );
+    await tester.pumpAndSettle();
+    final avatar = tester.widget<ChatAvatar>(find.byType(ChatAvatar));
+    expect((avatar.username, avatar.photoVersion), ('mert', 'v1'));
   });
 
   testWidgets('it hides by itself after 5 seconds without marking read', (
