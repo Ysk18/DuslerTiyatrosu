@@ -372,7 +372,7 @@ async fn appointing_or_dismissing_a_room_moderator_tells_the_open_room(db: PgPoo
 }
 
 #[sqlx::test(migrations = "../../db/migrations")]
-async fn renaming_a_room_tells_the_open_room_and_a_refused_rename_does_not(db: PgPool) {
+async fn editing_a_room_tells_the_open_room_unless_it_is_refused_or_changes_nothing(db: PgPool) {
     let h = harness(&db);
     let (owner, member, stranger) = (user(&db).await, user(&db).await, user(&db).await);
     let room = public_room(&h.chat, &owner, &[&member]).await;
@@ -386,7 +386,20 @@ async fn renaming_a_room_tells_the_open_room_and_a_refused_rename_does_not(db: P
         .edit_room(&owner, room, "Late shows", Some("After ten."))
         .await
         .unwrap();
+    told_changed(&mut members, room);
 
+    // The same name and description again change nothing.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After ten."))
+        .await
+        .unwrap();
+    assert!(frames(&mut members).is_empty());
+
+    // A new description alone is a change too.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After eleven."))
+        .await
+        .unwrap();
     told_changed(&mut members, room);
     assert!(frames(&mut outside).is_empty());
 }
