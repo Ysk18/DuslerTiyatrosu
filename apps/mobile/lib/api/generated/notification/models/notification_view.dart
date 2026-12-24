@@ -41,7 +41,8 @@ class NotificationView {
     required this.targetKind,
     required this.text,
 
-    /// When it was created, or when the last message was combined into it.
+    /// When it was created, when the last message was combined into it, or when a later
+    /// removal gave an unread `content_removed` notice its new reason.
     required this.time,
     this.additionalProperties = const {},
   });
@@ -109,7 +110,8 @@ class NotificationView {
 
   final String text;
 
-  /// When it was created, or when the last message was combined into it.
+  /// When it was created, when the last message was combined into it, or when a later
+  /// removal gave an unread `content_removed` notice its new reason.
   final DateTime time;
 
   static const _knownKeys = <String>{

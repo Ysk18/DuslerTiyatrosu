@@ -65,10 +65,10 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
 - Item panel context (BG-STAFF-05, SEC-MOD-08): for an **open** item, `queue_item` asks the
   owner's `ContentSource::context(id, domain::PANEL_AROUND)` (3 before and 3 after; the trait
   method defaults to `Ok(None)`) after letting the connection go, and maps the port types
-  (`ContentContext`, `ContextRoom`, `ContextItem`, `ContextReview`) to `ItemContext`, naming the
-  authors with one `usernames` call. A private conversation's source gives the room and the
-  target only; closed items and the histories carry no context; there is no route to read
-  further.
+  (`ContentContext`, `ContextRoom`, `ContextItem`, `ContextReview`, `ContextScreening`) to
+  `ItemContext`, naming the authors with one `usernames` call. A private conversation's source
+  gives the room and the target only (a night there: the room's kind, no time or people, #468);
+  closed items and the histories carry no context; there is no route to read further.
 - Author card and history header (BG-STAFF-04, BG-STAFF-07, SEC-MOD-09): `ModeratedUser` from
   `IdentityService::staff_user_cards` (role, join date, suspensions; staff only), the profile
   card through `identity::ProfileCards` bound with `with_profile_cards` (as the staff viewer may
@@ -77,9 +77,9 @@ Contract: `docs/superpowers/specs/2026-11-13-moderation-contract-design.md`. Que
   `user_history` answers `NotFound` without a verified account and carries `DecisionPage.user`.
   Real-wiring tests: `services/api/tests/moderation_context.rs`.
 - Queue-row links (BG-STAFF-06): `queue`, `queue_item` and `content_history` fill each row's
-  `author_username` (one lookup), and the `room` (message, room) or `diary_entry_id` (review)
-  from `context(id, 0)`, each target once, 8 at a time with `futures`' `buffer_unordered`, no
-  connection held. `Ok(None)` (gone) leaves the link `null`; a failing source fails the request.
+  `author_username` (one lookup), and the `room` (message, room, night, event) or
+  `diary_entry_id` (review) from `context(id, 0)`, each target once, 8 at a time with `futures`'
+  `buffer_unordered`, no connection held. `Ok(None)` (gone) leaves the link `null`; a failing source fails the request.
 - `ModerationService::set_filter(Filter)`: replaces the filter in memory (tests).
 - `ModerationService::spoiler_marks(author, marks, reached)` and
   `spoiler_marks_closed_at(author)` (FR-15.12, contract K6): chat hands over the author's

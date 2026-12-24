@@ -8,8 +8,11 @@
 use async_trait::async_trait;
 use chat::RoomAccess;
 use kernel::{Actor, AppError, Role, RoomId, UserId};
-use moderation::{ContentSnapshot, ContentSource};
+use moderation::{
+    ContentContext, ContentSnapshot, ContentSource, ContextRoomKind, ContextScreening,
+};
 use sqlx::PgPool;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::Updated;
@@ -58,6 +61,29 @@ fn snapshot_of(created_by: Option<Uuid>, created_by_name: String, text: String) 
     }
 }
 
+/// The queue panel's context of a night or an event (#468): its room and, outside a private
+/// conversation, when it takes place and how many take part. A private conversation's night
+/// shows only the room's kind, like its messages: nothing more than the report itself.
+async fn screening_context(
+    rooms: &RoomAccess,
+    row: Option<(Uuid, OffsetDateTime, i64)>,
+) -> Result<Option<ContentContext>, AppError> {
+    let Some((room, starts_at, people)) = row else {
+        return Ok(None);
+    };
+    let Some(room) = rooms.context_room(RoomId(room)).await? else {
+        return Ok(None);
+    };
+    let screening =
+        (room.kind != ContextRoomKind::Direct).then_some(ContextScreening { starts_at, people });
+    Ok(Some(ContentContext {
+        room: Some(room),
+        around: Vec::new(),
+        review: None,
+        screening,
+    }))
+}
+
 #[async_trait]
 impl ContentSource for MovieNightSource {
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
@@ -81,6 +107,11 @@ impl ContentSource for MovieNightSource {
             Some(row) => self.rooms.is_private_conversation(RoomId(row.0)).await,
             None => Ok(false),
         }
+    }
+
+    /// Its room, start and participants for the queue panel (#468); `around` does not apply.
+    async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
+        screening_context(&self.rooms, store::nights::context(&self.db, id).await?).await
     }
 
     /// Cancels the night (`moderation`) unless it is live or over, and hides it from everyone
@@ -135,6 +166,11 @@ impl ContentSource for FilmEventSource {
         .collect::<Vec<_>>()
         .join("\n");
         Ok(snapshot_of(created_by, created_by_name, text))
+    }
+
+    /// Its room, start and people going for the queue panel (#468); `around` does not apply.
+    async fn context(&self, id: Uuid, _around: u8) -> Result<Option<ContentContext>, AppError> {
+        screening_context(&self.rooms, store::events::context(&self.db, id).await?).await
     }
 
     /// Cancels the event (`moderation`) and hides it from everyone but staff.

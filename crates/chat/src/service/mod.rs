@@ -462,6 +462,16 @@ impl RoomAccess {
     pub async fn is_private_conversation(&self, room: RoomId) -> Result<bool, AppError> {
         sources::room_is_direct(&self.db, room.0).await
     }
+
+    /// The room as moderation's queue panel names it: its kind and, unless it is a private
+    /// conversation, its name; also when it is closed or removed. `None` for an unknown room
+    /// (#468: screenings' nights and events). Only for moderation's sources, never a route.
+    pub async fn context_room(
+        &self,
+        room: RoomId,
+    ) -> Result<Option<moderation::ContextRoom>, AppError> {
+        sources::context_room(&self.db, room.0).await
+    }
 }
 
 /// `ChatService::ensure_member` without its block check, shared with the moderation sources

@@ -122,56 +122,53 @@ describe('W-VERIFIED-02 form', () => {
     expect(api.count(SEND)).toBe(0);
   });
 
+  // The server's refusal starts with the field it refuses and is written for the user (#458): the
+  // page picks the field by that first word only and shows the sentence under it.
   test.each([
-    [
-      'description must be 20–500 characters',
-      'Tell us a little about the account, in at least 20 characters.',
-    ],
-    [
-      'link must be an https address of at most 500 characters',
-      'Enter a full web address, like https://example.com',
-    ],
-    ['This site is blocked', 'This site is blocked'],
-  ])("the server's refusal %s is said in the page's words (WDI-012)", async (sent, shown) => {
+    ['description', 'Description must be 20–500 characters.'],
+    ['description', "Description can't contain special characters. Line breaks are fine."],
+    ['link', 'Link must be a full https:// address of at most 500 characters.'],
+    ['link', 'Link goes to a site that is blocked on Solaris.'],
+  ])("the server's refusal is shown under the %s field: %s", async (field, sent) => {
     socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
     renderApp('/settings/verified/apply', { as: user() });
 
     await screen.findByTestId('W-VERIFIED-02');
     fill('We run weekly screenings and discussions.', 'https://k.org');
     fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
-    expect(await screen.findByText(shown)).toBeInTheDocument();
-    if (sent !== shown) expect(screen.queryByText(sent)).not.toBeInTheDocument();
+    const other = field === 'link' ? 'description' : 'link';
+    expect(await screen.findByTestId(`W-VERIFIED-02.${field}-error`)).toHaveTextContent(sent);
+    expect(screen.queryByTestId(`W-VERIFIED-02.${other}-error`)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-VERIFIED-02.error')).not.toBeInTheDocument();
   });
 
-  test('a refusal without words of its own is the general failure, not a wrong field error', async () => {
-    const sent = 'description must not contain control characters';
+  test('a link refusal is not read for words: "description" in it does not move it', async () => {
+    const sent = 'Link must not repeat the description.';
     socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
     renderApp('/settings/verified/apply', { as: user() });
 
     await screen.findByTestId('W-VERIFIED-02');
-    fill('We run weekly \u0007screenings and discussions.', 'https://k.org');
+    fill('We run weekly screenings and discussions.', 'https://k.org');
     fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
-    const error = await screen.findByTestId('W-VERIFIED-02.error');
-    expect(error).toHaveTextContent("Couldn't send your application");
-    expect(error).not.toHaveTextContent(/connection/);
-    expect(screen.queryByText(/Tell us a little about the account/)).not.toBeInTheDocument();
-    expect(screen.queryByText(sent)).not.toBeInTheDocument();
+    expect(await screen.findByTestId('W-VERIFIED-02.link-error')).toHaveTextContent(sent);
+    expect(screen.queryByTestId('W-VERIFIED-02.description-error')).not.toBeInTheDocument();
   });
 
-  test('a link that is too long is not called a wrong address, nor the connection blamed', async () => {
-    const sent = 'link must be an https address of at most 500 characters';
+  test('a refusal that names no field is the general failure, not a field error', async () => {
+    const sent = 'Something else is wrong.';
     socialApi({ [ME]: json({ application: null }), [SEND]: failure(422, 'validation', sent) });
     renderApp('/settings/verified/apply', { as: user() });
 
     await screen.findByTestId('W-VERIFIED-02');
-    fill('We run weekly screenings and discussions.', `https://k.org/${'a'.repeat(500)}`);
-    expect(screen.queryByText('Looks good')).not.toBeInTheDocument();
+    fill('We run weekly screenings and discussions.', 'https://k.org');
     fireEvent.click(screen.getByTestId('W-VERIFIED-02.send'));
     const error = await screen.findByTestId('W-VERIFIED-02.error');
     expect(error).toHaveTextContent("Couldn't send your application");
     expect(error).toHaveTextContent('Your answers are kept.');
     expect(error).not.toHaveTextContent(/connection/);
-    expect(screen.queryByText(/Enter a full web address/)).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-VERIFIED-02.description-error')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('W-VERIFIED-02.link-error')).not.toBeInTheDocument();
+    expect(screen.queryByText(sent)).not.toBeInTheDocument();
   });
 
   test('after Send the focus is on the first field to fix (WDI-014)', async () => {

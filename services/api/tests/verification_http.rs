@@ -161,16 +161,32 @@ async fn an_invalid_form_names_the_field_and_stores_nothing(db: PgPool) {
     let app = TestApp::new(db);
     let (_, club) = app.user("kadraj", Role::User).await;
 
-    for bad in [
-        json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }),
-        json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }),
-        json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }),
+    // The message starts with the field it refuses (#458): the clients mark that field.
+    for (bad, field) in [
+        (
+            json!({ "account_type": "film_club", "description": "too short", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.\u{7}", "link": "https://kadraj.example.org" }),
+            "Description ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "http://kadraj.example.org" }),
+            "Link ",
+        ),
+        (
+            json!({ "account_type": "film_club", "description": "Kadraj is the student film club of the university.", "link": "https://real.org@evil.example" }),
+            "Link ",
+        ),
     ] {
         let (status, body) = app
             .call("POST", "/api/verification/applications", &club, Some(bad))
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(body["error"]["code"], "validation");
+        let message = body["error"]["message"].as_str().unwrap();
+        assert!(message.starts_with(field), "{message}");
     }
     let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
     assert_eq!(me, json!({ "application": null }));
@@ -634,6 +650,11 @@ async fn a_link_to_a_blocked_domain_is_refused(db: PgPool) {
             .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}: {body}");
         assert_eq!(body["error"]["code"], "validation");
+        // Named as the link's refusal, like identity's own (#458).
+        assert_eq!(
+            body["error"]["message"],
+            "Link goes to a site that is blocked on Solaris."
+        );
     }
     let (_, me) = app.call("GET", "/api/verification/me", &club, None).await;
     assert_eq!(me, json!({ "application": null }));

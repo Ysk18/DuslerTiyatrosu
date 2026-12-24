@@ -417,6 +417,7 @@ async fn review_item_has_film_and_rating(db: PgPool) {
         detail["context"],
         json!({
             "room": null,
+            "screening": null,
             "around": [],
             "review": {
                 "diary_entry_id": entry,

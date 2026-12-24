@@ -500,3 +500,75 @@ async fn a_restored_night_and_event_are_shown_again_still_cancelled(db: PgPool) 
     let seen = screenings.film_event(&r.ada, event).await.unwrap();
     assert!(seen.cancelled.is_some());
 }
+
+/// #468: a reported night or event shows staff its room and when it takes place, with the
+/// number of people who take part (W-MOD-01, "Movie Night in Slow Cinema Club · Sun 22 Nov
+/// 21:00 · 7 PARTICIPANTS"). A removed one still has it: the panel and the history read it.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_reported_night_and_event_show_their_room_and_time(db: PgPool) {
+    let r = Room::new(db).await;
+    let night = r.night(Some("Friday sci-fi")).await;
+    let event = r.event().await;
+    let screenings = &r.world.screenings;
+    screenings.join_night(&r.ada, night).await.unwrap();
+    screenings.join_event(&r.ada, event).await.unwrap();
+    let name: Option<String> = sqlx::query_scalar("SELECT name FROM chat.rooms WHERE id = $1")
+        .bind(r.room.0)
+        .fetch_one(&r.world.db)
+        .await
+        .unwrap();
+
+    let context = r.nights().context(night.0, 2).await.unwrap().unwrap();
+    let room = context.room.unwrap();
+    assert_eq!(room.id, r.room.0);
+    assert_eq!(room.kind, moderation::ContextRoomKind::Private);
+    assert_eq!(room.name, name);
+    let screening = context.screening.unwrap();
+    assert_eq!(screening.starts_at, NOW + Duration::days(2));
+    assert_eq!(screening.people, 2, "bob created it, ada joined");
+    assert!(context.around.is_empty());
+
+    let context = r.events().context(event.0, 2).await.unwrap().unwrap();
+    assert_eq!(context.room.unwrap().id, r.room.0);
+    let screening = context.screening.unwrap();
+    assert_eq!(screening.starts_at, NOW + Duration::days(3));
+    assert_eq!(screening.people, 2, "bob and ada are going");
+
+    r.nights().remove(night.0).await.unwrap();
+    assert!(r.nights().context(night.0, 0).await.unwrap().is_some());
+    assert!(
+        r.nights()
+            .context(uuid::Uuid::now_v7(), 0)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// #468: a night of a private conversation shows no more than its report already does: that it
+/// is in a private conversation, with no name, time or people.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_private_conversations_night_shows_only_that_it_is_one(db: PgPool) {
+    let r = Room::new(db).await;
+    let conversation = chat::testing::conversation(&r.world.chat, r.ada.id, r.eve.id).await;
+    let night = r
+        .world
+        .screenings
+        .create_night(
+            &r.ada,
+            NewMovieNight {
+                room: conversation,
+                title: Some("Just us".into()),
+                starts_at: NOW + Duration::days(2),
+                voting_deadline: NOW + Duration::days(1),
+            },
+        )
+        .await
+        .unwrap();
+
+    let context = r.nights().context(night.id.0, 2).await.unwrap().unwrap();
+    let room = context.room.unwrap();
+    assert_eq!(room.kind, moderation::ContextRoomKind::Direct);
+    assert_eq!(room.name, None);
+    assert_eq!(context.screening, None);
+}

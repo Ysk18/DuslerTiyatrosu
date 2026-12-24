@@ -3655,6 +3655,7 @@ export interface components {
       around: components['schemas']['ContextMessage'][];
       review?: components['schemas']['ReviewContext'] | null;
       room?: components['schemas']['ContextRoomView'] | null;
+      screening?: components['schemas']['ScreeningContext'] | null;
     };
     /** @description One queue item of a content item, open or closed, with its decision (W-MOD-05). */
     ItemHistory: {
@@ -4433,7 +4434,8 @@ export interface components {
       text: string;
       /**
        * Format: date-time
-       * @description When it was created, or when the last message was combined into it.
+       * @description When it was created, when the last message was combined into it, or when a later
+       *     removal gave an unread `content_removed` notice its new reason.
        */
       time: string;
     };
@@ -5063,6 +5065,16 @@ export interface components {
      * @enum {string}
      */
     RoomRole: 'owner' | 'moderator' | 'member';
+    /** @description When a reported Movie Night or Film Event takes place (W-MOD-01, #468). */
+    ScreeningContext: {
+      /**
+       * Format: int64
+       * @description A night's participants, an event's people going.
+       */
+      participants: number;
+      /** Format: date-time */
+      starts_at: string;
+    };
     /**
      * @description A film as a Movie Night or Film Event card shows it (FR-13.5, FR-14.2), from the
      *     catalogue's summaries. `runtime_minutes` is `None` until the film's details are stored
@@ -13106,7 +13118,7 @@ export interface operations {
         };
         content?: never;
       };
-      /** @description `validation`: a field is invalid; the message names it */
+      /** @description `validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458) */
       422: {
         headers: {
           [name: string]: unknown;

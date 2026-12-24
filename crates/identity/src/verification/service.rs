@@ -113,6 +113,17 @@ pub trait LinkCheck: Send + Sync {
     fn check_link(&self, url: &str) -> Result<(), AppError>;
 }
 
+/// A refusal of the [`LinkCheck`] in this route's words, which start with the field (#458). The
+/// form already requires https, so a blocked site is the only refusal left; other errors pass.
+fn link_refusal(error: AppError) -> AppError {
+    match error {
+        AppError::Validation(_) => {
+            AppError::Validation("Link goes to a site that is blocked on Solaris.".into())
+        }
+        other => other,
+    }
+}
+
 /// Verified accounts. Other crates reach verification data only through this type.
 #[derive(Clone)]
 pub struct VerificationService {
@@ -178,7 +189,7 @@ impl VerificationService {
     ) -> Result<Application, AppError> {
         let form = domain::validate(&form)?;
         if let Some(check) = &self.link_check {
-            check.check_link(&form.link)?;
+            check.check_link(&form.link).map_err(link_refusal)?;
         }
         // After validation, so a typo does not use up the day's applications.
         self.apply_limit.check(&actor.id.0.to_string())?;

@@ -7490,7 +7490,7 @@
             "description": "`conflict`: already verified, or an application is pending"
           },
           "422": {
-            "description": "`validation`: a field is invalid; the message names it"
+            "description": "`validation`: a field is invalid or the link's site is blocked; the message is a sentence for the user that starts with the field it refuses, `Description` or `Link` (#458)"
           },
           "429": {
             "description": "`rate_limited`: more than 3 applications in a day, with `Retry-After`"
@@ -9479,6 +9479,17 @@
                 "type": "null"
               }
             ]
+          },
+          "screening": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ScreeningContext",
+                "description": "Movie Nights and Film Events (#468): when it takes place and how many take part. `null` in\na private conversation, whose room is named only by its kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11074,7 +11085,7 @@
           "time": {
             "type": "string",
             "format": "date-time",
-            "description": "When it was created, or when the last message was combined into it."
+            "description": "When it was created, when the last message was combined into it, or when a later\nremoval gave an unread `content_removed` notice its new reason."
           }
         }
       },
@@ -11715,7 +11726,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ItemContext",
-                "description": "What surrounds the content, while the item is open: `null` for closed items and for\nkinds without context (users, lists, nights, events)."
+                "description": "What surrounds the content, while the item is open: `null` for closed items and for\nkinds without context (users, lists)."
               },
               {
                 "type": "null"
@@ -12333,6 +12344,22 @@
         "type": "string",
         "description": "A member's role inside one room (FR-11.6). It is separate from the platform role\n(`kernel::Role`). Direct rooms have two `Member`s and no owner.",
         "enum": ["owner", "moderator", "member"]
+      },
+      "ScreeningContext": {
+        "type": "object",
+        "description": "When a reported Movie Night or Film Event takes place (W-MOD-01, #468).",
+        "required": ["starts_at", "participants"],
+        "properties": {
+          "participants": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A night's participants, an event's people going."
+          },
+          "starts_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
       },
       "ScreeningFilm": {
         "type": "object",
