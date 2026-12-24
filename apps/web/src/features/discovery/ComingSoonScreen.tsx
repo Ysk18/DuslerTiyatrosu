@@ -317,14 +317,24 @@ function useWatchlistStates(member: string | null, films: Film[]) {
 
 type States = ReturnType<typeof useWatchlistStates>;
 
+/**
+ * The films month by month. The API sends the films without a poster after all the others, so
+ * they make one group of their own at the end, after the last month.
+ */
 function byMonth(films: Film[]) {
   const groups: { key: string; title: string; films: Film[] }[] = [];
   for (const film of films) {
     const date = calendarDate(film.release_date);
-    const key = film.release_date.slice(0, 7);
+    const key = film.poster_path ? film.release_date.slice(0, 7) : 'no-poster';
     const last = groups[groups.length - 1];
     if (last && last.key === key) last.films.push(film);
-    else groups.push({ key, title: date?.monthYear ?? 'Date to be announced', films: [film] });
+    else
+      groups.push({
+        key,
+        title:
+          key === 'no-poster' ? 'Posters to come' : (date?.monthYear ?? 'Date to be announced'),
+        films: [film],
+      });
   }
   return groups;
 }
