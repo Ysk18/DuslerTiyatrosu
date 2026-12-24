@@ -40,6 +40,9 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
   "Database roles".
 - **Only `main` pushes images and deploys.** Pull requests that change the images or the
   workflow, and the workflow started by hand on another branch, build and scan without pushing.
+- **Before a `develop` → `main` PR** start the Deploy workflow by hand on `develop` (Actions →
+  Deploy → Run workflow). Other pull requests do not build the images, so this is where a broken
+  image or a new Trivy finding shows up before the release.
 
 ## Setting up the server (once)
 
