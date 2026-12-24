@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { ADMIN_ID, admin, fakeApi, failure, json } from '../../../test/api.ts';
 import { renderApp } from '../../../test/render.tsx';
+import { photo, photoIn, photoUrls } from '../../../test/photo.ts';
 import { application, LONG, staffShell } from '../testing.ts';
 
 afterEach(() => signOutLocally());
@@ -78,7 +79,12 @@ describe('W-ADMIN-08 Verification requests', () => {
       photo_version: 'v7',
       registered_at: '2025-02-02T10:00:00Z',
     });
-    fakeApi({ ...staffShell(), [LIST]: json({ applications: [moda], page_size: 50, total: 1 }) });
+    const api = fakeApi({
+      ...staffShell(),
+      [LIST]: json({ applications: [moda], page_size: 50, total: 1 }),
+      'GET /api/profiles/modafilm/photo?v=v7': photo,
+    });
+    photoUrls();
     renderApp(`/admin/verification/${moda.id}`, { as: admin() });
 
     const row = await screen.findByTestId(`W-ADMIN-08.row-${moda.id}`);
@@ -87,8 +93,33 @@ describe('W-ADMIN-08 Verification requests', () => {
     const panel = await screen.findByTestId('W-ADMIN-08.panel');
     expect(within(panel).getByText('Moda Film Club')).toBeInTheDocument();
     expect(panel).toHaveTextContent('@modafilm · joined 2 Feb 2025');
-    const photos = [...document.querySelectorAll('img')].map((img) => img.getAttribute('src'));
-    expect(photos).toContain('/api/profiles/modafilm/photo?v=v7');
+    // #484: read with the session, so a photo that is not public but visible to staff loads.
+    await waitFor(() => expect(photoIn(row)).toHaveAttribute('src', 'blob:photo'));
+    await waitFor(() => expect(photoIn(panel)).toHaveAttribute('src', 'blob:photo'));
+    for (const { init } of api.calls('GET /api/profiles/modafilm/photo?v=v7')) {
+      expect(new Headers(init.headers).get('Authorization')).toMatch(/^Bearer /);
+    }
+  });
+
+  test('a photo that cannot be read keeps the initials (#484)', async () => {
+    const moda = application({
+      username: 'modafilm',
+      display_name: 'Moda Film Club',
+      photo_version: 'v7',
+    });
+    fakeApi({
+      ...staffShell(),
+      [LIST]: json({ applications: [moda], page_size: 50, total: 1 }),
+      'GET /api/profiles/modafilm/photo?v=v7': failure(404, 'not_found', 'Not found.'),
+    });
+    photoUrls();
+    renderApp(`/admin/verification/${moda.id}`, { as: admin() });
+
+    const panel = await screen.findByTestId('W-ADMIN-08.panel');
+    expect(panel).toHaveTextContent('MFModa Film Club');
+    await waitFor(() => expect(URL.createObjectURL).not.toHaveBeenCalled());
+    expect(photoIn(panel)).toBeNull();
+    expect(photoIn(screen.getByTestId(`W-ADMIN-08.row-${moda.id}`))).toBeNull();
   });
 
   test('without a display name (none, or a private profile) the username is shown and no photo', async () => {

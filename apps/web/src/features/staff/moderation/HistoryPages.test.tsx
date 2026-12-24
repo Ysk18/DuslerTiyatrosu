@@ -1,8 +1,9 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, test } from 'vitest';
 import { signOutLocally } from '../../../api/session.ts';
 import { admin, fakeApi, failure, json, moderator } from '../../../test/api.ts';
+import { photo, photoIn, photoUrls } from '../../../test/photo.ts';
 import { renderApp } from '../../../test/render.tsx';
 import {
   adminUser,
@@ -133,7 +134,13 @@ describe('W-MOD-04 User decision history', () => {
       suspensions: 1,
       suspended_now: true,
     });
-    fakeApi({ ...staffShell(), [DECISIONS]: json({ decisions: [], next: null, user }) });
+    const PHOTO = 'GET /api/profiles/mertkaya/photo?v=p1';
+    const api = fakeApi({
+      ...staffShell(),
+      [DECISIONS]: json({ decisions: [], next: null, user }),
+      [PHOTO]: photo,
+    });
+    photoUrls();
     renderApp(`/moderation/users/${MERT_ID}`, { as: moderator() });
 
     expect(
@@ -147,7 +154,10 @@ describe('W-MOD-04 User decision history', () => {
     expect(card).toHaveTextContent(
       'Member since Jun 2025 · 2 removals · 1 suspension · suspended now',
     );
-    expect(card.querySelector('img')).toHaveAttribute('src', '/api/profiles/mertkaya/photo?v=p1');
+    // #484: the photo is read with the session.
+    await waitFor(() => expect(photoIn(card)).toHaveAttribute('src', 'blob:photo'));
+    const [{ init }] = api.calls(PHOTO);
+    expect(new Headers(init.headers).get('Authorization')).toMatch(/^Bearer /);
     expect(screen.getByTestId('W-MOD-04.empty')).toHaveTextContent('No decisions yet');
     expect(screen.getByTestId('C-STAFF-BAR')).toHaveTextContent('@mertkaya');
   });

@@ -5,7 +5,6 @@ import { api } from '../../../api/client.ts';
 import { ApiError } from '../../../api/errors.ts';
 import { useCurrentUser } from '../../../api/session.ts';
 import {
-  Avatar,
   Banner,
   Button,
   type Column,
@@ -15,6 +14,7 @@ import {
   NotFound,
   StatusBadge,
   TextField,
+  UserAvatar,
   UserLink,
   useToast,
 } from '../../../design/index.ts';
@@ -25,7 +25,6 @@ import {
   formatLongDateTime,
   paths,
   pendingCount,
-  photoOf,
 } from '../adminData.ts';
 import { useCrumbs } from '../crumbs.ts';
 import { useLoad } from '../load.ts';
@@ -171,9 +170,12 @@ export default function VerificationPage() {
       header: 'Applicant',
       render: (app) => (
         <span className="flex min-w-0 items-center gap-2.5">
-          <Avatar
-            name={app.display_name ?? app.username}
-            src={photoOf(app.username, app.photo_version)}
+          <UserAvatar
+            user={{
+              username: app.username,
+              shownName: app.display_name,
+              photo_version: app.photo_version,
+            }}
             size="xs"
           />
           <span className="flex min-w-0 flex-col">
@@ -518,9 +520,12 @@ function Panel({
     >
       {head}
       <div className="flex items-center gap-3">
-        <Avatar
-          name={app.display_name ?? app.username}
-          src={photoOf(app.username, app.photo_version)}
+        <UserAvatar
+          user={{
+            username: app.username,
+            shownName: app.display_name,
+            photo_version: app.photo_version,
+          }}
           size="m"
         />
         {/* Without a display name (none, or a profile hidden from staff) the username leads. */}

@@ -165,15 +165,6 @@ export function pendingCount(page: Schemas['PendingApplications']): {
 export const badgeCount = (count: number, more = false) =>
   more ? `${count}+` : count > 99 ? '99+' : String(count);
 
-/**
- * A user's profile photo (`GET /api/profiles/{username}/photo?v=…`), or `null` without a photo
- * version: none, or the profile is hidden from this staff viewer (BG-STAFF-02, decision 7).
- */
-export function photoOf(username: string, version: string | null | undefined): string | null {
-  if (!version) return null;
-  return `/api/profiles/${encodeURIComponent(username)}/photo?v=${encodeURIComponent(version)}`;
-}
-
 /** Two letters for an avatar from a username. */
 export const initials = (username: string) => username.slice(0, 2).toUpperCase();
 
