@@ -5,6 +5,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { signOutLocally } from '../../api/session.ts';
 import { empty, failure, json } from '../../test/api.ts';
 import { fakeSockets } from '../../test/fakeSocket.ts';
+import { photo, photoIn, photoUrls } from '../../test/photo.ts';
 import { renderApp } from '../../test/render.tsx';
 import { event as screeningEvent, night as screeningNight } from '../screenings/testing.ts';
 import {
@@ -897,42 +898,73 @@ describe('W-CHAT-07 on a phone', () => {
 });
 
 // BG-CHAT-01 (UI-095, UI-196): a ChatUser with `photo_version` shows the photo, else initials.
+// #482: the photo is read with my session, because a plain `<img>` sends no token and a
+// matches-only or private profile answers it with 404 (SEC-PROF-06).
 describe('W-CHAT-07 profile photos', () => {
-  const photoOf = (username: string) => `/api/profiles/${username}/photo?v=v1`;
+  const PHOTO = (username: string) => `GET /api/profiles/${username}/photo?v=v1`;
+  const selinWithPhoto = { ...selin, photo_version: 'v1' };
 
-  test('a bubble shows the author’s photo; without one, the initials', async () => {
-    chatApi({
+  test('a bubble shows the author’s photo, read once per author with my token', async () => {
+    photoUrls();
+    const calls = chatApi({
       messages: [
-        text('m-p1', { ...selin, photo_version: 'v1' }, 'With a photo', 1),
+        text('m-p1', selinWithPhoto, 'With a photo', 1),
         text('m-p2', deniz, 'Without a photo', 2),
+        text('m-p3', selinWithPhoto, 'Again', 3),
       ],
+      extra: { [PHOTO('selin')]: photo },
     });
     renderApp('/rooms/r-club', { as: me });
 
-    const withPhoto = await screen.findByTestId('W-CHAT-07.message-m-p1');
-    expect(withPhoto.querySelector('img')).toHaveAttribute('src', photoOf('selin'));
+    const first = await screen.findByTestId('W-CHAT-07.message-m-p1');
+    await waitFor(() => expect(photoIn(first)).toHaveAttribute('src', 'blob:photo'));
+    expect(photoIn(screen.getByTestId('W-CHAT-07.message-m-p3'))).toHaveAttribute(
+      'src',
+      'blob:photo',
+    );
+    expect(calls.count(PHOTO('selin'))).toBe(1);
+    const [{ init }] = calls.calls(PHOTO('selin'));
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer t');
     const without = screen.getByTestId('W-CHAT-07.message-m-p2');
-    expect(without.querySelector('img')).toBeNull();
+    expect(photoIn(without)).toBeNull();
     expect(without).toHaveTextContent(/^D/);
   });
 
-  test('a conversation row and its header show the other person’s photo', async () => {
+  test('a photo that cannot be read leaves the initials', async () => {
+    photoUrls();
+    const calls = chatApi({
+      messages: [text('m-p1', selinWithPhoto, 'With a photo', 1)],
+      extra: { [PHOTO('selin')]: failure(404, 'not_found') },
+    });
+    renderApp('/rooms/r-club', { as: me });
+
+    const bubble = await screen.findByTestId('W-CHAT-07.message-m-p1');
+    await waitFor(() => expect(calls.count(PHOTO('selin'))).toBe(1));
+    expect(photoIn(bubble)).toBeNull();
+    expect(bubble).toHaveTextContent(/^S/);
+  });
+
+  test('a conversation row, its header and the cinema pane show the other person’s photo', async () => {
+    photoUrls();
     const withPhoto = { ...withDeniz, other: { ...deniz, photo_version: 'v1' } };
-    chatApi({
+    const calls = chatApi({
       rooms: [club, withPhoto],
       room: withPhoto,
       extra: {
         'GET /api/rooms/r-deniz': json(details(withPhoto, { other: withPhoto.other })),
+        [PHOTO('deniz')]: photo,
       },
     });
-    renderApp('/rooms/r-deniz', { as: me });
+    renderApp('/rooms/r-deniz', { as: me, width: 1600 });
 
     const row = await screen.findByTestId('W-CHAT-07.room-r-deniz');
-    expect(row.querySelector('img')).toHaveAttribute('src', photoOf('deniz'));
+    await waitFor(() => expect(photoIn(row)).toHaveAttribute('src', 'blob:photo'));
     const header = (await screen.findByTestId('W-CHAT-07.room-name')).closest('header');
-    await waitFor(() =>
-      expect(header?.querySelector('img')).toHaveAttribute('src', photoOf('deniz')),
-    );
+    await waitFor(() => expect(photoIn(header!)).toHaveAttribute('src', 'blob:photo'));
+    const pane = await screen.findByTestId('W-CHAT-06.cinema');
+    await waitFor(() => expect(photoIn(pane)).toHaveAttribute('src', 'blob:photo'));
+    const [{ init }] = calls.calls(PHOTO('deniz'));
+    expect(new Headers(init.headers).get('Authorization')).toBe('Bearer t');
   });
 
   test('without photos the rows keep their initials', async () => {
