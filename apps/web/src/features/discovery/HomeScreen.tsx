@@ -26,7 +26,7 @@ import { type FilmStates, useFilmStates } from '../profile/filmStates.ts';
 import { calendarDate, countryName, type Loaded, useApi } from './data.ts';
 import { QuickActions } from './film/QuickActions.tsx';
 import { NightRow } from './home/Nights.tsx';
-import { clock, dayLabel, greeting, sameDay } from './home/time.ts';
+import { clock, dayLabel, sameDay } from './home/time.ts';
 import { type HomeNights, useHomeNights } from './home/useHomeNights.ts';
 
 type Room = Schemas['MyRoomView'];
@@ -141,7 +141,7 @@ export default function HomeScreen() {
               {dayLabel(now)} · {countryName(me?.country ?? 'TR')}
             </p>
             <h1 className="type-display-l text-text-primary [overflow-wrap:anywhere] laptop-compact:type-display-xl">
-              {greeting(now)}, {name}
+              Welcome back, {name}
             </h1>
           </div>
         )}

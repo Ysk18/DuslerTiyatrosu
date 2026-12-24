@@ -98,11 +98,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: SolarisTheme.dark(),
-        home: const Scaffold(body: DisplayText('Good evening, Ece')),
+        home: const Scaffold(body: DisplayText('Welcome back, Ece')),
       ),
     );
-    expect(find.text('GOOD EVENING, ECE'), findsOneWidget);
-    expect(find.bySemanticsLabel('Good evening, Ece'), findsOneWidget);
+    expect(find.text('WELCOME BACK, ECE'), findsOneWidget);
+    expect(find.bySemanticsLabel('Welcome back, Ece'), findsOneWidget);
   });
 
   testWidgets('reduced motion shortens or drops the motion tokens', (
