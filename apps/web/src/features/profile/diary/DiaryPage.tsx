@@ -46,9 +46,10 @@ const ID = 'W-DIARY-03';
 /** `?year=all`: every year, unlike no `year`, which means the newest entry's. */
 const ALL_YEARS = 'all';
 // W-DIARY-03.hover-row and .phone: day, poster, film, then (from 768 px) rating, rewatch, review,
-// and the actions.
+// and the actions. The rating column is 124 px, not the frame's 110: the header's "Rating this
+// log" in the 11 px mono token (the frame draws it at 10 px) ran into "Rewatch".
 const COLUMNS =
-  'grid grid-cols-[40px_40px_minmax(0,1fr)_44px] items-center gap-x-3 tablet:grid-cols-[56px_44px_minmax(0,1fr)_110px_80px_70px_96px]';
+  'grid grid-cols-[40px_40px_minmax(0,1fr)_44px] items-center gap-x-3 tablet:grid-cols-[56px_44px_minmax(0,1fr)_124px_80px_70px_96px]';
 
 const monthKey = (day: string) => day.slice(0, 7);
 const monthTitle = (key: string) => `${MONTHS[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;

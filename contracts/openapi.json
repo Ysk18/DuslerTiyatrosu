@@ -5624,7 +5624,7 @@
     "/api/releases/upcoming": {
       "get": {
         "tags": ["catalog"],
-        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date\n(Turkish when known, else worldwide), month by month; in each month the films with a Turkish\ndate first, then nearest first, then by popularity (UI-053).",
+        "summary": "\"Coming Soon\": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date\n(Turkish when known, else worldwide), month by month; in each month the films with a Turkish\ndate first, then nearest first, then by popularity (UI-053). The films without a poster yet\ncome after all the others, in the same order.",
         "operationId": "upcoming",
         "parameters": [
           {
@@ -8728,7 +8728,7 @@
       },
       "FilmDetailsDto": {
         "type": "object",
-        "required": ["overview", "cast", "platforms"],
+        "required": ["overview", "directors", "cast", "platforms"],
         "properties": {
           "backdrop_path": {
             "type": ["string", "null"]
@@ -8739,6 +8739,13 @@
               "$ref": "#/components/schemas/CastMemberDto"
             },
             "description": "Main cast in billing order, at most 15."
+          },
+          "directors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CastMemberDto"
+            },
+            "description": "The directors with their photos, in credit order (`character` is `null`). The film's\n`directors` carry no photo; the film page shows these first in its cast row."
           },
           "overview": {
             "type": "string"

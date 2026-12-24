@@ -333,7 +333,7 @@ class _HomeScreenState extends State<HomeScreen>
                       Semantics(
                         header: true,
                         child: DisplayText(
-                          '${greeting(_now)}, $name',
+                          'Welcome back, $name',
                           style: type.displayL.copyWith(
                             color: colors.textPrimary,
                           ),

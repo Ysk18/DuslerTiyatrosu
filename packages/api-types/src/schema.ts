@@ -2076,7 +2076,8 @@ export interface paths {
     /**
      * "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
      *     (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
-     *     date first, then nearest first, then by popularity (UI-053).
+     *     date first, then nearest first, then by popularity (UI-053). The films without a poster yet
+     *     come after all the others, in the same order.
      */
     get: operations['upcoming'];
     put?: never;
@@ -3327,6 +3328,11 @@ export interface components {
       backdrop_path?: string | null;
       /** @description Main cast in billing order, at most 15. */
       cast: components['schemas']['CastMemberDto'][];
+      /**
+       * @description The directors with their photos, in credit order (`character` is `null`). The film's
+       *     `directors` carry no photo; the film page shows these first in its cast row.
+       */
+      directors: components['schemas']['CastMemberDto'][];
       overview: string;
       /**
        * @description Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide

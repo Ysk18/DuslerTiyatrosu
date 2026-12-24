@@ -220,7 +220,8 @@ pub(crate) async fn genres(
 
 /// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
 /// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
-/// date first, then nearest first, then by popularity (UI-053).
+/// date first, then nearest first, then by popularity (UI-053). The films without a poster yet
+/// come after all the others, in the same order.
 #[utoipa::path(
     get,
     path = "/api/releases/upcoming",
@@ -406,6 +407,9 @@ impl From<crate::Director> for DirectorDto {
 pub struct FilmDetailsDto {
     overview: String,
     backdrop_path: Option<String>,
+    /// The directors with their photos, in credit order (`character` is `null`). The film's
+    /// `directors` carry no photo; the film page shows these first in its cast row.
+    directors: Vec<CastMemberDto>,
     /// Main cast in billing order, at most 15.
     cast: Vec<CastMemberDto>,
     /// Netflix, Prime Video, Disney+, Apple TV, HBO Max and MUBI only, in that order; empty: hide
@@ -459,6 +463,7 @@ impl From<FilmPage> for FilmPageDto {
             details: page.details.map(|details| FilmDetailsDto {
                 overview: details.overview,
                 backdrop_path: details.backdrop_path,
+                directors: details.directors.into_iter().map(Into::into).collect(),
                 cast: details.cast.into_iter().map(Into::into).collect(),
                 platforms: details.platforms.into_iter().map(Into::into).collect(),
             }),

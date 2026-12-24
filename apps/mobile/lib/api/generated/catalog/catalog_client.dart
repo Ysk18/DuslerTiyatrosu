@@ -187,7 +187,8 @@ class CatalogClient {
 
   /// "Coming Soon": upcoming films from today (Istanbul) on, 20 per page (FR-06.2–FR-06.5): by date
   /// (Turkish when known, else worldwide), month by month; in each month the films with a Turkish
-  /// date first, then nearest first, then by popularity (UI-053).
+  /// date first, then nearest first, then by popularity (UI-053). The films without a poster yet
+  /// come after all the others, in the same order.
   Future<models.UpcomingFilmsDto> upcoming({
     Map<String, Object?> extra = const {},
     CancelToken? cancelToken,

@@ -48,14 +48,14 @@ import { type FilmPages, useFilmPages } from './search/useFilmPages.ts';
 
 type Card = Schemas['FilmCardDto'];
 
-const BLEED = { bleed: true } as const;
 const PLAIN = {} as const;
 
 /**
  * W-SEARCH-02 · Search results (FR-05.5, FR-05.6), open to guests. The words and filters live in
- * the address, so a result can be shared; Back shows the same films at the same place. From
- * 1280 px the filters are a side panel; below, a "Filters · n" button opens them in a sheet and
- * the active ones show as removable chips. People match by name only; filters narrow the films.
+ * the address, so a result can be shared; Back shows the same films at the same place. At every
+ * width a "Filters · n" button opens the filters in a dialog (the frames' side panel from
+ * 1280 px stood large and out of line beside the results) and the active ones show as removable
+ * chips. People match by name only; filters narrow the films.
  */
 export default function SearchScreen() {
   const [params] = useSearchParams();
@@ -88,15 +88,11 @@ export default function SearchScreen() {
   const focusHeading = () => heading.current?.focus({ preventScroll: true });
 
   const go = (next: SearchQuery) => navigate(writeQuery(next), { replace: true });
-  const wide = layout === 'wide';
-  const desktop = wide || layout === 'compact';
-  // From 1280 px the filter panel runs from the top bar to the bottom, flush with the sidebar.
-  useShellOptions(wide ? BLEED : PLAIN);
+  const desktop = layout === 'wide' || layout === 'compact';
+  useShellOptions(PLAIN);
 
   const filtersPanel = <Filters query={query} genres={genreList} onChange={go} />;
   const phone = layout === 'phone';
-  // The toolbar row: below 1280 px it always holds Filters; from 1280 px only active chips.
-  const toolbar = !wide || filters > 0;
   const sortLabel = SORTS.find((sort) => sort.value === query.sort)?.label ?? 'Relevance';
   const sortMenu = (
     <Menu
@@ -139,40 +135,10 @@ export default function SearchScreen() {
   );
 
   return (
-    <div
-      data-testid="W-SEARCH-02"
-      className={cx('grid min-w-0 gap-6', wide && 'grid-cols-[17rem_minmax(0,1fr)] gap-0')}
-    >
+    <div data-testid="W-SEARCH-02" className="grid min-w-0 gap-6">
       <title>{query.q ? `${query.q} · Search · Solaris` : 'Search · Solaris'}</title>
-      {wide && (
-        <aside aria-labelledby="filters-heading" className="border-r border-surface-2 bg-surface-1">
-          <div className="sticky top-16 flex max-h-[calc(100dvh-4rem)] flex-col gap-5 overflow-y-auto px-5 py-6">
-            <div className="flex items-center justify-between gap-3">
-              <h2 id="filters-heading" className="type-display-s text-text-primary">
-                Filters
-              </h2>
-              {filters > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    focusHeading();
-                    go(withoutFilters(query));
-                  }}
-                  className="min-h-11 type-label-l text-accent-text underline underline-offset-2"
-                >
-                  Clear all
-                </button>
-              )}
-            </div>
-            {filtersPanel}
-          </div>
-        </aside>
-      )}
 
-      <section
-        aria-labelledby="results-heading"
-        className={cx('flex min-w-0 flex-col gap-5', wide && 'px-10 py-6')}
-      >
+      <section aria-labelledby="results-heading" className="flex min-w-0 flex-col gap-5">
         {/* Phones and tablets have no search in the bar on this page (RR-001). */}
         {!desktop && <PhoneField query={query} onSearch={go} />}
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
@@ -188,47 +154,36 @@ export default function SearchScreen() {
             {query.q ? `Results for “${query.q}”` : 'Search'}
           </h1>
           {searching && !phone && <Counts films={films} people={shownPeople.length} />}
-          {/* From 1280 px without chips the toggle has no toolbar to sit in (RR-030). */}
-          {searching && !toolbar && (
-            <div className="ml-auto flex items-center gap-3 self-center">
+        </div>
+
+        {/* Filters, the chips, the count (phones) and the view share one row (RR-030). */}
+        <div data-testid="W-SEARCH-02.toolbar" className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="s"
+            icon="tune"
+            onClick={() => setSheet(true)}
+            testId="W-SEARCH-02.filters"
+            className={cx(filters > 0 && 'border-accent-text bg-accent-container')}
+          >
+            {filters > 0 ? `Filters · ${filters}` : 'Filters'}
+          </Button>
+          <ActiveChips
+            query={query}
+            genres={genreList ?? []}
+            onChange={(next) => {
+              focusHeading();
+              go(next);
+            }}
+          />
+          {searching && (
+            <div className="ml-auto flex items-center gap-3">
+              {phone && <Counts films={films} people={shownPeople.length} />}
               {sortMenu}
               {viewToggle}
             </div>
           )}
         </div>
-
-        {toolbar && (
-          // Filters, the chips, the count (phones) and the view share one row (RR-030).
-          <div data-testid="W-SEARCH-02.toolbar" className="flex flex-wrap items-center gap-2">
-            {!wide && (
-              <Button
-                variant="secondary"
-                size="s"
-                icon="tune"
-                onClick={() => setSheet(true)}
-                testId="W-SEARCH-02.filters"
-                className={cx(filters > 0 && 'border-accent-text bg-accent-container')}
-              >
-                {filters > 0 ? `Filters · ${filters}` : 'Filters'}
-              </Button>
-            )}
-            <ActiveChips
-              query={query}
-              genres={genreList ?? []}
-              onChange={(next) => {
-                focusHeading();
-                go(next);
-              }}
-            />
-            {searching && (
-              <div className="ml-auto flex items-center gap-3">
-                {phone && <Counts films={films} people={shownPeople.length} />}
-                {sortMenu}
-                {viewToggle}
-              </div>
-            )}
-          </div>
-        )}
 
         {!searching ? (
           <EmptyState
@@ -263,7 +218,7 @@ export default function SearchScreen() {
         )}
       </section>
 
-      {sheet && !wide && (
+      {sheet && (
         <Dialog
           title="Filters"
           onClose={() => setSheet(false)}

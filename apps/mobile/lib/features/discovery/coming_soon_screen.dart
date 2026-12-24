@@ -326,10 +326,13 @@ class _ComingSoonScreenState extends State<ComingSoonScreen>
         ),
       ];
     }
+    // The API sends the films without a poster after all the others: one group at the end.
     final months = <String, List<api.UpcomingFilmDto>>{};
     for (final film in _films) {
       final date = calendarDate(film.releaseDate);
-      final key = date == null
+      final key = film.posterPath == null
+          ? 'Posters to come'
+          : date == null
           ? 'Date to be announced'
           : '${monthName(date)} ${date.year}';
       months.putIfAbsent(key, () => []).add(film);

@@ -51,6 +51,9 @@ The answers above that change frames. Since ADR 0029 the repository's copy of th
 source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
 and move the entry to "Drawn" below.
 
+- W-SEARCH-02 from 1280 px (user report, 2026-12-24, decided by Ahmet Enes Çiğdem): no filter side panel; the "Filters · n" button opens the filters in the dialog at every width, as below 1280 px. The frames still show the side panel.
+- W-DIARY-03 (user report, 2026-12-24): the rating column is 124 px, not 110, so "Rating this log" in the 11 px mono token does not run into "Rewatch". The frames still show 110 px and a 10 px header.
+- M-SOON-01, W-SOON-01 (user report, 2026-12-24, decided by Ahmet Enes Çiğdem): the films without a poster yet come last, in a "Posters to come" group after every month. The frames have no such group.
 - W-AUTH-01 feature boxes (#488): the web shows a picture of the app in each box (cinema, film twins, Movie Night result; `apps/web/src/features/identity/landing/`); the frames still show the "APP SCREENSHOT" placeholders.
 - `accent.fill` → #C0242F (11): the token file has it (frontend rebuild, 2026-12-15); frames still show the old red.
 - E-01 to E-04: sender "Solaris Team", no `{{support_text}}` line (16, 17).

@@ -54,7 +54,7 @@ Widget _home({ConnectionMonitor? connection, int tab = 0}) {
                       ),
                       const SizedBox(height: 4),
                       DisplayText(
-                        'Good evening, Ece',
+                        'Welcome back, Ece',
                         style: context.type.displayL,
                       ),
                       const SizedBox(height: SolarisSpacing.s4),

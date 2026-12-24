@@ -71,14 +71,6 @@ DateTime? calendarDate(String? iso) {
   return DateTime(y, m, d);
 }
 
-/// "Good morning" until noon, "Good afternoon" until six, then "Good evening".
-String greeting(DateTime now) {
-  final hour = now.hour;
-  if (hour >= 5 && hour < 12) return 'Good morning';
-  if (hour >= 12 && hour < 18) return 'Good afternoon';
-  return 'Good evening';
-}
-
 /// The clock of Home; a test sets it.
 DateTime Function() discoveryClock = DateTime.now;
 

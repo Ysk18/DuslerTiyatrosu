@@ -628,7 +628,8 @@ pub type UpcomingRow = (
 
 /// Tonight's "Coming Soon" films whose date (Turkish, else primary) is `today` or later,
 /// month by month: in a month the films with a Turkish date first, then nearest first, then the
-/// most popular (design §7). Reads only the database (NFR-21).
+/// most popular (design §7). The films without a poster yet come after all the others, in the
+/// same order, so the page and the Home shelf open on posters. Reads only the database (NFR-21).
 pub async fn upcoming_films(
     db: &PgPool,
     today: time::Date,
@@ -650,7 +651,8 @@ pub async fn upcoming_films(
          WHERE u.listed
            AND coalesce(r.release_date, f.release_date) >= $1
            AND ($2::integer IS NULL OR $2 = ANY (f.genre_ids))
-         ORDER BY date_trunc('month', coalesce(r.release_date, f.release_date)::timestamp),
+         ORDER BY f.poster_path IS NULL,
+                  date_trunc('month', coalesce(r.release_date, f.release_date)::timestamp),
                   r.release_date IS NULL, day, f.popularity DESC, f.id
          LIMIT $3 OFFSET $4",
     )
@@ -1190,6 +1192,21 @@ pub async fn film_cast(db: &PgPool, film: i64, limit: i64) -> sqlx::Result<Vec<C
     )
     .bind(film)
     .bind(limit)
+    .fetch_all(db)
+    .await
+}
+
+/// The directors of a film with their photos, in credit order (`character` is always `None`).
+/// The film card's directors carry no photo; the film page shows them first in its cast row.
+pub async fn film_directors(db: &PgPool, film: i64) -> sqlx::Result<Vec<CastRow>> {
+    sqlx::query_as(
+        "SELECT p.id, p.name, NULL::text AS character, p.profile_path
+         FROM catalog.credits c
+         JOIN catalog.people p ON p.id = c.person_id
+         WHERE c.film_id = $1 AND c.kind = 'crew' AND c.job = 'Director'
+         ORDER BY c.position, p.id",
+    )
+    .bind(film)
     .fetch_all(db)
     .await
 }
