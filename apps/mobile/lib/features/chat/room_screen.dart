@@ -394,7 +394,7 @@ class _RoomScreenState extends State<RoomScreen>
           setState(() => _ended = _Ended.closed);
         }
       case 'chat.room_changed':
-        // Somebody joined, a role changed or the room was renamed (#466).
+        // Somebody joined, a role changed, or the room got a new name or description (#466).
         _refreshSoon();
     }
   }

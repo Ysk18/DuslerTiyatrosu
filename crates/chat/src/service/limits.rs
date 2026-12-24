@@ -27,6 +27,12 @@ pub(crate) struct Limits {
     /// Spoiler marks set or removed per user: each brings the author a notice and the room a
     /// frame, so a loop of the two would flood them (SR-17).
     pub(crate) spoiler_marks: KeyedLimit,
+    /// Room edits per user: each one that changes something makes every member with the room
+    /// open read it again (`chat.room_changed`, #466). Every call counts.
+    pub(crate) edit_room: KeyedLimit,
+    /// Room role changes per user, for the same reason: a loop of appointing and dismissing
+    /// would send the room a frame each time (#466). Every call counts.
+    pub(crate) room_roles: KeyedLimit,
 }
 
 impl Limits {
@@ -42,6 +48,8 @@ impl Limits {
             ),
             code_per_ip: KeyedLimit::new("chat_invite_code_per_ip", Quota::per_hour(30)),
             spoiler_marks: KeyedLimit::new("chat_spoiler_marks_per_user", Quota::per_hour(30)),
+            edit_room: KeyedLimit::new("chat_edit_room_per_user", Quota::per_hour(20)),
+            room_roles: KeyedLimit::new("chat_room_roles_per_user", Quota::per_hour(30)),
         }
     }
 
@@ -54,6 +62,8 @@ impl Limits {
             &self.code_failures,
             &self.code_per_ip,
             &self.spoiler_marks,
+            &self.edit_room,
+            &self.room_roles,
         ] {
             limit.retain_recent();
         }

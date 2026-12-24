@@ -219,7 +219,7 @@ export function useRoom(roomId: string, me: string) {
           else setEnded('closed');
           break;
         case 'chat.room_changed':
-          // Somebody joined, a role changed or the room was renamed (#466).
+          // Somebody joined, a role changed, or the room got a new name or description (#466).
           refreshSoon();
           break;
         default:

@@ -63,14 +63,14 @@ missing for members and shown to Moderators and Admins with `removed: true` (FR-
 leaving subscribe and unsubscribe the user's open connections (`hub.join_room` /
 `hub.leave_room`), so a member who leaves stops receiving the room at once (FR-11.5).
 
-| Frame `type`           | When                            | `data`            |
-| ---------------------- | ------------------------------- | ----------------- |
-| `chat.message`         | a message or a card is added    | the timeline item |
-| `chat.message_deleted` | a message is deleted            | `{ room, id }`    |
-| `chat.member_left`     | a member leaves or is removed   | `{ room, user }`  |
-| `chat.message_removed` | moderation removes a message    | `{ room, id }`    |
-| `chat.room_closed`     | moderation removes the room     | `{ room }`        |
-| `chat.room_changed`    | a join, a role change, a rename | `{ room }`        |
+| Frame `type`           | When                           | `data`            |
+| ---------------------- | ------------------------------ | ----------------- |
+| `chat.message`         | a message or a card is added   | the timeline item |
+| `chat.message_deleted` | a message is deleted           | `{ room, id }`    |
+| `chat.member_left`     | a member leaves or is removed  | `{ room, user }`  |
+| `chat.message_removed` | moderation removes a message   | `{ room, id }`    |
+| `chat.room_closed`     | moderation removes the room    | `{ room }`        |
+| `chat.room_changed`    | a join, a role change, an edit | `{ room }`        |
 
 **D7. Unread counters.** `chat.read_marks` keeps, per member and room, when they last opened
 it. Unread messages are the other members' visible messages after that time, or after joining
@@ -129,6 +129,8 @@ counted. The hourly job forgets idle keys (`ChatService::retain_recent_limits`).
 | `join_public_room`               | 30 joins an hour per user                              | a join and leave loop would flood every member with frames    |
 | `join_with_code`                 | 10 wrong codes an hour per user; 30 wrong codes per IP | guessing a 40-bit code is hopeless, a typo never stops a user |
 | `mark_spoiler`, `unmark_spoiler` | 30 an hour per user, both together                     | each brings the author a notice and the room a frame          |
+| `edit_room`                      | 20 edits an hour per user                              | each change sends the room `chat.room_changed` (#466)         |
+| `set_room_role`                  | 30 role changes an hour per user                       | each change sends the room `chat.room_changed` (#466)         |
 
 Only wrong codes count, per user and per IP: each attempt is counted before the lookup and given
 back when the code was valid (`check` first, `refund` after), so attempts at the same time cannot

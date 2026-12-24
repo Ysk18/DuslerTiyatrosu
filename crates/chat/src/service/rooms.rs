@@ -65,7 +65,8 @@ impl ChatService {
         Ok(room)
     }
 
-    /// Changes the name and the description (FR-11.6). Only the owner may.
+    /// Changes the name and the description (FR-11.6). Only the owner may, at most 20 times an
+    /// hour (#466: a change tells every member with the room open).
     pub async fn edit_room(
         &self,
         actor: &Actor,
@@ -73,6 +74,7 @@ impl ChatService {
         name: &str,
         description: Option<&str>,
     ) -> Result<(), AppError> {
+        self.limits.edit_room.check(&actor.id.to_string())?;
         let membership = self.ensure_member(actor.id, room).await?;
         if membership.role != RoomRole::Owner {
             return Err(AppError::Forbidden);
@@ -81,8 +83,10 @@ impl ChatService {
         let description = domain::room_description(description)?;
         self.screen_room(actor, room.0, &name, description.as_deref())
             .await?;
-        store::update_room(&self.db, room.0, &name, description.as_deref()).await?;
-        self.push(room, "chat.room_changed", &RoomChangedFrame { room });
+        // The same name and description again tell the room nothing.
+        if store::update_room(&self.db, room.0, &name, description.as_deref()).await? {
+            self.push(room, "chat.room_changed", &RoomChangedFrame { room });
+        }
         Ok(())
     }
 

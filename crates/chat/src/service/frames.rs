@@ -209,8 +209,8 @@ pub(crate) struct RoomClosedFrame {
     pub(crate) room: RoomId,
 }
 
-/// `chat.room_changed`: somebody joined, a member's room role changed, or the room was renamed
-/// (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
+/// `chat.room_changed`: somebody joined, a member's room role changed, or the room got a new
+/// name or description (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
 /// read the room, and an open member list, again.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RoomChangedFrame {

@@ -5021,8 +5021,8 @@ export interface components {
     /** @enum {string} */
     RoomCardKind: 'movie_night' | 'film_event';
     /**
-     * @description `chat.room_changed`: somebody joined, a member's room role changed, or the room was renamed
-     *     (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
+     * @description `chat.room_changed`: somebody joined, a member's room role changed, or the room got a new
+     *     name or description (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
      *     read the room, and an open member list, again.
      */
     RoomChangedFrame: {
