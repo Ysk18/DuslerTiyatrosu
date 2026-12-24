@@ -799,6 +799,25 @@ async fn a_night_shows_the_photos_the_viewer_may_see(db: PgPool) {
         "a private profile's photo is not sent: {photos:?}"
     );
     assert!(photos.contains(&("ada".to_owned(), json!(ada_photo))));
+
+    // The creator stays named after a block (SR-45), but without the photo.
+    let (status, body) = app
+        .call(
+            Method::PUT,
+            &format!("/api/users/me/blocks/{}", ada.0),
+            &bob_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let (status, seen) = app.call(Method::GET, &uri, &bob_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{seen}");
+    assert_eq!(seen["created_by"]["username"], json!("ada"));
+    assert_eq!(
+        seen["created_by"]["photo_version"],
+        Value::Null,
+        "a blocked creator's photo is not sent"
+    );
 }
 
 /// #483: the same for the people going to a Film Event.

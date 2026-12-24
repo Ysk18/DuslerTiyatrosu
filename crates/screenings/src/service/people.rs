@@ -79,3 +79,62 @@ async fn photos_of(
             HashMap::new()
         })
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use kernel::{Role, SessionId};
+    use uuid::Uuid;
+
+    use super::*;
+
+    /// Profile's bound (BG-PROF-19): a call with more users fails, as profile's would.
+    const PROFILE_BOUND: usize = 200;
+
+    /// Gives every user a photo; remembers how many users each call asked about.
+    #[derive(Default)]
+    struct BoundedPhotos {
+        calls: Mutex<Vec<usize>>,
+    }
+
+    #[async_trait]
+    impl ScreeningPhotos for BoundedPhotos {
+        async fn photo_versions(
+            &self,
+            _viewer: &Actor,
+            users: &[UserId],
+        ) -> Result<HashMap<UserId, String>, AppError> {
+            self.calls.lock().unwrap().push(users.len());
+            if users.len() > PROFILE_BOUND {
+                return Err(AppError::Validation("too many users".into()));
+            }
+            Ok(users.iter().map(|user| (*user, "v1".to_owned())).collect())
+        }
+    }
+
+    fn users(count: usize) -> Vec<UserId> {
+        (0..count).map(|_| UserId(Uuid::now_v7())).collect()
+    }
+
+    /// "My nights" can name more people than profile reads at once (20 items, rooms of up to
+    /// 100 members): asked in parts, every one of them still gets their photo.
+    #[tokio::test]
+    async fn more_people_than_profile_reads_at_once_still_get_their_photos() {
+        let photos = BoundedPhotos::default();
+        let viewer = Actor {
+            id: UserId(Uuid::now_v7()),
+            role: Role::User,
+            session: SessionId(Uuid::now_v7()),
+        };
+        let users = users(2 * PROFILE_BOUND + 1);
+
+        let found = photos_of(Some(&photos), &viewer, &users).await;
+
+        assert_eq!(found.len(), users.len());
+        let calls = photos.calls.lock().unwrap();
+        assert!(calls.iter().all(|&asked| asked <= PROFILE_BOUND), "{calls:?}");
+        assert_eq!(calls.len(), 3, "{calls:?}");
+    }
+}
