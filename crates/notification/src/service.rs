@@ -563,6 +563,7 @@ impl NotificationService {
             event_key: &notice.event_key,
             source,
             combine: notice.kind == NotificationKind::DirectMessage,
+            refresh: notice.kind == NotificationKind::ContentRemoved,
         };
         let row = match store::insert(&self.db, &new).await {
             Ok(Some(row)) => row,
@@ -578,7 +579,7 @@ impl NotificationService {
             }
             Err(error) => return Err(error.into()),
         };
-        let created = row.count == 1;
+        let created = row.created;
         let hidden = self.hidden(notice.recipient).await?;
         let unread = store::unread(&self.db, notice.recipient.0, &hidden).await?;
         let view = self.views(vec![row]).await?.remove(0);

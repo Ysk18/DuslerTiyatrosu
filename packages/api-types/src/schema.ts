@@ -4434,7 +4434,8 @@ export interface components {
       text: string;
       /**
        * Format: date-time
-       * @description When it was created, or when the last message was combined into it.
+       * @description When it was created, when the last message was combined into it, or when a later
+       *     removal gave an unread `content_removed` notice its new reason.
        */
       time: string;
     };

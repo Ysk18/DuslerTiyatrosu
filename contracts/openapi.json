@@ -11085,7 +11085,7 @@
           "time": {
             "type": "string",
             "format": "date-time",
-            "description": "When it was created, or when the last message was combined into it."
+            "description": "When it was created, when the last message was combined into it, or when a later\nremoval gave an unread `content_removed` notice its new reason."
           }
         }
       },

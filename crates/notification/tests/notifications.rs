@@ -207,6 +207,66 @@ async fn removed_content_notifies_its_author_with_the_reason(db: PgPool) {
     );
 }
 
+/// `ContentRemoved` of `ada`'s list `id` with `reason`.
+fn list_removed(ada: &Actor, id: Uuid, reason: &str) -> DomainEvent {
+    DomainEvent::ContentRemoved {
+        author: ada.id,
+        kind: "list",
+        id,
+        reason: reason.into(),
+    }
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_second_removal_while_the_first_notice_is_unread_tells_the_new_reason(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let list = Uuid::now_v7();
+    h.handle(list_removed(&ada, list, "Spam.")).await;
+    let first = h.list(&ada).await.remove(0);
+    let mut phone = h.connect(&ada);
+
+    // An Admin restored it; it was reported and removed again, for another reason.
+    h.handle(list_removed(&ada, list, "Hate speech.")).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, first.id);
+    assert_eq!(
+        items[0].text,
+        "Your list was removed because it broke the community rules. Hate speech."
+    );
+    assert!(!items[0].read);
+    assert_eq!(items[0].count, 1);
+    assert!(items[0].time > first.time);
+    assert_eq!(h.unread(&ada).await, 1);
+    let received = frames(&mut phone);
+    assert_eq!(received.len(), 1);
+    assert_eq!(received[0].kind, "notification.updated");
+    assert_eq!(received[0].data["notification"]["text"], items[0].text);
+    assert_eq!(received[0].data["unread"], 1);
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn the_same_removal_delivered_twice_changes_nothing(db: PgPool) {
+    let h = harness(&db);
+    let ada = h.account("ada").await;
+    let list = Uuid::now_v7();
+    h.handle(list_removed(&ada, list, "Spam.")).await;
+    let first = h.list(&ada).await;
+    let mut phone = h.connect(&ada);
+
+    h.handle(list_removed(&ada, list, "Spam.")).await;
+
+    let items = h.list(&ada).await;
+    assert_eq!(items.len(), 1);
+    assert_eq!(
+        (items[0].id, &items[0].text, items[0].time),
+        (first[0].id, &first[0].text, first[0].time)
+    );
+    assert!(frames(&mut phone).is_empty());
+}
+
 #[sqlx::test(migrations = "../../db/migrations")]
 async fn a_screening_notice_reaches_each_recipient_once(db: PgPool) {
     let h = harness(&db);

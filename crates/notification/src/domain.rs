@@ -419,7 +419,8 @@ pub struct NotificationView {
     /// How many private messages it combines (FR-12.7); 1 for every other kind.
     pub count: i32,
     pub read: bool,
-    /// When it was created, or when the last message was combined into it.
+    /// When it was created, when the last message was combined into it, or when a later
+    /// removal gave an unread `content_removed` notice its new reason.
     #[serde(with = "time::serde::rfc3339")]
     pub time: OffsetDateTime,
 }
