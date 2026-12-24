@@ -14,6 +14,9 @@ import 'package:solaris/core/session/token_store.dart';
 import 'package:solaris/design/design.dart';
 
 import '../../support/accounts.dart';
+
+import 'package:solaris/features/identity/poster_wall.dart';
+
 import '../../support/app.dart';
 import '../../support/google.dart';
 
@@ -85,6 +88,97 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 1));
       expect(darkness(tester), 0);
+    });
+  });
+
+  group('M-AUTH-01 Welcome, the poster wall', () {
+    FutureOr<ResponseBody> films(RequestOptions _) => json(200, {
+      'films': [
+        for (var id = 1; id <= 20; id++)
+          {
+            'id': id,
+            'title': 'Film $id',
+            'original_title': 'Film $id',
+            'poster_path': id == 4 ? null : '/p$id.jpg',
+            'genres': <String>[],
+            'directors': <Object>[],
+          },
+      ],
+      'page': 1,
+      'has_more': false,
+      'total': 20,
+    });
+    final popular = {'GET /api/films': films};
+
+    /// The wall drifts without an end, so nothing here may wait until it settles.
+    Future<void> open(WidgetTester tester) async {
+      final app = await TestApp.pump(
+        tester,
+        handler: api(routes: popular),
+        settle: false,
+      );
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(app.to('/api/films'), hasLength(1));
+    }
+
+    double top(WidgetTester tester) => tester
+        .getTopLeft(
+          find
+              .descendant(
+                of: find.byType(PosterWall),
+                matching: find.byType(Image),
+              )
+              .first,
+        )
+        .dy;
+
+    testWidgets('drifts up with popular films, and credits TMDB', (
+      tester,
+    ) async {
+      await open(tester);
+      final shown = {
+        for (final image in tester.widgetList<Image>(
+          find.descendant(
+            of: find.byType(PosterWall),
+            matching: find.byType(Image),
+          ),
+        ))
+          (image.image as NetworkImage).url,
+      };
+      expect(shown, hasLength(19));
+      expect(find.textContaining('uses the TMDB API'), findsOneWidget);
+
+      final before = top(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(before - top(tester), closeTo(16, 2));
+    });
+
+    testWidgets('stands still under reduced motion', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await open(tester);
+      final before = top(tester);
+      await tester.pump(const Duration(seconds: 2));
+      expect(top(tester), before);
+    });
+
+    testWidgets('keeps its tiles when the films cannot be read', (
+      tester,
+    ) async {
+      await TestApp.pump(tester, handler: api());
+      expect(find.byType(PosterWall), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(PosterWall),
+          matching: find.byType(Image),
+        ),
+        findsNothing,
+      );
     });
   });
 

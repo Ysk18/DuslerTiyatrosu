@@ -2,6 +2,8 @@ import { type ReactNode, useId } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { cx, Icon, Logo, useLayout } from '../../design/index.ts';
 import { useDocumentTitle } from './authState.ts';
+import { usePopularPosters } from './popularPosters.ts';
+import { PosterCredit, PosterWall } from './PosterWall.tsx';
 
 /**
  * The pieces the identity screens share: the auth page frame with its poster wall (W-AUTH-02 …
@@ -9,39 +11,6 @@ import { useDocumentTitle } from './authState.ts';
  * notices (C-BANNER inline), the inbox ticket (static C-TICKET-CARD) and the switch (C-SWITCH)
  * come from the design system.
  */
-
-/** The hues of the poster tiles, in the order of the frames (W-AUTH-01, W-AUTH-02 …). */
-const HUES = [
-  30, 200, 120, 300, 60, 170, 10, 350, 140, 250, 330, 50, 80, 230, 90, 280, 190, 15, 220, 100, 160,
-  40, 310, 260, 70,
-];
-
-/**
- * One poster of the wall: a hue at the lightness and strength of the frames' posters, as
- * `avatarColour` does for people, under the light stripes of a poster without a picture.
- */
-const poster = (hue: number) =>
-  'repeating-linear-gradient(135deg, color-mix(in srgb, var(--color-text-primary) 6%, transparent) 0 2px, transparent 2px 9px), ' +
-  `linear-gradient(165deg, oklch(0.64 0.13 ${hue}), oklch(0.36 0.09 ${(hue + 20) % 360}))`;
-
-/**
- * The poster wall (W-AUTH-01, W-AUTH-02 …): tilted posters that run past every edge of their
- * box, so only the page's own fade ends them. Decorative, hidden from screen readers. `className`
- * places the grid and sets its columns, gap and strength; the parent clips it.
- */
-export function PosterWall({ className }: { className: string }) {
-  return (
-    <div aria-hidden="true" className={cx('pointer-events-none absolute grid', className)}>
-      {HUES.map((hue) => (
-        <div
-          key={hue}
-          className="aspect-poster rounded-poster"
-          style={{ background: poster(hue) }}
-        />
-      ))}
-    </div>
-  );
-}
 
 /** Projector light from above the wall, at `x` (a class that sets the gradient's place). */
 export function ProjectorLight({ className }: { className: string }) {
@@ -102,6 +71,7 @@ export function AuthLayout({
   children: ReactNode;
 }) {
   useDocumentTitle(title);
+  const posters = usePopularPosters();
   return (
     <main
       id="content"
@@ -110,11 +80,22 @@ export function AuthLayout({
       className="min-h-dvh bg-surface-0 text-text-primary focus:outline-none laptop-compact:grid laptop-compact:grid-cols-2"
     >
       <div className="relative hidden min-h-dvh overflow-hidden laptop-compact:block">
-        <PosterWall className="-inset-x-15 -top-15 -rotate-6 grid-cols-5 gap-3 opacity-70" />
+        <PosterWall
+          posters={posters}
+          columns={5}
+          copies={3}
+          size="w342"
+          className="-inset-x-15 -top-15 -rotate-6 grid-cols-5 opacity-70 [--wall-gap:--spacing(3)]"
+        />
         <ProjectorLight className="bg-[radial-gradient(60%_50%_at_30%_0,var(--light),transparent_70%)]" />
         <div
           aria-hidden="true"
           className="absolute inset-0 bg-linear-to-r from-surface-0/20 via-surface-0/55 via-70% to-surface-0"
+        />
+        {/* The wordmark and the lines under it stay readable over any poster. */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-100 bg-linear-to-t from-surface-0 from-35% to-transparent"
         />
         <div className="absolute inset-x-12 bottom-12 flex flex-col gap-3">
           {/* The wordmark leads back to the start page (RR-034). */}
@@ -126,14 +107,23 @@ export function AuthLayout({
           <p className="max-w-100 type-body-l text-text-secondary">
             Your own small cinema. Log films, find your film twin, watch together.
           </p>
+          <PosterCredit testId={`${testId}.attribution`} />
         </div>
       </div>
       <div className="flex min-h-dvh flex-col">
         <div className="relative hidden h-60 shrink-0 overflow-hidden tablet:block laptop-compact:hidden">
-          <PosterWall className="-inset-x-10 -top-10 -rotate-5 grid-cols-8 gap-2.5 opacity-60" />
+          <PosterWall
+            posters={posters}
+            columns={8}
+            className="-inset-x-10 -top-10 -rotate-5 grid-cols-8 opacity-60 [--wall-gap:--spacing(2.5)]"
+          />
           <div
             aria-hidden="true"
             className="absolute inset-0 bg-linear-to-b from-transparent to-surface-0"
+          />
+          <PosterCredit
+            testId={`${testId}.attribution-band`}
+            className="absolute inset-x-0 bottom-3 text-center"
           />
         </div>
         {phoneBack && (

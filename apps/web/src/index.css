@@ -159,6 +159,23 @@
   }
 }
 
+/*
+ * A column of the poster wall drifts up by one of its `--wall-copies` equal copies and starts
+ * over, which nobody sees.
+ */
+@keyframes wall-drift {
+  to {
+    transform: translateY(calc(-100% / var(--wall-copies)));
+  }
+}
+
+@utility wall-drift {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: wall-drift var(--wall-time) linear infinite;
+    will-change: transform;
+  }
+}
+
 /* A control gives way under the finger and springs back; one that can't be used does not. */
 @utility press {
   transition-property: color, background-color, border-color, opacity, scale;
