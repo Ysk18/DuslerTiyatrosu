@@ -127,6 +127,80 @@ void main() {
     expect(undone, 1);
   });
 
+  // MCA-004, MOB-018: with an action Flutter keeps a SnackBar until it is tapped.
+  testWidgets('C-TOAST with an action goes after 6 s', (tester) async {
+    await pumpDesign(tester, const SizedBox());
+    showToast(
+      tester.element(find.byType(Scaffold)),
+      'Removed from your diary',
+      actionLabel: 'Undo',
+      onAction: () {},
+    );
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('Undo'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(find.text('Undo'), findsNothing);
+  });
+
+  // MCA-005: under the sheet it could not be read.
+  testWidgets('C-TOAST from a sheet lies over the sheet and works', (
+    tester,
+  ) async {
+    var undone = 0;
+    await pumpDesign(tester, const SizedBox());
+    late BuildContext sheet;
+    unawaited(
+      showSolarisSheet<void>(
+        context: tester.element(find.byType(Scaffold)),
+        builder: (context) {
+          sheet = context;
+          return const SolarisBottomSheet(title: 'Add to list');
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    showToast(
+      sheet,
+      "Couldn't add the film",
+      kind: ToastKind.error,
+      actionLabel: 'Try again',
+      onAction: () => undone++,
+    );
+    await tester.pump();
+    expect(find.text("Couldn't add the film").hitTestable(), findsOneWidget);
+    await tester.tap(find.text('Try again'));
+    await tester.pump();
+    expect(undone, 1);
+    expect(find.text("Couldn't add the film"), findsNothing);
+  });
+
+  // MCA-052
+  testWidgets('a person has one avatar colour whatever name is shown', (
+    tester,
+  ) async {
+    await pumpDesign(
+      tester,
+      const Column(
+        children: [
+          Avatar(name: 'deniz'),
+          UserChip(username: 'deniz', displayName: 'Deniz Aydın', link: false),
+        ],
+      ),
+    );
+    final colours = tester
+        .widgetList<ColoredBox>(
+          find.descendant(
+            of: find.byType(Avatar),
+            matching: find.byType(ColoredBox),
+          ),
+        )
+        .map((box) => box.color);
+    expect(colours, hasLength(2));
+    expect(colours.first, colours.last);
+  });
+
   testWidgets('C-EMPTY-STATE and C-ERROR-STATE offer their one action', (
     tester,
   ) async {

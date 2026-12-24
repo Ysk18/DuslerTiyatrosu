@@ -379,6 +379,8 @@ class _SearchSheetState extends State<_SearchSheet> {
       id: widget.id,
       title: widget.title,
       showClose: !widget.multi,
+      // "Add 3 films" stays in sight under any number of results.
+      pinActions: widget.multi,
       content: FilmSearchPanel(
         id: widget.id,
         autofocus: true,

@@ -19,6 +19,10 @@ import '../../theme/solaris_theme.dart';
 /// The 20 dp side margin of the auth and account forms (design: 20 px gutters).
 const formGutter = SolarisSpacing.s5;
 
+/// Whether the keyboard covers part of the screen.
+bool keyboardOpen(BuildContext context) =>
+    MediaQuery.viewInsetsOf(context).bottom > 0;
+
 /// Leaves a settings screen for the one below it, with [result], or for [parent] when it is the
 /// only screen: logging in again after a session ended reopens just that screen (UI-171).
 void leaveTo(BuildContext context, String parent, {Object? result}) =>
@@ -633,7 +637,16 @@ String waitInWords(Duration? wait) {
 
 /// Counts a wait down once a second; [remaining] is zero when it is over. For waits that are not
 /// a button's own (`Button.rateLimitedUntil`): "Resend in 0:48", the privacy "Try again".
+///
+/// The timer stands still while the phone keeps the app in the background, so the clock ([now]) is
+/// read again on return.
 class WaitCountdown extends ChangeNotifier {
+  // ignore: prefer_initializing_formals, `_now` would be the parameter name.
+  WaitCountdown({DateTime Function() now = DateTime.now}) : _now = now;
+
+  final DateTime Function() _now;
+  DateTime? _until;
+  AppLifecycleListener? _lifecycle;
   Timer? _timer;
   Duration _remaining = Duration.zero;
 
@@ -641,7 +654,18 @@ class WaitCountdown extends ChangeNotifier {
   bool get running => _remaining > Duration.zero;
 
   void start(Duration wait) {
+    _until = _now().add(wait);
+    _lifecycle ??= AppLifecycleListener(
+      onResume: () {
+        if (running) _count(_until!.difference(_now()));
+      },
+    );
+    _count(wait);
+  }
+
+  void _count(Duration wait) {
     _timer?.cancel();
+    if (wait.isNegative) wait = Duration.zero;
     _remaining = Duration(seconds: (wait.inMilliseconds / 1000).ceil());
     notifyListeners();
     if (!running) return;
@@ -658,6 +682,7 @@ class WaitCountdown extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    _lifecycle?.dispose();
     super.dispose();
   }
 }

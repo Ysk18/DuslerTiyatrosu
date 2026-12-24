@@ -126,11 +126,13 @@ Map<String, Object?> attendance({
   bool going = false,
   bool ticket = false,
   bool canManage = false,
+  bool canEditTexts = false,
   bool canReport = true,
 }) => {
   'going': going,
   'has_ticket': ticket,
   'can_manage': canManage,
+  'can_edit_texts': canEditTexts,
   'can_report': canReport,
 };
 

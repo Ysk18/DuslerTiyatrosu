@@ -76,7 +76,7 @@ export function RatingInput({
         aria-valuetext={value ? `${value} stars` : 'Not rated'}
         aria-disabled={disabled || undefined}
         onKeyDown={onKeyDown}
-        className="flex rounded-s text-warning-text"
+        className="flex rounded-s text-accent-text"
       >
         {STARS.map((star) => {
           const fill = value === null ? 0 : value >= star ? 1 : value >= star - 0.5 ? 0.5 : 0;
@@ -141,7 +141,7 @@ export function RatingInput({
 /** Stars to read only ("★ 4.5"), for a rating shown, not given. */
 export function RatingStars({ value, size = 16 }: { value: number; size?: number }) {
   return (
-    <span role="img" aria-label={`${value} stars`} className="inline-flex text-warning-text">
+    <span role="img" aria-label={`${value} stars`} className="inline-flex text-accent-text">
       {STARS.map((star) => (
         <Icon
           key={star}

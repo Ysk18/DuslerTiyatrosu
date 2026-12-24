@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ComponentProps, useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../../api/client.ts';
 import { useLive } from '../../../api/live.ts';
@@ -8,6 +8,7 @@ import {
   Avatar,
   BlueTick,
   BottomSheet,
+  Button,
   Confirmation,
   cx,
   EmptyState,
@@ -20,6 +21,7 @@ import {
   Skeleton,
   Tabs,
   useLayout,
+  useRetryWhenOnline,
   UserChip,
   UserLink,
 } from '../../../design/index.ts';
@@ -41,6 +43,7 @@ import {
 import { MatchedMoment } from './MatchedMoment.tsx';
 import { QuickRate } from './QuickRate.tsx';
 import { TwinDetail } from './TwinDetail.tsx';
+import { useKeptFocus } from './useKeptFocus.ts';
 import { useRelations } from './useRelations.ts';
 
 type Loaded<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'failed' };
@@ -56,11 +59,14 @@ function useLoad<T>(path: string): [Loaded<T>, () => void, (update: (data: T) =>
     api<T>(path, { signal: controller.signal })
       .then((data) => setState({ status: 'ready', data }))
       .catch(() => {
-        if (!controller.signal.aborted) setState({ status: 'failed' });
+        if (controller.signal.aborted) return;
+        // A live reload that fails keeps what is shown.
+        setState((current) => (current.status === 'ready' ? current : { status: 'failed' }));
       });
     return () => controller.abort();
   }, [path, version]);
   const reload = useCallback(() => setVersion((current) => current + 1), []);
+  useRetryWhenOnline(state.status === 'failed', reload);
   const update = useCallback(
     (change: (data: T) => T) =>
       setState((current) =>
@@ -91,8 +97,11 @@ export default function TwinsScreen() {
   const [requests, reloadRequests, updateRequests] = useLoad<MatchRequests>(endpoints.requests);
   const [matches, reloadMatches, updateMatches] = useLoad<MatchList>(endpoints.matches);
 
+  const { remember, keep } = useKeptFocus();
+
   const moved = useCallback(
     (user: UserCard, relation: Relation) => {
+      keep();
       updateRequests((data) => ({
         received: data.received.filter((entry) => entry.user.id !== user.id),
         sent:
@@ -118,9 +127,9 @@ export default function TwinsScreen() {
         ),
       }));
     },
-    [updateMatches, updateRequests, updateTwins],
+    [keep, updateMatches, updateRequests, updateTwins],
   );
-  const relations = useRelations(moved);
+  const relations = useRelations(moved, remember);
 
   const reloadAll = useCallback(() => {
     reloadTwins();
@@ -312,7 +321,8 @@ function PhoneSheet({
       ? (nameOrNull(twins.data.twins.find((twin) => twin.user.id === userId)?.user) ?? 'Film twin')
       : 'Film twin';
   return (
-    <BottomSheet title={name} onClose={onClose}>
+    // The name is drawn beside the ring, with its tick (WDI-023).
+    <BottomSheet title={name} hideTitle onClose={onClose}>
       {children}
     </BottomSheet>
   );
@@ -544,8 +554,51 @@ function TwinRow({
         </span>
       </Link>
       <MatchBadge percent={twin.match_percent} />
-      <RelationButton {...relationProps(twin, relations)} size="s" />
+      <PhoneRelation {...relationProps(twin, relations)} />
     </li>
+  );
+}
+
+/**
+ * The relation on a phone's row (W-TWINS-02.twins-phone-web): one square button, and for a
+ * received request the word Accept with a square × (WDI-022).
+ */
+function PhoneRelation(props: ComponentProps<typeof RelationButton>) {
+  if (props.relation !== 'received') return <RelationButton {...props} size="s" />;
+  const { username, busy, error, onAccept, onDecline } = props;
+  return (
+    <span className="inline-flex shrink-0 flex-col items-end gap-1">
+      <span className="inline-flex items-center gap-1.5">
+        <Button
+          size="s"
+          variant="primary"
+          loading={busy}
+          testId="C-RELATION-BUTTON.accept"
+          aria-label={`Accept match request from ${username}`}
+          onClick={onAccept}
+        >
+          Accept
+        </Button>
+        <Button
+          size="s"
+          variant="outline"
+          square
+          icon="close"
+          testId="C-RELATION-BUTTON.decline"
+          label={`Decline match request from ${username}`}
+          onClick={onDecline}
+        />
+      </span>
+      {error && (
+        <span
+          role="alert"
+          data-testid="C-RELATION-BUTTON.error"
+          className="max-w-40 text-right type-body-m text-danger-text"
+        >
+          {error}
+        </span>
+      )}
+    </span>
   );
 }
 
@@ -594,19 +647,14 @@ function RequestsPanel({
                 subtitle={`Sent you a request · ${sentAgo(entry.sent_at)}`}
                 percent={entry.match_percent ?? percentOf(entry.user)}
                 compact={compact}
-                action={
-                  <RelationButton
-                    {...relationProps(
-                      {
-                        user: entry.user,
-                        relation: 'request_received',
-                        match_percent: entry.match_percent ?? percentOf(entry.user) ?? undefined,
-                      },
-                      relations,
-                    )}
-                    size={compact ? 's' : 'm'}
-                  />
-                }
+                relation={relationProps(
+                  {
+                    user: entry.user,
+                    relation: 'request_received',
+                    match_percent: entry.match_percent ?? percentOf(entry.user) ?? undefined,
+                  },
+                  relations,
+                )}
               />
             ))}
           </ul>
@@ -623,12 +671,7 @@ function RequestsPanel({
                 subtitle={`Sent ${sentAgo(entry.sent_at)}`}
                 percent={entry.match_percent ?? percentOf(entry.user)}
                 compact={compact}
-                action={
-                  <RelationButton
-                    {...relationProps({ user: entry.user, relation: 'request_sent' }, relations)}
-                    size={compact ? 's' : 'm'}
-                  />
-                }
+                relation={relationProps({ user: entry.user, relation: 'request_sent' }, relations)}
               />
             ))}
           </ul>
@@ -671,14 +714,11 @@ function MatchesPanel({
           subtitle={`Matched ${shortDate(entry.matched_at, new Date(entry.matched_at).getFullYear() !== new Date().getFullYear())}`}
           percent={entry.match_percent ?? percentOf(entry.user)}
           compact={compact}
-          action={
-            <RelationButton
-              relation="matched"
-              username={entry.user.username}
-              messageTo={paths.message(entry.user.id)}
-              size={compact ? 's' : 'm'}
-            />
-          }
+          relation={{
+            relation: 'matched',
+            username: entry.user.username,
+            messageTo: paths.message(entry.user.id),
+          }}
         />
       ))}
     </ul>
@@ -693,14 +733,14 @@ function PersonRow({
   user,
   subtitle,
   percent,
-  action,
+  relation,
   compact,
   testId,
 }: {
   user: UserCard;
   subtitle: string;
   percent: number | null;
-  action: React.ReactNode;
+  relation: ComponentProps<typeof RelationButton>;
   compact: boolean;
   testId?: string;
 }) {
@@ -727,8 +767,10 @@ function PersonRow({
           <UserChip user={user} subtitle={subtitle} />
         )}
       </div>
-      {percent !== null && !compact && <MatchBadge percent={percent} />}
-      <div className="shrink-0">{action}</div>
+      {percent !== null && <MatchBadge percent={percent} />}
+      <div className="shrink-0">
+        {compact ? <PhoneRelation {...relation} /> : <RelationButton {...relation} size="m" />}
+      </div>
     </li>
   );
 }

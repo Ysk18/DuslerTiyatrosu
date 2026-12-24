@@ -26,6 +26,7 @@ class AppBarAction extends StatelessWidget {
     required this.label,
     required this.onPressed,
     this.color,
+    this.backgroundColor,
   });
 
   final String? id;
@@ -34,6 +35,9 @@ class AppBarAction extends StatelessWidget {
   final VoidCallback? onPressed;
   final Color? color;
 
+  /// A round fill behind the icon (Back over a backdrop, M-FILM-01).
+  final Color? backgroundColor;
+
   @override
   Widget build(BuildContext context) => withTestId(
     id,
@@ -41,6 +45,9 @@ class AppBarAction extends StatelessWidget {
       tooltip: label,
       onPressed: onPressed,
       iconSize: 24,
+      style: backgroundColor == null
+          ? null
+          : IconButton.styleFrom(backgroundColor: backgroundColor),
       constraints: const BoxConstraints.tightFor(
         width: SolarisSize.touchMin,
         height: SolarisSize.touchMin,
@@ -56,7 +63,7 @@ class AppBarAction extends StatelessWidget {
 /// shell's `NotificationsBell` in [actions]); pushed screens show Back, the title and at most
 /// two actions; forms show Close and their primary action ([trailing], e.g. a text button
 /// "Save"). [scrolled] gives the bar `surface.1` (set it when the content scrolled under it);
-/// [transparent] lays it over a backdrop. [subtitle] is the quiet line under the title (a room's
+/// [transparent] lays it over a backdrop, with Back on a round dark fill, until [scrolled]. [subtitle] is the quiet line under the title (a room's
 /// "Slow Cinema Club · Fri 21:00"); [titleWidget] replaces the title (a chat's avatar and name).
 /// Back is labelled "Back" and runs [onBack], or pops the route (the system back does the same).
 class SolarisAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -120,6 +127,7 @@ class SolarisAppBar extends StatelessWidget implements PreferredSizeWidget {
         id: id == null ? null : '$id.back',
         icon: Symbols.arrow_back_rounded,
         label: 'Back',
+        backgroundColor: transparent && !scrolled ? colors.scrimDefault : null,
         onPressed: back,
       ),
       AppBarLeading.close => AppBarAction(
@@ -196,7 +204,7 @@ class SolarisAppBar extends StatelessWidget implements PreferredSizeWidget {
       id == null ? null : '$id.app-bar',
       AnimatedContainer(
         duration: context.motion(SolarisMotion.fast),
-        color: transparent
+        color: transparent && !scrolled
             ? Colors.transparent
             : scrolled
             ? colors.surface1

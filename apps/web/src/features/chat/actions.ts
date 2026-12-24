@@ -39,7 +39,7 @@ function collect(actions: MessageActions, add: Add) {
   add('Remove spoiler mark', 'visibility', 'unmark-spoiler', actions.unmark);
   add('Delete message', 'delete', 'delete', actions.remove, true);
   add('Report message', 'flag', 'report', actions.report);
-  add(`Block ${actions.blockName ?? ''}`.trim(), 'block', 'block', actions.block, true);
+  add(`Block @${actions.blockName ?? ''}`, 'block', 'block', actions.block, true);
 }
 
 /**

@@ -98,10 +98,10 @@ export function ConversationPane({
         <MuteSwitch roomId={roomId} muted={muted} onChanged={onMuted} testId="W-CHAT-06.mute" />
         <hr className="my-2 border-surface-3" />
         <Button variant="ghost" icon="flag" onClick={onReport} className="justify-start px-2">
-          Report {user.username}
+          Report @{user.username}
         </Button>
         <DangerButton icon="block" onClick={onBlock} className="px-2">
-          Block {user.username}
+          Block @{user.username}
         </DangerButton>
       </div>
     </div>

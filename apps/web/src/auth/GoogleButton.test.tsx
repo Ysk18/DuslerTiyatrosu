@@ -43,6 +43,31 @@ describe('C-GOOGLE-BUTTON · Google Identity Services', () => {
     expect(screen.getByTestId('x.google')).toHaveStyle({ colorScheme: 'light' });
   });
 
+  // WID-004: a button measured on a wide window made a narrower page scroll sideways.
+  test('is drawn again at the new width after the window changed', async () => {
+    let column = 380;
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => column);
+    const gis = fakeGoogle();
+    const { unmount } = render(<GoogleButton testId="x.google" onCredential={vi.fn()} />);
+    await screen.findByRole('button', { name: 'Sign in with Google' });
+
+    column = 312;
+    window.dispatchEvent(new Event('resize'));
+    window.dispatchEvent(new Event('resize'));
+    await vi.waitFor(() => expect(gis.id.renderButton).toHaveBeenCalledTimes(2));
+    expect(gis.id.renderButton).toHaveBeenLastCalledWith(
+      expect.anything(),
+      expect.objectContaining({ width: 312 }),
+    );
+
+    column = 200;
+    window.dispatchEvent(new Event('resize'));
+    unmount();
+    await new Promise((done) => setTimeout(done, 200));
+    expect(gis.id.renderButton).toHaveBeenCalledTimes(2);
+    vi.restoreAllMocks();
+  });
+
   test('the button mounted last receives the token', async () => {
     fakeGoogle('t');
     const first = vi.fn();

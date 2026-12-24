@@ -42,7 +42,7 @@ function publicPath(search: string, page: number) {
  * A room I am in opens directly; any other opens its preview (W-CHAT-08).
  */
 export default function Discover() {
-  const { rooms, phone } = useRoomsContext();
+  const { rooms } = useRoomsContext();
   const [params, setParams] = useSearchParams();
   const search = params.get('search')?.trim() ?? '';
   const [query, setQuery] = useState(search);
@@ -85,23 +85,9 @@ export default function Discover() {
   return (
     <div data-testid="W-CHAT-02" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div className="@container mx-auto flex w-full max-w-240 flex-col gap-5 px-4 py-6 tablet:px-8">
-        <div className="flex items-center gap-2">
-          {phone && (
-            <ButtonLink
-              to={paths.chat()}
-              variant="ghost"
-              size="s"
-              icon="arrow_back"
-              aria-label="All rooms"
-              className="w-11 px-0"
-            >
-              {null}
-            </ButtonLink>
-          )}
-          <h2 className="type-display-l max-tablet:type-display-m">Discover public rooms</h2>
-        </div>
-        <form role="search" onSubmit={submit} className="flex items-end gap-2">
-          <div className="min-w-0 flex-1">
+        <h2 className="type-display-l">Discover public rooms</h2>
+        <div className="flex items-center gap-2.5">
+          <form role="search" onSubmit={submit} className="relative max-w-130 min-w-0 flex-1">
             <TextField
               label="Search public rooms"
               hideLabel
@@ -111,12 +97,17 @@ export default function Discover() {
               onChange={(value) => setQuery(value.slice(0, SEARCH_MAX))}
               testId="W-CHAT-02.search"
             />
-          </div>
-          <Button type="submit" variant="secondary" testId="W-CHAT-02.search-submit">
-            Search
-          </Button>
-        </form>
-        <p className="type-mono-s text-text-tertiary uppercase">Sorted by members</p>
+            {/* The field's magnifier is the button (WSO-021): Enter does the same. */}
+            <button
+              type="submit"
+              data-testid="W-CHAT-02.search-submit"
+              aria-label="Search"
+              title="Search"
+              className="absolute inset-y-0 left-0 w-11 rounded-m"
+            />
+          </form>
+          <p className="shrink-0 type-mono-s text-text-tertiary uppercase">Sorted by members</p>
+        </div>
         {failed && !shown ? (
           <ErrorState
             title="Couldn't load public rooms."
@@ -132,11 +123,11 @@ export default function Discover() {
           </ul>
         ) : shown.length === 0 ? (
           <EmptyState
-            icon="travel_explore"
+            icon={search ? 'search_off' : 'travel_explore'}
             title={search ? `No public rooms for “${search}”` : 'No public rooms yet'}
             text="Try another name, or start a private room and invite people."
             action={
-              <ButtonLink to={paths.newRoom()} variant="primary" size="s" icon="add">
+              <ButtonLink to={paths.newRoom()} variant="outline" size="s" icon="add">
                 Create room
               </ButtonLink>
             }
@@ -185,7 +176,7 @@ function RoomCard({
   const body = (
     <>
       <span className="flex items-start gap-3">
-        <RoomTile id={room.id} name={room.name} size="s" />
+        <RoomTile id={room.id} name={room.name} />
         <span className="line-clamp-3 min-w-0 flex-1 pt-1 type-title-m [overflow-wrap:anywhere]">
           {room.name}
         </span>
@@ -272,6 +263,7 @@ export function RoomPreview({
   return (
     <Dialog
       title={room.name}
+      hideTitle
       onClose={onClose}
       testId="W-CHAT-08"
       actions={
@@ -280,7 +272,7 @@ export function RoomPreview({
             {full ? 'Close' : 'Cancel'}
           </Button>
           <Button
-            variant="primary"
+            variant={full ? 'secondary' : 'primary'}
             testId="W-CHAT-08.join"
             loading={busy}
             aria-disabled={full || undefined}
@@ -291,35 +283,51 @@ export function RoomPreview({
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 type-body-m text-text-secondary">
-          <Icon name="public" size={16} />
-          <span>
-            Public room · {room.members} / {ROOM_LIMIT} members
-          </span>
-          {room.owner && (
-            <span className="flex items-center gap-1">
-              · by
-              <UserLink
-                username={room.owner.username}
-                className="text-text-primary hover:underline"
-              >
-                {room.owner.username}
-              </UserLink>
-              {room.owner.verified && <BlueTick size={14} />}
-            </span>
-          )}
+      {/* The picture and who runs it stand above the name (W-CHAT-08.join, WSO-019); the hidden
+          title keeps its gap, so this moves up over it. */}
+      <div className="-mt-4 flex flex-col gap-3">
+        <div className="flex min-w-0 items-center gap-3 pr-10">
+          <RoomTile id={room.id} name={room.name} size="xl" />
+          <div className="flex min-w-0 flex-col type-body-m text-text-secondary">
+            <p className="flex items-center gap-1">
+              <Icon name="public" size={16} />
+              <span>
+                Public room · {room.members} / {ROOM_LIMIT} members
+              </span>
+            </p>
+            {room.owner && (
+              <p className="flex min-w-0 items-center gap-1">
+                by
+                <UserLink
+                  username={room.owner.username}
+                  className="min-w-0 truncate hover:underline"
+                >
+                  {room.owner.username}
+                </UserLink>
+                {room.owner.verified && <BlueTick size={14} />}
+              </p>
+            )}
+          </div>
+        </div>
+        <p aria-hidden="true" className="type-display-m [overflow-wrap:anywhere]">
+          {room.name}
         </p>
-        <p className="type-body-l [overflow-wrap:anywhere]">
-          {room.description ? `${room.description} ` : ''}Join to read and send messages.
-        </p>
-        {error && (
+        {full ? (
+          <p role="alert" data-testid="W-CHAT-08.error" className="type-body-l text-text-secondary">
+            {ROOM_FULL}
+          </p>
+        ) : (
+          <p className="type-body-l text-text-secondary [overflow-wrap:anywhere]">
+            {room.description ? `${room.description} ` : ''}Join to read and send messages.
+          </p>
+        )}
+        {error && !full && (
           <p
             role="alert"
             data-testid="W-CHAT-08.error"
-            className="flex items-center gap-2 rounded-m bg-warning-container px-3 py-2 type-body-m text-warning-text"
+            className="flex items-center gap-2 type-body-m text-danger-text"
           >
-            <Icon name="group_off" size={18} />
+            <Icon name="error" size={18} />
             {error}
           </p>
         )}

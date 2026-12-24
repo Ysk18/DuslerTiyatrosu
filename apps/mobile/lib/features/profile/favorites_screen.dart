@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
 
 import '../../api/generated/solaris_api.dart';
@@ -19,13 +21,23 @@ const _id = ScreenIds.favoritesPicker;
 /// How many favorites a lobby shows (FR-07.1).
 const favoriteSlots = 4;
 
+/// Favorites edited as part of the cinema's edit mode: the picker hands the films back and the
+/// cinema's Save sends them.
+class FavoritesDraft {
+  const FavoritesDraft(this.films);
+
+  final List<ProfileFilmCard> films;
+}
+
 /// The four favorites (M-PROFILE-05, FR-07.1): four frames in order; an empty frame opens the
-/// film search, a full set asks which frame to swap; Save sends the order. Opened with the
+/// film search, a full set asks which frame to swap, ⋯ moves, replaces or removes a film and a long
+/// press drags it; Save sends the order. Opened with the
 /// current favorites as `extra`, else it reads them from the lobby.
 class FavoritesScreen extends StatefulWidget {
-  const FavoritesScreen({super.key, this.films});
+  const FavoritesScreen({super.key, this.films, this.draft});
 
   final List<ProfileFilmCard>? films;
+  final FavoritesDraft? draft;
 
   @override
   State<FavoritesScreen> createState() => _FavoritesScreenState();
@@ -44,7 +56,7 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    final films = widget.films;
+    final films = widget.draft?.films ?? widget.films;
     if (films != null) {
       _films = [...films.take(favoriteSlots)];
       _initial = Ready(films);
@@ -112,6 +124,23 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
     await _place(FilmRef.fromCatalog(chosen.first).toCard());
   }
 
+  Future<void> _replace(int index) async {
+    final old = _films[index];
+    final chosen = await showFilmSearchSheet(
+      context,
+      id: '$_id.add-sheet',
+      title: 'Pick favorite ${index + 1}',
+      already: {for (final f in _films) f.id},
+    );
+    final at = _films.indexWhere((f) => f.id == old.id);
+    if (chosen.isEmpty || !mounted || at < 0) return;
+    setState(
+      () =>
+          _films = [..._films]
+            ..[at] = FilmRef.fromCatalog(chosen.first).toCard(),
+    );
+  }
+
   /// Puts [film] in the first empty frame, or asks which frame it replaces.
   Future<void> _place(ProfileFilmCard film) async {
     if (_films.any((f) => f.id == film.id)) return;
@@ -159,19 +188,28 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
   };
 
   void _move(int from, int to) {
-    if (to < 0 || to >= _films.length) return;
-    setState(() {
-      final films = [..._films];
-      final film = films.removeAt(from);
-      films.insert(to, film);
-      _films = films;
-    });
+    if (to < 0 || to >= _films.length || from == to) return;
+    final films = [..._films];
+    final film = films.removeAt(from);
+    films.insert(to, film);
+    setState(() => _films = films);
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${film.title}, moved to position ${to + 1} of $favoriteSlots',
+        TextDirection.ltr,
+      ),
+    );
   }
 
   void _remove(int index) =>
       setState(() => _films = [..._films]..removeAt(index));
 
   Future<void> _save() async {
+    if (widget.draft != null) {
+      leaveScreen<List<ProfileFilmCard>>(context, result: _films);
+      return;
+    }
     setState(() {
       _saving = true;
       _error = null;
@@ -248,8 +286,8 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              "The four films in your lobby's frames. Use the arrows to reorder, "
-              'or × to empty a frame.',
+              "The four films in your lobby's frames. Drag to reorder, or use ⋯ on "
+              'a film.',
               style: type.bodyM.copyWith(color: colors.textSecondary),
             ),
             if (_error != null) ...[
@@ -260,15 +298,10 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                for (var i = 0; i < favoriteSlots; i++)
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: SolarisSpacing.s1,
-                      ),
-                      child: _slot(i),
-                    ),
-                  ),
+                for (var i = 0; i < favoriteSlots; i++) ...[
+                  if (i > 0) const SizedBox(width: SolarisSpacing.s2),
+                  Expanded(child: _slot(i)),
+                ],
               ],
             ),
             if (suggestions.isNotEmpty) ...[
@@ -400,11 +433,9 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
           '$_id.favorite-${film.id}',
           Semantics(
             label: 'Favorite ${i + 1}: ${film.title}',
-            child: LayoutBuilder(
-              builder: (context, constraints) => PosterImage(
-                posterUrl: tmdbImage(film.posterPath, size: TmdbSize.w185),
-                width: constraints.maxWidth,
-              ),
+            child: _Draggable(
+              film: film,
+              onDrop: (id) => _move(_films.indexWhere((f) => f.id == id), i),
             ),
           ),
         ),
@@ -419,75 +450,147 @@ class _FavoritesScreenState extends State<FavoritesScreen> {
             fontWeight: FontWeight.w400,
           ),
         ),
+        _menu(i, film),
+      ],
+    );
+  }
+
+  /// ⋯ of a favorite (M-PROFILE-05.all-four-full-menu): the way to reorder without dragging.
+  Widget _menu(int i, ProfileFilmCard film) {
+    final colors = context.colors;
+    final id = '$_id.favorite-${film.id}';
+    PopupMenuItem<VoidCallback> item(
+      String element,
+      IconData icon,
+      String label,
+      VoidCallback action, {
+      bool enabled = true,
+      Color? color,
+    }) => PopupMenuItem(
+      value: action,
+      enabled: enabled,
+      child: withTestId(
+        '$id.$element',
         Row(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Flexible(
-              child: _SmallAction(
-                id: '$_id.favorite-${film.id}.up',
-                icon: Symbols.chevron_left_rounded,
-                label: 'Move ${film.title} earlier',
-                onTap: i == 0 ? null : () => _move(i, i - 1),
-              ),
+            Icon(
+              icon,
+              size: 20,
+              color: enabled
+                  ? color ?? colors.textSecondary
+                  : colors.textTertiary,
             ),
+            const SizedBox(width: SolarisSpacing.s3),
             Flexible(
-              child: _SmallAction(
-                id: '$_id.favorite-${film.id}.remove',
-                icon: Symbols.close_rounded,
-                label: 'Remove ${film.title} from your favorites',
-                onTap: () => _remove(i),
+              child: Text(
+                label,
+                style: context.type.bodyL.copyWith(
+                  color: enabled ? color : colors.textTertiary,
+                ),
               ),
             ),
           ],
         ),
-      ],
+      ),
+    );
+    return Builder(
+      builder: (button) => IconAction(
+        id: '$id.more',
+        icon: Symbols.more_horiz_rounded,
+        label: 'Options for ${film.title}',
+        onPressed: () async {
+          final box = button.findRenderObject()! as RenderBox;
+          final overlay =
+              Overlay.of(button).context.findRenderObject()! as RenderBox;
+          final action = await showMenu<VoidCallback>(
+            context: button,
+            position: RelativeRect.fromRect(
+              box.localToGlobal(Offset.zero, ancestor: overlay) & box.size,
+              Offset.zero & overlay.size,
+            ),
+            items: [
+              item(
+                'up',
+                Symbols.arrow_back_rounded,
+                'Move left',
+                () => _move(i, i - 1),
+                enabled: i > 0,
+              ),
+              item(
+                'down',
+                Symbols.arrow_forward_rounded,
+                'Move right',
+                () => _move(i, i + 1),
+                enabled: i < _films.length - 1,
+              ),
+              item(
+                'replace',
+                Symbols.swap_horiz_rounded,
+                'Replace',
+                () => unawaited(_replace(i)),
+              ),
+              item(
+                'remove',
+                Symbols.remove_circle_rounded,
+                'Remove',
+                () => _remove(i),
+                color: colors.dangerText,
+              ),
+            ],
+          );
+          if (mounted) action?.call();
+        },
+      ),
     );
   }
 }
 
-/// A compact icon button under a favorite (40 dp wide so two fit under a frame, 48 dp tall).
-class _SmallAction extends StatelessWidget {
-  const _SmallAction({
-    required this.id,
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+/// A favorite's poster: a long press lifts it, dropping it on another one takes that place
+/// (M-PROFILE-05.dragging-to-reorder).
+class _Draggable extends StatelessWidget {
+  const _Draggable({required this.film, required this.onDrop});
 
-  final String id;
-  final IconData icon;
-  final String label;
-  final VoidCallback? onTap;
+  final ProfileFilmCard film;
+
+  /// The id of the film dropped here.
+  final ValueChanged<int> onDrop;
 
   @override
-  Widget build(BuildContext context) {
-    final colors = context.colors;
-    return withTestId(
-      id,
-      Semantics(
-        button: true,
-        enabled: onTap != null,
-        label: label,
-        excludeSemantics: true,
-        onTap: onTap,
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(SolarisRadius.s),
-          child: SizedBox(
-            width: 40,
-            height: SolarisSize.touchMin,
-            child: Icon(
-              icon,
-              size: 20,
-              color: onTap == null
-                  ? colors.outlineSubtle
-                  : colors.textSecondary,
-            ),
+  Widget build(BuildContext context) => DragTarget<int>(
+    onWillAcceptWithDetails: (details) {
+      final other = details.data != film.id;
+      if (other) unawaited(HapticFeedback.selectionClick());
+      return other;
+    },
+    onAcceptWithDetails: (details) => onDrop(details.data),
+    builder: (context, over, _) => LayoutBuilder(
+      builder: (context, constraints) {
+        Widget poster(double width) => PosterImage(
+          posterUrl: tmdbImage(film.posterPath, size: TmdbSize.w185),
+          width: width,
+        );
+        final width = constraints.maxWidth;
+        return LongPressDraggable<int>(
+          data: film.id,
+          feedback: Material(
+            type: MaterialType.transparency,
+            child: Transform.rotate(angle: -0.035, child: poster(width * 1.06)),
           ),
-        ),
-      ),
-    );
-  }
+          childWhenDragging: Opacity(opacity: 0.35, child: poster(width)),
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(SolarisRadius.poster),
+              border: over.isEmpty
+                  ? null
+                  : Border.all(color: context.colors.accentText, width: 2),
+            ),
+            child: poster(width),
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _DashedSlot extends CustomPainter {

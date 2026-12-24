@@ -29,7 +29,7 @@ export function ErrorState({
         title={title}
         actions={
           onRetry && (
-            <Button variant="primary" fullWidth onClick={onRetry}>
+            <Button variant="secondary" fullWidth onClick={onRetry}>
               Try again
             </Button>
           )

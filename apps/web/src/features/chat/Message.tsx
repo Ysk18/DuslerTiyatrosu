@@ -142,9 +142,7 @@ export function PendingItem({
       <div
         className={cx(
           'max-w-[min(85%,var(--spacing)*140)] rounded-l rounded-br-xs px-3.5 py-2.5',
-          pending.state === 'sending'
-            ? 'bg-accent-container opacity-70'
-            : 'border border-danger-text bg-danger-container',
+          pending.state === 'sending' ? 'bg-accent-container opacity-70' : 'bg-danger-container',
         )}
       >
         {pending.spoiler && (
@@ -155,7 +153,7 @@ export function PendingItem({
         <LinkedText text={pending.text} />
       </div>
       {pending.state === 'sending' ? (
-        <span className="inline-flex items-center gap-1 type-mono-s text-text-tertiary normal-case">
+        <span className="inline-flex items-center gap-1 type-label-m font-regular text-text-tertiary">
           <Icon name="progress_activity" size={14} /> Sending…
         </span>
       ) : (
@@ -164,7 +162,12 @@ export function PendingItem({
           <Button variant="ghost" size="s" onClick={onRetry} className="h-9 px-2 text-accent-text">
             Retry
           </Button>
-          <Button variant="ghost" size="s" onClick={onDiscard} className="h-9 px-2">
+          <Button
+            variant="ghost"
+            size="s"
+            onClick={onDiscard}
+            className="h-9 px-2 text-text-secondary"
+          >
             Delete
           </Button>
         </span>

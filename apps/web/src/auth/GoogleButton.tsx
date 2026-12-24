@@ -40,22 +40,39 @@ export default function GoogleButton({
   useEffect(() => {
     if (!clientId) return;
     let active = true;
+    let drawn = 0;
+    let settled: ReturnType<typeof setTimeout> | undefined;
+    let redraw: (() => void) | undefined;
     const handler = (credential: string) => latest.current.onCredential(credential);
     loadGoogle().then(
       (id) => {
         if (!active || !parent.current) return;
         prepareGoogle(id, clientId, handler);
-        id.renderButton(parent.current, {
-          type: 'standard',
-          theme: 'filled_black',
-          size: 'large',
-          shape: 'pill',
-          text,
-          logo_alignment: 'center',
-          locale: 'en',
+        const draw = () => {
+          if (!parent.current) return;
           // Google draws 200–400 px; fill the column like the other buttons.
-          width: Math.max(200, Math.min(400, parent.current.offsetWidth || 400)),
-        });
+          const width = Math.max(200, Math.min(400, parent.current.offsetWidth || 400));
+          if (width === drawn) return;
+          drawn = width;
+          id.renderButton(parent.current, {
+            type: 'standard',
+            theme: 'filled_black',
+            size: 'large',
+            shape: 'pill',
+            text,
+            logo_alignment: 'center',
+            locale: 'en',
+            width,
+          });
+        };
+        draw();
+        // Google's button does not follow its column: drawn again when the window's width changed
+        // (a turned phone), once it has stopped changing (WID-004).
+        redraw = () => {
+          clearTimeout(settled);
+          settled = setTimeout(draw, 150);
+        };
+        window.addEventListener('resize', redraw);
       },
       () => {
         if (!active) return;
@@ -65,6 +82,8 @@ export default function GoogleButton({
     );
     return () => {
       active = false;
+      clearTimeout(settled);
+      if (redraw) window.removeEventListener('resize', redraw);
       releaseGoogle(handler);
     };
   }, [clientId, text]);
@@ -75,7 +94,8 @@ export default function GoogleButton({
       ref={parent}
       data-testid={testId}
       style={{ colorScheme: 'light' }}
-      className="flex min-h-11 justify-center"
+      // `@container`: the button inside never makes the column wider than the page.
+      className="@container flex min-h-11 w-full justify-center"
     />
   );
 }

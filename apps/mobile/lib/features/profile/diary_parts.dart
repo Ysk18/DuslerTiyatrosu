@@ -7,6 +7,7 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
 import '../../core/api/api_error.dart';
+import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
@@ -19,12 +20,65 @@ const reviewLimit = 5000;
 /// answers nothing (the contract placeholder).
 const _scanPages = 10;
 
+/// The last page the diary answers.
+const _maxPage = 100;
+
 /// A diary entry with whose diary it is, handed from the diary to the entry and review screens.
 class EntryArgs {
   const EntryArgs(this.entry, {required this.username});
 
   final DiaryEntryDto entry;
   final String username;
+}
+
+/// The review of an entry that is not saved yet, handed from the log sheet to the review editor.
+class ReviewDraft {
+  ReviewDraft({
+    required FilmRef film,
+    required DateTime watchedOn,
+    double? rating,
+    ReviewDto? review,
+  }) : entry = DiaryEntryDto(
+         film: film.toCard(),
+         id: '',
+         rating: rating,
+         review: review,
+         rewatch: false,
+         watchedOn: dayText(watchedOn),
+       );
+
+  final DiaryEntryDto entry;
+}
+
+/// Counts the entries brought back with Undo. The message with Undo outlives the page the entry
+/// was deleted on, so the open diaries and cinemas follow this and read themselves again.
+final entryRestored = ValueNotifier<int>(0);
+
+/// The year of [username]'s first entry, or `null` for a diary without any. Diaries answer the
+/// newest entries first and say how many there are, so the last page has the oldest.
+Future<int?> firstDiaryYear(SolarisApi api, String username) async {
+  final first = await api.profile.diary(username: username);
+  if (first.entries.isEmpty) return null;
+  var last = first;
+  if (first.hasMore) {
+    final pages = (first.total / first.entries.length).ceil();
+    if (pages > 1) {
+      final page = await api.profile.diary(
+        username: username,
+        page: pages < _maxPage ? pages : _maxPage,
+      );
+      if (page.entries.isNotEmpty) last = page;
+    }
+  }
+  return parseDay(last.entries.last.watchedOn).year;
+}
+
+/// The years to choose from, newest first: from this one back to the diary's [first], or the last
+/// 15 while that is not known.
+List<int> diaryYears(int? first) {
+  final now = profileClock().year;
+  final oldest = first ?? now - 14;
+  return [for (var y = now; y >= oldest || y == now; y--) y];
 }
 
 /// The entry [entryId] read on its own, with whose diary it is (BG-PROF-15): any entry the
@@ -64,13 +118,12 @@ Future<DiaryEntryDto?> findEntry(
 /// deleted" with Undo (M-DIARY-04.deleted-undo). The API deletes the entry with its review and
 /// keeps the current rating of the film (UI-142); Undo restores the same entry, with its id and
 /// review, within ten minutes (`POST /api/diary/{id}/restore`, BG-PROF-14, UI-071). Logging the
-/// film again would be a new entry, so it is never used for this. [changed] runs after the
-/// delete and after a restore.
+/// film again would be a new entry, so it is never used for this. [entryRestored] tells the open
+/// screens about it.
 Future<bool> deleteEntry(
   BuildContext context, {
   required String id,
   required DiaryEntryDto entry,
-  required Future<void> Function() changed,
 }) async {
   final watched = longDate(parseDay(entry.watchedOn));
   final confirmed = await showConfirmation(
@@ -83,8 +136,9 @@ Future<bool> deleteEntry(
     confirmLabel: 'Delete entry',
   );
   if (!confirmed || !context.mounted) return false;
-  final api = AppScope.of(context).api;
-  // The toast outlives an entry screen that closes after the delete.
+  final AppScope(:api, :session) = AppScope.of(context);
+  final epoch = session.epoch;
+  // The toast outlives an entry screen or sheet that closes after the delete.
   final root = Navigator.of(context, rootNavigator: true).context;
   try {
     await api.profile.deleteEntry(entryId: entry.id);
@@ -94,24 +148,19 @@ Future<bool> deleteEntry(
     }
     return false;
   }
-  await changed();
-  if (!context.mounted) return true;
+  if (!root.mounted) return true;
   showToast(
-    context,
+    root,
     'Entry deleted',
     actionLabel: 'Undo',
-    onAction: () =>
-        unawaited(_restore(api, root, entryId: entry.id, changed: changed)),
+    onAction: () {
+      if (session.epoch == epoch) unawaited(_restore(api, root, entry.id));
+    },
   );
   return true;
 }
 
-Future<void> _restore(
-  SolarisApi api,
-  BuildContext root, {
-  required String entryId,
-  required Future<void> Function() changed,
-}) async {
+Future<void> _restore(SolarisApi api, BuildContext root, String entryId) async {
   try {
     await api.profile.restoreEntry(entryId: entryId);
   } on DioException catch (error) {
@@ -125,7 +174,7 @@ Future<void> _restore(
     );
     return;
   }
-  await changed();
+  entryRestored.value++;
 }
 
 /// The small poster, title and year block at the top of the log, entry and review screens.
@@ -216,6 +265,8 @@ class WatchDateChip extends StatelessWidget {
   final ValueChanged<DateTime> onChanged;
 
   Future<void> _pick(BuildContext context) async {
+    // A field that keeps the focus would open the keyboard again after the sheet.
+    FocusManager.instance.primaryFocus?.unfocus();
     final last = today();
     final picked = await showSolarisDatePicker(
       context: context,
@@ -224,9 +275,7 @@ class WatchDateChip extends StatelessWidget {
       lastDate: last,
       helpText: 'Watched on',
     );
-    if (picked != null) {
-      onChanged(DateTime(picked.year, picked.month, picked.day));
-    }
+    if (picked != null) onChanged(DateUtils.dateOnly(picked));
   }
 
   @override
@@ -326,6 +375,189 @@ class StarsField extends StatelessWidget {
           ],
         ),
       ],
+    );
+  }
+}
+
+/// The ⋮ of my entry (UI-071): Edit entry, Write / Edit review, Delete entry. The items
+/// carry the film in their labels ("Delete entry: Arrival") for screen readers and
+/// the acceptance suite.
+class EntryMenu extends StatelessWidget {
+  const EntryMenu({
+    super.key,
+    required this.id,
+    required this.title,
+    this.hasReview = false,
+    required this.onEdit,
+    this.onReview,
+    required this.onDelete,
+  });
+
+  final String id;
+  final String title;
+  final bool hasReview;
+  final VoidCallback onEdit;
+
+  /// `null`: no review item (the entry page, whose Edit has the review).
+  final VoidCallback? onReview;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final type = context.type;
+    PopupMenuItem<VoidCallback> item(
+      String element,
+      IconData icon,
+      String text,
+      String label,
+      VoidCallback action, {
+      Color? color,
+    }) => PopupMenuItem(
+      value: action,
+      child: TestId(
+        '$id.$element',
+        child: Semantics(
+          label: label,
+          excludeSemantics: true,
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: color ?? colors.textSecondary),
+              const SizedBox(width: SolarisSpacing.s3),
+              Flexible(
+                child: Text(text, style: type.bodyL.copyWith(color: color)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    // A labelled button ("More actions: Arrival") that opens the menu at itself, so screen
+    // readers and the acceptance suite find it by the film.
+    return Builder(
+      builder: (button) => IconAction(
+        id: '$id.more',
+        icon: Symbols.more_vert_rounded,
+        label: 'More actions: $title',
+        onPressed: () async {
+          final box = button.findRenderObject()! as RenderBox;
+          final overlay =
+              Overlay.of(button).context.findRenderObject()! as RenderBox;
+          final position = RelativeRect.fromRect(
+            Rect.fromPoints(
+              box.localToGlobal(Offset.zero, ancestor: overlay),
+              box.localToGlobal(
+                box.size.bottomRight(Offset.zero),
+                ancestor: overlay,
+              ),
+            ),
+            Offset.zero & overlay.size,
+          );
+          final action = await showMenu<VoidCallback>(
+            context: button,
+            position: position,
+            items: [
+              item(
+                'edit',
+                Symbols.edit_rounded,
+                'Edit entry',
+                'Edit entry: $title',
+                onEdit,
+              ),
+              if (onReview case final onReview?)
+                item(
+                  'review',
+                  hasReview
+                      ? Symbols.edit_note_rounded
+                      : Symbols.rate_review_rounded,
+                  hasReview ? 'Edit review' : 'Write review',
+                  hasReview ? 'Edit review: $title' : 'Write review: $title',
+                  onReview,
+                ),
+              item(
+                'delete',
+                Symbols.delete_rounded,
+                'Delete entry',
+                'Delete entry: $title',
+                onDelete,
+                color: colors.dangerText,
+              ),
+            ],
+          );
+          action?.call();
+        },
+      ),
+    );
+  }
+}
+
+/// The review of the log and edit sheets (M-DIARY-01, M-DIARY-03.edit-entry): "Add a review" or
+/// "Edit review" with the start of its text; it opens the review editor.
+class ReviewRow extends StatelessWidget {
+  const ReviewRow({
+    super.key,
+    required this.id,
+    required this.review,
+    required this.onTap,
+  });
+
+  final String id;
+  final ReviewDto? review;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    final type = context.type;
+    final text = review?.text;
+    final label = text == null ? 'Add a review' : 'Edit review';
+    return withTestId(
+      id,
+      Semantics(
+        button: true,
+        label: text == null ? label : '$label, $text',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 56),
+            child: Row(
+              children: [
+                Icon(
+                  Symbols.rate_review_rounded,
+                  size: 22,
+                  color: colors.textSecondary,
+                ),
+                const SizedBox(width: SolarisSpacing.s3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(label, style: type.bodyL.copyWith(fontSize: 15)),
+                      if (text != null)
+                        Text(
+                          text,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: type.labelM.copyWith(
+                            color: colors.textSecondary,
+                            fontWeight: FontWeight.w400,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Symbols.chevron_right_rounded,
+                  color: colors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
