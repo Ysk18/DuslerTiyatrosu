@@ -43,6 +43,8 @@ export default function BlockDialog({
       cancelTestId="W-SAFETY-02.cancel"
       confirm={{
         testId: 'W-SAFETY-02.block',
+        // The frame outlines it (W-SAFETY-02), unlike the filled verb of other confirmations.
+        variant: 'destructive',
         rateLimitedUntil: action.waitUntil,
       }}
       onConfirm={() => void block()}

@@ -7,7 +7,7 @@ import 'package:solaris/app/screen_ids.dart';
 import '../../support/app.dart';
 import 'fixtures.dart';
 
-/// [more]: the unfiltered list has more pages than the screen reads for its genre row.
+/// [more]: the list has more pages, and a genre whose last film was just taken away.
 Map<String, Object?> _soon(RequestOptions request, {bool more = false}) {
   final genre = '${request.queryParameters['genre']}';
   return {
@@ -15,6 +15,11 @@ Map<String, Object?> _soon(RequestOptions request, {bool more = false}) {
       {'id': 18, 'name': 'Drama'},
       {'id': 27, 'name': 'Horror'},
       {'id': 37, 'name': 'Western'},
+    ],
+    'GET /api/releases/upcoming/genres': [
+      {'id': 18, 'name': 'Drama'},
+      {'id': 27, 'name': 'Horror'},
+      if (more) {'id': 37, 'name': 'Western'},
     ],
     'GET /api/releases/upcoming': genre == '37'
         ? upcoming([])
@@ -93,7 +98,6 @@ void main() {
   testWidgets('a genre with nothing coming says so and Show all resets', (
     tester,
   ) async {
-    // More films than the genre row reads: every genre stays offered.
     final app = await openAt(tester, Paths.soon, (r) => _soon(r, more: true));
     await tester.tap(byId('M-SOON-01.genre-37'));
     await tester.pumpAndSettle();
@@ -161,9 +165,13 @@ void main() {
     'the bookmarks come from one call for the page, not one per film (BG-PROF-09, UI-049)',
     (tester) async {
       final app = await openAt(tester, Paths.soon, _soon);
+      // One for the shelf on Home, where the app opens, and one for this page.
       expect(
-        app.to('/api/profiles/me/films').single.queryParameters['ids'],
-        '9100001,9100002,9100003',
+        [
+          for (final asked in app.to('/api/profiles/me/films'))
+            asked.queryParameters['ids'],
+        ],
+        ['9100001,9100002,9100003', '9100001,9100002,9100003'],
       );
       expect(
         app.adapter.requests.where(

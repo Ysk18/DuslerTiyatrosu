@@ -51,16 +51,22 @@ public class ComingSoonPage {
     public static final Locator HARBOUR_BOOKMARK = Locator.testId("M-SOON-01.film-9100003.watchlist")
             .web(Locator.testId("W-SOON-01.film-9100003.watchlist"));
 
+    /** Web: "Log in" in the prompt a guest gets when they press a bookmark (W-SYSTEM-05). */
+    public static final Locator GUEST_PROMPT_LOG_IN = Locator.testId("W-SYSTEM-05.guest-prompt.log-in");
+
     /**
      * Web: Harbour of Echoes' bookmark pressed, so the film is on the watchlist, and the change answered
-     * (the button is disabled while it is on its way; a tap then would do nothing).
+     * (the button has {@code aria-busy} while it is on its way and ignores a tap; it is disabled only
+     * until the film's state is known).
      */
     public static final Locator HARBOUR_ON_WATCHLIST =
-            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"true\"]:not([disabled])");
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"true\"]"
+                    + ":not([disabled]):not([aria-busy=\"true\"])");
 
-    /** Web: Harbour of Echoes' bookmark not pressed, and the change answered. */
+    /** Web: Harbour of Echoes' bookmark not pressed, and the change answered (not {@code aria-busy}). */
     public static final Locator HARBOUR_NOT_ON_WATCHLIST =
-            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"false\"]:not([disabled])");
+            Locator.css("[data-testid=\"W-SOON-01.film-9100003.watchlist\"][aria-pressed=\"false\"]"
+                    + ":not([disabled]):not([aria-busy=\"true\"])");
 
     /** "This product uses the TMDB API but is not endorsed or certified by TMDB." (NFR-28). */
     public static final Locator ATTRIBUTION =

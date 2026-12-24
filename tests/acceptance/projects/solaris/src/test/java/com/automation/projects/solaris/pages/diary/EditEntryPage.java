@@ -4,15 +4,16 @@ import com.automation.core.pages.Locator;
 import com.automation.core.pages.annotations.PageAnchor;
 
 /**
- * Edit a diary entry's watch date, rating and rewatch mark (FR-08.4): the app's M-DIARY-03 screen
- * and the web's "Edit entry" dialog of the diary ({@code W-DIARY-03.edit-dialog}).
+ * Edit a diary entry's watch date, rating and rewatch mark (FR-08.4): the app's M-DIARY-03 edit
+ * sheet and the web's "Edit entry" dialog of the diary ({@code W-DIARY-03.edit-dialog}).
  */
 public class EditEntryPage {
 
     private static final String WEB = "W-DIARY-03.edit-dialog";
 
+    /** App: the sheet's Save, because the page that shows an entry to read is M-DIARY-03 too. */
     @PageAnchor
-    public static final Locator SCREEN = Locator.testId("M-DIARY-03").web(Locator.testId(WEB));
+    public static final Locator SCREEN = Locator.testId("M-DIARY-03.save").web(Locator.testId(WEB));
 
     public static final Locator DATE = Locator.testId("M-DIARY-03.date").web(Locator.testId(WEB + ".date"));
 

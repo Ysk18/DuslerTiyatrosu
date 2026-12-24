@@ -2,8 +2,8 @@ import type { Schemas } from '@solaris/api-types';
 import { Link, useLocation } from 'react-router';
 import { paths } from '../../../app/paths.ts';
 import { loginPath } from '../../../auth/next.ts';
-import { Icon, RatingStars, tmdbImage } from '../../../design/index.ts';
-import { calendarDate, countryName, type FilmState, formatStars } from '../data.ts';
+import { Icon, RatingStars, Skeleton, tmdbImage } from '../../../design/index.ts';
+import { calendarDate, countryName, type FilmState, formatStars, useApi } from '../data.ts';
 import { Eyebrow } from '../parts.tsx';
 
 const CARD = 'flex flex-col gap-3 rounded-l bg-surface-1 p-4';
@@ -184,8 +184,14 @@ export function SolarisRating({
         <Eyebrow>Solaris rating</Eyebrow>
       </h2>
       {average !== null && count > 0 ? (
-        <div data-testid="W-FILM-01.average" className="flex items-end gap-3">
-          <span className="type-display-xl text-text-primary">{formatStars(average)}</span>
+        <div
+          data-testid="W-FILM-01.average"
+          className="flex flex-wrap items-end gap-x-3 gap-y-2 text-text-primary"
+        >
+          <span className="type-display-xl">
+            {formatStars(average)}
+            <span className="sr-only"> out of 5 stars</span>
+          </span>
           {highest > 0 && (
             <span
               data-testid="W-FILM-01.distribution"
@@ -206,11 +212,8 @@ export function SolarisRating({
                 ))}
             </span>
           )}
-          <span className="flex flex-col gap-1 pb-2">
-            <RatingStars value={Math.round(average * 2) / 2} size={16} />
-            <span className="type-mono-s text-text-tertiary">
-              {count} {count === 1 ? 'rating' : 'ratings'}
-            </span>
+          <span className="w-full type-mono-s text-text-secondary uppercase">
+            {count.toLocaleString('en')} {count === 1 ? 'rating' : 'ratings'}
           </span>
         </div>
       ) : (
@@ -222,7 +225,8 @@ export function SolarisRating({
 
 /**
  * My logs of this film: that I watched it and my current rating (copy: "Each diary entry
- * keeps the rating you gave that time."). The entries themselves are in my diary.
+ * keeps the rating you gave that time."), then the last entry as a row with its own date and
+ * rating. The API names only the last entry of a film, so the earlier ones are in my diary.
  */
 export function MyLogs({ state, member }: { state: FilmState; member: string }) {
   if (!state.logged) return null;
@@ -246,16 +250,35 @@ export function MyLogs({ state, member }: { state: FilmState; member: string }) 
           </p>
         </div>
       </div>
-      <Link
-        to={
-          state.last_entry_id ? paths.diaryEntry(member, state.last_entry_id) : paths.diary(member)
-        }
-        className="flex min-h-11 items-center justify-between rounded-m border-t border-outline-subtle pt-2 type-label-l text-text-primary hover:text-accent-text"
-      >
-        {state.last_entry_id ? 'Open the last entry' : 'Open your diary'}
-        <Icon name="chevron_right" size={20} />
-      </Link>
+      <div className="flex flex-col">
+        {state.last_entry_id && <LastEntry id={state.last_entry_id} member={member} />}
+        {(!state.last_entry_id || state.viewings > 1) && (
+          <Link to={paths.diary(member)} className={LOG_ROW}>
+            <span className="flex-1">Open your diary</span>
+            <Icon name="chevron_right" size={20} />
+          </Link>
+        )}
+      </div>
     </section>
+  );
+}
+
+const LOG_ROW =
+  'flex min-h-11 items-center gap-3 border-t border-outline-subtle pl-8 type-body-m text-text-primary hover:text-accent-text';
+
+/** The last diary entry: its date and the rating given that time; it opens the entry. */
+function LastEntry({ id, member }: { id: string; member: string }) {
+  const [entry] = useApi<Schemas['DiaryEntryViewDto']>(`/api/diary/${encodeURIComponent(id)}`);
+  if (entry.status === 'loading') return <Skeleton className="my-3 ml-8 w-2/3" />;
+  const data = entry.status === 'ok' ? entry.data.entry : null;
+  return (
+    <Link to={paths.diaryEntry(member, id)} className={LOG_ROW}>
+      <span className="flex-1">
+        {calendarDate(data?.watched_on)?.full ?? 'Open the last entry'}
+      </span>
+      {data?.rating != null && <RatingStars value={data.rating} size={14} />}
+      <Icon name="chevron_right" size={20} />
+    </Link>
   );
 }
 

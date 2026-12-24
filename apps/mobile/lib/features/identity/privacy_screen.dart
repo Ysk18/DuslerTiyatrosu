@@ -44,6 +44,9 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   /// What did not save, for "Try again".
   PrivacyChange? _failed;
   bool _sending = false;
+
+  /// Done when every change made so far is saved or refused; the preview waits for it.
+  Future<void> _settled = Future.value();
   bool _loadFailed = false;
   bool _loaded = false;
 
@@ -94,7 +97,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
       _failed = null;
       _pending.add(change);
     });
-    unawaited(_send());
+    if (!_sending) _settled = _send();
   }
 
   /// Sends the queued changes one after another. It keeps going after the user leaves the
@@ -167,7 +170,11 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
   void _preview(PrivacySettings settings, Viewer viewer) => unawaited(
     context.push(
       Paths.privacyPreview,
-      extra: PrivacyPreview(settings: settings, viewer: viewer),
+      extra: PrivacyPreview(
+        settings: settings,
+        viewer: viewer,
+        settled: _settled,
+      ),
     ),
   );
 

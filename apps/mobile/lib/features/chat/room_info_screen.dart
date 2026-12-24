@@ -14,6 +14,7 @@ import '../../design/design.dart';
 import '../../safety/safety.dart';
 import '../../theme/solaris_theme.dart';
 import 'data.dart';
+import 'on_return.dart';
 import 'widgets.dart';
 
 /// M-CHAT-07 · Room info (FR-11.5–FR-11.7, FR-02.8): the room's tile, name, kind, size and
@@ -29,7 +30,8 @@ class RoomInfoScreen extends StatefulWidget {
   State<RoomInfoScreen> createState() => _RoomInfoScreenState();
 }
 
-class _RoomInfoScreenState extends State<RoomInfoScreen> with LiveUpdates {
+class _RoomInfoScreenState extends State<RoomInfoScreen>
+    with LiveUpdates, OnReturn {
   static const id = ScreenIds.roomInfo;
 
   api.RoomDetails? _room;
@@ -44,6 +46,12 @@ class _RoomInfoScreenState extends State<RoomInfoScreen> with LiveUpdates {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_room == null && _error == null && !_missing) unawaited(_load());
+  }
+
+  /// Roles, codes and removals change on the pages this one opens; the next owner with them.
+  @override
+  void onReturn() {
+    if (_room != null) unawaited(_load());
   }
 
   /// Someone left: when the owner left, `owner` names the new one (BG-CHAT-13, UI-163), so
@@ -290,20 +298,17 @@ class _RoomInfoScreenState extends State<RoomInfoScreen> with LiveUpdates {
                         icon: Symbols.key_rounded,
                         label: 'Invite codes',
                         value: _invites == null ? null : '$_invites active',
-                        onTap: () async {
-                          await context.push(Paths.roomInvites(room.id));
-                          if (mounted) unawaited(_load());
-                        },
+                        onTap: () =>
+                            unawaited(context.push(Paths.roomInvites(room.id))),
                       ),
                       InfoRow(
                         id: '$id.removed',
                         icon: Symbols.person_off_rounded,
                         label: 'Removed users',
                         value: _removed == null ? null : '$_removed',
-                        onTap: () async {
-                          await context.push(Paths.removedUsers(room.id));
-                          if (mounted) unawaited(_load());
-                        },
+                        onTap: () => unawaited(
+                          context.push(Paths.removedUsers(room.id)),
+                        ),
                       ),
                     ],
                     InfoRow(
@@ -395,8 +400,16 @@ class _EditRoomState extends State<_EditRoom> {
       final error = apiErrorOf(raw);
       setState(() {
         if (error.status == 422) {
-          _nameError =
-              "This name can't be used: ${refusalReason(error.message)}.";
+          final refused = refusedRoomText(
+            error,
+            name: name,
+            description: description,
+          );
+          if (refused.name) {
+            _nameError = refused.text;
+          } else {
+            _error = refused.text;
+          }
         } else {
           _error = errorText(error);
         }
@@ -418,7 +431,7 @@ class _EditRoomState extends State<_EditRoom> {
           id: '$id.name',
           label: 'Room name',
           controller: _name,
-          maxLength: 60,
+          maxLength: roomNameLimit,
           errorText: _nameError,
         ),
         const SizedBox(height: SolarisSpacing.s3),

@@ -13,6 +13,7 @@ import '../../api/generated/solaris_api.dart';
 import '../../app/app_scope.dart';
 import '../../app/screen_ids.dart';
 import '../../core/api/api_error.dart';
+import '../../core/session/session_controller.dart';
 import '../../core/test_id.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
@@ -118,30 +119,47 @@ PhotoProblem? photoProblem(Uint8List bytes) {
 /// (M-PROFILE-02.left-mid-upload), and a failed one is kept for Try again
 /// (M-PROFILE-03.upload-failed). A photo the server refuses (`422`: a wrong type, a file it
 /// cannot read, an animated image; BG-PROF-07, UI-172) is not kept: its reason waits in
-/// [takeRefusal], since sending the same bytes again cannot help.
+/// [takeRefusal], since sending the same bytes again cannot help. The photo belongs to the session
+/// it was chosen in: when that ends it is forgotten, so the next account on this phone never sees
+/// or sends it (MCA-015).
 class PhotoUploads extends ChangeNotifier {
   Uint8List? _bytes;
   bool _failed = false;
   bool _done = false;
   String? _refusal;
+  SessionController? _session;
+  int? _epoch;
+
+  /// Counts the uploads and the clears: an answer to an earlier one changes nothing.
+  int _run = 0;
 
   /// The cropped photo being sent or kept after a failure.
   Uint8List? get bytes => _bytes;
   bool get uploading => _bytes != null && !_failed && !_done;
   bool get failed => _failed;
 
-  Future<bool> upload(SolarisApi api, Uint8List bytes) async {
+  Future<bool> upload(
+    SolarisApi api,
+    SessionController session,
+    Uint8List bytes,
+  ) async {
+    final run = ++_run;
+    _session?.removeListener(_sessionChanged);
+    _session = session..addListener(_sessionChanged);
+    _epoch = session.epoch;
     _bytes = bytes;
     _failed = false;
     _done = false;
     notifyListeners();
     try {
       await api.profile.setPhoto(body: bytes);
+      if (run != _run) return false;
       _done = true;
       notifyListeners();
       _bytes = null;
       return true;
     } on DioException catch (error) {
+      if (run != _run) return false;
       final failure = ApiError.from(error);
       if (failure.status == 422) {
         _bytes = null;
@@ -154,6 +172,10 @@ class PhotoUploads extends ChangeNotifier {
     }
   }
 
+  void _sessionChanged() {
+    if (_session?.epoch != _epoch) clear();
+  }
+
   /// The server's reason for refusing the last photo, once; `null` when there is none.
   String? takeRefusal() {
     final refusal = _refusal;
@@ -162,6 +184,9 @@ class PhotoUploads extends ChangeNotifier {
   }
 
   void clear() {
+    _run++;
+    _session?.removeListener(_sessionChanged);
+    _session = null;
     _bytes = null;
     _failed = false;
     _done = false;
@@ -275,6 +300,8 @@ Future<void> changePhoto(
   required Future<void> Function() reload,
   Future<Uint8List?> Function()? currentPhoto,
 }) async {
+  // A photo that did not go up is offered first.
+  if (photoUploads.failed) return showUploadFailed(context, reload: reload);
   final choice = await showSolarisSheet<_Choice>(
     context: context,
     builder: (sheet) => SolarisBottomSheet(
@@ -311,7 +338,10 @@ Future<void> runPhotoChoice(
   required Future<void> Function() reload,
   Future<Uint8List?> Function()? currentPhoto,
 }) async {
-  final api = AppScope.of(context).api;
+  final scope = AppScope.of(context);
+  final api = scope.api;
+  final session = scope.session;
+  final epoch = session.epoch;
   if (choice == _Choice.remove) {
     final before = await currentPhoto?.call();
     try {
@@ -331,7 +361,11 @@ Future<void> runPhotoChoice(
       actionLabel: before == null ? null : 'Undo',
       onAction: before == null
           ? null
-          : () => unawaited(_send(api, before, reload)),
+          : () {
+              // The toast outlives a log out: the photo is not the next account's.
+              if (session.epoch != epoch) return;
+              unawaited(_send(api, session, before, reload));
+            },
     );
     return;
   }
@@ -370,7 +404,7 @@ Future<void> runPhotoChoice(
     if (problem == null) {
       final cropped = await cropPhoto(context, picked);
       if (cropped == null || !context.mounted) return;
-      await _send(api, cropped, reload);
+      await _send(api, session, cropped, reload);
       return;
     }
     final again = await showConfirmation(
@@ -402,10 +436,11 @@ Future<void> runPhotoChoice(
 /// Sends [bytes] in the background; a failure keeps them for Try again (the sheet below).
 Future<void> _send(
   SolarisApi api,
+  SessionController session,
   Uint8List bytes,
   Future<void> Function() reload,
 ) async {
-  final saved = await photoUploads.upload(api, bytes);
+  final saved = await photoUploads.upload(api, session, bytes);
   if (saved) await reload();
 }
 
@@ -437,7 +472,7 @@ Future<void> showUploadFailed(
 }) async {
   final bytes = photoUploads.bytes;
   if (bytes == null) return;
-  final api = AppScope.of(context).api;
+  final scope = AppScope.of(context);
   final retry = await showSolarisSheet<bool>(
     context: context,
     builder: (sheet) => SolarisBottomSheet(
@@ -446,7 +481,13 @@ Future<void> showUploadFailed(
       text: 'Your cropped photo is kept. Check your connection and try again.',
       content: Center(
         child: ClipOval(
-          child: Image.memory(bytes, width: 96, height: 96, fit: BoxFit.cover),
+          child: Image.memory(
+            bytes,
+            width: 96,
+            height: 96,
+            fit: BoxFit.cover,
+            errorBuilder: (_, _, _) => const SizedBox.square(dimension: 96),
+          ),
         ),
       ),
       actions: [
@@ -467,7 +508,7 @@ Future<void> showUploadFailed(
     ),
   );
   if (retry == true) {
-    await _send(api, bytes, reload);
+    await _send(scope.api, scope.session, bytes, reload);
   } else if (retry == false) {
     photoUploads.clear();
   }

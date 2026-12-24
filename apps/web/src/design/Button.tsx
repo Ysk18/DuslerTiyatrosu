@@ -5,7 +5,13 @@ import { formatWait, useSecondsUntil } from './hooks.ts';
 import { Icon } from './Icon.tsx';
 import { Spinner } from './Spinner.tsx';
 
-import { buttonClasses, type ButtonSize, type ButtonVariant, SIZES } from './buttonStyles.ts';
+import {
+  buttonClasses,
+  type ButtonSize,
+  type ButtonVariant,
+  SIZES,
+  withClasses,
+} from './buttonStyles.ts';
 
 export type { ButtonSize, ButtonVariant };
 
@@ -14,6 +20,8 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   size?: ButtonSize;
   /** A Material Symbols name before the label. */
   icon?: string;
+  /** Draws `icon` filled (Send). */
+  iconFilled?: boolean;
   /** A Material Symbols name after the label (`expand_more`, `open_in_new`). */
   iconEnd?: string;
   /** The name of an icon-only button (no children); also its tooltip. */
@@ -42,6 +50,7 @@ export function Button({
   variant = 'secondary',
   size = 'm',
   icon,
+  iconFilled = false,
   iconEnd,
   label,
   children,
@@ -88,16 +97,16 @@ export function Button({
       aria-describedby={disabledReason ? reasonId : rest['aria-describedby']}
       disabled={disabled || limited}
       onClick={click}
-      className={cx(
+      className={withClasses(
         buttonClasses({
           variant,
           size,
           iconOnly,
           square,
-          fullWidth: fullWidth && !disabledReason,
+          limited,
+          fullWidth: fullWidth || Boolean(disabledReason),
         }),
-        disabledReason && 'w-full',
-        className,
+        limited ? className?.replace(/(^|\s)(?:bg|text)-[\w-]+/g, ' ') : className,
       )}
     >
       {loading ? (
@@ -106,10 +115,13 @@ export function Button({
           {loadingLabel ?? children}
         </>
       ) : limited ? (
-        `Try again in ${formatWait(wait)}`
+        <>
+          <Icon name="timer" size={glyph} />
+          {`Try again in ${formatWait(wait)}`}
+        </>
       ) : (
         <>
-          {icon && <Icon name={icon} size={glyph} />}
+          {icon && <Icon name={icon} size={glyph} filled={iconFilled} />}
           {children}
           {iconEnd && <Icon name={iconEnd} size={glyph} />}
         </>
@@ -154,7 +166,7 @@ export function ButtonLink({
   return (
     <Link
       data-testid={testId}
-      className={cx(buttonClasses({ variant, size, fullWidth }), className as string)}
+      className={withClasses(buttonClasses({ variant, size, fullWidth }), className as string)}
       {...rest}
     >
       {icon && <Icon name={icon} size={glyph} />}

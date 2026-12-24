@@ -24,8 +24,9 @@ enum ConnectionStatus {
 }
 
 /// Whether the app reaches the server, from two sources: the live connection (`/ws`) and the
-/// HTTP requests ([interceptor], added to the app's Dio). A request that cannot connect or times
-/// out marks the app offline; any answer from the server (even an error) or the live connection
+/// HTTP requests ([interceptor], added to the app's Dio). A request that cannot connect marks the
+/// app offline, and so does one that got no answer in time unless the live connection is open
+/// (one slow request is not a lost connection); any answer from the server (even an error) or the live connection
 /// opening marks it online again.
 ///
 /// On every return to online it calls the [addReconnectListener] listeners, so screens reload
@@ -75,7 +76,8 @@ class ConnectionMonitor extends ChangeNotifier
     onError: (error, handler) {
       if (error.response != null) {
         reportOnline();
-      } else if (_unreachable(error.type)) {
+      } else if (_unreachable(error.type) ||
+          (_tooSlow(error.type) && live?.value != LiveState.open)) {
         reportOffline();
       }
       handler.next(error);
@@ -84,11 +86,13 @@ class ConnectionMonitor extends ChangeNotifier
 
   static bool _unreachable(DioExceptionType type) => switch (type) {
     DioExceptionType.connectionError ||
-    DioExceptionType.connectionTimeout ||
-    DioExceptionType.sendTimeout ||
-    DioExceptionType.receiveTimeout => true,
+    DioExceptionType.connectionTimeout => true,
     _ => false,
   };
+
+  static bool _tooSlow(DioExceptionType type) =>
+      type == DioExceptionType.sendTimeout ||
+      type == DioExceptionType.receiveTimeout;
 
   /// A request could not reach the server.
   void reportOffline() {

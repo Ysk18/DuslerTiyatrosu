@@ -18,9 +18,14 @@ public class HomePage {
      * the hint below. Shown only when it has films.
      */
     public static final Locator FOR_YOU = Locator.testId("M-HOME-01.for-you").web(Locator.testId("W-HOME-01.for-you"));
-    /** "Rate N more films and this becomes For you." on the popular shelf. */
+    /**
+     * "Rate N more films and this becomes For you." on the popular shelf. On the web not for a new
+     * account, whose welcome says it ({@link #WELCOME_RATE_FILMS}).
+     */
     public static final Locator FOR_YOU_HINT =
             Locator.testId("M-HOME-01.for-you.hint").web(Locator.testId("W-HOME-01.for-you.hint"));
+    /** Web only: "Rate films" in the first step, "Rate 10 films", of a new account's welcome (FR-10.4). */
+    public static final Locator WELCOME_RATE_FILMS = Locator.testId("W-HOME-01.welcome.rate-films");
     /** Mobile only: opens Film twins from the app bar (the web has /twins). */
     public static final Locator FILM_TWINS = Locator.testId("M-HOME-01.film-twins");
 

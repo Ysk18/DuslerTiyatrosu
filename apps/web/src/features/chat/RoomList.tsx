@@ -1,6 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 import { Link, useLocation } from 'react-router';
 import { paths } from '../../app/paths.ts';
+import ShellBell from '../../app/ShellBell.tsx';
 import {
   BlueTick,
   ButtonLink,
@@ -20,9 +21,8 @@ import {
   roomName,
 } from './data.ts';
 import { useFilmTitle } from './films.ts';
+import type { OverRoom, RoomsTab } from './roomsContext.ts';
 import { KindIcon, RowsLoading, RowTile, Unread } from './parts.tsx';
-
-type Tab = 'rooms' | 'messages';
 
 /**
  * C-CHAT-LIST: my rooms and my private conversations in two tabs with their unread counters,
@@ -35,6 +35,8 @@ export function RoomList({
   onRetry,
   current,
   phone,
+  tab,
+  onTab,
 }: {
   /** The signed-in user's id: their own last message reads "You:". */
   me: string;
@@ -43,24 +45,15 @@ export function RoomList({
   onRetry: () => void;
   current: string | null;
   phone: boolean;
+  tab: RoomsTab;
+  onTab: (tab: RoomsTab) => void;
 }) {
   const { pathname } = useLocation();
-  const [chosen, setChosen] = useState<Tab | null>(null);
+  const over: OverRoom | undefined = current ? { over: current } : undefined;
   const [query, setQuery] = useState('');
   const groups = rooms ?? [];
   const roomRows = groups.filter((room) => room.kind !== 'direct');
   const conversationRows = groups.filter((room) => room.kind === 'direct');
-  const open = rooms?.find((room) => room.id === current);
-  // The tab of the open room; else Rooms, unless I only have conversations (UI-148).
-  const tab: Tab =
-    chosen ??
-    (open
-      ? open.kind === 'direct'
-        ? 'messages'
-        : 'rooms'
-      : roomRows.length === 0 && conversationRows.length > 0
-        ? 'messages'
-        : 'rooms');
   const unreadOf = countedUnread;
   const shown = (tab === 'rooms' ? roomRows : conversationRows).filter((room) =>
     roomName(room).toLocaleLowerCase('tr').includes(query.trim().toLocaleLowerCase('tr')),
@@ -69,8 +62,8 @@ export function RoomList({
   function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const next: Tab = tab === 'rooms' ? 'messages' : 'rooms';
-    setChosen(next);
+    const next: RoomsTab = tab === 'rooms' ? 'messages' : 'rooms';
+    onTab(next);
     setQuery('');
     event.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
   }
@@ -84,10 +77,15 @@ export function RoomList({
         phone ? 'w-full flex-1' : 'w-80',
       )}
     >
-      <div className="flex flex-col gap-3 px-4 pt-4 pb-3">
-        {phone ? (
+      {phone && (
+        // The phone list's one bar: its name and the bell (W-CHAT-07.phone-list, WSO-028).
+        <div className="flex h-14 shrink-0 items-center justify-between border-b border-surface-3 pr-1 pl-4">
           <h1 className="type-display-s">Rooms</h1>
-        ) : (
+          <ShellBell asLink />
+        </div>
+      )}
+      <div className="flex flex-col gap-3 px-4 pt-4 pb-3">
+        {!phone && (
           // No top bar here: the bell and the account sit at the sidebar's foot (the shell).
           <h1 className="sr-only">Rooms</h1>
         )}
@@ -112,7 +110,7 @@ export function RoomList({
               aria-selected={tab === value}
               tabIndex={tab === value ? 0 : -1}
               onClick={() => {
-                setChosen(value);
+                onTab(value);
                 setQuery('');
               }}
               className={cx(
@@ -139,6 +137,7 @@ export function RoomList({
           <div className="grid grid-cols-3 gap-1.5">
             <ButtonLink
               to={paths.newRoom()}
+              state={over}
               size="s"
               glyphSize={16}
               icon="add"
@@ -150,6 +149,7 @@ export function RoomList({
             </ButtonLink>
             <ButtonLink
               to={paths.joinRoom()}
+              state={over}
               size="s"
               glyphSize={16}
               icon="key"
@@ -163,7 +163,7 @@ export function RoomList({
               to={paths.discoverRooms()}
               size="s"
               glyphSize={16}
-              icon="explore"
+              icon="travel_explore"
               testId="W-CHAT-07.discover"
               aria-current={pathname === paths.discoverRooms() ? 'page' : undefined}
               className={ACTION}
@@ -207,7 +207,7 @@ export function RoomList({
           />
         ) : (
           <EmptyState
-            icon="chat_bubble"
+            icon="join_inner"
             title="No conversations yet"
             text="You can message people once you’re matched. Find your film twins to start."
             action={
@@ -277,7 +277,7 @@ function RoomRow({ room, me, current }: { room: MyRoom; me: string; current: boo
             <time
               dateTime={last.created_at}
               className={cx(
-                'type-mono-s normal-case',
+                'type-label-m font-regular',
                 room.unread > 0 && !room.muted ? 'text-accent-text' : 'text-text-tertiary',
               )}
             >

@@ -1,4 +1,25 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { useNavigate } from 'react-router';
+
+/**
+ * Back: to the previous page in the app, or Home when this is the first page of the tab. The
+ * router numbers the entries of a tab from 0; `location.key` cannot tell, because a redirect (to
+ * Log in and back) gives the first page a new key.
+ */
+export function useGoBack(): () => void {
+  const navigate = useNavigate();
+  return () => {
+    const entry = window.history.state as { idx?: number | null } | null;
+    void ((entry?.idx ?? 0) > 0 ? navigate(-1) : navigate('/'));
+  };
+}
 
 /**
  * True while the media query matches, updated when it changes. Without `matchMedia` (old
@@ -34,18 +55,37 @@ export type Layout = 'phone' | 'tablet' | 'compact' | 'wide';
 /**
  * Runs `retry` when the browser is back online while `failed`: a section that could not load
  * offline loads again by itself, as the offline banner promises (RR-036).
+ * Layout effects: `online` comes once, so the page must listen before its error can be seen. It does
+ * not look at `navigator.onLine`, which is also true when the server fails: that would retry forever.
  */
 export function useRetryWhenOnline(failed: boolean, retry: () => void) {
   const latest = useRef(retry);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = retry;
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!failed) return;
     const online = () => latest.current();
     window.addEventListener('online', online);
     return () => window.removeEventListener('online', online);
   }, [failed]);
+}
+
+/**
+ * For a control that is replaced by what it shows (a veil): give the returned ref to the new
+ * content (with `tabIndex={-1}`) and call `take()` as the control is pressed; the content then
+ * gets the focus instead of the page's top (WPR-046).
+ */
+export function useFocusOnReveal<T extends HTMLElement>(shown: boolean) {
+  const content = useRef<T>(null);
+  const taken = useRef(false);
+  useEffect(() => {
+    if (shown && taken.current) content.current?.focus({ preventScroll: true });
+  }, [shown]);
+  const take = useCallback(() => {
+    taken.current = true;
+  }, []);
+  return [content, take] as const;
 }
 
 export function useLayout(): Layout {

@@ -9,6 +9,8 @@ import 'package:material_symbols_icons/symbols.dart';
 import '../../app/app_scope.dart';
 import '../../design/design.dart';
 import '../../theme/solaris_theme.dart';
+import 'data.dart';
+import 'widgets.dart';
 
 /// One action of a menu sheet; its test id is `<screen>.menu.<key>`.
 class MenuEntry {
@@ -111,15 +113,20 @@ typedef SpoilerFilm = ({int id, String title});
 Future<SpoilerFilm?> showSpoilerPicker(
   BuildContext context, {
   required String id,
+  List<SpoilerFilm> talkedAbout = const [],
 }) => showSolarisSheet<SpoilerFilm>(
   context: context,
-  builder: (sheet) => _SpoilerPicker(id: '$id.spoiler-film'),
+  builder: (sheet) =>
+      _SpoilerPicker(id: '$id.spoiler-film', talkedAbout: talkedAbout),
 );
 
 class _SpoilerPicker extends StatefulWidget {
-  const _SpoilerPicker({required this.id});
+  const _SpoilerPicker({required this.id, required this.talkedAbout});
 
   final String id;
+
+  /// The films that this room's spoilers are about, newest first.
+  final List<SpoilerFilm> talkedAbout;
 
   @override
   State<_SpoilerPicker> createState() => _SpoilerPickerState();
@@ -131,6 +138,10 @@ class _SpoilerPickerState extends State<_SpoilerPicker> {
   SpoilerFilm? _chosen;
   Timer? _debounce;
   var _searching = false;
+
+  /// What the last finished search was for, when it found nothing.
+  String? _nothingFor;
+  String? _problem;
 
   @override
   void dispose() {
@@ -150,10 +161,17 @@ class _SpoilerPickerState extends State<_SpoilerPicker> {
   Future<void> _search(String text) async {
     final query = text.trim();
     if (query.length < 2) {
-      setState(() => _films = const []);
+      setState(() {
+        _films = const [];
+        _nothingFor = null;
+        _problem = null;
+      });
       return;
     }
-    setState(() => _searching = true);
+    setState(() {
+      _searching = true;
+      _problem = null;
+    });
     try {
       final page = await AppScope.of(context).api.catalog.searchFilms(q: query);
       if (!mounted || _query.text.trim() != query) return;
@@ -162,9 +180,16 @@ class _SpoilerPickerState extends State<_SpoilerPicker> {
           for (final film in page.films.take(6))
             (id: film.id, title: film.title, year: film.releaseYear),
         ];
+        _nothingFor = _films.isEmpty ? query : null;
       });
-    } on Object {
-      if (mounted) setState(() => _films = const []);
+    } on Object catch (error) {
+      if (mounted && _query.text.trim() == query) {
+        setState(() {
+          _films = const [];
+          _nothingFor = null;
+          _problem = errorText(apiErrorOf(error));
+        });
+      }
     } finally {
       if (mounted) setState(() => _searching = false);
     }
@@ -175,6 +200,14 @@ class _SpoilerPickerState extends State<_SpoilerPicker> {
     final colors = context.colors;
     final type = context.type;
     final chosen = _chosen;
+    final suggest =
+        _query.text.trim().length < 2 && widget.talkedAbout.isNotEmpty;
+    final shown = suggest
+        ? [
+            for (final film in widget.talkedAbout.take(4))
+              (id: film.id, title: film.title, year: null),
+          ]
+        : _films;
     return SolarisBottomSheet(
       id: widget.id,
       title: 'Spoiler about which film?',
@@ -199,7 +232,28 @@ class _SpoilerPickerState extends State<_SpoilerPicker> {
               padding: EdgeInsets.all(SolarisSpacing.s3),
               child: Center(child: CircularProgressIndicator()),
             ),
-          for (final film in _films)
+          if (_problem ??
+                  switch (_nothingFor) {
+                    final query? => 'Nothing for "$query"',
+                    null => null,
+                  }
+              case final text?)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: SolarisSpacing.s3),
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  text,
+                  style: type.bodyM.copyWith(
+                    color: _problem == null
+                        ? colors.textSecondary
+                        : colors.dangerText,
+                  ),
+                ),
+              ),
+            ),
+          if (suggest) const SectionLabel('Talked about in this room'),
+          for (final film in shown)
             withTestId(
               '${widget.id}.film.${film.id}',
               Semantics(

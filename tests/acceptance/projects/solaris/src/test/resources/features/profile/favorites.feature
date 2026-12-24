@@ -63,7 +63,8 @@ Feature: Favorite films
     Then I verify page for following items
       | INCEPTION    |
       | INTERSTELLAR |
-    When I tap on "INTERSTELLAR_UP"
+    When I tap on "INTERSTELLAR_MORE"
+    And I tap on "INTERSTELLAR_UP"
     And I tap on "SAVE"
     Then I should be on "MyCinemaPage" page
     And I verify page for following items
@@ -71,7 +72,9 @@ Feature: Favorite films
       | FAVORITE_2 |
     When I tap on "EDIT_FAVORITES"
     Then I should be on "FavoritesPage" page
-    When I tap on "INCEPTION_REMOVE"
+    When I tap on "INCEPTION_MORE"
+    And I tap on "INCEPTION_REMOVE"
+    And I tap on "INTERSTELLAR_MORE"
     And I tap on "INTERSTELLAR_REMOVE"
     Then "INCEPTION" should not be visible
     And "INTERSTELLAR" should not be visible

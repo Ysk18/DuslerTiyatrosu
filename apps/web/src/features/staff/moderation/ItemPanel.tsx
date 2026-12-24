@@ -348,6 +348,15 @@ function Reports({ detail }: { detail: Detail }) {
             ))}
             <span className="type-body-m text-text-tertiary">{when(flag.created_at)}</span>
           </div>
+          {flag.matches.map((match) => (
+            <p
+              key={`${match.list ?? ''}-${match.entry}`}
+              data-testid="W-MOD-01.flag-match"
+              className="pl-7 type-body-m [overflow-wrap:anywhere] text-text-secondary"
+            >
+              {matchLine(match)}
+            </p>
+          ))}
         </li>
       ))}
       {detail.spoiler_marks.length > 0 && (
@@ -374,4 +383,32 @@ function Reports({ detail }: { detail: Detail }) {
       )}
     </ul>
   );
+}
+
+type FlagMatch = Detail['flags'][number]['matches'][number];
+
+const LIST_NAMES: Record<NonNullable<FlagMatch['list']>, string> = {
+  en: 'English list',
+  tr: 'Turkish list',
+};
+
+/** `English list · matched “i***t” (whole word) · Flag` (W-MOD-01.item-open, #467). */
+function matchLine(match: FlagMatch): string {
+  const how = match.how === 'phrase' ? 'phrase' : 'whole word';
+  const action = match.action === 'block' ? 'Block' : 'Flag';
+  const parts = [`matched “${maskEntry(match.entry)}” (${how})`, action];
+  if (match.list) parts.unshift(LIST_NAMES[match.list]);
+  return parts.join(' · ');
+}
+
+/** Each word keeps its first and last letter, the rest are stars, as the frame shows. */
+function maskEntry(entry: string): string {
+  return entry
+    .split(' ')
+    .map((word) => {
+      const letters = Array.from(word);
+      if (letters.length <= 2) return `${letters[0] ?? ''}${'*'.repeat(letters.length - 1)}`;
+      return `${letters[0]}${'*'.repeat(letters.length - 2)}${letters[letters.length - 1]}`;
+    })
+    .join(' ');
 }

@@ -82,8 +82,8 @@ assets/brand/          launcher icon and splash images, rendered by test/visual/
   address from `tmdbImage`), `FilmLink` / `PersonLink` / `UserLink`, `Shelf`,
   `UserChip`, sheets (`showSolarisSheet`, `showConfirmation`, `confirmDiscard`), `showToast`,
   `EmptyState`, `ErrorState`, `NotFound`, `ChatBubble`, `SolarisTabs`, `BlueTick(explainFor:)`
-  (opens M-VERIFIED-05), `showSolarisDatePicker` (en-GB, Monday first; never `showDatePicker`
-  directly), … Each takes an optional `id` (a test id). A screen never draws its own version of
+  (opens M-VERIFIED-05), `showSolarisDatePicker` (en-GB, Monday first; the drawn sheet when the
+  last day is today; never `showDatePicker` directly), … Each takes an optional `id` (a test id). A screen never draws its own version of
   a component; a missing variant goes into `lib/design/`. Open a private conversation with
   `openConversation(client, userId)` (`lib/core/api/conversations.dart`; the API answers `200`
   with `created`, BG-CHAT-02).
@@ -93,6 +93,11 @@ assets/brand/          launcher icon and splash images, rendered by test/visual/
 - **Offline (UI-178):** `ConnectionMonitor` (`AppScope.of(context).connection`) is offline when a
   request cannot connect or the live connection drops; `SolarisScaffold` shows the banner. Mix
   `OnReconnect` into a screen's `State` and override `onReconnect()` to reload when it is back.
+- **Data changed elsewhere:** mix `OnDataChange` (`app/data_changes.dart`) into a screen that shows
+  what another screen can change (a rating, a watchlist mark, a block): it is told when it is shown
+  again after a write.
+- **Toasts:** `showToast` decides the place: above the tab bar or the page's `Composer`, at the top
+  when a sheet is open. Do not call `ScaffoldMessenger` yourself.
 - **API calls only through the generated client** (`AppScope.of(context).api`). Never hand-write
   DTOs; when the contract changes, run `yarn api:generate`. Show failures with
   `ApiError.from(error).message`: the API's messages are written for users.

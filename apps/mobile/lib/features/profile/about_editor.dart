@@ -21,14 +21,82 @@ const _id = ScreenIds.aboutEditor;
 const nameLimit = 50;
 const bioLimit = 300;
 
+/// A name and a bio as typed; blank means none.
+typedef AboutText = ({String name, String bio});
+
+/// Name and bio edited as part of the cinema's edit mode: the editor hands them back
+/// ([AboutText]) and the cinema's Save sends them. The errors are those of that Save.
+class AboutDraft {
+  const AboutDraft(this.lobby, {this.nameError, this.bioError});
+
+  /// The lobby as the edit mode shows it.
+  final LobbyDto lobby;
+  final String? nameError;
+  final String? bioError;
+}
+
+AboutText aboutOf(LobbyDto lobby) =>
+    (name: lobby.displayName ?? '', bio: lobby.bio ?? '');
+
+/// Saves [text]. A blank name removes it (BG-PROF-06): the cinema then shows the username.
+Future<void> sendAbout(SolarisApi api, AboutText text) {
+  final name = text.name.trim();
+  final bio = text.bio.trim();
+  return api.profile.setAbout(
+    body: AboutRequest(
+      displayName: name.isEmpty ? null : name,
+      bio: bio.isEmpty ? null : bio,
+    ),
+  );
+}
+
+/// What a refused [text] was refused for ([nameError] or [bioError]) and what is saved now.
+typedef AboutRefusal = ({String? nameError, String? bioError, AboutText saved});
+
+/// The field the refusal [error] is about. The filter reads name and bio as one text and names
+/// neither, so when both changed the name is sent once more with the [saved] bio: refused again it
+/// was the name, accepted it was the bio (and the name is saved).
+Future<AboutRefusal> aboutRefusal(
+  SolarisApi api, {
+  required AboutText text,
+  required AboutText saved,
+  required ApiError error,
+}) async {
+  AboutRefusal refused(String field, {AboutText? now}) {
+    final reason =
+        "This $field can't be saved yet: ${refusalReason(error.message)}. Your "
+        'text is still here, so you can edit it.';
+    return (
+      nameError: field == 'name' ? reason : null,
+      bioError: field == 'bio' ? reason : null,
+      saved: now ?? saved,
+    );
+  }
+
+  final message = error.message.toLowerCase();
+  if (message.contains('name')) return refused('name');
+  if (message.contains('bio')) return refused('bio');
+  if (text.bio.trim() == saved.bio.trim()) return refused('name');
+  if (text.name.trim() == saved.name.trim()) return refused('bio');
+  final AboutText nameOnly = (name: text.name, bio: saved.bio);
+  try {
+    await sendAbout(api, nameOnly);
+  } on DioException catch (again) {
+    if (isRefusal(ApiError.from(again))) return refused('name');
+    rethrow;
+  }
+  return refused('bio', now: nameOnly);
+}
+
 /// Name and bio (M-PROFILE-04, FR-07.2). Opened from the lobby with the lobby as `extra`;
 /// without it the editor reads the signed-in user's lobby. Both may stay empty: an empty name
 /// is saved as no name and the cinema shows the username (BG-PROF-06, UI-173). A refusal by the
 /// content filter keeps the text (FR-14.1); leaving with changes asks first.
 class AboutEditorScreen extends StatefulWidget {
-  const AboutEditorScreen({super.key, this.lobby});
+  const AboutEditorScreen({super.key, this.lobby, this.draft});
 
   final LobbyDto? lobby;
+  final AboutDraft? draft;
 
   @override
   State<AboutEditorScreen> createState() => _AboutEditorScreenState();
@@ -52,7 +120,10 @@ class _AboutEditorScreenState extends State<AboutEditorScreen> {
     super.didChangeDependencies();
     if (_started) return;
     _started = true;
-    final lobby = widget.lobby;
+    final draft = widget.draft;
+    final lobby = draft?.lobby ?? widget.lobby;
+    _nameError = draft?.nameError;
+    _bioError = draft?.bioError;
     if (lobby != null) {
       _fill(lobby);
     } else {
@@ -135,37 +206,43 @@ class _AboutEditorScreenState extends State<AboutEditorScreen> {
       _banner = null;
     });
     if (nameError != null || bioError != null) return;
+    final AboutText text = (name: name, bio: bio);
+    if (widget.draft != null) {
+      leaveScreen<AboutText>(context, result: text);
+      return;
+    }
     setState(() => _saving = true);
+    final api = AppScope.of(context).api;
     try {
-      await AppScope.of(context).api.profile.setAbout(
-        // A blank name removes it (BG-PROF-06): the cinema then shows the username.
-        body: AboutRequest(
-          displayName: name.isEmpty ? null : name,
-          bio: bio.isEmpty ? null : bio,
-        ),
-      );
+      await sendAbout(api, text);
       if (!mounted) return;
       _savedName = _name.text;
       _savedBio = _bio.text;
       showToast(context, 'Your lobby is saved');
       leaveScreen(context, result: true);
     } on DioException catch (error) {
-      final apiError = ApiError.from(error);
+      var apiError = ApiError.from(error);
+      AboutRefusal? refusal;
+      if (isRefusal(apiError)) {
+        try {
+          refusal = await aboutRefusal(
+            api,
+            text: text,
+            saved: (name: _savedName, bio: _savedBio),
+            error: apiError,
+          );
+        } on DioException catch (again) {
+          apiError = ApiError.from(again);
+        }
+      }
       if (!mounted) return;
       setState(() {
         _retryAt = retryAt(apiError);
-        if (isRefusal(apiError)) {
-          final message = apiError.message;
-          final aboutName = message.toLowerCase().contains('name');
-          final field = aboutName ? 'name' : 'bio';
-          final text =
-              'This $field can\'t be saved yet: ${refusalReason(message)}. Your '
-              'text is still here, so you can edit it.';
-          if (aboutName) {
-            _nameError = text;
-          } else {
-            _bioError = text;
-          }
+        if (refusal != null) {
+          _savedName = refusal.saved.name;
+          _savedBio = refusal.saved.bio;
+          _nameError = refusal.nameError;
+          _bioError = refusal.bioError;
         } else if (apiError.status != 429) {
           _banner = "Couldn't save. Your text is still here.";
         }

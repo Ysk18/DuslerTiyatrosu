@@ -35,8 +35,7 @@ class _Row {
 
   final ListSummaryDto summary;
 
-  /// `null`: not known (the film is not on the list's first page, which has more).
-  bool? member;
+  bool member;
   bool busy = false;
 
   /// Films added (+) or removed (−) here, for the count.
@@ -87,24 +86,13 @@ class _AddToListSheetState extends State<_AddToListSheet> {
         lists.addAll(answer.lists);
         if (!answer.hasMore) break;
       }
-      // There is no "lists containing this film" read (backend gap): each list's first page
-      // says whether the film is on it; a longer list that does not show it there is unknown.
-      return Future.wait([
+      if (lists.isEmpty) return <_Row>[];
+      // The film's state names my lists that hold it, however long they are.
+      final state = await api.profile.filmState(filmId: widget.filmId);
+      return [
         for (final list in lists)
-          api.profile
-              .list(listId: list.id)
-              .then(
-                (page) => _Row(
-                  list,
-                  member: page.films.any((f) => f.id == widget.filmId)
-                      ? true
-                      : page.hasMore
-                      ? null
-                      : false,
-                ),
-              )
-              .catchError((Object _) => _Row(list, member: null)),
-      ]);
+          _Row(list, member: state.lists.contains(list.id)),
+      ];
     });
     if (mounted) setState(() => _rows = result);
   }
@@ -112,7 +100,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
   Future<void> _toggle(_Row row) async {
     if (row.busy) return;
     final api = AppScope.of(context).api;
-    final adding = row.member != true;
+    final adding = !row.member;
     setState(() => row.busy = true);
     try {
       if (adding) {
@@ -141,7 +129,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
       final apiError = ApiError.from(error);
       if (!mounted) return;
       if (adding && apiError.status == 409 && _alreadyThere(apiError)) {
-        // The film was on a later page: it is on the list already.
+        // Added elsewhere meanwhile.
         setState(() => row.member = true);
         showToast(context, 'Already in ${row.summary.title}');
       } else {
@@ -173,25 +161,24 @@ class _AddToListSheetState extends State<_AddToListSheet> {
       final created = await api.profile.createList(
         body: ListRequest(title: title),
       );
-      await api.profile.addToList(
-        listId: created.id,
-        body: AddFilmRequest(filmId: widget.filmId),
-      );
-      if (!mounted) return;
+      // The list exists now: it gets its row before the film is added, so a failure there leaves
+      // an empty tick to tap and never a name to create twice.
       final row = _Row(
         ListSummaryDto(
           id: created.id,
           title: title,
-          filmCount: 1,
+          filmCount: 0,
           preview: const [],
         ),
-        member: true,
+        member: false,
       );
+      if (!mounted) return;
       setState(() {
         _newTitle.clear();
-        if (_rows case Ready(:final data)) _rows = Ready([row, ...data]);
+        _naming = false;
+        _rows = Ready([row, if (_rows case Ready(:final data)) ...data]);
       });
-      showToast(context, 'Added to $title');
+      await _toggle(row);
     } on DioException catch (error) {
       final apiError = ApiError.from(error);
       if (!mounted) return;
@@ -296,7 +283,7 @@ class _AddToListSheetState extends State<_AddToListSheet> {
   Widget _tick(_Row row) {
     final colors = context.colors;
     final type = context.type;
-    final member = row.member ?? false;
+    final member = row.member;
     final list = row.summary;
     final count = list.filmCount + row.added;
     return withTestId(

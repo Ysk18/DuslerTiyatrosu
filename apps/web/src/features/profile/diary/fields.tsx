@@ -2,9 +2,14 @@ import { type RefObject, useId, useState } from 'react';
 import { cx, DateTimeField, Icon, RatingInput } from '../../../design/index.ts';
 import { starsLabel } from '../data.ts';
 
+/** C-DATE-TIME-FIELD drawn as the frame has it: a pill beside its label, its error below. */
+const PILL =
+  '[&>div]:flex-row [&>div]:flex-wrap [&>div]:items-center [&>div>div]:w-62 [&>div>div>div]:h-11 [&>div>div>div]:rounded-full [&>div>label]:w-20 [&>div>label]:font-regular [&>div>p]:basis-full [&_input]:text-label-l [&_input]:font-semibold';
+
 /**
  * The watch date (W-DIARY-01: "Today · Sat 14 Nov"): the app's date field (C-DATE-FIELD), typed
- * ("12 Dec", "yesterday") or picked in its calendar, never after today (FR-08.1).
+ * ("12 Dec", "yesterday") or picked in its calendar, never after today (FR-08.1). The value is
+ * `''` while the typed text cannot be read: a form must not save then (WPR-001).
  */
 export function WatchedDate({
   value,
@@ -19,16 +24,18 @@ export function WatchedDate({
 }) {
   const [max] = useState(endOfToday);
   return (
-    <DateTimeField
-      label="Watched"
-      dateOnly
-      value={value}
-      onChange={onChange}
-      max={max}
-      timeZone={null}
-      testId={testId}
-      inputRef={inputRef}
-    />
+    <div className={PILL}>
+      <DateTimeField
+        label="Watched"
+        dateOnly
+        value={value}
+        onChange={onChange}
+        max={max}
+        timeZone={null}
+        testId={testId}
+        inputRef={inputRef}
+      />
+    </div>
   );
 }
 
@@ -58,7 +65,12 @@ export function Stars({
         testId={testId}
       />
       <span className="type-body-m text-text-secondary">
-        {value === null ? 'No rating · tap a star, twice for a half' : starsLabel(value)}
+        {value === null ? 'Optional · tap a star, twice for a half' : starsLabel(value)}
+        {value !== null && (
+          <span className="hidden laptop-compact:inline">
+            {` · keys: ${Math.ceil(value)}${value % 1 ? ' with Shift' : ''}`}
+          </span>
+        )}
       </span>
     </div>
   );

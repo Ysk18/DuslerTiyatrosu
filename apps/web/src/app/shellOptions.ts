@@ -1,4 +1,5 @@
 import { createContext, type ReactNode, useContext, useEffect } from 'react';
+import type { Section } from './section.ts';
 
 /**
  * What a page may change in the shell (C-WEB-SHELL) while it is open:
@@ -16,6 +17,8 @@ import { createContext, type ReactNode, useContext, useEffect } from 'react';
  * - `topBarAction`: a button in the desktop top bar, before the bell ("Log a film", W-DIARY-03);
  * - `fit: true`: the page fills exactly the window's height left under the shell's bars and
  *   banners (offline, reconnecting) and scrolls inside itself (the rooms page, RR-013).
+ * - `section`: the main navigation entry the page belongs to, when its address does not say
+ *   (`'profile'` on the owner's own list, W-LISTS-03).
  */
 export interface ShellOptions {
   sidebar?: 'auto' | 'collapsed';
@@ -26,6 +29,7 @@ export interface ShellOptions {
   appBar?: { title?: string; backTo?: string; actions?: ReactNode };
   topBarAction?: ReactNode;
   fit?: boolean;
+  section?: Section;
 }
 
 export const ShellOptionsContext = createContext<(options: ShellOptions | null) => void>(() => {});

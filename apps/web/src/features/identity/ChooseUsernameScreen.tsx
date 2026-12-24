@@ -6,8 +6,9 @@ import { ApiError } from '../../api/errors.ts';
 import { setUser, useCurrentUser } from '../../api/session.ts';
 import { safeNext } from '../../auth/next.ts';
 import { usernameError } from '../../auth/rules.ts';
-import { Button, Icon, TextField, useSecondsUntil } from '../../design/index.ts';
+import { Button, TextField, useSecondsUntil } from '../../design/index.ts';
 import { isFirstGoogleSignIn, limitEnds, usernameFailure, usernameFrom } from './authState.ts';
+import { useUsernameCheck, usernameNotes } from './checks.ts';
 import { AuthLayout } from './ui.tsx';
 
 /**
@@ -33,10 +34,14 @@ export default function ChooseUsernameScreen() {
     input.current?.focus();
   }, []);
 
-  if (!isFirstGoogleSignIn(location.state)) return <Navigate to={next} replace />;
-
   const name = usernameFrom(username);
   const suggested = me !== null && name === me.username;
+  const check = useUsernameCheck(name, suggested || usernameError(name) !== null);
+  const shownError = error ?? (check.state === 'unavailable' ? check.message : null);
+  // The sign promises the name: only for one the user can have (WID-037).
+  const nowOpen = !shownError && (suggested || check.state === 'available');
+
+  if (!isFirstGoogleSignIn(location.state)) return <Navigate to={next} replace />;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -76,12 +81,14 @@ export default function ChooseUsernameScreen() {
       testId="W-AUTH-06"
       eyebrow="One last thing"
       title="Pick your username"
+      phoneBack={false}
       intro="It's how people find your cinema. Keep our suggestion or make it yours. You can change it later."
     >
       <form noValidate onSubmit={(event) => void save(event)} className="flex flex-col gap-4">
         <TextField
           testId="W-AUTH-06.username"
           label="Username"
+          icon="alternate_email"
           name="username"
           autoComplete="username"
           inputRef={input}
@@ -90,19 +97,20 @@ export default function ChooseUsernameScreen() {
             setUsername(value);
             setError(null);
           }}
-          error={error}
+          error={shownError}
+          notes={
+            suggested
+              ? [{ tone: 'ok', text: 'Suggested for you · available' }]
+              : shownError
+                ? []
+                : usernameNotes(check, 'W-AUTH-06')
+          }
           hint="3–30 characters: a–z, 0–9 and _"
         />
-        {suggested && (
-          <p className="-mt-2 flex items-center gap-1.5 type-body-m text-success-text">
-            <Icon name="check_circle" size={16} />
-            Suggested for you
-          </p>
-        )}
-        {name && !usernameError(name) && (
+        {nowOpen && (
           <div
             aria-hidden="true"
-            className="mx-auto flex max-w-full flex-col items-center rounded-s border-2 border-dotted border-text-primary px-5 py-2"
+            className="mx-auto flex max-w-full flex-col items-center rounded-s border-3 border-dotted border-text-primary px-4.5 py-3"
           >
             <span className="type-mono-s text-accent-text uppercase">Now open</span>
             <span className="type-display-m text-text-primary uppercase [overflow-wrap:anywhere]">

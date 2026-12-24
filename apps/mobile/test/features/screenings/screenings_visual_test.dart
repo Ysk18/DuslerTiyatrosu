@@ -222,7 +222,21 @@ void main() {
     'result': _Shot(() => const NightScreen(nightId: nightId), {
       'GET $_nightPath': _scheduled,
       'GET /api/films/${fallenLeaves['id']}': filmPage(fallenLeaves),
-    }),
+    }, then: (tester) => tester.pump(const Duration(milliseconds: 700))),
+    // The creator still changes the times or cancels (MCB-001).
+    'result-managed': _Shot(
+      () => const NightScreen(nightId: nightId),
+      {
+        'GET $_nightPath': {..._scheduled, 'me': me(canManage: true)},
+        'GET /api/films/${fallenLeaves['id']}': filmPage(fallenLeaves),
+      },
+      then: (tester) async {
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('M-NIGHT-05.cancel')),
+        );
+        await tester.pump();
+      },
+    ),
     'pick': _Shot(() => const NightScreen(nightId: nightId), {
       'GET $_nightPath': night(
         state: 'awaiting_pick',
