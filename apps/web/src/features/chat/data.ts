@@ -62,7 +62,8 @@ export type ChatFrame =
   | { type: 'chat.message_deleted' | 'chat.message_removed'; data: Schemas['MessageGoneFrame'] }
   | { type: 'chat.spoiler_mark'; data: Schemas['SpoilerMarkFrame'] }
   | { type: 'chat.member_left'; data: Schemas['MemberLeftFrame'] }
-  | { type: 'chat.room_closed'; data: Schemas['RoomClosedFrame'] };
+  | { type: 'chat.room_closed'; data: Schemas['RoomClosedFrame'] }
+  | { type: 'chat.room_changed'; data: Schemas['RoomChangedFrame'] };
 
 const CHAT_FRAMES = new Set<string>([
   'chat.message',
@@ -71,6 +72,7 @@ const CHAT_FRAMES = new Set<string>([
   'chat.spoiler_mark',
   'chat.member_left',
   'chat.room_closed',
+  'chat.room_changed',
 ]);
 
 /** `frame` as a chat frame, or `null` for another area's frame or one without a room. */

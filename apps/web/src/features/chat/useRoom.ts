@@ -37,9 +37,10 @@ const NOTHING_MISSED = { count: 0, first: null, back: false };
  * live changes. Opening marks it read, and so does every new message from someone else while
  * the page is shown.
  *
- * No frame says that somebody joined, that a role or the name changed, or that a member blocked
- * me. So the room is read again whenever something shows it may be old: a reconnect, coming back
- * to the page, a member who leaves, a message by somebody who is not in the member list.
+ * `chat.room_changed` says that somebody joined, that a role or the name changed (#466). No frame
+ * says that a member blocked me. So the room is also read again whenever something shows it may
+ * be old: a reconnect, coming back to the page, a member who leaves, a message by somebody who is
+ * not in the member list.
  */
 export function useRoom(roomId: string, me: string) {
   const [details, setDetails] = useState<RoomDetails | null>(null);
@@ -216,6 +217,10 @@ export function useRoom(roomId: string, me: string) {
         case 'chat.room_closed':
           if (now.current.details?.kind === 'direct') lost();
           else setEnded('closed');
+          break;
+        case 'chat.room_changed':
+          // Somebody joined, a role changed or the room was renamed (#466).
+          refreshSoon();
           break;
         default:
           change(frame);
