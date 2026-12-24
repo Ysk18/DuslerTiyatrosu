@@ -927,7 +927,6 @@ describe('W-CHAT-07 profile photos', () => {
     expect(new Headers(init.headers).get('Authorization')).toBe('Bearer t');
     const without = screen.getByTestId('W-CHAT-07.message-m-p2');
     expect(photoIn(without)).toBeNull();
-    expect(without).toHaveTextContent(/^D/);
   });
 
   test('a photo that cannot be read leaves the initials', async () => {

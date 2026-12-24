@@ -130,15 +130,6 @@ export function kindLabel(kind: RoomKind): string {
   }
 }
 
-/**
- * The address of a chat user's profile photo, or `null` to show initials (BG-CHAT-01): the
- * server leaves `photo_version` out when there is none or the viewer may not see it.
- */
-export function photoOf(user: { username: string; photo_version?: string | null } | null) {
-  if (!user?.photo_version) return null;
-  return `/api/profiles/${encodeURIComponent(user.username)}/photo?v=${encodeURIComponent(user.photo_version)}`;
-}
-
 /** A room's name, or the other user's for a private conversation. */
 export function roomName(room: { name?: string | null; other?: ChatUser | null }): string {
   return room.name ?? room.other?.username ?? 'Private conversation';

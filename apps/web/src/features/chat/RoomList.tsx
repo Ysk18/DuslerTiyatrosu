@@ -11,18 +11,11 @@ import {
   Icon,
   TextField,
 } from '../../design/index.ts';
-import {
-  countedUnread,
-  listTime,
-  type Loaded,
-  type MyRoom,
-  photoOf,
-  roomMeta,
-  roomName,
-} from './data.ts';
+import { countedUnread, listTime, type Loaded, type MyRoom, roomMeta, roomName } from './data.ts';
 import { useFilmTitle } from './films.ts';
 import type { OverRoom, RoomsTab } from './roomsContext.ts';
 import { KindIcon, RowsLoading, RowTile, Unread } from './parts.tsx';
+import { useChatPhoto } from './photos.ts';
 
 /**
  * C-CHAT-LIST: my rooms and my private conversations in two tabs with their unread counters,
@@ -233,6 +226,7 @@ function RoomRow({ room, me, current }: { room: MyRoom; me: string; current: boo
   const name = roomName(room);
   const testId = `W-CHAT-07.room-${room.id}`;
   const last = room.last_message ?? null;
+  const photo = useChatPhoto(room.other);
   return (
     <li>
       <Link
@@ -244,7 +238,7 @@ function RoomRow({ room, me, current }: { room: MyRoom; me: string; current: boo
           current ? 'border-accent-fill bg-surface-2' : 'border-transparent',
         )}
       >
-        <RowTile id={room.id} kind={room.kind} name={name} photo={photoOf(room.other ?? null)} />
+        <RowTile id={room.id} kind={room.kind} name={name} photo={photo} />
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-1.5">
             <KindIcon kind={room.kind} />

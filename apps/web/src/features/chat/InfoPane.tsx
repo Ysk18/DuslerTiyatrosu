@@ -5,7 +5,6 @@ import { api } from '../../api/client.ts';
 import { ApiError } from '../../api/errors.ts';
 import { paths } from '../../app/paths.ts';
 import {
-  Avatar,
   BlueTick,
   Button,
   Confirmation,
@@ -28,7 +27,6 @@ import {
   type Me,
   type Member,
   openConversation,
-  photoOf,
   focusSoon,
   refusedRoomText,
   ROOM_DESCRIPTION_MAX,
@@ -43,7 +41,15 @@ import {
   useApiData,
   validFor,
 } from './data.ts';
-import { InfoRow, MuteRow, PaneHeader, RoleTag, RoomTile, RowsLoading } from './parts.tsx';
+import {
+  ChatAvatar,
+  InfoRow,
+  MuteRow,
+  PaneHeader,
+  RoleTag,
+  RoomTile,
+  RowsLoading,
+} from './parts.tsx';
 import type { RoomEnd } from './useRoom.ts';
 
 export type InfoView = 'info' | 'members' | 'invites' | 'removed';
@@ -486,7 +492,7 @@ function Members({ room, me, members, setMembers, onView }: PaneProps) {
                         data-testid={`W-CHAT-05.member-${member.user.id}`}
                         className="flex min-h-15 items-center gap-3 px-5 py-2"
                       >
-                        <Avatar name={member.user.username} src={photoOf(member.user)} size="s" />
+                        <ChatAvatar user={member.user} size="s" />
                         <span className="flex min-w-0 flex-1 flex-col">
                           <span className="flex min-w-0 items-center gap-1.5">
                             <UserLink
@@ -766,7 +772,7 @@ function Removed({ room, me, onView }: PaneProps) {
                 data-testid={`W-CHAT-05.removed-${user.id}`}
                 className="flex min-h-15 items-center gap-3 px-5 py-2"
               >
-                <Avatar name={user.username} src={photoOf(user)} size="s" />
+                <ChatAvatar user={user} size="s" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <UserLink
                     username={user.username}

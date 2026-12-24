@@ -1,9 +1,10 @@
 import { type MouseEvent, type ReactNode, useState } from 'react';
 import { Button, ChatBubble, cx, Icon, LinkedText } from '../../design/index.ts';
 import { useFilmTitle } from './films.ts';
-import { clockTime, type Message, photoOf, type Reply, type RoomRole } from './data.ts';
+import { clockTime, type Message, type Reply, type RoomRole } from './data.ts';
 import { barEntries, type MessageActions, menuEntries, type Pending } from './actions.ts';
 import { RoleTag } from './parts.tsx';
+import { useChatPhoto } from './photos.ts';
 import { RoomPlanCard } from '../screenings/RoomPlanCard.tsx';
 
 /**
@@ -34,6 +35,8 @@ export function MessageItem({
   before?: ReactNode;
 }) {
   const author = message.author;
+  // Only the first bubble of a run shows the avatar; one read per author (#482).
+  const authorPhoto = useChatPhoto(showHeader ? author : null);
   const filmTitle = useFilmTitle(message.spoiler?.film ?? null);
   const [shown, setShown] = useState(false);
   if (message.kind === 'card' && message.card) {
@@ -105,7 +108,7 @@ export function MessageItem({
           <ChatBubble
             kind={deleted ? 'deleted' : mine ? 'mine' : 'theirs'}
             mine={mine}
-            author={author && { ...author, avatarUrl: photoOf(author) }}
+            author={author && { ...author, avatarUrl: authorPhoto }}
             showHeader={showHeader}
             badge={role && <RoleTag role={role} />}
             text={message.body ?? ''}
