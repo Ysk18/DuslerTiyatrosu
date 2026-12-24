@@ -6,8 +6,9 @@ The "OWASP checklist review" of the plan (Security NFR, risk R-03), run on 2026-
   694afbf3 just before that merge; `main` has the same code (the merge only adds
   `.prettierignore` lines and the Charter, Project Plan and Requirements Specification).
 - **Result:** 68 findings: 2 high, 23 medium, 38 low, 5 info. No critical finding.
-- **Outcome on 2026-12-24:** 63 findings fixed (the rest of 2 of them will not be done, a part of 1
-  is planned); 5 accepted as risks. The fixes are on `main` at 26212f2f (#513). See "Outcome" below.
+- **Outcome on 2026-12-24:** 63 findings fixed (the rest of 2 of them will not be done); 5 accepted as
+  risks. The fixes are on `main` at 26212f2f (#513), except the second part of SR-42 (#518), which
+  is on `develop` and reaches `main` with its next merge. See "Outcome" below.
 - **Tracking:** every finding is a GitHub issue labelled `security`, `severity:*` and `area:*`,
   listed in the tracking issue #253. All of them are closed.
 
@@ -75,16 +76,15 @@ running staging server.
 
 | Outcome                          | Findings | Which                                                  |
 | -------------------------------- | -------- | ------------------------------------------------------ |
-| Fixed                            | 60       | all others, both high findings (SR-01, SR-02) included |
+| Fixed                            | 61       | all others, both high findings (SR-01, SR-02) included |
 | Fixed, the rest will not be done | 2        | SR-13, SR-52                                           |
-| Fixed, a part is planned         | 1        | SR-42                                                  |
 | Accepted risk                    | 5        | SR-03, SR-05, SR-06, SR-30, SR-54                      |
 | Duplicate (not counted)          | –        | SR-21, the same flaw as SR-02                          |
 
 The outcomes come from the closed issues, the merged pull requests and the register rows. Every
-pull request named below is on `main`, and for 28 of the fixes the changed code was looked up
-there. This was not a second review: the fixes were checked by their own tests, CI and the
-review of their pull requests.
+pull request named below is on `main` (#518 on `develop`), and for 28 of the fixes the changed
+code was looked up there. This was not a second review: the fixes were checked by their own tests,
+CI and the review of their pull requests.
 
 **Accepted risks.** The register row says why and what limits the risk.
 
@@ -108,11 +108,12 @@ review of their pull requests.
 - **SR-52** (SEC-OPS-13): `docs/deployment.md`, "Taking staging down", says what to remove before the
   server is deleted. Nothing more will be done about the host name.
 
-**Planned.**
+**Fixed in two parts.**
 
-- **SR-42** (SEC-CHAT-15): a public room now passes only to a verified member. Still planned: naming
-  who really wrote a room's texts after the owner changed, and leaving suspended members out of the
-  succession.
+- **SR-42** (SEC-CHAT-05, SEC-CHAT-15): a public room passes only to a verified member (#442). A report
+  of a room names who last wrote its texts, not the owner now, and a suspended member never
+  inherits (#518, issue #516). The name and the description share one recorded writer, so a new
+  owner who changes only the name also counts as the writer of the old description.
 
 Some fixed findings keep a smaller residual risk (for example SR-09, SR-26, SR-29, SR-36 and
 SR-43). It is written in their register rows.
@@ -169,7 +170,7 @@ screenings 4, catalog 3, mobile 2, realtime 1, web 1, notification 1.
 | SR-39 | #292  | low      | A04      | recommender               | `Ysk18`                | SEC-REC-02                          | Fixed (#356)                | The "also liked" minimum of 3 likers counts accounts, so two extra accounts can reveal which films a private user rated highly                                                  |
 | SR-40 | #293  | low      | A09      | recommender               | `Ysk18`                | –                                   | Fixed (#353)                | A failed recommender event handler logs the whole event: user id and the film they rated                                                                                        |
 | SR-41 | #294  | low      | A01      | chat                      | `tahacali`             | –                                   | Fixed (#442)                | "Public rooms only for verified accounts" is checked at creation only: rooms survive revocation and pass to unverified owners                                                   |
-| SR-42 | #295  | low      | A04      | chat                      | `tahacali`             | SEC-CHAT-05                         | Fixed (#442), part planned  | Automatic ownership succession makes an unwilling member the accountable author of the room's texts, and lets an unverified account own a public room                           |
+| SR-42 | #295  | low      | A04      | chat                      | `tahacali`             | SEC-CHAT-05                         | Fixed (#442, #518)          | Automatic ownership succession makes an unwilling member the accountable author of the room's texts, and lets an unverified account own a public room                           |
 | SR-43 | #296  | low      | A04      | chat                      | `tahacali`             | SEC-CHAT-09                         | Fixed (#442)                | SEC-CHAT-09 understates the risk: three room moderators of one room count as three marks on the same day                                                                        |
 | SR-44 | #297  | low      | A04      | chat                      | `tahacali`             | –                                   | Fixed (#442)                | A match can use up a user's 100-room slots with conversations that can never be left                                                                                            |
 | SR-45 | #298  | low      | A01      | chat                      | `tahacali`             | SEC-CHAT-08                         | Fixed (#438)                | A block does not hide a private conversation on the routes that skip ChatService::ensure_member                                                                                 |
