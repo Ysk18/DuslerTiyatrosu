@@ -104,7 +104,7 @@ Everything runs inside the dev container (VS Code Dev Containers). Commands:
 | `cargo clippy --all-targets -- -D warnings`    | Rust lints (CI uses exactly this)                                             |
 | `cargo test`                                   | Rust tests; `#[sqlx::test]` gives each test a fresh database                  |
 | `scripts/check-schema-boundaries.sh`           | data ownership check                                                          |
-| `scripts/check-workflows.sh`                   | actions pinned to a commit SHA, read-only token, deploy only from `develop`   |
+| `scripts/check-workflows.sh`                   | actions pinned to a commit SHA, read-only token, deploy only from `main`      |
 | `scripts/check-caddy-headers.sh apps/web/dist` | production security headers (CSP, COOP, ...) with Caddy's image, no browser   |
 | `yarn logs:db` / `yarn logs:proxy`             | follow PostgreSQL / Caddy logs                                                |
 | `./mvnw test -pl projects/solaris -am …`       | acceptance tests, on the host in `tests/acceptance` (its `README.md`)         |
@@ -115,7 +115,8 @@ container (Postgres 17, same major as Supabase); `DATABASE_URL` is preset.
 ## Workflow rules
 
 - **Task and part branches (ADR 0012).** `develop` is the reviewed integration branch before
-  `main`; `main` only receives `develop` at milestones. Every task gets a branch from `develop`:
+  `main`; `main` only receives `develop` at milestones, and every push to it deploys the site
+  (ADR 0039). Every task gets a branch from `develop`:
   `<type>/<task>` (`feat/identity-auth-core`). Each part of the task gets a branch from the task
   branch: `<type>/<task>--<part>` (`feat/identity-auth-core--tokens`). When a part passes the
   checks below, merge it into the task branch with `git merge --no-ff` (default message, no PR),

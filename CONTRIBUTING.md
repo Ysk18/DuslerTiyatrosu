@@ -2,7 +2,7 @@
 
 ## Branches
 
-- `main`: release branch. Updated from `develop` when a milestone is ready.
+- `main`: release branch. Updated from `develop` when a milestone is ready. Every push to it deploys the site ([ADR 0039](docs/decisions/0039-the-site-runs-main.md)).
 - `develop`: reviewed integration branch before `main`. It receives finished tasks only, through a reviewed PR.
 - Task branches start from `develop` and are named `<type>/<task>`, e.g. `feat/identity-auth-core`, `fix/login-redirect`.
 - Part branches start from their task branch and are named `<type>/<task>--<part>`, e.g. `feat/identity-auth-core--tokens`. When a part passes the local checks, merge it into the task branch with `git merge --no-ff <part-branch>` (no PR), push the task branch and delete the part branch.

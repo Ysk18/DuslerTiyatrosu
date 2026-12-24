@@ -29,7 +29,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0022](0022-json-body-extractor.md)                              | Request bodies use `kernel::JsonBody` (rejections in the error contract)        | Accepted                                                                     |
 | [0023](0023-account-deletion-steps.md)                           | Account deletion runs other areas' steps in its transaction (chat ownership)    | Accepted                                                                     |
 | [0024](0024-acceptance-tests.md)                                 | Acceptance tests with Cucumber, Selenium and Appium in `tests/acceptance/`      | Proposed                                                                     |
-| [0025](0025-staging-on-azure.md)                                 | Staging on a pay-as-you-go Azure VM                                             | Accepted, amended by 0031 (passkey note: see 0032)                           |
+| [0025](0025-staging-on-azure.md)                                 | Staging on a pay-as-you-go Azure VM                                             | Accepted, amended by 0031 and 0039 (passkeys: 0032)                          |
 | [0026](0026-admin-statistics-port.md)                            | Admin statistics through an identity port that each area implements             | Proposed                                                                     |
 | [0027](0027-link-google-without-password.md)                     | Connecting Google asks for no password; every link sends a notice e-mail        | Accepted, amended by 0037 and 0038                                           |
 | [0028](0028-limits-for-every-request.md)                         | Limits for every request (per-IP budget, JSON body, timeout); CSP and COOP      | Accepted, amends 0015, partly amended by 0030; CSP amended 2026-12-22 (#432) |
@@ -43,6 +43,7 @@ why, and what we gave up. Read them before proposing to change something they co
 | [0036](0036-handoff-sessions-and-deletion-cooling-off.md)        | App-bound hand-off sessions; no account switch; 30-day hold after deletion      | Accepted, amends 0020 and 0021                                               |
 | [0037](0037-staff-role-confirmation-and-verify-with-password.md) | Staff role changes and e-mail verification need the password (SR-08, SR-04)     | Accepted, amends 0013 and 0027, amended by 0038                              |
 | [0038](0038-undo-an-unwanted-google-link.md)                     | Reset removes the Google link; Disconnect ends other sessions (SR-01)           | Accepted, amends 0015, 0027 and 0037                                         |
+| [0039](0039-the-site-runs-main.md)                               | The one server is the production site and runs `main` (WBS-16.7)                | Accepted, amends 0025                                                        |
 
 ## Writing a new record
 
