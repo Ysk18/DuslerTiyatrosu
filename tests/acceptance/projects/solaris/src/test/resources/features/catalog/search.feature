@@ -52,7 +52,9 @@ Feature: Search
     Then I should be on "SearchPage" page
     And I verify page for following items
       | FILM_INCEPTION |
-    When I tap on "GENRE_DRAMA"
+    When I tap on "FILTERS"
+    And I tap on "GENRE_DRAMA"
+    And I tap on "FILTERS_CLOSE"
     Then I verify page for following items
       | NO_FILM_MATCHES |
 
@@ -60,7 +62,9 @@ Feature: Search
   Scenario: A genre the film has keeps it in the results
     Given I open "/search?q=${catalog.partialTitle}"
     Then I should be on "SearchPage" page
-    When I tap on "GENRE_SCIENCE_FICTION"
+    When I tap on "FILTERS"
+    And I tap on "GENRE_SCIENCE_FICTION"
+    And I tap on "FILTERS_CLOSE"
     Then I verify page for following items
       | FILM_INCEPTION |
 
