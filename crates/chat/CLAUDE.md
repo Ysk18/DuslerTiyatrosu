@@ -35,12 +35,17 @@ file into a folder (`store/`, `http/`) when it grows; keep the four roles.
   (`MemberLeftFrame` with the new `owner` when the owner left, also to the user who left, before
   their sockets leave the room),
   `chat.room_closed` (`RoomClosedFrame`), `chat.room_changed` (`RoomChangedFrame { room }`
-  after a join, a room role change or a new name or description: read the room again; it names nobody, #466),
+  after a join, a room role change or a new name or description: read the room again; it names nobody, #466;
+  after a new block also to the two sides' own connections for the rooms they share, SEC-CHAT-16),
   `chat.spoiler_mark` (`SpoilerMarkFrame { room, id,
 marked }`). Other areas send their own frames with
   `broadcast(room, kind, data)`; `chat.*` kinds are refused there.
 
 ## Public API
+
+- `handle_event(&DomainEvent)`: `services/api` hands it every event (`jobs::reread_blocked_rooms`);
+  only `UserBlocked` does something: `chat.room_changed` to both sides for their shared rooms, so
+  an open room drops what the block hides without being told why (SEC-CHAT-16).
 
 Room contract for `screenings` (design: `docs/superpowers/specs/2026-11-16-chat-room-contract-design.md`):
 

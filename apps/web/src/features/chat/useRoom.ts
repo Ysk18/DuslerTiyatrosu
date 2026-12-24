@@ -191,6 +191,7 @@ export function useRoom(roomId: string, me: string) {
       });
   }, [base, loadMembers, lost, reread]);
   const refreshSoon = useDebounced(refresh, 100);
+  const rereadSoon = useDebounced(reread, 100);
 
   const apply = useCallback(
     (frame: ChatFrame) => {
@@ -219,8 +220,11 @@ export function useRoom(roomId: string, me: string) {
           else setEnded('closed');
           break;
         case 'chat.room_changed':
-          // Somebody joined, a role changed, or the room got a new name or description (#466).
+          // Somebody joined, a role changed, or the room got a new name or description (#466),
+          // or a block hides messages (SEC-CHAT-16): the frame does not say which, so the
+          // messages are read again too.
           refreshSoon();
+          rereadSoon();
           break;
         default:
           change(frame);
@@ -232,7 +236,7 @@ export function useRoom(roomId: string, me: string) {
         if (author && listed && !listed.some((member) => member.user.id === author)) refreshSoon();
       }
     },
-    [me, change, lost, refreshSoon],
+    [me, change, lost, refreshSoon, rereadSoon],
   );
 
   // Opening: the details first (a hidden or unknown room is Not found), then the newest page.

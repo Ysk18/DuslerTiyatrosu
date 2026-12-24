@@ -23,7 +23,7 @@ pub use sources::{MessageSource, RoomSource};
 use std::sync::Arc;
 
 use identity::{IdentityService, VerificationService};
-use kernel::{Actor, AppError, EventBus, MessageId, Role, RoomId, UserId};
+use kernel::{Actor, AppError, DomainEvent, EventBus, MessageId, Role, RoomId, UserId};
 use moderation::ModerationService;
 use realtime::{Envelope, Hub, Topic};
 use recommender::RecommenderService;
@@ -250,6 +250,41 @@ impl ChatService {
     /// effort: the data is already stored.
     fn push(&self, room: RoomId, kind: &str, data: &impl Serialize) {
         push(&self.hub, room, kind, data);
+    }
+
+    /// Reacts to other areas' events; `services/api` hands it every event, the others are
+    /// ignored. A new block (`UserBlocked`) sends `chat.room_changed` to both sides' own
+    /// connections for every room they share, so a room either has open reads again and drops
+    /// what the block hides (SEC-CHAT-16, SEC-CHAT-08). The frame is the one a join or a rename
+    /// sends, so it does not tell the blocked side about the block, and nobody else gets it.
+    /// Sending it twice only reads the room twice.
+    pub async fn handle_event(&self, event: &DomainEvent) -> Result<(), AppError> {
+        let DomainEvent::UserBlocked { blocker, blocked } = *event else {
+            return Ok(());
+        };
+        // Both share at most every room one of them may join and their conversation.
+        let rooms = store::shared_rooms(
+            &self.db,
+            blocker.0,
+            blocked.0,
+            crate::domain::ROOMS_PER_USER + 1,
+        )
+        .await
+        .map_err(AppError::internal)?;
+        for room in rooms {
+            let frame = RoomChangedFrame { room: RoomId(room) };
+            let data = serde_json::to_value(&frame).map_err(AppError::internal)?;
+            for user in [blocked, blocker] {
+                self.hub.publish(
+                    Topic::User(user),
+                    Envelope {
+                        kind: "chat.room_changed".to_owned(),
+                        data: data.clone(),
+                    },
+                );
+            }
+        }
+        Ok(())
     }
 
     /// SR-16: the owner and the room moderators among `skipped` who are blocked with the author

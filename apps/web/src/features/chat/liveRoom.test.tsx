@@ -146,6 +146,21 @@ describe('a block', () => {
     expect(screen.queryByText('The ending is a dream')).not.toBeInTheDocument();
   });
 
+  test('the blocked side loses them as soon as the room changes (SEC-CHAT-16)', async () => {
+    const page = { value: [reply, secret] };
+    chatApi({ extra: { ...ticket, [`GET ${CLUB}/messages`]: from(page) } });
+    const receive = await openRoom();
+    await screen.findByTestId('W-CHAT-07.message-m-1');
+
+    // The server sends the frame of a join or a rename; it does not say why.
+    page.value = [{ ...reply, reply_to: { id: 'm-1', state: 'unavailable' } }];
+    receive({ type: 'chat.room_changed', data: { room: 'r-club' } });
+    await waitFor(() =>
+      expect(screen.queryByTestId('W-CHAT-07.message-m-1')).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText('The ending is a dream')).not.toBeInTheDocument();
+  });
+
   test('coming back reads every loaded page, and keeps a message that arrives meanwhile', async () => {
     const newer = Array.from({ length: 50 }, (_, i) => text(`m-n${i}`, deniz, `new ${i}`, 10 + i));
     const page = [...newer].reverse();
