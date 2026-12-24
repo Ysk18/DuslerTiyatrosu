@@ -51,6 +51,7 @@ The answers above that change frames. Since ADR 0029 the repository's copy of th
 source: draw each change by editing the `.dc.html` pages in `design/`, in the PR that builds it,
 and move the entry to "Drawn" below.
 
+- W-AUTH-01 feature boxes (#488): the web shows a picture of the app in each box (cinema, film twins, Movie Night result; `apps/web/src/features/identity/landing/`); the frames still show the "APP SCREENSHOT" placeholders.
 - `accent.fill` → #C0242F (11): the token file has it (frontend rebuild, 2026-12-15); frames still show the old red.
 - E-01 to E-04: sender "Solaris Team", no `{{support_text}}` line (16, 17).
 - M-ACCOUNT-01, W-ACCOUNT-01: the "Delete account" flow with the texts in `copy.md` (24).
