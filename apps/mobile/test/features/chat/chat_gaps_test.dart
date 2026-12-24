@@ -189,6 +189,20 @@ void main() {
       expect(find.text('selin becomes the owner.'), findsOneWidget);
     });
 
+    testWidgets('with members left but no successor, the owner is told the '
+        'room will be closed (SR-42, #518)', (tester) async {
+      // Only suspended members are left, so nobody may inherit; the list still shows them, and
+      // naming one would promise what the server will not do.
+      await openChat(tester, Paths.roomInfo('r-club'), {
+        ...roomAnswers(),
+        'GET /api/rooms/r-club': details(club, set: {'successor': null}),
+      });
+
+      await tapOn(tester, byId('M-CHAT-07.leave'));
+      expect(find.text('The room will be closed.'), findsOneWidget);
+      expect(find.textContaining('becomes the owner'), findsNothing);
+    });
+
     testWidgets(
       'a room moderator as successor is named as the longest-standing '
       'one (M-CHAT-07.owner-leaving)',

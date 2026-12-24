@@ -2,6 +2,7 @@
 //! `services/api` registers them with `ModerationService::set_source`.
 
 use async_trait::async_trait;
+use identity::AccessPolicy;
 use kernel::{Actor, AppError, DomainEvent, EventBus, MessageId, Role, RoomId, UserId};
 use moderation::{
     ContentContext, ContentSnapshot, ContentSource, ContextItem, ContextRoom, ContextRoomKind,
@@ -22,6 +23,8 @@ struct Parts {
     db: PgPool,
     events: EventBus,
     hub: Hub,
+    /// Who may inherit a restored room (SR-42).
+    policy: AccessPolicy,
 }
 
 impl Parts {
@@ -30,6 +33,7 @@ impl Parts {
             db: chat.db.clone(),
             events: chat.events.clone(),
             hub: chat.hub.clone(),
+            policy: chat.identity.policy(),
         }
     }
 }
@@ -170,9 +174,10 @@ impl ContentSource for MessageSource {
 #[async_trait]
 impl ContentSource for RoomSource {
     /// Anyone sees an open public room; a private room only its members; staff every room.
-    /// The owner is the author.
+    /// The author is who last wrote the name and description, not the owner now: a room passes
+    /// on when its owner leaves (SEC-CHAT-15). After that account was deleted, its username.
     async fn snapshot(&self, viewer: &Actor, id: Uuid) -> Result<ContentSnapshot, AppError> {
-        let (kind, name, description, owner) = store::room_snapshot(&self.0.db, id)
+        let (kind, name, description, writer, writer_name) = store::room_snapshot(&self.0.db, id)
             .await?
             .ok_or(AppError::NotFound)?;
         let open = store::room_is_open(&self.0.db, id).await?;
@@ -180,15 +185,21 @@ impl ContentSource for RoomSource {
         if viewer.role < Role::Moderator && !public {
             ensure_member(&self.0.db, viewer.id, RoomId(id)).await?;
         }
-        let (Some(name), Some(owner)) = (name, owner) else {
-            // A direct room has no name and no owner: nothing to report about the room itself.
+        let Some(name) = name else {
+            // A direct room has no name: nothing to report about the room itself.
             return Err(AppError::NotFound);
         };
         let text = match description {
             Some(description) => format!("{name}\n{description}"),
             None => name,
         };
-        Ok(ContentSnapshot::by(UserId(owner), text))
+        match (writer, writer_name) {
+            (Some(writer), _) => Ok(ContentSnapshot::by(UserId(writer), text)),
+            (None, Some(writer_name)) => Ok(ContentSnapshot::of_deleted_account(writer_name, text)),
+            // A writer nobody recorded (no owner when the texts' author began to be kept): naming
+            // anyone else could pin the texts on the wrong person.
+            (None, None) => Err(AppError::NotFound),
+        }
     }
 
     /// The room itself, also when it is closed or removed.
@@ -234,8 +245,9 @@ impl ContentSource for RoomSource {
         let reopen = if store::has_owner(&mut *tx, id).await? {
             true
         } else {
+            let kind = parse_kind(&kind)?;
             new_owner =
-                super::rooms::pass_ownership_locked(&mut tx, room, parse_kind(&kind)?).await?;
+                super::rooms::pass_ownership_locked(&mut tx, &self.0.policy, room, kind).await?;
             new_owner.is_some()
         };
         store::restore_room(&mut tx, id, reopen).await?;

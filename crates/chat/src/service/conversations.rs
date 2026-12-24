@@ -70,7 +70,7 @@ impl ChatService {
             }
         }
         let room = uuid::Uuid::now_v7();
-        store::insert_room(&mut *tx, room, RoomKind::Direct.as_str(), None, None).await?;
+        store::insert_room(&mut *tx, room, RoomKind::Direct.as_str(), None, None, None).await?;
         for user in [low, high] {
             store::insert_member(&mut *tx, room, user, RoomRole::Member.as_str()).await?;
         }

@@ -42,10 +42,28 @@ pub fn service(db: PgPool) -> ChatService {
 pub async fn room(chat: &ChatService, kind: RoomKind, owner: UserId, members: &[UserId]) -> RoomId {
     assert_ne!(kind, RoomKind::Direct, "use chat::testing::conversation");
     let id = Uuid::now_v7();
-    let mut tx = chat.db.begin().await.expect("begin");
-    store::insert_room(&mut *tx, id, kind.as_str(), Some("Test room"), None)
+    // The owner wrote the name, as when a room is created in the app (SEC-CHAT-15).
+    let writer = chat
+        .identity
+        .usernames(&[owner])
         .await
-        .expect("insert room");
+        .expect("read the owner's username")
+        .remove(&owner);
+    let texts = store::TextBy {
+        user: owner.0,
+        name: writer.as_deref(),
+    };
+    let mut tx = chat.db.begin().await.expect("begin");
+    store::insert_room(
+        &mut *tx,
+        id,
+        kind.as_str(),
+        Some("Test room"),
+        None,
+        Some(texts),
+    )
+    .await
+    .expect("insert room");
     store::insert_member(&mut *tx, id, owner.0, RoomRole::Owner.as_str())
         .await
         .expect("insert owner");
@@ -71,7 +89,7 @@ pub async fn conversation(chat: &ChatService, a: UserId, b: UserId) -> RoomId {
         return RoomId(room);
     }
     let id = Uuid::now_v7();
-    store::insert_room(&mut *tx, id, RoomKind::Direct.as_str(), None, None)
+    store::insert_room(&mut *tx, id, RoomKind::Direct.as_str(), None, None, None)
         .await
         .expect("insert room");
     for user in [low, high] {

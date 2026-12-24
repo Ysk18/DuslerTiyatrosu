@@ -132,3 +132,20 @@ pub(crate) async fn active_users(
     .fetch_all(conn)
     .await
 }
+
+/// Which of `users` are suspended at `now`.
+pub(crate) async fn active_among(
+    conn: &mut PgConnection,
+    users: &[Uuid],
+    now: OffsetDateTime,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT DISTINCT user_id FROM identity.suspensions
+          WHERE user_id = ANY($1) AND lifted_at IS NULL AND starts_at <= $2
+            AND (ends_at IS NULL OR ends_at > $2)",
+    )
+    .bind(users)
+    .bind(now)
+    .fetch_all(conn)
+    .await
+}
