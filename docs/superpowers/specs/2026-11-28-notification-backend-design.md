@@ -59,6 +59,13 @@ read_at IS NULL`. A partial unique index allows one unread row per key:
    - `direct_message`: the conflict adds 1 to `count`, moves `updated_at` and sets `source`,
      unless `source` is already this message (the same event twice). After the notification is
      read, the next message starts a new one.
+   - `content_removed`: a different `detail` replaces the unread notice's reason, subject and
+     poster and moves `updated_at`, so a second removal after a restore names its own reason
+     (#465); the same reason again changes nothing (the same event twice). The live frame is
+     `notification.updated`; `count` stays 1. Only the reason stored now is compared: if the
+     first removal were delivered again after the second, its old reason would come back. The
+     in-process bus delivers every event once, so this cannot happen today; a bus that
+     redelivers would need the event's own id in this check.
    - Every other kind: the conflict does nothing. An event without its own id (an
      appointment, a screening notice) that repeats while the first notification is unread is
      the same news; once read, a new one is created. This is intended: a second
@@ -68,7 +75,7 @@ read_at IS NULL`. A partial unique index allows one unread row per key:
      (FR-12.6), and the notice only opens the night, which shows its current time. Moving
      `updated_at` like `direct_message` would need an id in the event.
 3. **Deliver (FR-12.3):** after the insert, publish to `Topic::User(recipient)`:
-   `notification.created` (or `notification.updated` when combined) with
+   `notification.created` (or `notification.updated` when combined or refreshed) with
    `{ "notification": NotificationView, "unread": n }`. An offline user finds it in the list.
 
 A lagged subscription loses the events it missed (logged). The in-process bus has no outbox;

@@ -357,6 +357,18 @@ The production Caddyfile sends a `Content-Security-Policy` and
 - **Google sign-in:** the staging and production origins must also be added to the web OAuth
   client in Google Cloud ([Google sign-in](#google-sign-in)).
 
+## Browser cache
+
+A deploy replaces the web app's files, and the file names in `/assets` change with their content.
+So that no browser starts an old page whose files are gone, the production Caddyfile sends:
+
+- `Cache-Control: no-cache` with the page and the other files outside `/assets`: the browser asks
+  every time and gets a `304` when its copy is still current;
+- `public, max-age=31536000, immutable` with the files in `/assets`;
+- `404` with `no-store` for a file that is no longer in `/assets`, never `index.html`.
+
+`scripts/check-caddy-headers.sh` checks these too.
+
 ## Google sign-in
 
 Google sign-in needs no secret: the clients get an ID token from Google and the API checks it

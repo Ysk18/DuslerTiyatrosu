@@ -55,15 +55,14 @@ class _RoomInfoScreenState extends State<RoomInfoScreen>
   }
 
   /// Someone left: when the owner left, `owner` names the new one (BG-CHAT-13, UI-163), so
-  /// the roles and my tools are read again without a reload.
+  /// the roles and my tools are read again without a reload. `chat.room_changed` says that
+  /// somebody joined, a role changed, or the room got a new name or description (#466).
   @override
   void onLiveFrame(LiveFrame frame) {
     final data = frame.object;
-    if (frame.type == 'chat.member_left' &&
-        data != null &&
-        data['room'] == widget.roomId &&
-        data['user'] != _me &&
-        _room != null) {
+    if (data == null || data['room'] != widget.roomId || _room == null) return;
+    if ((frame.type == 'chat.member_left' && data['user'] != _me) ||
+        frame.type == 'chat.room_changed') {
       unawaited(_load());
     }
   }

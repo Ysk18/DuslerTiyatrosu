@@ -5,7 +5,7 @@ mod common;
 
 use chat::{RoomRole, testing};
 use common::*;
-use kernel::DomainEvent;
+use kernel::{Actor, DomainEvent, RoomId};
 use sqlx::PgPool;
 
 // Removing members (FR-11.5)
@@ -282,4 +282,124 @@ async fn members_come_with_their_join_dates_longest_standing_first(db: PgPool) {
         ]
     );
     assert!(members.iter().all(|member| member.joined_at.ends_with('Z')));
+}
+
+// An open room reads itself again after a join, a role change or a rename (#466)
+
+/// `who`'s connection, subscribed to `room` like an open room page.
+fn watching(h: &Harness, who: &Actor, room: RoomId) -> realtime::Connection {
+    let phone = h.connect(who);
+    h.hub.join_room(who.id, room);
+    phone
+}
+
+/// The frames `phone` got are one `chat.room_changed` naming only `room`.
+fn told_changed(phone: &mut realtime::Connection, room: RoomId) {
+    let received = frames(phone);
+    assert_eq!(kinds(&received), vec!["chat.room_changed"]);
+    assert_eq!(received[0].data, serde_json::json!({ "room": room }));
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn joining_a_public_room_tells_its_open_room_and_nobody_outside(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, newcomer, stranger) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let (mut owners, mut members) = (watching(&h, &owner, room), watching(&h, &member, room));
+    let mut outside = h.connect(&stranger);
+
+    h.chat.join_public_room(&newcomer, room).await.unwrap();
+
+    told_changed(&mut owners, room);
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
+
+    // Joining again changes nothing, so nothing is sent.
+    h.chat.join_public_room(&newcomer, room).await.unwrap();
+    assert!(frames(&mut owners).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn joining_with_an_invite_code_tells_the_open_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, newcomer, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = private_room(&h.chat, &owner, &[]).await;
+    let invite = h.chat.create_invite(&owner, room).await.unwrap();
+    let mut owners = watching(&h, &owner, room);
+    let mut outside = h.connect(&stranger);
+
+    h.chat
+        .join_with_code(&newcomer, IP, &invite.code)
+        .await
+        .unwrap();
+
+    told_changed(&mut owners, room);
+    assert!(frames(&mut outside).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn appointing_or_dismissing_a_room_moderator_tells_the_open_room(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let mut members = watching(&h, &member, room);
+    let mut outside = h.connect(&stranger);
+
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Moderator)
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+
+    // The same role again changes nothing.
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Moderator)
+        .await
+        .unwrap();
+    assert!(frames(&mut members).is_empty());
+
+    h.chat
+        .set_room_role(&owner, room, member.id, RoomRole::Member)
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
+}
+
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn editing_a_room_tells_the_open_room_unless_it_is_refused_or_changes_nothing(db: PgPool) {
+    let h = harness(&db);
+    let (owner, member, stranger) = (user(&db).await, user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &owner, &[&member]).await;
+    let mut members = watching(&h, &member, room);
+    let mut outside = h.connect(&stranger);
+
+    assert_forbidden(h.chat.edit_room(&member, room, "Mine now", None).await);
+    assert!(frames(&mut members).is_empty());
+
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After ten."))
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+
+    // The same name and description again change nothing.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After ten."))
+        .await
+        .unwrap();
+    assert!(frames(&mut members).is_empty());
+
+    // A new description alone is a change too.
+    h.chat
+        .edit_room(&owner, room, "Late shows", Some("After eleven."))
+        .await
+        .unwrap();
+    told_changed(&mut members, room);
+    assert!(frames(&mut outside).is_empty());
 }

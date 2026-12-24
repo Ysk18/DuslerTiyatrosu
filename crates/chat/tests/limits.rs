@@ -168,6 +168,81 @@ async fn a_user_changes_spoiler_marks_at_most_30_times_an_hour(db: PgPool) {
         .unwrap();
 }
 
+/// Every edit of a room makes each member with the room open read it again (#466), so a loop of
+/// edits is limited. Every call counts, also one that changes nothing.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_owner_edits_rooms_at_most_20_times_an_hour(db: PgPool) {
+    let h = harness(&db);
+    let (ada, bora) = (user(&db).await, user(&db).await);
+    let room = public_room(&h.chat, &ada, &[]).await;
+    let other = public_room(&h.chat, &bora, &[]).await;
+    for round in 0..20 {
+        h.chat
+            .edit_room(&ada, room, &format!("Late shows {round}"), None)
+            .await
+            .unwrap();
+    }
+
+    assert_limited(h.chat.edit_room(&ada, room, "One more", None).await);
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM chat.rooms WHERE name = 'One more'"
+        )
+        .await,
+        0,
+        "the refused edit is not stored"
+    );
+    h.chat
+        .edit_room(&bora, other, "Early shows", None)
+        .await
+        .unwrap();
+}
+
+/// Appointing and dismissing a room moderator tells the open room each time (#466), so a loop
+/// of the two is limited like spoiler marks (SR-17).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn an_owner_changes_room_roles_at_most_30_times_an_hour(db: PgPool) {
+    let h = harness(&db);
+    let (ada, member, bora, other_member) = (
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+        user(&db).await,
+    );
+    let room = public_room(&h.chat, &ada, &[&member]).await;
+    let other = public_room(&h.chat, &bora, &[&other_member]).await;
+    for _ in 0..15 {
+        h.chat
+            .set_room_role(&ada, room, member.id, chat::RoomRole::Moderator)
+            .await
+            .unwrap();
+        h.chat
+            .set_room_role(&ada, room, member.id, chat::RoomRole::Member)
+            .await
+            .unwrap();
+    }
+
+    assert_limited(
+        h.chat
+            .set_room_role(&ada, room, member.id, chat::RoomRole::Moderator)
+            .await,
+    );
+    assert_eq!(
+        count(
+            &db,
+            "SELECT count(*) FROM chat.members WHERE role = 'moderator'"
+        )
+        .await,
+        0,
+        "the refused appointment is not stored"
+    );
+    h.chat
+        .set_room_role(&bora, other, other_member.id, chat::RoomRole::Moderator)
+        .await
+        .unwrap();
+}
+
 /// SR-46: every attempt is counted before the code is looked up, so attempts that run at the
 /// same time cannot all pass a check that only counts them after the lookup.
 #[sqlx::test(migrations = "../../db/migrations")]

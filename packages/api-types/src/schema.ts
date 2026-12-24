@@ -4320,7 +4320,8 @@ export interface components {
     };
     /**
      * @description The data of `notification.created` (a new notification) and `notification.updated` (a
-     *     private message combined into an unread one), sent to `Topic::User` (FR-12.3).
+     *     private message combined into an unread one, or an unread removal notice that took the reason
+     *     of a later removal, #465), sent to `Topic::User` (FR-12.3).
      */
     NotificationFrame: {
       notification: components['schemas']['NotificationView'];
@@ -4434,7 +4435,8 @@ export interface components {
       text: string;
       /**
        * Format: date-time
-       * @description When it was created, or when the last message was combined into it.
+       * @description When it was created, when the last message was combined into it, or when a later
+       *     removal gave an unread `content_removed` notice its new reason.
        */
       time: string;
     };
@@ -5021,6 +5023,15 @@ export interface components {
     };
     /** @enum {string} */
     RoomCardKind: 'movie_night' | 'film_event';
+    /**
+     * @description `chat.room_changed`: somebody joined, a member's room role changed, or the room got a new
+     *     name or description (#466). It names nothing else, so it shows no member more than the member list does (SR-45):
+     *     read the room, and an open member list, again.
+     */
+    RoomChangedFrame: {
+      /** Format: uuid */
+      room: string;
+    };
     /** @description `chat.room_closed`: a Moderator removed the room, or its last member left (FR-15.6). */
     RoomClosedFrame: {
       /** Format: uuid */

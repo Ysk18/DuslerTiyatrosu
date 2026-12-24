@@ -26,6 +26,11 @@ public class VisitedCinemaPage {
     public static final Locator PHOTO = Locator.testId("M-PROFILE-01.photo")
             .web(Locator.css("[role=\"img\"][aria-label$=\" has no profile photo\"]"));
 
+    /** Web: the relation button (C-RELATION-BUTTON) of the visited cinema (FR-09.4). */
+    public static final Locator SEND_REQUEST = Locator.testId("C-RELATION-BUTTON.send");
+    /** "Request sent": also after the other user declined, which is never told (BG-SOC-05). */
+    public static final Locator WITHDRAW = Locator.testId("C-RELATION-BUTTON.withdraw");
+
     /** The blue tick of a verified account (FR-03.4). */
     public static final Locator VERIFIED =
             Locator.testId("M-PROFILE-01.verified").web(Locator.testId("W-PROFILE-01.verified"));

@@ -5,7 +5,6 @@ import { useLive } from '../../../api/live.ts';
 import { paths } from '../../../app/paths.ts';
 import { type ShellOptions, useShellOptions } from '../../../app/shellOptions.ts';
 import {
-  Avatar,
   BlueTick,
   BottomSheet,
   Button,
@@ -24,6 +23,7 @@ import {
   useRetryWhenOnline,
   UserChip,
   UserLink,
+  UserAvatar,
 } from '../../../design/index.ts';
 import { notificationFrame } from '../../../notifications/data.ts';
 import {
@@ -454,6 +454,15 @@ function relationProps(
 const FULL_WIDTH =
   'mt-auto [&>span]:flex [&>span]:w-full [&>span]:items-stretch [&>span>span]:flex [&>span>span]:w-full [&>span>span>*]:flex-1';
 
+/** A twin's blue tick, with the id the acceptance tests find it by (FR-03.4). */
+function TwinTick({ user }: { user: UserCard }) {
+  return (
+    <span data-testid="W-TWINS-02.verified" className="inline-flex">
+      <BlueTick size={16} accountType={user.account_type} />
+    </span>
+  );
+}
+
 /** A twin as a card (from 768 px): the person, the match, the shared favorites, the relation. */
 function TwinTile({
   twin,
@@ -479,7 +488,7 @@ function TwinTile({
           aria-label={`${user.username}'s cinema`}
           className="rounded-full"
         >
-          <Avatar name={user.username} size="m" />
+          <UserAvatar user={user} size="m" />
         </UserLink>
         <Link
           to={paths.twin(user.id)}
@@ -489,7 +498,7 @@ function TwinTile({
         >
           <span className="flex min-w-0 items-center gap-1">
             <span className="name truncate type-title-m text-text-primary">{nameOf(user)}</span>
-            {user.verified && <BlueTick size={16} accountType={user.account_type} />}
+            {user.verified && <TwinTick user={user} />}
           </span>
           <span className="truncate type-body-m text-text-tertiary">@{user.username}</span>
         </Link>
@@ -538,7 +547,7 @@ function TwinRow({
         aria-label={`${user.username}'s cinema`}
         className="rounded-full"
       >
-        <Avatar name={user.username} size="m" />
+        <UserAvatar user={user} size="m" />
       </UserLink>
       <Link
         to={paths.twin(user.id)}
@@ -547,7 +556,7 @@ function TwinRow({
       >
         <span className="flex min-w-0 items-center gap-1">
           <span className="truncate type-title-m text-text-primary">{nameOf(user)}</span>
-          {user.verified && <BlueTick size={16} accountType={user.account_type} />}
+          {user.verified && <TwinTick user={user} />}
         </span>
         <span className="truncate type-body-m text-text-tertiary">
           {withHandle(user, sharedFavorites(twin.shared_favorites_count))}
@@ -752,11 +761,11 @@ function PersonRow({
             username={user.username}
             className="flex min-h-11 min-w-0 items-center gap-3 rounded-s hover:[&_span.truncate]:underline"
           >
-            <Avatar name={user.username} size="m" />
+            <UserAvatar user={user} size="m" />
             <span className="flex min-w-0 flex-col">
               <span className="flex min-w-0 items-center gap-1">
                 <span className="truncate type-label-l text-text-primary">{user.display_name}</span>
-                {user.verified && <BlueTick size={16} accountType={user.account_type} />}
+                {user.verified && <TwinTick user={user} />}
               </span>
               <span className="truncate type-body-m text-text-tertiary">
                 {withHandle(user, subtitle)}

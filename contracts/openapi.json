@@ -10884,7 +10884,7 @@
       },
       "NotificationFrame": {
         "type": "object",
-        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one), sent to `Topic::User` (FR-12.3).",
+        "description": "The data of `notification.created` (a new notification) and `notification.updated` (a\nprivate message combined into an unread one, or an unread removal notice that took the reason\nof a later removal, #465), sent to `Topic::User` (FR-12.3).",
         "required": ["notification", "unread"],
         "properties": {
           "notification": {
@@ -11085,7 +11085,7 @@
           "time": {
             "type": "string",
             "format": "date-time",
-            "description": "When it was created, or when the last message was combined into it."
+            "description": "When it was created, when the last message was combined into it, or when a later\nremoval gave an unread `content_removed` notice its new reason."
           }
         }
       },
@@ -12257,6 +12257,17 @@
       "RoomCardKind": {
         "type": "string",
         "enum": ["movie_night", "film_event"]
+      },
+      "RoomChangedFrame": {
+        "type": "object",
+        "description": "`chat.room_changed`: somebody joined, a member's room role changed, or the room got a new\nname or description (#466). It names nothing else, so it shows no member more than the member list does (SR-45):\nread the room, and an open member list, again.",
+        "required": ["room"],
+        "properties": {
+          "room": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
       },
       "RoomClosedFrame": {
         "type": "object",

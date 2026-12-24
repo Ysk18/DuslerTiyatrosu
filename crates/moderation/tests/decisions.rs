@@ -821,6 +821,44 @@ async fn an_admin_restores_a_removal_once(db: PgPool) {
     assert_eq!(c.world.source.restored(), vec![c.target.id]);
 }
 
+/// #444: the restore calls the owner area with no connection held, so the decision is marked
+/// restored before the call. When the owner area fails, the mark is taken back: the removal stays
+/// in place and an Admin can try again.
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn a_failed_restore_leaves_the_removal_to_restore_again(db: PgPool) {
+    let c = Case::new(db).await;
+    let ilker = c.world.user("ilker", Role::Admin).await;
+    let removal = c
+        .world
+        .moderation
+        .decide(&c.deniz, c.item, remove(ReportReason::Spam, None))
+        .await
+        .unwrap();
+
+    c.world.source.set_restore_fails(true);
+    let failed = c.world.moderation.restore(&ilker, removal.id).await;
+    assert!(matches!(failed, Err(AppError::Internal(_))), "{failed:?}");
+    let history = c
+        .world
+        .moderation
+        .content_history(&ilker, c.target)
+        .await
+        .unwrap();
+    let decision = history[0].decision.as_ref().unwrap();
+    assert_eq!(decision.restored_at, None);
+    assert_eq!(decision.restored_by_name, None);
+
+    c.world.source.set_restore_fails(false);
+    let restored = c
+        .world
+        .moderation
+        .restore(&ilker, removal.id)
+        .await
+        .unwrap();
+    assert!(restored.restored_at.is_some());
+    assert_eq!(c.world.source.restored(), vec![c.target.id]);
+}
+
 /// #425 review: restoring an older removal must not undo a newer one. A profile is removed,
 /// set again and removed again; the older removal waits until the newer one is restored.
 #[sqlx::test(migrations = "../../db/migrations")]

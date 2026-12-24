@@ -31,6 +31,7 @@ pub struct FakeSource {
     contexts: Mutex<HashMap<Uuid, ContentContext>>,
     private: Mutex<HashSet<Uuid>>,
     context_calls: Mutex<Vec<(Uuid, u8)>>,
+    restore_fails: Mutex<bool>,
 }
 
 impl FakeSource {
@@ -47,6 +48,11 @@ impl FakeSource {
     /// The ids `restore` was called with, in order (SR-19).
     pub fn restored(&self) -> Vec<Uuid> {
         self.restored.lock().unwrap().clone()
+    }
+
+    /// Whether `restore` fails, as an owner area that cannot write does (#444).
+    pub fn set_restore_fails(&self, fails: bool) {
+        *self.restore_fails.lock().unwrap() = fails;
     }
 
     /// What `context` answers for `id` (BG-STAFF-05); without it, `Ok(None)`.
@@ -85,6 +91,9 @@ impl ContentSource for FakeSource {
     }
 
     async fn restore(&self, id: Uuid) -> Result<(), AppError> {
+        if *self.restore_fails.lock().unwrap() {
+            return Err(AppError::internal("the owner area could not restore"));
+        }
         self.restored.lock().unwrap().push(id);
         Ok(())
     }
