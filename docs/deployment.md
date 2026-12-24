@@ -6,16 +6,17 @@ Caddy, the API and the web app; PostgreSQL and file storage are on Supabase (ADR
 
 ## Status
 
-**The staging VM exists but nothing is deployed yet.** It was created on 2026-12-07 as
+**One server, and it runs `main` (ADR 0039).** What this document calls staging is also the
+production site: a push to `main` deploys it, a push to `develop` does not. There is no second
+server to try a change on; the dev container and CI are the places for that. The server, the
+GitHub environment and the `STAGING_*` settings keep their names. It was created on 2026-12-07 as
 `solaris-staging.swedencentral.cloudapp.azure.com` (ADR 0025, ADR 0031), with the Supabase
-project `solaris-staging` in Stockholm. The first deploy waits for the server's `.env` and
-the GitHub settings (steps 3 and 5 below). Until then pull requests are tested only by CI,
-and every push to `develop` still builds and pushes the images.
+project `solaris-staging` in Stockholm.
 
 ## How it works
 
 ```
-push to develop ──► .github/workflows/deploy.yml
+push to main ─────► .github/workflows/deploy.yml
                       ├─ image api  (infra/docker/api.Dockerfile)  ─┐
                       ├─ image web  (infra/docker/web.Dockerfile)  ─┴─► ghcr.io/ysk18/duslertiyatrosu/{api,web}
                       └─ staging (only when STAGING_HOST is set): copy infra/deploy/compose.yaml,
@@ -33,11 +34,11 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
   Let's Encrypt certificate for `SITE_ADDRESS`, redirects HTTP to HTTPS, sets security headers
   (a Content-Security-Policy and COOP among them, "Content security policy" below), overwrites
   `X-Real-IP` (ADR 0015) and drops `ticket` from logged URLs (SEC-80).
-- **Images are tagged** `develop` and `sha-<commit>`; a deploy uses the commit tag, so a
+- **Images are tagged** `main` and `sha-<commit>`; a deploy uses the commit tag, so a
   rollback is `IMAGE_TAG=sha-<older commit> docker compose up -d` on the server, without
   `migrate`: an older version starts on a newer schema. For one from before ADR 0033, see
   "Database roles".
-- **Only `develop` pushes images and deploys.** Pull requests that change the images or the
+- **Only `main` pushes images and deploys.** Pull requests that change the images or the
   workflow, and the workflow started by hand on another branch, build and scan without pushing.
 
 ## Setting up the server (once)
@@ -81,7 +82,7 @@ VM /opt/solaris:  web (Caddy: TLS, the React app, /api and /ws ──► api:300
    `~deploy/.ssh/authorized_keys`. Keep the private half only in the `STAGING_SSH_KEY` secret
    and delete the local copy after step 5.
 5. **GitHub** (repository settings; the `staging` environment, with "Deployment branches"
-   limited to `develop`, so no other branch can deploy):
+   limited to `main`, so no other branch can deploy):
    - variables `STAGING_HOST` (the DNS name) and `STAGING_USER` (`deploy`);
    - secrets `STAGING_SSH_KEY` (the private key) and `STAGING_KNOWN_HOSTS` (the line the
      script prints, so the workflow refuses a different server; the script reads the host key
@@ -169,7 +170,7 @@ goes first, in this order:
    origins of the web client.
 2. **Test apps:** ask everyone who installed a staging build to uninstall it, and delete the
    shared APK. The host name is built into it and the app cannot be told a new one.
-3. **GitHub:** disable the deploy workflow's staging job, or a later push to `develop` fails or
+3. **GitHub:** disable the deploy workflow's staging job, or a later push to `main` fails or
    reaches the new owner of the name. Then delete the secrets of the `staging` environment.
 4. **Secrets:** make the ones in `/opt/solaris/.env` and `.env.migrate` worthless: both database roles' passwords, the
    `S3_*` keys, the SMTP password and the TMDB token. `DEMO_PASSWORD` and `JWT_SECRET` must not be
@@ -214,8 +215,8 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
 6. **Backups:** a scheduled `pg_dump` of the Supabase database to storage outside Supabase
    (risk R-01, SEC-OPS-03). The free plan has no automatic backups.
 7. **Deploy pipeline:** done in the repository (`.github/workflows/deploy.yml`, "How it works"
-   above); it starts deploying once `STAGING_HOST` and the secrets are set. Production (`main`,
-   WBS-16.7) reuses it with its own environment.
+   above); it starts deploying once `STAGING_HOST` and the secrets are set. The same server is
+   production and runs `main` (WBS-16.7, ADR 0039).
 8. **First catalogue:** run `yarn catalog:import` against the staging database once.
 9. **No demo seed:** never run `yarn db:seed` or `yarn db:reset` against staging or production.
    The seeded accounts, admins included, share a public password; `scripts/db-seed.sh` refuses
@@ -236,7 +237,7 @@ Do these while setting staging up; each one has a row in `docs/security.md`.
     unset DEMO_PASSWORD
     ```
 
-    It refuses unless `SITE_ADDRESS` is the staging host (`staging_demo::STAGING_HOST`), so it never runs in production. A film the
+    It refuses unless `SITE_ADDRESS` is the staging host (`staging_demo::STAGING_HOST`), so it runs on no other server. A film the
     demo ratings use but the catalogue lacks stops the run and changes nothing. To rotate a
     leaked password, run it again with a new one: it changes only the password and ends the demo
     accounts' sessions. A live connection (`/ws`) already open stays until it reconnects; the
@@ -407,7 +408,7 @@ client (go-jose), which only the certificate authority could trigger. The base i
 (`caddy:<CADDY_VERSION>-alpine`, `distroless/cc-debian12`) are pulled fresh on every build, and
 the web image runs `apk upgrade` on every run (the workflow passes a new `APK_UPGRADE_RUN`, so
 the layer cache cannot replay an older upgrade), so their fixes arrive with the next push to
-`develop`. When the released Caddy binary carries a fixed vulnerability in Go or a Go module,
+`main`. When the released Caddy binary carries a fixed vulnerability in Go or a Go module,
 `infra/docker/web.Dockerfile` rebuilds the same release with `xcaddy` and the fixed versions;
 bump `CADDY_VERSION` and drop the rebuild once a Caddy release has them.
 
