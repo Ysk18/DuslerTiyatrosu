@@ -352,7 +352,10 @@ describe('W-TWINS-02 requests and matches', () => {
     const accept = await screen.findByRole('button', { name: 'Accept match request from mert' });
     act(() => accept.focus());
     fireEvent.click(accept);
-    await screen.findByTestId('W-TWINS-02.matched');
+    const matched = await screen.findByTestId('W-TWINS-02.matched');
+    // The dialog listens for Escape from an effect that also moves the focus in: wait for the
+    // focus, or under load the key comes before the listener and nothing closes.
+    await waitFor(() => expect(matched).toContainElement(document.activeElement as HTMLElement));
     fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Accept match request from deniz' })).toHaveFocus(),
