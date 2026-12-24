@@ -1,7 +1,7 @@
 import type { Schemas } from '@solaris/api-types';
 import { Link } from 'react-router';
-import { Avatar, StatusBadge, UserLink } from '../../../design/index.ts';
-import { photoOf, ROLE_LABELS } from '../adminData.ts';
+import { StatusBadge, UserAvatar, UserLink } from '../../../design/index.ts';
+import { ROLE_LABELS } from '../adminData.ts';
 import { userFacts } from '../moderationData.ts';
 import { staffPaths } from '../staffPaths.ts';
 
@@ -41,7 +41,10 @@ export function AuthorCard({
   const shown = display ?? (userId ? `@${username}` : username);
   return (
     <div data-testid={testId} className="flex items-start gap-3 rounded-m bg-surface-2 p-3">
-      <Avatar name={display ?? username} src={photoOf(username, user?.photo_version)} size="m" />
+      <UserAvatar
+        user={{ username, shownName: display, photo_version: user?.photo_version }}
+        size="m"
+      />
       <div className="flex min-w-0 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* The API hides a suspended person's cinema from staff too: no link (WST-018). */}

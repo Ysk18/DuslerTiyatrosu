@@ -3,8 +3,9 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 import userEvent from '@testing-library/user-event';
 import { signOutLocally } from '../../../api/session.ts';
-import { admin, fakeApi, json, moderator } from '../../../test/api.ts';
+import { admin, fakeApi, type Handler, json, moderator } from '../../../test/api.ts';
 import { renderApp } from '../../../test/render.tsx';
+import { photo, photoIn, photoUrls } from '../../../test/photo.ts';
 import { ITEM_ID, itemDetail, MERT_ID, moderatedUser, queueItem, staffShell } from '../testing.ts';
 
 afterEach(() => signOutLocally());
@@ -46,16 +47,20 @@ async function openItem(
   item: Schemas['QueueItem'],
   detail: Schemas['QueueItemDetail'],
   as = moderator(),
+  more: Record<string, Handler | Handler[]> = {},
 ) {
   const api = fakeApi({
     ...staffShell(),
     [QUEUE]: json({ items: [item], next: null }),
     [ITEM]: json(detail),
+    ...more,
   });
   renderApp('/moderation', { as });
   await userEvent.click(await screen.findByTestId(`W-MOD-01.open-${ITEM_ID}`));
   return { api, panel: await screen.findByTestId('W-MOD-01.panel') };
 }
+
+const PHOTO = 'GET /api/profiles/mertkaya/photo?v=p1';
 
 describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
   test('shows the display name over @username, the role, member since and earlier decisions', async () => {
@@ -65,7 +70,10 @@ describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
       removals: 1,
       suspensions: 1,
     });
-    const { panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }));
+    photoUrls();
+    const { api, panel } = await openItem(MESSAGE, itemDetail(MESSAGE, { author }), moderator(), {
+      [PHOTO]: photo,
+    });
 
     const card = await within(panel).findByTestId('W-MOD-01.author');
     expect(within(card).getByRole('link', { name: 'Mert Kaya' })).toHaveAttribute(
@@ -77,7 +85,10 @@ describe('W-MOD-01 item panel: the author card (BG-STAFF-04)', () => {
     expect(card).toHaveTextContent(
       'Member since Jun 2025 · 1 earlier removal · 1 earlier suspension',
     );
-    expect(card.querySelector('img')).toHaveAttribute('src', '/api/profiles/mertkaya/photo?v=p1');
+    // #484: the photo is read with the session.
+    await waitFor(() => expect(photoIn(card)).toHaveAttribute('src', 'blob:photo'));
+    const [{ init }] = api.calls(PHOTO);
+    expect(new Headers(init.headers).get('Authorization')).toMatch(/^Bearer /);
     expect(within(card).getByRole('link', { name: 'Moderation history' })).toHaveAttribute(
       'href',
       `/moderation/users/${MERT_ID}`,
