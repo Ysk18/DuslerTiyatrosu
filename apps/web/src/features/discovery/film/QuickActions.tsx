@@ -166,6 +166,27 @@ export function QuickActions(props: FilmActionProps) {
   );
 }
 
+/** The bookmark alone, as a button with its words (W-HOME-01.pick). */
+export function WatchlistButton({ testId, ...props }: FilmActionProps & { testId?: string }) {
+  const { toggleWatchlist, onWatchlist, busy, dialogs } = useFilmActions(props);
+  return (
+    <>
+      <Button
+        icon="bookmark"
+        iconFilled={onWatchlist}
+        loading={busy}
+        loadingLabel="Saving"
+        aria-pressed={onWatchlist}
+        onClick={() => void toggleWatchlist()}
+        testId={testId}
+      >
+        {onWatchlist ? 'On watchlist' : 'Watchlist'}
+      </Button>
+      {dialogs}
+    </>
+  );
+}
+
 /** The same actions as a ⋮ menu, for a row of the list view (W-SEARCH-02.tablet-list-view). */
 export function FilmMenu({ testId, ...props }: FilmActionProps & { testId?: string }) {
   const { film } = props;

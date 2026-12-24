@@ -24,7 +24,8 @@ enum NightCardState {
 ///
 /// The full card has the premiere poster (a collage of [posterUrls] under a dark gradient),
 /// the eyebrow, the title, [details], the countdown to [deadline], [progress] ("6 of 7 voted"),
-/// the people and up to two actions; [compact] is Home's row. [changed] adds the "time
+/// the people and up to two actions; [compact] is Home's row, with the first posters of a vote
+/// fanned out between its state and its action. [changed] adds the "time
 /// changed" badge; [disabledReason] explains a disabled Join ("Voting has closed").
 class NightCard extends StatelessWidget {
   const NightCard({
@@ -168,49 +169,69 @@ class NightCard extends StatelessWidget {
 
     Widget body;
     if (compact || ended) {
-      body = Padding(
-        padding: const EdgeInsets.all(SolarisSpacing.s3),
-        child: Row(
-          children: [
+      // Several films in the vote take width: the state goes over them, the action under them.
+      final fanned = compact && !ended && posterUrls.length > 1;
+      final tags = Wrap(
+        spacing: SolarisSpacing.s1 + 2,
+        runSpacing: SolarisSpacing.s1,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [_eyebrowPill(context, eyebrowColor), ?badge],
+      );
+      final row = Row(
+        children: [
+          if (fanned)
+            _Fan(urls: posterUrls.take(3).toList())
+          else
             _Thumb(url: posterUrls.isEmpty ? null : posterUrls.first),
-            const SizedBox(width: SolarisSpacing.s3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Wrap(
-                    spacing: SolarisSpacing.s1 + 2,
-                    runSpacing: SolarisSpacing.s1,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [_eyebrowPill(context, eyebrowColor), ?badge],
+          const SizedBox(width: SolarisSpacing.s3),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!fanned) ...[tags, const SizedBox(height: 2)],
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: type.titleM.copyWith(
+                    decoration: cancelled ? TextDecoration.lineThrough : null,
                   ),
-                  const SizedBox(height: 2),
+                ),
+                if (details != null)
                   Text(
-                    title,
+                    details!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: type.titleM.copyWith(
-                      decoration: cancelled ? TextDecoration.lineThrough : null,
-                    ),
+                    style: type.bodyM.copyWith(color: colors.textSecondary),
                   ),
-                  if (details != null)
-                    Text(
-                      details!,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: type.bodyM.copyWith(color: colors.textSecondary),
-                    ),
-                ],
-              ),
+              ],
             ),
-            if (primaryAction != null) ...[
-              const SizedBox(width: SolarisSpacing.s2),
-              primaryAction!,
-            ] else
-              Icon(Symbols.chevron_right_rounded, color: colors.textTertiary),
-          ],
-        ),
+          ),
+          if (primaryAction != null && !fanned) ...[
+            const SizedBox(width: SolarisSpacing.s2),
+            primaryAction!,
+          ] else if (primaryAction == null)
+            Icon(Symbols.chevron_right_rounded, color: colors.textTertiary),
+        ],
+      );
+      body = Padding(
+        padding: const EdgeInsets.all(SolarisSpacing.s3),
+        child: fanned
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  tags,
+                  const SizedBox(height: SolarisSpacing.s3),
+                  row,
+                  if (primaryAction case final action?) ...[
+                    const SizedBox(height: SolarisSpacing.s3),
+                    Row(children: [Expanded(child: action)]),
+                  ],
+                ],
+              )
+            : row,
       );
     } else {
       body = Column(
@@ -413,6 +434,30 @@ class _Thumb extends StatelessWidget {
       child: SizedBox(width: 40, height: 60, child: image),
     );
   }
+}
+
+/// The posters of the films in a vote, each partly over the next.
+class _Fan extends StatelessWidget {
+  const _Fan({required this.urls});
+
+  final List<String?> urls;
+
+  static const _step = 26.0;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 40 + (urls.length - 1) * _step,
+    height: 60,
+    child: Stack(
+      children: [
+        for (var i = urls.length - 1; i >= 0; i--)
+          Positioned(
+            left: i * _step,
+            child: _Thumb(url: urls[i]),
+          ),
+      ],
+    ),
+  );
 }
 
 class _People extends StatelessWidget {
