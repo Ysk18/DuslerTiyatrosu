@@ -7,9 +7,9 @@ use common::*;
 use kernel::{AppError, Role, RoomId};
 use moderation::{
     ContentContext, ContentKind, ContentRef, ContextItem, ContextMessage, ContextReview,
-    ContextRoom, ContextRoomKind, ContextRoomView, DecisionAction, DecisionInput, Filter,
-    ItemContext, QUEUE_PAGE, QueueQuery, QueueSource, REPORTS_PER_HOUR, Reason, ReportReason,
-    ReviewContext, SpoilerMark, WordAction,
+    ContextRoom, ContextRoomKind, ContextRoomView, ContextScreening, DecisionAction, DecisionInput,
+    Filter, ItemContext, QUEUE_PAGE, QueueQuery, QueueSource, REPORTS_PER_HOUR, Reason,
+    ReportReason, ReviewContext, ScreeningContext, SpoilerMark, WordAction,
 };
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -731,6 +731,7 @@ async fn context_maps_the_fake_sources_window(db: PgPool) {
                 },
             ],
             review: None,
+            screening: None,
         },
     );
 
@@ -771,6 +772,7 @@ async fn context_maps_the_fake_sources_window(db: PgPool) {
                 },
             ],
             review: None,
+            screening: None,
         })
     );
     assert!(
@@ -778,6 +780,49 @@ async fn context_maps_the_fake_sources_window(db: PgPool) {
             .source
             .context_calls()
             .contains(&(target.id, PANEL_AROUND))
+    );
+}
+
+/// #468: a reported Movie Night or Film Event shows its room and when it takes place, with the
+/// number of people taking part (W-MOD-01 `CTX_NIGHT`).
+#[sqlx::test(migrations = "../../db/migrations")]
+async fn context_maps_a_nights_room_time_and_people(db: PgPool) {
+    let world = World::new(db);
+    let ada = world.user("ada", Role::User).await;
+    let target = world.content(ContentKind::MovieNight, &ada, "Sunday double feature?");
+    let item = reported(&world, target).await;
+    let staff = world.user("staff", Role::Moderator).await;
+    let room = Uuid::now_v7();
+    world.source.set_context(
+        target.id,
+        ContentContext {
+            room: Some(ContextRoom {
+                id: room,
+                kind: ContextRoomKind::Public,
+                name: Some("Slow Cinema Club".into()),
+            }),
+            around: vec![],
+            review: None,
+            screening: Some(ContextScreening {
+                starts_at: at(90),
+                people: 7,
+            }),
+        },
+    );
+
+    let detail = world.moderation.queue_item(&staff, item).await.unwrap();
+
+    let context = detail.context.unwrap();
+    assert_eq!(
+        context.room.map(|room| room.name),
+        Some(Some("Slow Cinema Club".into()))
+    );
+    assert_eq!(
+        context.screening,
+        Some(ScreeningContext {
+            starts_at: at(90),
+            participants: 7,
+        })
     );
 }
 
@@ -803,6 +848,7 @@ async fn context_maps_a_review_with_half_star_rating(db: PgPool) {
                 spoiler: true,
                 watched_on: time::Date::from_calendar_date(2026, time::Month::December, 1).unwrap(),
             }),
+            screening: None,
         },
     );
 
@@ -822,6 +868,7 @@ async fn context_maps_a_review_with_half_star_rating(db: PgPool) {
                 spoiler: true,
                 watched_on: "2026-12-01".into(),
             }),
+            screening: None,
         })
     );
 }
@@ -843,6 +890,7 @@ async fn closed_item_skips_the_context_call(db: PgPool) {
             }),
             around: vec![],
             review: None,
+            screening: None,
         },
     );
     let open = world.moderation.queue_item(&staff, item).await.unwrap();
@@ -918,6 +966,7 @@ async fn queue_rows_take_room_and_diary_entry_from_the_fake_source(db: PgPool) {
             room: Some(room.clone()),
             around: vec![],
             review: None,
+            screening: None,
         },
     );
     let entry = Uuid::now_v7();
@@ -935,6 +984,7 @@ async fn queue_rows_take_room_and_diary_entry_from_the_fake_source(db: PgPool) {
                 spoiler: false,
                 watched_on: time::Date::from_calendar_date(2026, time::Month::December, 1).unwrap(),
             }),
+            screening: None,
         },
     );
 

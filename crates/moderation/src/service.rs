@@ -23,8 +23,8 @@ use crate::{
         ItemHistory, MatchHow, ModeratedUser, MyReport, MyReportPage, NewReport, PANEL_AROUND,
         QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
         QueueSource, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
-        ReportStatus, ReviewContext, SPOILER_ITEM_TEXT, SpoilerMark, Verdict, check_decision,
-        distinct_in_order, removal_notice,
+        ReportStatus, ReviewContext, SPOILER_ITEM_TEXT, ScreeningContext, SpoilerMark, Verdict,
+        check_decision, distinct_in_order, removal_notice,
     },
     store::{
         self, DecisionRow, DomainRow, ItemRow, ListChange, NewDecision, NewReportRow,
@@ -125,6 +125,17 @@ pub struct ContentContext {
     pub around: Vec<ContextItem>,
     /// Set for reviews (profile). Chat leaves it `None`.
     pub review: Option<ContextReview>,
+    /// Set for Movie Nights and Film Events (screenings, #468), except in a private
+    /// conversation, which shows no more than the report does.
+    pub screening: Option<ContextScreening>,
+}
+
+/// When a reported Movie Night or Film Event takes place, and how many take part (#468).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextScreening {
+    pub starts_at: OffsetDateTime,
+    /// A night's participants, an event's people going.
+    pub people: i64,
 }
 
 /// The room of a message or room item.
@@ -780,6 +791,10 @@ impl ModerationService {
                 rating: review.half_stars.map(|half| f32::from(half) / 2.0),
                 spoiler: review.spoiler,
                 watched_on: review.watched_on.to_string(),
+            }),
+            screening: context.screening.map(|screening| ScreeningContext {
+                starts_at: screening.starts_at,
+                participants: screening.people,
             }),
         }))
     }
