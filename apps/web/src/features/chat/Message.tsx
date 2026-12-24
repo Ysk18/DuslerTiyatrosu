@@ -1,10 +1,10 @@
 import { type MouseEvent, type ReactNode, useState } from 'react';
+import { useProfilePhoto } from '../../api/useProfilePhoto.ts';
 import { Button, ChatBubble, cx, Icon, LinkedText } from '../../design/index.ts';
 import { useFilmTitle } from './films.ts';
 import { clockTime, type Message, type Reply, type RoomRole } from './data.ts';
 import { barEntries, type MessageActions, menuEntries, type Pending } from './actions.ts';
 import { RoleTag } from './parts.tsx';
-import { useChatPhoto } from './photos.ts';
 import { RoomPlanCard } from '../screenings/RoomPlanCard.tsx';
 
 /**
@@ -36,7 +36,10 @@ export function MessageItem({
 }) {
   const author = message.author;
   // Only the first bubble of a run shows the avatar; one read per author (#482).
-  const authorPhoto = useChatPhoto(showHeader ? author : null);
+  const authorPhoto = useProfilePhoto(
+    author?.username ?? '',
+    showHeader ? author?.photo_version : null,
+  );
   const filmTitle = useFilmTitle(message.spoiler?.film ?? null);
   const [shown, setShown] = useState(false);
   if (message.kind === 'card' && message.card) {
