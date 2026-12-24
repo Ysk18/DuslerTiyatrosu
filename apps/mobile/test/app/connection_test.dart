@@ -160,7 +160,7 @@ void main() {
       await tester.pump();
       expect(byId('C-BANNER.offline'), findsOneWidget);
       expect(
-        findText("You're offline. Showing saved content."),
+        findText("You're offline. Some things may not load."),
         findsOneWidget,
       );
 

@@ -23,7 +23,7 @@ mixin ShownAgain<T extends StatefulWidget> on State<T> {
 }
 
 /// [next], or what is shown already when the read only failed: a lost connection never takes
-/// loaded content away (the banner says it is saved content). A `404` does.
+/// loaded content away (it stays on the screen while offline). A `404` does.
 Load<T> keepShown<T>(Load<T> shown, Load<T> next) =>
     next is Failed<T> && shown is Ready<T> ? shown : next;
 

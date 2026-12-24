@@ -16,7 +16,7 @@ enum ConnectionStatus {
   /// The live connection dropped and is trying again: "Reconnecting…".
   reconnecting,
 
-  /// A request could not reach the server: "You're offline. Showing saved content."
+  /// A request could not reach the server: "You're offline. Some things may not load."
   offline,
 
   /// Just came back: "Back online" for a moment, then [online].
@@ -217,7 +217,7 @@ class ConnectionBanner extends StatelessWidget {
         ConnectionStatus.offline => SolarisBanner(
           id: 'C-BANNER.offline',
           kind: BannerKind.offline,
-          text: offlineText ?? "You're offline. Showing saved content.",
+          text: offlineText ?? "You're offline. Some things may not load.",
         ),
         ConnectionStatus.reconnecting => const SolarisBanner(
           id: 'C-BANNER.reconnecting',

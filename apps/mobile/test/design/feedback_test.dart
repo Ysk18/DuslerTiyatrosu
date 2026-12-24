@@ -283,7 +283,7 @@ void main() {
       const SolarisBanner(
         id: 'C-BANNER.offline',
         kind: BannerKind.offline,
-        text: "You're offline. Showing saved content.",
+        text: "You're offline. Some things may not load.",
       ),
     );
     expect(
