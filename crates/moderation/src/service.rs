@@ -19,12 +19,12 @@ use crate::{
     },
     domain::{
         ContentKind, ContentRef, ContextMessage, ContextRoomView, Decision, DecisionAction,
-        DecisionEntry, DecisionInput, DecisionPage, Filter, HISTORY_PAGE, ItemContext, ItemHistory,
-        ModeratedUser, MyReport, MyReportPage, NewReport, PANEL_AROUND, QUEUE_PAGE, QueueFlag,
-        QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport, QueueSource,
-        QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason, ReportStatus,
-        ReviewContext, SPOILER_ITEM_TEXT, ScreeningContext, SpoilerMark, Verdict, check_decision,
-        distinct_in_order, removal_notice,
+        DecisionEntry, DecisionInput, DecisionPage, Filter, FlagMatch, HISTORY_PAGE, ItemContext,
+        ItemHistory, MatchHow, ModeratedUser, MyReport, MyReportPage, NewReport, PANEL_AROUND,
+        QUEUE_PAGE, QueueFlag, QueueItem, QueueItemDetail, QueuePage, QueueQuery, QueueReport,
+        QueueSource, QueueSpoilerMark, REPORT_COMMENT_MAX, REPORTS_PER_HOUR, Reason, ReportReason,
+        ReportStatus, ReviewContext, SPOILER_ITEM_TEXT, ScreeningContext, SpoilerMark, Verdict,
+        check_decision, distinct_in_order, removal_notice,
     },
     store::{
         self, DecisionRow, DomainRow, ItemRow, ListChange, NewDecision, NewReportRow,
@@ -288,11 +288,19 @@ impl ModerationService {
         target: ContentRef,
         text: &str,
     ) -> Result<(), AppError> {
-        let verdict = self.with_filter(|filter| filter.check(text));
+        // The matched entries come from the same filter as the verdict (#467).
+        let (verdict, matches) = self.with_filter(|filter| {
+            let verdict = filter.check(text);
+            let matches = match verdict {
+                Verdict::Flag(_) => filter.matches(text),
+                Verdict::Allow | Verdict::Block(_) => Vec::new(),
+            };
+            (verdict, matches)
+        });
         match verdict {
             Verdict::Allow => {}
             Verdict::Flag(reasons) => {
-                self.store_flag(Some(author), None, target, text, &reasons)
+                self.store_flag(Some(author), None, target, text, &reasons, &matches)
                     .await?
             }
             Verdict::Block(reason) => return Err(blocked(reason)),
@@ -429,6 +437,7 @@ impl ModerationService {
             ContentRef { kind, id },
             &snapshot.text,
             &[Reason::BlockedDomain],
+            &[],
         )
         .await?;
         Ok(true)
@@ -602,6 +611,12 @@ impl ModerationService {
             .map(|row| {
                 Ok(QueueFlag {
                     reasons: parse_filter_reasons(&row.reasons)?,
+                    matches: flag_matches(
+                        row.match_lists,
+                        row.match_entries,
+                        row.match_hows,
+                        row.match_actions,
+                    )?,
                     text: row.text,
                     created_at: row.created_at,
                 })
@@ -869,6 +884,7 @@ impl ModerationService {
         target: ContentRef,
         text: &str,
         reasons: &[Reason],
+        matches: &[FlagMatch],
     ) -> Result<(), AppError> {
         let author_name = match author {
             Some(author) => self
@@ -891,7 +907,7 @@ impl ModerationService {
             },
         )
         .await?;
-        store::insert_flag(&mut tx, item_id, &reasons, text).await?;
+        store::insert_flag(&mut tx, item_id, &reasons, text, matches).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -1241,10 +1257,14 @@ impl ModerationService {
         drop(conn);
         let words = words
             .into_iter()
-            .map(|(word, action)| Ok((word, parse_word_action(&action)?)))
+            .map(|(list, word, action)| {
+                let list = WordList::parse(&list)
+                    .ok_or_else(|| AppError::internal(format!("unknown word list {list:?}")))?;
+                Ok((list, word, parse_word_action(&action)?))
+            })
             .collect::<Result<Vec<_>, AppError>>()?;
         let domains = domains.into_iter().map(|row| row.domain);
-        self.set_filter(Filter::new(words, domains).flag_only(settings.flag_only));
+        self.set_filter(Filter::from_lists(words, domains).flag_only(settings.flag_only));
         Ok(())
     }
 
@@ -1719,4 +1739,32 @@ fn decision(row: DecisionRow) -> Result<Decision, AppError> {
         restored_at: row.restored_at,
         restored_by_name: row.restored_by_name,
     })
+}
+
+/// A flag's stored matches (#467), from the four arrays `store::flags_of` reads.
+fn flag_matches(
+    lists: Vec<Option<String>>,
+    entries: Vec<String>,
+    hows: Vec<String>,
+    actions: Vec<String>,
+) -> Result<Vec<FlagMatch>, AppError> {
+    let unknown = |what: &str, value: &str| AppError::internal(format!("unknown {what} {value:?}"));
+    lists
+        .into_iter()
+        .zip(entries)
+        .zip(hows.into_iter().zip(actions))
+        .map(|((list, entry), (how, action))| {
+            Ok(FlagMatch {
+                list: match list {
+                    Some(list) => {
+                        Some(WordList::parse(&list).ok_or_else(|| unknown("word list", &list))?)
+                    }
+                    None => None,
+                },
+                entry,
+                how: MatchHow::parse(&how).ok_or_else(|| unknown("match", &how))?,
+                action: parse_word_action(&action)?,
+            })
+        })
+        .collect()
 }

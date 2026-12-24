@@ -9181,6 +9181,34 @@
           }
         }
       },
+      "FlagMatch": {
+        "type": "object",
+        "description": "The word list entry a filter flag matched, as it was when the flag was made (#467). Stored\nwith the flag, so a later change of the list does not rewrite it.",
+        "required": ["entry", "how", "action"],
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/WordAction"
+          },
+          "entry": {
+            "type": "string",
+            "description": "The entry as it is written on the list."
+          },
+          "how": {
+            "$ref": "#/components/schemas/MatchHow"
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WordList",
+                "description": "`null` for a filter built without lists (tests)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "ForgotPasswordRequest": {
         "type": "object",
         "required": ["email"],
@@ -9903,6 +9931,11 @@
             "$ref": "#/components/schemas/UserCard"
           }
         }
+      },
+      "MatchHow": {
+        "type": "string",
+        "description": "How a word list entry matched a text (#467): a single word as a whole word, or a phrase as\nconsecutive whole words (W2).",
+        "enum": ["whole_word", "phrase"]
       },
       "MatchList": {
         "type": "object",
@@ -11554,11 +11587,18 @@
       },
       "QueueFlag": {
         "type": "object",
-        "required": ["reasons", "text", "created_at"],
+        "required": ["reasons", "text", "matches", "created_at"],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlagMatch"
+            },
+            "description": "The word list entries it matched, as they were then (#467). Empty for a flag of links\nor spam patterns only, and for flags stored before matches were kept."
           },
           "reasons": {
             "type": "array",

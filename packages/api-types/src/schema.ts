@@ -3536,6 +3536,17 @@ export interface components {
       /** @description One item per distinct requested id, in the request's order. */
       films: components['schemas']['FilmStateItemDto'][];
     };
+    /**
+     * @description The word list entry a filter flag matched, as it was when the flag was made (#467). Stored
+     *     with the flag, so a later change of the list does not rewrite it.
+     */
+    FlagMatch: {
+      action: components['schemas']['WordAction'];
+      /** @description The entry as it is written on the list. */
+      entry: string;
+      how: components['schemas']['MatchHow'];
+      list?: components['schemas']['WordList'] | null;
+    };
     ForgotPasswordRequest: {
       email: string;
     };
@@ -3841,6 +3852,12 @@ export interface components {
       matched_at: string;
       user: components['schemas']['UserCard'];
     };
+    /**
+     * @description How a word list entry matched a text (#467): a single word as a whole word, or a phrase as
+     *     consecutive whole words (W2).
+     * @enum {string}
+     */
+    MatchHow: 'whole_word' | 'phrase';
     /** @description Everyone the actor is matched with, newest first, at most 200. */
     MatchList: {
       matches: components['schemas']['MatchEntry'][];
@@ -4665,6 +4682,11 @@ export interface components {
     QueueFlag: {
       /** Format: date-time */
       created_at: string;
+      /**
+       * @description The word list entries it matched, as they were then (#467). Empty for a flag of links
+       *     or spam patterns only, and for flags stored before matches were kept.
+       */
+      matches: components['schemas']['FlagMatch'][];
       reasons: components['schemas']['Reason'][];
       /** @description The text that was flagged. */
       text: string;

@@ -272,7 +272,12 @@ describe('W-MOD-05 Content decision history', () => {
             report('zeynep', 'other', '2026-11-12T22:31:00Z'),
           ],
           flags: [
-            { reasons: ['flagged_word'], created_at: '2026-11-12T22:16:00Z', text: first.text },
+            {
+              reasons: ['flagged_word'],
+              created_at: '2026-11-12T22:16:00Z',
+              text: first.text,
+              matches: [],
+            },
           ],
         }),
       ),
