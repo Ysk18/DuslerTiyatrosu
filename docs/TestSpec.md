@@ -147,9 +147,23 @@ Classes come from the rules of the Requirements Analysis. Every class has an ID 
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| [Input (FR-##.#)] | [EC-##.# values] | [EC-##.# values] |
+| Message (FR-11.8) | EC-11.1: 1–2,000 characters | EC-11.2: blank; EC-11.3: 2,001; EC-11.4: blocked text |
+| Sending rate (FR-11.8) | EC-11.5: ≤30 messages a minute | EC-11.6: the 31st |
+| Sender, reader (FR-11.8, FR-11.9) | EC-11.7: member | EC-11.8: non-member, left or removed |
+| Author in the history (FR-11.9) | EC-11.9: visible to the reader | EC-11.10: blocked or suspended |
+| Spoiler tag (FR-11.11) | EC-11.11: none, or a catalogue film | EC-11.12: unknown film |
+| Room texts (FR-11.1) | EC-11.13: name 3–50, description 0–300 characters | EC-11.14: name of 2 or 51; description of 301; insecure link |
+| Room kind (FR-11.1) | EC-11.15: private; public by a verified user | EC-11.16: public by an unverified user |
+| Members (FR-11.4) | EC-11.17: ≤100 | EC-11.18: the 101st |
+| Invite code (FR-11.3) | EC-11.19: active, under 7 days, any letter case | EC-11.20: wrong, expired or revoked; EC-11.21: a try after 10 wrong codes in an hour |
+| Live connection (FR-11.13) | EC-11.22: unused ticket; ≤5 connections | EC-11.23: missing, used or ended ticket; EC-11.24: suspended user; EC-11.25: 6th connection |
+| Actor of an event (FR-12.5) | EC-12.1: not blocked, not suspended | EC-12.2: blocked either way; EC-12.3: suspended |
+| Event delivery (FR-12.6, FR-12.7) | EC-12.4: first delivery; EC-12.5: message while its conversation's notice is unread | EC-12.6: the same event again |
+| Recipient (FR-12.3) | EC-12.7: online; EC-12.8: offline | — |
+| Page (FR-12.4) | EC-12.9: 1–1,000 | EC-12.10: 0, 1,001 or not a number |
+| Notification opened (FR-12.4) | EC-12.11: own | EC-12.12: another user's, unknown or malformed id |
 
-[Partition boundaries.]
+Texts are counted in characters after trimming. Hidden and unknown things both answer `NotFound`, so they form one class.
 
 ##### 2.3.1.6 T-13, T-14, T-15 — Movie Nights, Film Events and moderation
 
@@ -203,7 +217,24 @@ Use cases and flows (main, A1, E1) are those of Requirements Analysis Section 3.
 
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
-| [BB-##.#] | [UC-11.1, UC-12.1: main / A1 / E1] | [EC-##.#] | [Input] | [Expected response or state] | [Scenario, IT-## or UNIT-##.#] |
+| BB-11.1 | UC-11.1 main | EC-11.1, EC-11.7, EC-11.17 | Find a public room, join, write | Message shown in the room | `rooms.feature` |
+| BB-11.2 | UC-11.1 main | EC-11.1, EC-11.22 | 1 and 2,000 characters | Stored, then on every member's socket | UNIT-13.11, IT-56 |
+| BB-11.3 | UC-11.1 A1 | EC-11.11 | Message tagged as a spoiler | Hidden until "Show spoiler" | `messages.feature` |
+| BB-11.4 | UC-11.1 E1 | EC-11.2–11.4, EC-11.12 | Blank; 2,001; blocked word; unknown film | Refused; nothing stored or sent | UNIT-13.11 |
+| BB-11.5 | UC-11.1 E1 | EC-11.5, EC-11.6 | 30th and 31st message in a minute | 31st refused | UNIT-13.9 |
+| BB-11.6 | FR-11.8, FR-11.9 | EC-11.8–11.10 | Stranger sends; 55 messages, one blocked author | `NotFound`; pages of 50 without that author | UNIT-13.11, UNIT-13.3 |
+| BB-11.7 | FR-11.1 | EC-11.13–11.15 | Valid private room; names of 2 and 51; description of 301 | First created, others refused | UNIT-13.1, UNIT-13.18 |
+| BB-11.8 | FR-11.1 | EC-11.16 | Unverified user picks "Public" | Private chosen, "Get verified" shown | `rooms.feature` |
+| BB-11.9 | FR-11.4 | EC-11.17, EC-11.18 | 100th and 101st member, also at once | 101st refused | UNIT-13.18 |
+| BB-11.10 | FR-11.3 | EC-11.19–11.21 | Valid code; wrong, expired, revoked code; 11th try | Joins; "invalid"; `429` | `rooms.feature`, UNIT-13.8, IT-22 |
+| BB-11.11 | FR-11.13 | EC-11.22–11.25 | New, used ticket; suspended user; 6th socket | Opens; `401`; `403`; oldest closed | IT-56 |
+| BB-11.12 | FR-11.12 | EC-11.1 | Message to a match, web and app | Conversation shows it | `messages.feature` |
+| BB-12.1 | UC-12.1 main | EC-12.1, EC-12.4, EC-12.7 | Private message to an online user | One notice; bell count rises live | UNIT-12.4, IT-56 |
+| BB-12.2 | UC-12.1 A1 | EC-12.8 | Recipient offline | Unread in the list later | UNIT-12.4 |
+| BB-12.3 | UC-12.1 E1 | EC-12.2, EC-12.3 | Blocked or suspended actor | No notification | UNIT-12.3, UNIT-12.4 |
+| BB-12.4 | FR-12.6, FR-12.7 | EC-12.5, EC-12.6 | Same event twice; two unread messages | One notice; one combined notice | UNIT-12.4 |
+| BB-12.5 | FR-12.4 | EC-12.9–12.12 | Pages 1, 0, 1,001, "first"; open own, other's, unknown | 20 newest; `422`; read; `NotFound` | IT-39, UNIT-12.4 |
+| BB-12.6 | FR-12.9 | EC-12.1 | Bell, then a notice, web and app | Unread count; room opens | `notifications.feature` |
 
 ##### 2.3.2.6 T-13, T-14, T-15 — Movie Nights, Film Events and moderation
 
@@ -257,7 +288,11 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 
 | Component | Module | Main functions | Logic to verify |
 |---|---|---|---|
-| [CMP-##] | [File or folder] | [Functions] | [Branches, limits, states] |
+| CMP-08 | `realtime/src/hub.rs` | `connect`, `activate`, `join_room`, `publish`, `handle_event` | Topics, 5 connections, slow clients, closing on suspension and logout |
+| CMP-12 | `notification/src/domain.rs` | `parts`, `subject`, `valid_page` | Text of each of the 23 kinds, cut texts, pages |
+| CMP-12 | `notification/src/service.rs` | `handle_event`, `list`, `mark_read`, `mark_all_read`, `delete_older_than` | Blocks, suspension, one notice per event, combining, live counter |
+| CMP-13 | `chat/src/domain.rs` | `message_text`, `room_name`, `invite_code`, `next_owner`, `reaches_mark_threshold` | Limits of Section 2.3.1.5, heir order, spoiler mark counting |
+| CMP-13 | `chat/src/service/` | `send`, `history`, `join_with_code`, `leave_room`, `mark_spoiler` | Membership, roles, blocks, rate limits, store before delivery |
 
 ##### 2.4.1.6 CMP-02, CMP-10, CMP-14
 
@@ -317,9 +352,13 @@ A unit test ID is one test file. The appendices list **every unit test** by name
 
 | Test IDs | Source artifact | What they verify | Mocks |
 |---|---|---|---|
-| [from UNIT-08.*, UNIT-12.*, UNIT-13.*] | [Module] | [Behaviour] | [Mock, or none] |
+| UNIT-08.1, 08.2 | `realtime` | Frames, topics, connection limit, closing | None: in memory, no database |
+| UNIT-12.1, 12.2 | `notification` domain | Texts, pages, film target | None: pure functions |
+| UNIT-12.3–12.5 | `notification` service | Blocks, one notice per event, lists, reminders | `FakeSubjects`, `FakePhotos`, `FakeWatchers` |
+| UNIT-13.1 | `chat` domain | Limits, invite codes, heirs, spoiler marks | None: pure functions |
+| UNIT-13.2–13.21 | `chat` service and store | Rooms, members, messages, invites, blocks, limits, heirs, reports | `FakePhotos` (13.13), a failing deletion step (13.2) |
 
-[Why each dependency is replaced, and how the code under test is isolated.]
+Service tests keep the real database, identity, moderation and hub, since SQL, access rules and live delivery are the logic. Only ports to other areas are replaced. Chat screens are tested under CMP-01 and CMP-02 (UNIT-01.46–01.51, UNIT-02.28–02.34).
 
 ##### 2.4.2.6 CMP-02, CMP-10, CMP-14
 
@@ -461,7 +500,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| [RUN-##] | [BB-##.#] | [Observed response or state] | [Passed / Failed / Blocked / Not run] | [Test, screenshot or issue] |
+| RUN-01 | BB-11.2, BB-11.4–11.7, BB-11.9, BB-11.11, BB-12.1–12.5 | As expected | Passed | Tests named in Section 2.3.2.5 |
+| RUN-02 | BB-11.1 | Message shown | Passed | `rooms.feature` |
+| RUN-02, RUN-05 | BB-11.3, BB-11.12, BB-12.6 | As expected on web and Android | Passed | `messages.feature`, `notifications.feature` |
+| RUN-02, RUN-04 | BB-11.8 | Failed in RUN-02 (outdated scenario), passed after #512 | Passed | #512 |
+| RUN-01, RUN-02, RUN-05 | BB-11.10 | Joined on both platforms; others refused; `429` | Passed | `rooms.feature`, UNIT-13.8, IT-22 |
+
+18 of 18 cases passed; iOS was not run (UAT-04). Chat changes after RUN-02 to RUN-05 (#518, #519) passed in RUN-01; no scenario uses them.
 
 #### 4.2.6 T-13, T-14, T-15 — Movie Nights, Film Events and moderation
 
