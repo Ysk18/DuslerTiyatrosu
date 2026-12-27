@@ -402,7 +402,7 @@ TMDB is faked so that tests do not depend on it, and so that it can fail or answ
 | LT-03 | NFR-41 | TMDB fetches over the budget | UNIT-07.4, IT-46 | No extra call; stored data shown |
 | LT-04 | NFR-07 | Too large or slow bodies | IT-46; simulated clock | `413` over 64 KiB; `503` after 30 s (photo 120 s) |
 | LT-05 | FR-05.1, NFR-07 | API and import share the database | IT-15, IT-20 | Under 15 connections; queries end at 30 s |
-| LT-06 | NFR-13 | Rising number of users until errors | Load tool, copy of the server | 95% within 300 ms |
+| LT-06 | NFR-13 | Rising number of virtual users until errors | Node.js script; local copy, 100,000 made-up films | 95% within 300 ms |
 
 LT-01 to LT-05 use small numbers, so they run in CI. The real budgets: 1,200 requests and 600 searches a minute per address.
 
@@ -556,9 +556,10 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 | RUN-01 | LT-03 | One call, stored title shown | No extra call | Passed |
 | RUN-01 | LT-04 | `413`; `503` at 30 s and 120 s | Same | Passed |
 | RUN-01 | LT-05 | 10 + 4 connections; 30 s | Under 15; 30 s | Passed |
-| — | LT-06 | Only the live site exists | 300 ms | Not run |
+| RUN-06 | LT-06 | 100–400 users: 95% within 107 ms, no errors | 300 ms | Passed |
+| RUN-06 | LT-06 | 500 users: 615–704 ms, no errors; 1,000 users: 2,048 ms, 16% refused (`429`) | 300 ms | Failed |
 
-The limits hold; how many users the server can carry was not measured.
+RUN-06 (2026-12-27, `main` `25a66d73`): each user opened a page about every five seconds; the API and the database had two processor cores each. Search is the bottleneck: up to 2,000 users only searches were refused, and 95% of film pages took at most 67 ms. The live server was not measured.
 
 #### 4.3.4 User Acceptance
 
