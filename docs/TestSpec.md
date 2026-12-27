@@ -117,9 +117,16 @@ Classes come from the rules of the Requirements Analysis. Every class has an ID 
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| [Input (FR-##.#)] | [EC-##.# values] | [EC-##.# values] |
+| Application (FR-03.1) | EC-03.1: description 20–500 characters, `https://` link | EC-03.2: 19 or 501; `http`, user part, blocked domain |
+| Applying (FR-03.1, FR-03.2) | EC-03.3: none pending, ≤3 a day | EC-03.4: one pending; 4th in a day |
+| Decision (FR-03.3, FR-03.5) | EC-03.5: Admin, other user's pending application; revocation with a reason | EC-03.6: non-Admin, own, decided; no or 501-character reason |
+| Ratings (FR-09.2, FR-10.4) | EC-09.1: ≥10 | EC-09.2: 0–9 |
+| Twin (FR-09.2, FR-09.6) | EC-09.3: visible, score ≥10% | EC-09.4: lower or opposite taste; blocked, suspended, opted out, self |
+| Match request (FR-09.4) | EC-09.5: visible user, ≤30 a day | EC-09.6: unknown or self; 31st; declined <30 days ago; answer without a request |
+| Model (FR-10.4) | EC-10.1: fitted | EC-10.2: none |
+| Film (FR-10.1, FR-10.2) | EC-10.3: unwatched, ≥3 raters, known id | EC-10.4: watched, ≤2 raters; unknown id |
 
-[Partition boundaries.]
+Boundaries are tested on both sides: 19/20 and 500/501 characters, 9/10 ratings, 2/3 raters, 3rd/4th application, 30th/31st request, a decline 29 and 31 days old.
 
 ##### 2.3.1.3 T-05, T-06 — Film catalogue and upcoming releases
 
@@ -179,7 +186,23 @@ Use cases and flows (main, A1, E1) are those of Requirements Analysis Section 3.
 
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
-| [BB-##.#] | [UC-03.1, UC-09.1, UC-10.1: main / A1 / E1] | [EC-##.#] | [Input] | [Expected response or state] | [Scenario, IT-## or UNIT-##.#] |
+| BB-03.1 | UC-03.1 main | EC-03.1, EC-03.3 | Valid form, web and app | Pending | `apply.feature`, IT-55 |
+| BB-03.2 | UC-03.1 A1 | EC-03.4 | Pending; 4th in a day | Status; `429` | UNIT-06.2 |
+| BB-03.3 | UC-03.1 E1 | EC-03.2 | Each invalid value | Field named, nothing stored | UNIT-06.1, IT-55 |
+| BB-03.4 | FR-03.3–03.5 | EC-03.5 | Approve, reject, revoke | Tick shown, note read, tick removed | `approve.feature`, `apply.feature`, `revoke.feature` |
+| BB-03.5 | FR-03.3 | EC-03.6 | Each invalid decision | Refused, unchanged | UNIT-06.2, IT-55 |
+| BB-09.1 | UC-09.1 main 1–2 | EC-09.1, EC-09.3 | Open twins, then one | ≤20 by score; shared favourites | `film-twins.feature`, IT-30 |
+| BB-09.2 | FR-09.1 | EC-09.1 | New ratings | Lists change before a refit | IT-10, UNIT-11.13 |
+| BB-09.3 | FR-09.2 | EC-09.2, EC-09.4 | 9 ratings; opposite taste | Ratings needed; not listed | `film-twins.feature`, UNIT-11.11 |
+| BB-09.4 | UC-09.1 main 3–5, A1 | EC-09.5 | Accept; decline | Match; sender sees "Request sent" | `film-twins.feature`, UNIT-11.18 |
+| BB-09.5 | UC-09.1 E1 | EC-09.4 | Block, unblock | Hidden both ways, back | `film-twins.feature`, IT-10 |
+| BB-09.6 | FR-09.4 | EC-09.6 | Each invalid request | Refused; `429` over the limit | IT-30, UNIT-11.18 |
+| BB-10.1 | UC-10.1 main | EC-09.1, EC-10.1, EC-10.3 | Open Home | Unwatched, by prediction | `for-you.feature` |
+| BB-10.2 | UC-10.1 A1, E1 | EC-09.2, EC-10.2 | 9 ratings; no model | Popular films | `for-you.feature`, UNIT-11.19 |
+| BB-10.3 | UC-10.1 main 4 | EC-10.3, EC-10.4 | Film page; unknown id | List; `NotFound` | `film-page.feature`, IT-45 |
+| BB-10.4 | FR-10.1, FR-10.3 | EC-10.4 | Watched film; Movie Night | Left out; group order | UNIT-11.19, UNIT-11.20 |
+
+Each invalid value is sent alone. FR-03.6 and FR-09.5 are BB-11.8 and BB-11.6.
 
 ##### 2.3.2.3 T-05, T-06 — Film catalogue and upcoming releases
 
@@ -233,7 +256,10 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 
 | Component | Module | Main functions | Logic to verify |
 |---|---|---|---|
-| [CMP-##] | [File or folder] | [Functions] | [Branches, limits, states] |
+| CMP-04 | `kernel/src/` | `Actor`, `AppError`, `JsonBody` | Roles, error bodies, refused JSON |
+| CMP-06 | `identity/src/verification/` | `validate`, `apply`, `approve`, `revoke` | Limits, one pending, Admin only |
+| CMP-11 | `recommender/src/domain/` | `truncated_svd`, `fold_in`, `twins`, `for_you`, `group_ranking` | Thresholds, floor, lengths, ties |
+| CMP-11 | `recommender/src/service/`, `jobs.rs` | `twin_list`, `request_match`, `recompute_twins` | Visibility, request states, refit, races |
 
 ##### 2.4.1.3 CMP-03, CMP-07
 
@@ -287,9 +313,11 @@ A unit test ID is one test file. The appendices list **every unit test** by name
 
 | Test IDs | Source artifact | What they verify | Mocks |
 |---|---|---|---|
-| [from UNIT-04.*, UNIT-06.*, UNIT-11.*] | [Module] | [Behaviour] | [Mock, or none] |
+| UNIT-04.1–04.4, 06.1, 11.1–11.12 | `kernel`, verification domain, engine | Rules on known inputs | None: pure |
+| UNIT-06.2 | verification service | Applications, decisions, events | `FakeCards` |
+| UNIT-11.13–11.21 | jobs, service, store | Refits, matches, recommendations | Fake `RatingsSource`, `PopularFilms` |
 
-[Why each dependency is replaced, and how the code under test is isolated.]
+Service tests keep the real database and identity; only the ports to `profile` and `catalog` are replaced, so a test sets its ratings or turns the engine off.
 
 ##### 2.4.2.3 CMP-03, CMP-07
 
@@ -355,7 +383,13 @@ A unit test ID is one test file. The appendices list **every unit test** by name
 
 | Test ID | Requirement | Case | Tool and setup | Pass criterion |
 |---|---|---|---|---|
-| [PT-##] | [NFR-## / FR-##.#] | [What is tested] | [Tool, setup] | [Measurable criterion] |
+| PT-01 | NFR-14 | "For you", 100,000 users, 10,000 films | `scale_check` E (engine), G (service and reads) | p95 < 1 s |
+| PT-02 | NFR-14 | Movie Night group of 10 | `scale_check` G | p95 < 1 s |
+| PT-03 | NFR-13 | One twin list, 100,000 users | `scale_check` C (engine), D (service) | p95 < 300 ms |
+| PT-04 | NFR-13 | A rating folded into the lists | `scale_check` D | p95 < 300 ms |
+| PT-05 | NFR-15, NFR-31 | Chat delivery; filter on 2,000 characters | No timing test exists | < 500 ms; ≤ 10 ms |
+
+`scale_check` (`crates/recommender/examples/`) runs by hand on synthetic users in 8 taste groups; D and G use a temporary database.
 
 ### 3.3 Load/Stress Testing
 
@@ -437,7 +471,11 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| [RUN-##] | [BB-##.#] | [Observed response or state] | [Passed / Failed / Blocked / Not run] | [Test, screenshot or issue] |
+| RUN-01 | BB-03.2, BB-03.3, BB-03.5, BB-09.2, BB-09.6, BB-10.4 | As expected | Passed | Section 2.3.2.2 |
+| RUN-01, RUN-02, RUN-05 | BB-03.1, BB-09.1, BB-09.3, BB-10.1, BB-10.2 | As expected, web and Android | Passed | Section 2.3.2.2 |
+| RUN-01, RUN-02 | BB-03.4, BB-09.4, BB-09.5, BB-10.3 | As expected on web | Passed | Section 2.3.2.2 |
+
+15 of 15 passed; iOS not run (UAT-04).
 
 #### 4.2.3 T-05, T-06 — Film catalogue and upcoming releases
 
@@ -497,7 +535,14 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Measured or observed | Criterion | Status |
 |---|---|---|---|---|
-| [RUN-##] | [ID] | [Value] | [From Section 3] | [Status] |
+| RUN-08 | PT-01 | Every film predicted: p95 22.3 ms, no reads | p95 < 1 s | Passed |
+| RUN-08 | PT-03 | p95 2.5 ms; 28.7 ms at 1,000,000 users | p95 < 300 ms | Passed |
+| RUN-08 | PT-02, PT-04 | D and G stop: their users have no account since the foreign keys of 2026-11-29 | — | Blocked |
+| RUN-09 | PT-01, PT-02 | p95 19.2 ms and 163 ms, reads included | p95 < 1 s | Passed |
+| RUN-09 | PT-03, PT-04 | p95 1.7 ms and 3.3 ms | p95 < 300 ms | Passed |
+| — | PT-05 | — | — | Not run |
+
+Every measured value is far under its limit, but the service-level figures (RUN-09) come from an older build; repeating them on `main` needs `scale_check` to create accounts first.
 
 #### 4.3.3 Load/Stress
 
