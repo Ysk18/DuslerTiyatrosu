@@ -483,9 +483,9 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 | RUN-02 | BB-01.2, BB-02.2, BB-02.5, BB-04.1, BB-04.4 | As expected | Passed | Same |
 | RUN-05 | BB-02.1 | As expected | Passed | Same |
 | RUN-02, RUN-05 | BB-01.10 | Web passed; Android did not save the change back | Failed | #515 |
-| — | BB-04.2 | — | Not run | No automated test |
+| By hand on `25a66d73` | BB-04.2 | Role unchanged | Passed | Emre Yazıcı, live site, 2026-12-27 |
 
-20 of 22 cases passed. With the fix (#517), both failed Android scenarios [passed](https://github.com/Ysk18/DuslerTiyatrosu/pull/517#issuecomment-8045259108) in a separate run on `f3c4d361`.
+21 of 22 cases passed. With the fix (#517), both failed Android scenarios [passed](https://github.com/Ysk18/DuslerTiyatrosu/pull/517#issuecomment-8045259108) in a separate run on `f3c4d361`.
 
 #### 4.2.2 T-03, T-09, T-10 — Verified accounts, film twins and recommendations
 
