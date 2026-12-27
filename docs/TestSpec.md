@@ -209,6 +209,7 @@ Use cases and flows (main, A1, E1) are those of Requirements Analysis Section 3.
 | BB-05.9 | FR-05.3 | EC-05.11 | Unknown id, -1, "abc" | `404`, "Nothing here" | IT-19, `film-page.feature` |
 | BB-05.10 | FR-05.10 | EC-05.13, EC-05.14 | "DE"; "tr", "TUR", "1A" | German platforms; refused | UNIT-07.4 |
 | BB-05.11 | FR-05.14 | EC-05.18 | Open a film twice | Details, one TMDB request | UNIT-07.4 |
+| BB-05.12 | FR-05.9 | EC-05.15 | Tap each platform in the Android app | Its app or website opens | Manual |
 | BB-06.1 | UC-06.1 main | EC-06.1, EC-06.6, EC-06.8 | Bookmark a film; release day comes | On the watchlist; only that user reminded | `coming-soon.feature`, IT-04 |
 | BB-06.2 | UC-06.1 A1 | EC-06.9 | Date moves from the 10th to the 13th | Announced on the 13th | UNIT-07.10 |
 | BB-06.3 | UC-06.1 E1 | EC-06.7 | Guest bookmarks | Asked to log in | `coming-soon.feature` |
@@ -488,10 +489,11 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 |---|---|---|---|---|
 | RUN-01 | BB-05.2–05.4, BB-05.6–05.8, BB-05.10, BB-05.11, BB-06.2, BB-06.5–06.7 | As expected | Passed | Tests of Section 2.3.2.3 |
 | RUN-02, RUN-05 | BB-05.1, BB-05.5 | As expected on web and Android (typo and TMDB credit: web only) | Passed | `search.feature`, `film-page.feature` |
+| RUN-07 | BB-05.12 | Every platform's app opened | Passed | Manual check on Android, 2026-12-24 |
 | RUN-02 | BB-06.3 | Login asked | Passed | `coming-soon.feature` |
 | RUN-01, RUN-02 | BB-05.9, BB-06.1, BB-06.4 | As expected | Passed | IT-04, IT-19, scenarios |
 
-18 of 18 cases passed. Not tested: opening a platform's app on a phone (FR-05.9), and iOS (UAT-04).
+19 of 19 cases passed. iOS was not run (UAT-04).
 
 #### 4.2.4 T-07, T-08 — Cinema profile and watch diary
 
