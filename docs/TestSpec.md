@@ -29,8 +29,6 @@ Team workflow (not rendered):
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-Only one person from each group should submit this report. Under each heading or subheading, explain every item shown in its tables, charts, and diagrams.
-
 | Field | Details |
 |---|---|
 | **Course** | BLG 411E Software Engineering |
@@ -39,7 +37,7 @@ Only one person from each group should submit this report. Under each heading or
 | **Group name / number** | Düşler Tiyatrosu |
 | **Group members** | Yavuz Selim Kara — 150220032, Ahmet Enes Çiğdem — 150220079, Ali Eren Çiftçi — 150220022, Emre Yazıcı — 150220063, Taha Çali — 150220050, Mehmet Akif Dündar — 150220015 |
 | **Instructor** | Prof. Dr. Tolga Ovatman, Assoc. Prof. Dr. Ayşe Tosun Kühn |
-| **Submission date** | [YYYY-MM-DD] |
+| **Submission date** | 2026-12-28 |
 | **Document version** | 1.0 |
 
 ---
@@ -50,7 +48,13 @@ Only one person from each group should submit this report. Under each heading or
 
 | Version | Date | Author(s) | Section(s) affected | Change type | Description of change |
 |---|---|---|---|---|---|
-| [Version] | [YYYY-MM-DD] | [Name(s)] | [Section number and title] | [Added / Removed / Updated] | [What changed and why] |
+| 1.0 | 2026-12-26 | Ahmet Enes Çiğdem | 1, 2.1–2.4, 3.4, 4 | Added | Strategy, integration tests, cinema profile and diary tests, web client tests, acceptance tests and results |
+| 1.0 | 2026-12-26 | Taha Çali | 2.3.1.5, 2.3.2.5, 2.4.1.5, 2.4.2.5, 4.2.5 | Added | Chat, notification and realtime tests and results |
+| 1.0 | 2026-12-27 | Emre Yazıcı | 2.3.1.1, 2.3.2.1, 2.4.1.1, 2.4.2.1, 3.1, 4.2.1, 4.3.1 | Added | Identity, authorization and admin tests; security tests and results |
+| 1.0 | 2026-12-27 | Mehmet Akif Dündar | 2.3.1.3, 2.3.2.3, 2.4.1.3, 2.4.2.3, 3.3, 4.2.3, 4.3.3 | Added | Film catalogue, upcoming releases, API host and load tests |
+| 1.0 | 2026-12-27 | Ali Eren Çiftçi | 2.3.1.6, 2.3.2.6, 2.4.1.6, 2.4.2.6, 4.2.6 | Added | Movie Night, Film Event, moderation and mobile client tests and results |
+| 1.0 | 2026-12-28 | Yavuz Selim Kara | 2.3.1.2, 2.3.2.2, 2.4.1.2, 2.4.2.2, 3.2, 4.2.2, 4.3.2 | Added | Verified accounts, film twins and recommendations tests; performance tests and results |
+| 1.0 | 2026-12-28 | Ahmet Enes Çiğdem | Cover, 4.1, 4.2.7, 4.3.4 | Updated | Totals, path coverage, runs of all groups, retests and interpretation |
 
 ---
 
@@ -60,7 +64,7 @@ Only one person from each group should submit this report. Under each heading or
 
 Solaris is a social film platform where every profile is a small cinema: users log and review films, find film twins, chat, and plan Movie Nights and Film Events, on the web and on mobile.
 
-This document plans the tests of Solaris and reports their results. Section 2 gives the strategy, the test subjects, and the black box and white box tests; Section 3 the security, performance, load and acceptance tests; Section 4 the results and the use case path coverage. Requirement and use case IDs come from the Requirements Analysis (version 2.1), component IDs from the Design Specification.
+This document plans the tests of Solaris (Sections 2 and 3) and reports their results (Section 4). Requirement and use case IDs come from the Requirements Analysis (version 2.1), component IDs from the Design Specification.
 
 ---
 
@@ -80,28 +84,15 @@ This document plans the tests of Solaris and reports their results. Section 2 gi
 | Integration | Areas together, through the HTTP API and WebSocket (IT-01–IT-56) | The whole API on a fresh database; e-mail, Google and photo storage replaced | Unit tests of the areas pass | All pass; hidden data answers `404` |
 | System | User flows in the real web and Android apps | Production web build, Android 14 emulator, demo data | CI is green | All scenarios that are not `@pending` pass |
 
-Every pull request runs the unit and integration stages, so any change or defect fix repeats them all. A fix comes with its own test. The system stage runs on a release candidate; `yarn db:reset` reloads the demo data before each run, and the failed scenarios are repeated after a fix.
+Every pull request repeats the unit and integration stages, and a fix comes with its own test. The system stage runs on a release candidate with freshly loaded demo data; failed scenarios are repeated after the fix.
 
-IT-01 to IT-10 connect several areas; each step is an HTTP call, as a client sends it:
-
-| Test ID | Areas connected | Behaviour checked |
-|---|---|---|
-| IT-01, IT-05 | Identity → all | A deleted account (password or Google) leaves no data in any area |
-| IT-02 | Identity → moderation, profile, realtime | Suspension and role changes work from the next request |
-| IT-03 | Identity → profile | Blocks, private sections and suspension hide content |
-| IT-04 | Profile, catalog, notification | Unknown films store nothing; a watchlisted release sends one reminder |
-| IT-06 | Identity → all | Private profiles, unverified accounts, renames, refused deletions |
-| IT-07 | Profile → moderation | Refused text stores nothing; reports reach the queue |
-| IT-08, IT-10 | Profile → recommender | New ratings change recommendations and film twins |
-| IT-09 | Chat → moderation | Spoiler marks hide a message and reach the queue |
-
-IT-11 to IT-56 check the routes of one area and the wiring of the API. The [appendix](testing/test-list/integration.md) names all 394 integration tests.
+IT-01 to IT-10 follow one action across several areas through HTTP calls, as a client sends them (for example, a deleted account leaves no data in any area; a block hides content everywhere). IT-11 to IT-56 check the routes of one area. The [appendix](testing/test-list/integration.md) names all 394 integration tests.
 
 ### 2.2 Test Subjects
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-The table gives the parts of Solaris under test and who tests them. Generated code (API types, Dart client) is not tested itself; CI checks that it matches the contract. TMDB, Google and the e-mail provider are outside the scope: tests replace them.
+The parts under test and their testers. Generated client code is only checked against the contract; TMDB, Google and the e-mail provider are out of scope and replaced.
 
 | Feature group | Tasks | Use cases | Components | Unit tests | Owner |
 |---|---|---|---|---|---|
@@ -185,22 +176,22 @@ One character finds whole titles, two find word starts, more are found anywhere.
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| Display name (FR-07.3) | EC-07.1: 1–50 characters; EC-07.2: blank, shows the username | EC-07.3: over 50; EC-07.4: line break or control character; EC-07.5: blocked text |
+| Display name (FR-07.3) | EC-07.1: 1–50 characters; EC-07.2: blank | EC-07.3: over 50; EC-07.4: control character; EC-07.5: blocked text |
 | Bio (FR-07.3) | EC-07.6: 0–300 characters | EC-07.7: over 300; EC-07.8: blocked text |
-| Photo (FR-07.4) | EC-07.9: still JPEG, PNG or WebP, ≤5 MB, sides ≤4096 px | EC-07.10: other type; EC-07.11: over 5 MB; EC-07.12: unreadable; EC-07.13: animated; EC-07.14: side over 4096 px |
-| Favorites (FR-07.2) | EC-07.15: 0–4 different films | EC-07.16: 5 films; EC-07.17: a film twice; EC-07.18: unknown film |
-| List (FR-07.7) | EC-07.19: title 1–100, description 0–1000 characters | EC-07.20: blank title; EC-07.21: text too long; EC-07.22: blocked text |
-| List size (FR-07.7) | EC-07.23: ≤100 lists, ≤500 different films | EC-07.24: one more; EC-07.25: a film twice |
-| Viewer (FR-07.8) | EC-07.26: may see the cinema | EC-07.27: private, blocked or unknown |
-| Rating (FR-08.2) | EC-08.1: 0.5–5 in half steps; EC-08.2: none | EC-08.3: under 0.5; EC-08.4: over 5; EC-08.5: between half steps |
-| Watch date (FR-08.1) | EC-08.6: up to tomorrow (UTC) | EC-08.7: later; EC-08.8: not a real `YYYY-MM-DD` day |
-| Film (FR-08.1) | EC-08.9: released, in the catalogue | EC-08.10: none; EC-08.11: unknown; EC-08.12: unreleased |
+| Photo (FR-07.4) | EC-07.9: still JPEG, PNG, WebP ≤5 MB, ≤4096 px | EC-07.10: other type; EC-07.11: over 5 MB; EC-07.12: unreadable; EC-07.13: animated; EC-07.14: side over 4096 px |
+| Favorites (FR-07.2) | EC-07.15: 0–4 films | EC-07.16: 5 films; EC-07.17: a film twice; EC-07.18: unknown film |
+| List (FR-07.7) | EC-07.19: title 1–100, description ≤1000 | EC-07.20: blank title; EC-07.21: text too long; EC-07.22: blocked text |
+| List size (FR-07.7) | EC-07.23: ≤100 lists, ≤500 films | EC-07.24: one more; EC-07.25: a film twice |
+| Viewer (FR-07.8) | EC-07.26: allowed | EC-07.27: hidden or unknown |
+| Rating (FR-08.2) | EC-08.1: 0.5–5, half steps; EC-08.2: none | EC-08.3: under 0.5; EC-08.4: over 5; EC-08.5: between half steps |
+| Watch date (FR-08.1) | EC-08.6: up to tomorrow (UTC) | EC-08.7: later; EC-08.8: invalid date |
+| Film (FR-08.1) | EC-08.9: released catalogue film | EC-08.10: none; EC-08.11: unknown; EC-08.12: unreleased |
 | Review (FR-08.3) | EC-08.13: 1–5000 characters; EC-08.14: none | EC-08.15: blank; EC-08.16: over 5000; EC-08.17: blocked text |
 | Entry (FR-08.4) | EC-08.18: own | EC-08.19: another user's |
-| Diary month (FR-08.5) | EC-08.20: 1–12 with a year | EC-08.21: 0, 13 or no year |
+| Diary month (FR-08.5) | EC-08.20: 1–12 with a year | EC-08.21: 0, 13, no year |
 | Logs in a day | EC-08.22: ≤200 | EC-08.23: the 201st |
 
-Texts are trimmed first and counted in characters, not bytes, so "ğ" counts once. "Tomorrow" is valid because a user east of UTC can already be on the next day.
+Texts are counted in characters after trimming. "Tomorrow" is valid: a user east of UTC can already be on the next day.
 
 ##### 2.3.1.5 T-11, T-12 — Chat and notifications
 
@@ -341,40 +332,40 @@ Each invalid value is sent alone. FR-03.6 and FR-09.5 are BB-11.8 and BB-11.6.
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
 | BB-07.1 | UC-07.1 main | EC-07.1, EC-07.6 | Name of 50 "ğ", bio of 300 "ş" | Both saved | UNIT-09.5 |
-| BB-07.2 | UC-07.1 E1 | EC-07.3, EC-07.4, EC-07.7 | Name of 51; name with a line break; bio of 301 | Refused; old texts stay | UNIT-09.5 |
-| BB-07.3 | UC-07.1 E1 | EC-07.5, EC-07.8 | Blocked word in the name, then in the bio | Refused; nothing saved | UNIT-09.5 |
-| BB-07.4 | UC-07.1 main | EC-07.2 | Empty name | The cinema shows the username | UNIT-01.68 |
-| BB-07.5 | UC-07.1 main | EC-07.9 | PNG with hidden text | Photo shown; hidden text removed | IT-43 |
-| BB-07.6 | UC-07.1 E1 | EC-07.10, EC-07.11 | GIF; file of 5 MB + 1 byte | `422` with the reason; no photo | IT-43 |
-| BB-07.7 | UC-07.1 E1 | EC-07.12–07.14 | Cut-off, animated and 4097 px images | Refused | UNIT-09.2 |
-| BB-07.8 | UC-07.1 main | EC-07.15 | Choose two favorites, reorder, remove | Lobby follows | `favorites.feature` |
-| BB-07.9 | UC-07.1 A1 | EC-07.16 | A fifth favorite | Asks which one to replace; the API refuses five | UNIT-01.68, UNIT-09.9 |
+| BB-07.2 | UC-07.1 E1 | EC-07.3, EC-07.4, EC-07.7 | Name of 51; name with a line break; bio of 301 | Refused | UNIT-09.5 |
+| BB-07.3 | UC-07.1 E1 | EC-07.5, EC-07.8 | Blocked word in name, bio | Refused | UNIT-09.5 |
+| BB-07.4 | UC-07.1 main | EC-07.2 | Empty name | Username shown | UNIT-01.68 |
+| BB-07.5 | UC-07.1 main | EC-07.9 | PNG with hidden text | Shown without hidden text | IT-43 |
+| BB-07.6 | UC-07.1 E1 | EC-07.10, EC-07.11 | GIF; file of 5 MB + 1 byte | `422`, no photo | IT-43 |
+| BB-07.7 | UC-07.1 E1 | EC-07.12–07.14 | Broken, animated, 4097 px images | Refused | UNIT-09.2 |
+| BB-07.8 | UC-07.1 main | EC-07.15 | Add, reorder, remove favorites | Lobby follows | `favorites.feature` |
+| BB-07.9 | UC-07.1 A1 | EC-07.16 | A fifth favorite | Asks which to replace; API refuses five | UNIT-01.68, UNIT-09.9 |
 | BB-07.10 | UC-07.1 E1 | EC-07.17, EC-07.18 | A film twice; an unknown film | Refused | UNIT-09.9 |
-| BB-07.11 | UC-07.1 main | EC-07.19 | Create, fill, reorder, rename, delete a list | List page follows | `lists.feature` |
-| BB-07.12 | UC-07.1 E1 | EC-07.20–07.22 | Blank title; 101; description of 1001; blocked word | Refused; no list | UNIT-09.12 |
+| BB-07.11 | UC-07.1 main | EC-07.19 | Create, edit, delete a list | List page follows | `lists.feature` |
+| BB-07.12 | UC-07.1 E1 | EC-07.20–07.22 | Blank title; 101; description of 1001; blocked word | Refused | UNIT-09.12 |
 | BB-07.13 | UC-07.1 E1 | EC-07.23–07.25 | 101st list; 501st film; a film twice | Refused | UNIT-09.12 |
-| BB-07.14 | UC-07.2 | EC-07.26 | Guest opens a public cinema | Lobby without owner actions | `visiting.feature` |
-| BB-07.15 | UC-07.2 | EC-07.27 | Guest opens a private and an unknown cinema | "Cinema not found" for both | `visiting.feature` |
-| BB-07.16 | UC-07.1 main | EC-07.1, EC-07.6 | Edit name and bio in the Android app | Saved; leaving with changes asks | `about.feature` |
-| BB-08.1 | UC-08.1 main | EC-08.1, EC-08.6, EC-08.9 | Film, today, 4 stars | Entry with 4 stars in the diary | `log-film.feature` |
-| BB-08.2 | UC-08.1 main | EC-08.9 | Log a film of the watchlist | Off the watchlist | IT-43 |
-| BB-08.3 | UC-08.1 A1 | EC-08.2, EC-08.14 | Log without rating and review | Saved; earlier rating stays | UNIT-09.7 |
+| BB-07.14 | UC-07.2 | EC-07.26 | Guest opens a public cinema | Lobby, no owner actions | `visiting.feature` |
+| BB-07.15 | UC-07.2 | EC-07.27 | Guest opens private, unknown cinemas | "Cinema not found" for both | `visiting.feature` |
+| BB-07.16 | UC-07.1 main | EC-07.1, EC-07.6 | Edit name, bio on Android | Saved | `about.feature` |
+| BB-08.1 | UC-08.1 main | EC-08.1, EC-08.6, EC-08.9 | Film, today, 4 stars | Diary entry, 4 stars | `log-film.feature` |
+| BB-08.2 | UC-08.1 main | EC-08.9 | Log a watchlisted film | Off the watchlist | IT-43 |
+| BB-08.3 | UC-08.1 A1 | EC-08.2, EC-08.14 | Log without rating, review | Saved; rating stays | UNIT-09.7 |
 | BB-08.4 | UC-08.1 main | EC-08.1 | All ten values 0.5–5 | Accepted | UNIT-09.16 |
-| BB-08.5 | UC-08.1 E1 | EC-08.3–08.5 | 0; 5.5; 0.25; 3.3 | Refused; nothing saved | UNIT-09.16 |
+| BB-08.5 | UC-08.1 E1 | EC-08.3–08.5 | 0; 5.5; 0.25; 3.3 | Refused | UNIT-09.16 |
 | BB-08.6 | UC-08.1 E1 | EC-08.6, EC-08.7 | Tomorrow; in two days | First saved, second refused | UNIT-09.7 |
 | BB-08.7 | UC-08.1 E1 | EC-08.8, EC-08.12 | "2026-02-30"; "01.11.2026"; unreleased film | Refused | UNIT-09.7 |
-| BB-08.8 | UC-08.1 E1 | EC-08.10, EC-08.11 | Save without a film; unknown film | Form asks for a film; `NotFound` | `log-film.feature`, UNIT-09.7 |
+| BB-08.8 | UC-08.1 E1 | EC-08.10, EC-08.11 | Save without a film; unknown film | Asks for a film; `NotFound` | `log-film.feature`, UNIT-09.7 |
 | BB-08.9 | UC-08.1 main | EC-08.13 | Review of 5000 characters | Saved | UNIT-09.17 |
-| BB-08.10 | UC-08.1 E1 | EC-08.15–08.17 | Blank; 5001; blocked word | Refused; no review | UNIT-09.17 |
-| BB-08.11 | FR-08.4 | EC-08.18 | Change a rating; change and delete a review | Diary follows | `edit-diary.feature` |
-| BB-08.12 | FR-08.4 | EC-08.19 | Write or delete another user's review | `NotFound`; review stays | UNIT-09.17 |
-| BB-08.13 | FR-08.3 | EC-08.13 | Another reader opens a spoiler review | Hidden until "Show spoiler" | `reviews.feature` |
-| BB-08.14 | FR-08.5 | EC-08.20, EC-08.21 | Valid month; months 0 and 13; month without a year | First filters; others refused | UNIT-09.7 |
-| BB-08.15 | FR-08.1 | EC-08.22, EC-08.23 | 200th and 201st log of a day | First saved, second refused with a wait | UNIT-09.7 |
-| BB-08.16 | UC-08.2 | EC-08.1 | Open the statistics after a log | Figures, charts and earlier years | `year-stats.feature` |
-| BB-08.17 | UC-08.1 main | EC-08.1, EC-08.13 | Log and review in the Android app | Shown on the film page | `log-film.feature` |
+| BB-08.10 | UC-08.1 E1 | EC-08.15–08.17 | Blank; 5001; blocked word | Refused | UNIT-09.17 |
+| BB-08.11 | FR-08.4 | EC-08.18 | Edit rating; edit, delete review | Diary follows | `edit-diary.feature` |
+| BB-08.12 | FR-08.4 | EC-08.19 | Edit another user's review | `NotFound`; review stays | UNIT-09.17 |
+| BB-08.13 | FR-08.3 | EC-08.13 | Reader opens a spoiler review | Hidden until shown | `reviews.feature` |
+| BB-08.14 | FR-08.5 | EC-08.20, EC-08.21 | Month 5; 0; 13; no year | First filters; others refused | UNIT-09.7 |
+| BB-08.15 | FR-08.1 | EC-08.22, EC-08.23 | 200th, 201st log of a day | First saved, second refused | UNIT-09.7 |
+| BB-08.16 | UC-08.2 | EC-08.1 | Open statistics after a log | Figures and charts | `year-stats.feature` |
+| BB-08.17 | UC-08.1 main | EC-08.1, EC-08.13 | Log, review on Android | Shown on the film page | `log-film.feature` |
 
-Each invalid value is sent with otherwise valid data, so only one rule can refuse it. Files ending in `.feature` are scenarios in the real apps; the other cases call the service or the API.
+Each invalid value is sent alone. `.feature` files are scenarios in the real apps; the others call the service or the API.
 
 ##### 2.3.2.5 T-11, T-12 — Chat and notifications
 
@@ -478,8 +469,7 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 |---|---|---|---|
 | CMP-01 | `api/client.ts`, `api/live.ts` | `api`, `useLive`, `useLiveStatus` | One token refresh for parallel `401`s, errors, reconnecting |
 | CMP-01 | `app`, `auth` | `appRoutes`, `routeTitle`, `safeNext`, `loginPath` | Login guard, titles, safe return address |
-| CMP-01 | `design` | `Dialog`, `DateTimeField`, `RatingInput`, `Toast` | Keyboard, focus, states |
-| CMP-01 | `features`, `notifications`, `safety` | One page for each screen | Loading, empty, error and hidden states |
+| CMP-01 | `design`, `features` | `Dialog`, `RatingInput`, one page per screen | Focus; loading, empty, error, hidden states |
 | CMP-09 | `domain.rs` | `Stars::new`, `check_date_format`, `about_texts`, `list_texts`, `move_film` | Limits and formats of Section 2.3.1.4 |
 | CMP-09 | `domain/photo.rs` | `check_photo` | Type from the bytes, size, metadata removal |
 | CMP-09 | `domain/stats.rs` | `year_stats`, `top_rated` | Counting with rewatches, ranking |
@@ -562,17 +552,15 @@ TMDB is faked so that tests do not depend on it, and so that it can fail or answ
 |---|---|---|---|
 | UNIT-01.1–01.3 | `api` | Requests, token refresh, live updates | Fake `fetch`, `FakeSocket` |
 | UNIT-01.4–01.19 | `app`, `auth` | Shell, routes, titles, login return, Google sign-in | Fake API, `FakeSocket`, Google script |
-| UNIT-01.20–01.45 | `design` | Shared components and tokens | None, or fake timers |
-| UNIT-01.46–01.66, 01.75–01.93 | `features` of the other areas | Their screens and states | Fake API |
-| UNIT-01.67–01.74 | `features/profile` | Cinema, photo, diary, lists, statistics | Fake API |
-| UNIT-01.94–01.99 | `notifications`, `safety`, `test` | Notification texts, block and report dialogs | Fake API |
+| UNIT-01.20–01.45 | `design` | Shared components and tokens | Fake timers |
+| UNIT-01.46–01.99 | `features`, `notifications`, `safety` | Every screen and its states (profile: 01.67–01.74) | Fake API |
 | UNIT-09.1–09.3 | `domain` | Rules, photo parser, statistics | None: pure functions |
 | UNIT-09.4, 09.14 | `photos/s3.rs` | Signing, answers, clean-up | Fake S3 server (WireMock) |
 | UNIT-09.5, 09.9, 09.12, 09.13 | `service.rs` | Name and bio, favorites, lists, photo | `FakeScreen`, `MemoryPhotoStore` |
 | UNIT-09.7, 09.16, 09.17, 09.25 | `service.rs` | Diary, ratings, reviews, watchlist | `FakeScreen` |
 | UNIT-09.6, 09.8, 09.10, 09.11, 09.15, 09.18–09.24 | `service.rs`, `store.rs` | Film reviews, shelves, statistics, visiting, foreign keys | `FakeScreen`, `Matches` |
 
-The web tests replace the server, so a screen can be shown any answer, also failures. The profile tests keep the real database, identity and catalog, because SQL and privacy rules are part of the logic. They replace what profile only knows as an interface: the text filter (`TextScreen`), the photo storage (`PhotoStore`) and the matches of the recommender.
+Web tests replace the server, so a screen can be given any answer, failures included. Profile tests keep the real database, identity and catalog, since SQL and privacy are logic; only the text filter, photo storage and matches are replaced.
 
 ##### 2.4.2.5 CMP-08, CMP-12, CMP-13
 
@@ -610,13 +598,13 @@ The app tests replace only the network, Google and the phone's storage. `FakeSou
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-| Tool | Use | Command |
-|---|---|---|
-| Rust test harness, `sqlx::test`, WireMock | Backend unit and integration tests | `cargo test` |
-| Vitest 5.1, Testing Library, jsdom | Web unit tests | `yarn workspace @solaris/web test` |
-| Flutter test (Flutter 3.47.9) | Mobile unit tests | `flutter test` in `apps/mobile` |
-| Cucumber 8.0, Selenium 4.53, Appium | Scenarios in Chrome and on Android | `./mvnw test -pl projects/solaris -am` in `tests/acceptance` |
-| GitHub Actions | All of them except the live scenarios, on every pull request | `.github/workflows/ci.yml` |
+| Tool | Use |
+|---|---|
+| Rust test harness, `sqlx::test`, WireMock | Backend unit and integration tests |
+| Vitest 5.1, Testing Library, jsdom | Web unit tests |
+| Flutter test (Flutter 3.47.9) | Mobile unit tests |
+| Cucumber 8.0, Selenium 4.53, Appium | Scenarios in Chrome and on Android |
+| GitHub Actions | All of them except the live scenarios, on every pull request |
 
 ---
 
@@ -672,7 +660,7 @@ LT-01 to LT-05 use small numbers, so they run in CI. The real budgets: 1,200 req
 
 <!-- Owner: Ahmet Enes Çiğdem -->
 
-The acceptance criteria are written as Gherkin scenarios, readable without knowing the code, and run in the real apps with the demo data.
+Acceptance criteria are Gherkin scenarios run in the real apps with demo data.
 
 | Test ID | Requirement | Case | Tool and setup | Pass criterion |
 |---|---|---|---|---|
@@ -681,7 +669,7 @@ The acceptance criteria are written as Gherkin scenarios, readable without knowi
 | UAT-03 | All app flows | 55 scenarios on Android | Appium, Android 14 emulator | All pass, except `@pending` |
 | UAT-04 | NFR-20 | The app scenarios on iOS | Appium, iOS simulator on macOS | All pass, except `@pending` |
 
-`@pending` marks a scenario that is written but not yet part of the normal run.
+`@pending`: written, not yet in the normal run.
 
 ---
 
@@ -691,9 +679,9 @@ The acceptance criteria are written as Gherkin scenarios, readable without knowi
 
 <!-- Owner: Ahmet Enes Çiğdem (totals and coverage filled from the PR descriptions after the blocks are merged) -->
 
-**Build:** `main` at `25a66d73`; the live scenarios ran on the earlier builds named in the table.  
+**Build:** `main` `25a66d73`; scenarios ran on the builds in the table.  
 **Test environment:** CI: Ubuntu, Rust 1.101, PostgreSQL 17, Flutter 3.47.9. Scenarios: Linux, Chrome 159, Android 14 emulator, freshly loaded demo data, no TMDB token.  
-**Execution period and tester(s):** 2026-12-24; GitHub Actions (RUN-01), Ahmet Enes Çiğdem (RUN-02 to RUN-05).
+**Execution period and tester(s):** 2026-12-24 to 2026-12-27; GitHub Actions (RUN-01), Ahmet Enes Çiğdem (RUN-02 to RUN-05), Mehmet Akif Dündar (RUN-06, RUN-07), Yavuz Selim Kara (RUN-08 to RUN-10).
 
 | Run ID | Build | Date | What ran | Result |
 |---|---|---|---|---|
@@ -702,44 +690,51 @@ The acceptance criteria are written as Gherkin scenarios, readable without knowi
 | RUN-03 | `develop` `95b968ac` | 2026-12-24 | Web scenarios, phone width | 2 passed |
 | RUN-04 | `develop` `cd36de6b` | 2026-12-24 | Web scenarios of chat and diary, after #512 | 18 passed |
 | RUN-05 | `develop` `95b968ac` | 2026-12-24 | Android scenarios | 42 passed, 2 failed |
+| RUN-06 | `main` `25a66d73` | 2026-12-27 | Load test, 100–2,000 users | 300 ms up to 400 users |
+| RUN-07 | Android app | 2026-12-24 | Platform links, by hand | All opened |
+| RUN-08 | `main` `25a66d73` | 2026-12-27 | `scale_check` C, E, D, G | C and E measured; D and G stopped |
+| RUN-09 | `02039ba8` | 2026-11-25 | `scale_check` D, G | Under the limits |
+| RUN-10 | `f3c4d361` (#517) | 2026-12-24 | Android scenarios `@FR-01.13`, `@FR-01.14` | 4 passed |
 
 | Test group | Planned | Implemented | Passed | Failed | Blocked | Not run |
 |---|---:|---:|---:|---:|---:|---:|
 | Integration | 56 | 56 | 56 | 0 | 0 | 0 |
-| Black box | [#] | [#] | [#] | [#] | [#] | [#] |
+| Black box | 130 | 130 | 128 | 0 | 0 | 2 |
 | Unit | 351 | 351 | 351 | 0 | 0 | 0 |
-| Additional tests | [#] | [#] | [#] | [#] | [#] | [#] |
-| **Total** | [#] | [#] | [#] | [#] | [#] | [#] |
+| Additional tests | 25 | 24 | 20 | 1 | 2 | 2 |
+| **Total** | 562 | 561 | 555 | 1 | 2 | 4 |
+
+Statuses after retests: BB-01.10 and UAT-03 failed in RUN-05, passed in RUN-10. Additional: security 10 passed; performance 2 passed, 2 blocked, 1 not run; load 5 passed, 1 failed; acceptance 3 passed, 1 not run.
 
 #### Use Case Path Coverage
 
-Integration and unit IDs are test files: 56 files with 394 tests, and 351 files with 4,616 tests. Four of these tests are marked as ignored: two measurements, a helper, and one for issue #478 (a removal that needs a second database connection).
+Integration and unit IDs are files: 56 with 394 tests, 351 with 4,616. Four tests are ignored: two measurements, a helper and #478.
 
-**Coverage method:** use case path coverage. Each detailed use case of the Requirements Analysis has three paths: the main flow, the alternative A1 and the exception E1. A path is its steps from the first one to its end; steps shared with the main flow are repeated, and a repeated step does not make a new path. 15 use cases give 45 paths. The other use cases have no written flows, so they are not counted.
+**Coverage method:** use case path coverage. Each of the 15 detailed use cases has three paths (main flow, A1, E1), 45 in all; use cases without written flows are not counted.
 
-**Calculation:** [Paths covered] ÷ 45 × 100 = [Coverage]%
+**Calculation:** 45 ÷ 45 × 100 = 100%; each path has a passed black box case.
 
 | Use case | Main | A1 | E1 | Covered by |
 |---|---|---|---|---|
-| UC-01.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-02.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-03.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-04.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-05.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-06.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
+| UC-01.1 | Yes | Yes | Yes | BB-01.1, BB-01.2, BB-01.5 |
+| UC-02.1 | Yes | Yes | Yes | BB-02.1, BB-02.2, BB-02.3 |
+| UC-03.1 | Yes | Yes | Yes | BB-03.1, BB-03.2, BB-03.3 |
+| UC-04.1 | Yes | Yes | Yes | BB-04.1, BB-04.2, BB-04.3 |
+| UC-05.1 | Yes | Yes | Yes | BB-05.1, BB-05.2, BB-05.3, BB-05.4 |
+| UC-06.1 | Yes | Yes | Yes | BB-06.1, BB-06.2, BB-06.3 |
 | UC-07.1 | Yes | Yes | Yes | BB-07.8, BB-07.9, BB-07.6 |
 | UC-08.1 | Yes | Yes | Yes | BB-08.1, BB-08.3, BB-08.6 |
-| UC-09.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-10.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-11.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-12.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-13.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-14.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
-| UC-15.1 | [Yes / No] | [Yes / No] | [Yes / No] | [BB-##.#] |
+| UC-09.1 | Yes | Yes | Yes | BB-09.1, BB-09.4, BB-09.5 |
+| UC-10.1 | Yes | Yes | Yes | BB-10.1, BB-10.2 |
+| UC-11.1 | Yes | Yes | Yes | BB-11.1, BB-11.3, BB-11.4 |
+| UC-12.1 | Yes | Yes | Yes | BB-12.1, BB-12.2, BB-12.3 |
+| UC-13.1 | Yes | Yes | Yes | BB-13.1, BB-13.3, BB-13.4 |
+| UC-14.1 | Yes | Yes | Yes | BB-14.1, BB-14.2, BB-14.3 |
+| UC-15.1 | Yes | Yes | Yes | BB-15.1, BB-15.2, BB-15.3 |
 
 ### 4.2 Test Execution Results
 
-Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. Unit and integration test IDs are listed only when they failed or did not run: the others passed in RUN-01, and the appendices of Section 2.4.2 name each test with its result.
+Expected results are in Section 2.3.2, runs in Section 4.1. Unit and integration tests are named only if they failed or did not run; the rest passed in RUN-01.
 
 #### 4.2.1 T-01, T-02, T-04 — Identity, authorization and admin
 
@@ -787,41 +782,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| RUN-01 | BB-07.1 | Both saved | Passed | UNIT-09.5 |
-| RUN-01 | BB-07.2 | All three refused, texts unchanged | Passed | UNIT-09.5 |
-| RUN-01 | BB-07.3 | Refused, nothing stored | Passed | UNIT-09.5 |
-| RUN-01 | BB-07.4 | Username shown | Passed | UNIT-01.68 |
-| RUN-01 | BB-07.5 | Served without the text | Passed | IT-43 |
-| RUN-01 | BB-07.6 | `422` with the reason, no photo | Passed | IT-43 |
-| RUN-01 | BB-07.7 | All refused; 4096 px accepted | Passed | UNIT-09.2 |
-| RUN-02, RUN-05 | BB-07.8 | Lobby followed on both platforms | Passed | `favorites.feature` |
-| RUN-01 | BB-07.9 | Asked; five refused, four kept | Passed | UNIT-01.68, UNIT-09.9 |
-| RUN-01 | BB-07.10 | Both refused | Passed | UNIT-09.9 |
-| RUN-02, RUN-05 | BB-07.11 | List followed on both platforms | Passed | `lists.feature` |
-| RUN-01 | BB-07.12 | All refused, no list stored | Passed | UNIT-09.12 |
-| RUN-01 | BB-07.13 | All refused | Passed | UNIT-09.12 |
-| RUN-02 | BB-07.14 | Lobby shown | Passed | `visiting.feature` |
-| RUN-02 | BB-07.15 | Same message for both | Passed | `visiting.feature` |
-| — | BB-07.16 | — | Not run | `@pending` scenario |
-| RUN-02 | BB-08.1 | Entry shown with 4 stars | Passed | `log-film.feature` |
-| RUN-01 | BB-08.2 | Watchlist empty after the log | Passed | IT-43 |
-| RUN-01 | BB-08.3 | Saved, rating unchanged | Passed | UNIT-09.7 |
-| RUN-01 | BB-08.4 | All accepted | Passed | UNIT-09.16 |
-| RUN-01 | BB-08.5 | All refused, no rating | Passed | UNIT-09.16 |
-| RUN-01 | BB-08.6 | First saved, second refused | Passed | UNIT-09.7 |
-| RUN-01 | BB-08.7 | All refused | Passed | UNIT-09.7 |
-| RUN-01, RUN-02 | BB-08.8 | Form asked and stayed; unknown film refused | Passed | `log-film.feature`, UNIT-09.7 |
-| RUN-01 | BB-08.9 | Saved | Passed | UNIT-09.17 |
-| RUN-01 | BB-08.10 | All refused, no review stored | Passed | UNIT-09.17 |
-| RUN-02 | BB-08.11 | Diary followed | Passed | `edit-diary.feature` |
-| RUN-01 | BB-08.12 | `NotFound`, review unchanged | Passed | UNIT-09.17 |
-| RUN-02 | BB-08.13 | Hidden, then shown | Passed | `reviews.feature` |
-| RUN-01 | BB-08.14 | Filtered; others refused | Passed | UNIT-09.7 |
-| RUN-01 | BB-08.15 | 200th saved, 201st refused | Passed | UNIT-09.7 |
-| RUN-02 | BB-08.16 | All shown | Passed | `year-stats.feature` |
-| — | BB-08.17 | — | Not run | `@pending` scenario |
+| RUN-01 | BB-07.1–07.7, BB-07.9, BB-07.10, BB-07.12, BB-07.13, BB-08.2–08.7, BB-08.9, BB-08.10, BB-08.12, BB-08.14, BB-08.15 | As expected | Passed | Tests of Section 2.3.2.4 |
+| RUN-02, RUN-05 | BB-07.8, BB-07.11 | As expected on web and Android | Passed | `favorites.feature`, `lists.feature` |
+| RUN-02 | BB-07.14, BB-07.15, BB-08.1, BB-08.11, BB-08.13, BB-08.16 | As expected | Passed | Scenarios of Section 2.3.2.4 |
+| RUN-01, RUN-02 | BB-08.8 | Form asked; unknown film refused | Passed | `log-film.feature`, UNIT-09.7 |
+| — | BB-07.16, BB-08.17 | — | Not run | `@pending` scenarios |
 
-31 of 33 cases passed. The two cases that did not run are Android scenarios still marked `@pending`; unit tests of the same app screens (UNIT-02.*) passed in RUN-01. The profile code did not change between the builds of RUN-02 and RUN-01.
+31 of 33 cases passed; the two `@pending` Android cases are covered by app unit tests (UNIT-02.*). Profile code did not change between RUN-02 and RUN-01.
 
 #### 4.2.5 T-11, T-12 — Chat and notifications
 
@@ -856,10 +823,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Defect / issue ID | Affected test ID(s) | Observed problem and impact | Corrective action | Retest build / run | Current status |
 |---|---|---|---|---|---|
-| #515 | UAT-03 | A message covered the Save button of the next screen for six seconds, so a second save of a username or password did nothing; no data was lost | Messages stay above docked buttons (#517) | Not repeated yet | Pending retest |
+| #515 | BB-01.10, UAT-03 | A message covered the Save button of the next screen for six seconds, so a second save of a username or password did nothing; no data was lost | #517 | `f3c4d361`, RUN-10 | Resolved |
 | #512 (pull request) | UAT-01 | The room scenario expected a choice that unverified accounts no longer have; the app was right | Scenario corrected | `cd36de6b`, RUN-04 | Resolved |
 
-[Failures of the other groups, outstanding risks.]
+| — | LT-06 | Over 400 users, 95% of requests take 615–704 ms; at 1,000 users 16% of searches are refused (`429`) | None; the request limit protects the server | — | Open |
+| — (no issue yet) | PT-02, PT-04 | `scale_check` D and G stop on `main`: their synthetic users have no account | Create the accounts before the fit | — | Open |
+
+Open risks: iOS and `@pending` never ran; RUN-09 is an older build.
 
 ### 4.3 Additional Test Results
 
@@ -916,13 +886,13 @@ RUN-06 (2026-12-27, `main` `25a66d73`): each user opened a page about every five
 |---|---|---|---|---|
 | RUN-02, RUN-04 | UAT-01 | 137 of 137 passed, the corrected one in RUN-04; 2 `@pending` | All pass | Passed |
 | RUN-03 | UAT-02 | 2 of 2 passed | All pass | Passed |
-| RUN-05 | UAT-03 | 42 of 44 passed; 11 `@pending` | All pass | Failed (#515) |
+| RUN-05, RUN-10 | UAT-03 | 42 of 44 passed; the 2 failed passed in RUN-10; 11 `@pending` | All pass | Passed |
 | — | UAT-04 | No macOS computer in the test environment | All pass | Not run |
 
 **Interpretation and next steps:**
 
 <!-- Owner: Ahmet Enes Çiğdem (security, performance and load added after the blocks are merged) -->
 
-The web flows meet their acceptance criteria. The app is accepted only after the two failed scenarios are repeated on a build with #517. Next, the `@pending` scenarios join the normal run, and the app scenarios run on iOS, which has not been tested with them.
+Web and Android meet their acceptance criteria after #517. Next: the `@pending` scenarios and iOS.
 
-[Interpretation of the security, performance and load results.]
+All security tests passed. Measured response times are far under their limits, but PT-02 and PT-04 must be repeated on `main` once `scale_check` creates its users. One small server serves about 400 users at once within 300 ms; more need a larger server.
