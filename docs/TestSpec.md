@@ -225,9 +225,24 @@ Texts are counted in characters after trimming. Hidden and unknown things both a
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| [Input (FR-##.#)] | [EC-##.# values] | [EC-##.# values] |
+| Night times (FR-13.1) | EC-13.1: now < deadline < start ≤ 180 days | EC-13.2: start past or over 180 days; EC-13.3: deadline past or not before the start |
+| Night title (FR-13.1) | EC-13.4: 0–80 characters | EC-13.5: 81, or an insecure link |
+| Reader (FR-13.11, FR-14.7) | EC-13.6: room member | EC-13.7: non-member |
+| Candidate (FR-13.4) | EC-13.8: catalogue film, ≤10 on the list | EC-13.9: the 11th; duplicate; unknown film |
+| Vote (FR-13.5) | EC-13.10: participant, before the deadline | EC-13.11: non-participant; other film; at the deadline |
+| Votes (FR-13.7) | EC-13.12: one leader; EC-13.13: tie; EC-13.14: no yes | — |
+| Event date (FR-14.1) | EC-14.1: future, ≤365 days | EC-14.2: past or later |
+| Venue (FR-14.1) | EC-14.3: name 1–100, address 1–200 characters | EC-14.4: blank; 101; 201 |
+| Event film, place (FR-14.1) | EC-14.5: catalogue film, in a room | EC-14.6: unknown film; private conversation |
+| Event links (FR-15.3) | EC-14.7: HTTPS; EC-14.8: none | EC-14.9: HTTP, or not a link |
+| Going, ticket (FR-14.3, FR-14.4) | EC-14.10: before the start | EC-14.11: after it; ticket without going |
+| Posted text (FR-15.1) | EC-15.1: clean; EC-15.2: Flag word | EC-15.3: Block word |
+| Link in a text (FR-15.3) | EC-15.4: HTTPS | EC-15.5: not HTTPS; EC-15.6: blocked domain or subdomain |
+| Decision (FR-15.6, FR-15.7) | EC-15.7: dismiss; remove with a reason; suspend 1–30 days | EC-15.8: no reason; 0 or 31 days; EC-15.9: already decided |
+| Role (FR-15.10) | EC-15.10: Moderator, Admin | EC-15.11: guest, User |
+| List entry (FR-15.9) | EC-15.12: 1–4 words, ≤60 characters; a domain | EC-15.13: 5 words; 61 characters; already listed; not a domain |
 
-[Partition boundaries.]
+A limit itself is valid, one step more is not; at the deadline itself, voting is closed.
 
 #### 2.3.2 Black Box Test Cases
 
@@ -369,7 +384,29 @@ Each invalid value is sent with otherwise valid data, so only one rule can refus
 
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
-| [BB-##.#] | [UC-13.1, UC-14.1, UC-15.1: main / A1 / E1] | [EC-##.#] | [Input] | [Expected response or state] | [Scenario, IT-## or UNIT-##.#] |
+| BB-13.1 | UC-13.1 main | EC-13.1, EC-13.4, EC-13.6, EC-13.8 | Create a night; a member joins, adds a film | Card in the room; both take part | IT-48, UNIT-14.10 |
+| BB-13.2 | UC-13.1 main | EC-13.1, EC-13.10 | Create, vote, join and leave on the web | Night follows | `movie-night.feature` |
+| BB-13.3 | UC-13.1 A1 | EC-13.1 | Night from a match conversation | Both take part at once | UNIT-14.10 |
+| BB-13.4 | UC-13.1 E1 | EC-13.2, EC-13.3, EC-13.5 | Each invalid time; start at 180 days; title of 81 | Only the 180 days accepted | UNIT-14.10 |
+| BB-13.5 | FR-13.11 | EC-13.7 | Non-member opens, joins, votes, cancels | `NotFound` each time | UNIT-14.10 |
+| BB-13.6 | FR-13.4, FR-13.5 | EC-13.8, EC-13.9, EC-13.11 | 10th film; each invalid film and vote | 10th added, others refused | UNIT-14.10 |
+| BB-13.7 | FR-13.6, FR-13.7 | EC-13.12 | A second before the deadline; at it | Still voting; most yes votes win | UNIT-14.6 |
+| BB-13.8 | FR-13.7 | EC-13.13, EC-13.14 | Tie; no yes vote | Better group score wins; waits for a pick, cancelled at the start | UNIT-14.6 |
+| BB-13.9 | FR-13.8 | EC-13.12 | Open a decided night | Countdown, where to watch | `movie-night.feature` |
+| BB-14.1 | UC-14.1 main | EC-14.1, EC-14.3, EC-14.5, EC-14.7 | Film, date, venue, ticket link | Event page with the link | `film-event.feature` |
+| BB-14.2 | UC-14.1 A1 | EC-14.8 | No links | Event created | UNIT-14.8 |
+| BB-14.3 | UC-14.1 E1 | EC-14.9 | `http://` ticket link; "not a link" | Refused; no event | UNIT-14.4 |
+| BB-14.4 | FR-14.1 | EC-14.2, EC-14.4, EC-14.6 | Each invalid value | Refused | UNIT-14.1, UNIT-14.4 |
+| BB-14.5 | FR-14.3, FR-14.4 | EC-14.10 | Going, ticket, then Home | Ticket card on Home | `film-event.feature` |
+| BB-14.6 | FR-14.3, FR-14.4, FR-14.7 | EC-13.7, EC-14.11 | Ticket without going; join after the start; non-member | Refused; `NotFound` | UNIT-14.4 |
+| BB-15.1 | UC-15.1 main | EC-15.1, EC-15.4 | Clean review; HTTPS link | Stored; nothing queued | IT-07, UNIT-10.1, UNIT-10.8 |
+| BB-15.2 | UC-15.1 A1 | EC-15.2 | Flag word in a review; in a bio | Shown and queued | IT-07, `queue.feature` |
+| BB-15.3 | UC-15.1 E1 | EC-15.5 | `http://` link in a review, list and bio | `422`; nothing stored | IT-07 |
+| BB-15.4 | UC-15.1 E1 | EC-15.3, EC-15.6 | Block word, also as "İSTANBUL" and "ILIK"; blocked subdomain | Refused | UNIT-10.1, UNIT-10.11 |
+| BB-15.5 | FR-15.2 | EC-15.3 | Block word in flag-only mode | Accepted and queued | UNIT-10.11 |
+| BB-15.6 | FR-15.6, FR-15.7 | EC-15.7–15.9 | Remove; decide again; each invalid decision | Hidden, author told; others refused | UNIT-10.1, UNIT-10.4 |
+| BB-15.7 | FR-15.10 | EC-15.10, EC-15.11 | Queue as each role | `200` for staff; `401`; `403` | IT-32 |
+| BB-15.8 | FR-15.9 | EC-15.12, EC-15.13 | Add and remove a word and a domain; each invalid entry | Lists follow; others refused | `word-lists.feature`, `blocked-domains.feature`, UNIT-10.1 |
 
 ### 2.4 White Box Testing
 
@@ -441,7 +478,12 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 
 | Component | Module | Main functions | Logic to verify |
 |---|---|---|---|
-| [CMP-##] | [File or folder] | [Functions] | [Branches, limits, states] |
+| CMP-02 | `app`, `core` | `buildRouter`, `AuthInterceptor`, `LiveConnection` | Login redirect, one token refresh, reconnecting |
+| CMP-02 | `design`, `features`, `safety` | One widget for each screen | Loading, empty, error and hidden states |
+| CMP-10 | `domain.rs` | `Filter::check`, `check_link`, `word_key`, `parse_domain`, `check_decision` | Whole words, Turkish letters, hidden hosts, limits |
+| CMP-10 | `service.rs` | `screen`, `report`, `decide`, `restore`, `scan_linked_content` | One item for each content, one decision, roles |
+| CMP-14 | `domain.rs` | `check_night_times`, `leaders`, `break_tie`, `due_step`, `plan_refresh` | Times, winner, state changes |
+| CMP-14 | `service/` | `create_night`, `vote`, `run_due`, `create_event`, `set_ticket` | Membership, limits, each job step once |
 
 #### 2.4.2 Unit Tests and Required Mocks
 
@@ -524,9 +566,17 @@ Service tests keep the real database, identity, moderation and hub, since SQL, a
 
 | Test IDs | Source artifact | What they verify | Mocks |
 |---|---|---|---|
-| [from UNIT-02.*, UNIT-10.*, UNIT-14.*] | [Module] | [Behaviour] | [Mock, or none] |
+| UNIT-02.1–02.17 | `app`, `core` | Routes, session, API client, live connection | `FakeAdapter`, `FakeSocket`, `FakeRefresher`, `MemoryTokenStore` |
+| UNIT-02.18–02.27, 02.74, 02.75 | `design`, `theme`, `tool` | Shared widgets, tokens | None |
+| UNIT-02.28–02.73 | `features`, `safety` | Every screen and its states | `FakeAdapter`, `FakeGoogle` |
+| UNIT-10.1 | `moderation` domain | Filter, links, entries, decisions | None: pure functions |
+| UNIT-10.2, 10.4–10.11 | `moderation` service | Queue, decisions, history, lists, link scan | `FakeSource`, `FakeProfileCards` |
+| UNIT-14.1 | `screenings` domain | Times, winner, reminders | None: pure functions |
+| UNIT-14.2, 14.12 | `screenings` people | Photos | `BoundedPhotos`, `FakePhotos` |
+| UNIT-14.4, 14.6–14.11, 14.13–14.16, 14.18, 14.19 | `screenings` service | Nights, events, jobs, notices, rights | `FakeFilms`, `FixedClock` |
+| UNIT-10.3, 14.3, 14.5, 14.17 | Stores, real recommender | Counts, suggestions, constraints | None |
 
-[Why each dependency is replaced, and how the code under test is isolated.]
+The app tests replace only the network, Google and the phone's storage. `FakeSource` stands for the areas owning reported content, `FakeFilms` for the recommender, so a test chooses the scores or a failure. `FixedClock` passes a deadline without waiting.
 
 #### 2.4.3 Testing Tools
 
@@ -755,7 +805,12 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| [RUN-##] | [BB-##.#] | [Observed response or state] | [Passed / Failed / Blocked / Not run] | [Test, screenshot or issue] |
+| RUN-01 | BB-13.1, BB-13.3–13.8, BB-14.2–14.4, BB-14.6, BB-15.1, BB-15.3–15.7 | As expected | Passed | Tests named in Section 2.3.2.6 |
+| RUN-02 | BB-13.2, BB-13.9, BB-14.1, BB-14.5 | As expected on the web | Passed | `movie-night.feature`, `film-event.feature` |
+| RUN-01, RUN-02 | BB-15.2, BB-15.8 | Queued; lists followed; others refused | Passed | IT-07, UNIT-10.1, the scenarios |
+| RUN-01 | UNIT-10.7, one of two tests | Marked as ignored | Not run | #478 |
+
+23 of 23 cases passed. The ignored test marks a known gap: a removal needs a second database connection, so many at once could block each other. These scenarios are web only; UNIT-02.59–02.65 cover the app screens. This code did not change between RUN-02 and RUN-01.
 
 #### 4.2.7 Failures, Blockers and Retests
 
