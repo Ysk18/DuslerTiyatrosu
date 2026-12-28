@@ -124,9 +124,22 @@ Classes come from the rules of the Requirements Analysis. Every class has an ID 
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| [Input (FR-##.#)] | [EC-##.# values] | [EC-##.# values] |
+| E-mail (FR-01.1, FR-01.6) | EC-01.1: address of ≤254 characters | EC-01.2: malformed, 255; EC-01.3: already verified |
+| Password (FR-01.2) | EC-01.4: 10–128 characters, score ≥3 | EC-01.5: 9, over 128; EC-01.6: guessable |
+| Username (FR-01.3) | EC-01.7: 3–30 of `a-z0-9_` | EC-01.8: 2, 31, other characters; EC-01.9: reserved, taken |
+| Link (FR-01.4, FR-01.12) | EC-01.10: under 24 hours (reset: 30 minutes) | EC-01.11: expired; EC-01.12: used |
+| Login (FR-01.7, FR-02.10) | EC-01.13: right password | EC-01.14: wrong password, unknown address; EC-01.15: unverified; EC-01.16: suspended |
+| Google token (FR-01.8) | EC-01.17: for Solaris | EC-01.18: for another app |
+| Refresh token (FR-01.10) | EC-01.19: current | EC-01.20: used |
+| Privacy (FR-02.3, FR-02.12) | EC-02.1: three levels; EC-02.2: twins on, off | EC-02.3: unknown level |
+| Viewer (FR-02.4–02.6) | EC-02.4: allowed | EC-02.5: not allowed; EC-02.6: blocked |
+| Report (FR-02.8) | EC-02.7: with reason | EC-02.8: without; own content |
+| Failed logins (FR-02.9) | EC-02.9: ≤4 in 15 minutes | EC-02.10: 5 |
+| Panel user (FR-04.1) | EC-04.1: Admin | EC-04.2: others |
+| Role change (FR-04.3) | EC-04.3: another user | EC-04.4: oneself; EC-04.5: wrong Admin password |
+| Suspension (FR-04.4) | EC-04.6: reason of 1–1,000 characters, no or future end | EC-04.7: blank, 1,001; EC-04.8: past end; EC-04.9: staff |
 
-[Partition boundaries.]
+Failed logins count per e-mail and client address.
 
 ##### 2.3.1.2 T-03, T-09, T-10 — Verified accounts, film twins and recommendations
 
@@ -215,7 +228,28 @@ Use cases and flows (main, A1, E1) are those of Requirements Analysis Section 3.
 
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
-| [BB-##.#] | [UC-01.1, UC-02.1, UC-04.1: main / A1 / E1] | [EC-##.#] | [Input] | [Expected response or state] | [Scenario, IT-## or UNIT-##.#] |
+| BB-01.1 | UC-01.1 main | EC-01.1, EC-01.10, EC-01.12 | Register, use link twice | Verified once | IT-16 |
+| BB-01.2 | UC-01.1 A1 | EC-01.2, EC-01.5, EC-01.8 | `ece@itu`, `Ece.Y`, `short` | Reason under each field | `create-account.feature` |
+| BB-01.3 | UC-01.1 A1 | EC-01.1, EC-01.2, EC-01.4–01.9 | E-mail of 254, 255; username of 2, 3, 30, 31, "Admin"; password of 9, 140, `password123` | 254, 3, 30 accepted | UNIT-05.3 |
+| BB-01.4 | FR-01.6 | EC-01.3, EC-01.9 | Verified address; taken name | No account; conflict | UNIT-05.35 |
+| BB-01.5 | UC-01.1 E1 | EC-01.11 | Link one second too old | New link offered | UNIT-05.45, UNIT-01.62 |
+| BB-01.6 | FR-01.7 | EC-01.13–01.16 | One login per class | Tokens; refused | UNIT-05.27 |
+| BB-01.7 | FR-01.8 | EC-01.17, EC-01.18 | Both tokens | Account; refused | UNIT-05.23 |
+| BB-01.8 | FR-01.10 | EC-01.19, EC-01.20 | Refresh twice with one token | Session ended | UNIT-05.34 |
+| BB-01.9 | FR-01.12 | EC-01.10–01.12 | Reset one second before, after 30 minutes; twice | Only first works | UNIT-05.28 |
+| BB-01.10 | FR-01.13, FR-01.14 | EC-01.4, EC-01.7 | Change password, username and back | Saved, web and app | `change-password.feature`, `change-username.feature` |
+| BB-02.1 | UC-02.1 main | EC-02.1, EC-02.5 | Private profile, visitor preview | "Not found" | `privacy-settings.feature` |
+| BB-02.2 | UC-02.1 A1 | EC-02.2 | Twins off, on | Leaves twin list, returns | `film-twins.feature` |
+| BB-02.3 | UC-02.1 E1 | EC-02.1 | Saving fails | Old level stays | UNIT-01.66 |
+| BB-02.4 | FR-02.3 | EC-02.3 | Level "friends" | `422` | IT-42 |
+| BB-02.5 | FR-02.6 | EC-02.4, EC-02.6 | Block, unblock | Cinema hidden, shown | `block-and-report.feature` |
+| BB-02.6 | FR-02.8 | EC-02.7, EC-02.8 | One report per class | Stored; `422` | IT-32 |
+| BB-02.7 | FR-02.9 | EC-02.9, EC-02.10 | Right password after 5 failures | Refused | UNIT-05.27 |
+| BB-04.1 | UC-04.1 main | EC-04.1, EC-04.3 | Search; make user Moderator | Listed; in history | `admin-panel.feature`, `roles-and-suspensions.feature` |
+| BB-04.2 | UC-04.1 A1 | EC-04.3 | Cancel | Role stays | By hand |
+| BB-04.3 | UC-04.1 E1 | EC-04.4, EC-04.5 | Own role; wrong password | Refused | UNIT-05.12 |
+| BB-04.4 | FR-04.1 | EC-04.2 | User opens `/admin` | "Page not found" | `admin-panel.feature` |
+| BB-04.5 | FR-04.4 | EC-04.6–04.9 | One suspension per class | Suspended; refused | UNIT-05.40 |
 
 ##### 2.3.2.2 T-03, T-09, T-10 — Verified accounts, film twins and recommendations
 
@@ -320,7 +354,10 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 
 | Component | Module | Main functions | Logic to verify |
 |---|---|---|---|
-| [CMP-##] | [File or folder] | [Functions] | [Branches, limits, states] |
+| CMP-05 | `domain.rs`, `policy.rs` | `check_username`, `password_strength`, `access`, `ensure_can_view` | Limits, access order |
+| CMP-05 | `service/` | `register`, `verify_email`, `login`, `refresh` | Link, session states |
+| CMP-05 | `admin/` | `change_role`, `suspend` | Role re-read under lock |
+| CMP-05 | `tokens.rs`, `rate_limit.rs` | `verify_access_token`, `check` | Signature, expiry, time window |
 
 ##### 2.4.1.2 CMP-04, CMP-06, CMP-11
 
@@ -384,9 +421,13 @@ A unit test ID is one test file. The appendices list **every unit test** by name
 
 | Test IDs | Source artifact | What they verify | Mocks |
 |---|---|---|---|
-| [from UNIT-05.*] | [Module] | [Behaviour] | [Mock, or none] |
+| UNIT-05.1–05.9, 05.18, 05.33 | `src` modules | Rules, tokens, e-mails, limits | None, or `MemoryMailer` |
+| UNIT-05.10, 05.19–05.24, 05.27–05.29, 05.34–05.36, 05.38, 05.43–05.47 | `service/`, `google.rs` | Accounts, sessions, Google | `MemoryMailer`, `FixedClock`, `GoogleTestKeys`, WireMock, `FakeStep` |
+| UNIT-05.16, 05.30–05.32, 05.40, 05.41 | `policy.rs`, `service/` | Privacy, blocks, suspension | `Matches`, `FixedClock` |
+| UNIT-05.11–05.15, 05.25, 05.39 | `admin/`, `operator.rs` | Roles, search, history | `MemoryMailer`, `FixedClock`, fixed `StatsSource` |
+| UNIT-05.17, 05.26, 05.37, 05.42 | `jobs.rs`, `store/` | Clean-up, schema | `FixedClock` |
 
-[Why each dependency is replaced, and how the code under test is isolated.]
+The database is real, since locks and constraints are logic. E-mail, Google and time are replaced, so tests can read links or let them expire. Screens: UNIT-01.61–01.66, UNIT-02.42–02.53.
 
 ##### 2.4.2.2 CMP-04, CMP-06, CMP-11
 
@@ -474,7 +515,16 @@ Service tests keep the real database, identity, moderation and hub, since SQL, a
 
 | Test ID | Requirement | Case | Tool and setup | Pass criterion |
 |---|---|---|---|---|
-| [ST-##] | [NFR-## / FR-##.#] | [What is tested] | [Tool, setup] | [Measurable criterion] |
+| ST-01 | NFR-01, NFR-02 | Password hashes, tokens | UNIT-05.6, UNIT-05.8 | Argon2id; 256-bit tokens; forged refused |
+| ST-02 | FR-02.2, FR-04.1 | Protected routes without login; admin routes as Moderator | IT-44, IT-13 | All `401`; `403` |
+| ST-03 | NFR-03 | 18 owners × 6 sections × 11 viewers | UNIT-05.31 | 1,188 correct answers |
+| ST-04 | FR-02.9, NFR-10 | 31 registrations with forged address headers | IT-16 | Last: `429` |
+| ST-05 | NFR-04 | Reset for known and unknown addresses | IT-16 | Same answer |
+| ST-06 | NFR-05, NFR-06 | Cookie; foreign site | IT-16 | `HttpOnly`, `Secure`, `SameSite=Strict`; `401` |
+| ST-07 | NFR-09 | Logs of sign-in and reset | IT-38 | No password, token, e-mail address |
+| ST-08 | NFR-07 | Production proxy headers | `check-caddy-headers.sh` | CSP, HSTS, no framing |
+| ST-09 | NFR-11 | Shipped dependencies, images | cargo audit, yarn npm audit, OSV-Scanner, Trivy | No known vulnerability (images: fixable high, critical) without written exception |
+| ST-10 | NFR-07 | OWASP code review | [Review](security-review-2026-12.md) | No high finding open |
 
 ### 3.2 Performance Testing
 
@@ -571,7 +621,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| [RUN-##] | [BB-##.#] | [Observed response or state] | [Passed / Failed / Blocked / Not run] | [Test, screenshot or issue] |
+| RUN-01 | BB-01.1, BB-01.3–01.9, BB-02.3, BB-02.4, BB-02.6, BB-02.7, BB-04.3, BB-04.5 | As expected | Passed | Tests of Section 2.3.2.1 |
+| RUN-02 | BB-01.2, BB-02.2, BB-02.5, BB-04.1, BB-04.4 | As expected | Passed | Same |
+| RUN-05 | BB-02.1 | As expected | Passed | Same |
+| RUN-02, RUN-05 | BB-01.10 | Web passed; Android did not save the change back | Failed | #515 |
+| By hand on `25a66d73` | BB-04.2 | Role unchanged | Passed | Emre Yazıcı, live site, 2026-12-27 |
+
+21 of 22 cases passed. With the fix (#517), both failed Android scenarios [passed](https://github.com/Ysk18/DuslerTiyatrosu/pull/517#issuecomment-8045259108) in a separate run on `f3c4d361`.
 
 #### 4.2.2 T-03, T-09, T-10 — Verified accounts, film twins and recommendations
 
@@ -672,7 +728,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Measured or observed | Criterion | Status |
 |---|---|---|---|---|
-| [RUN-##] | [ID] | [Value] | [From Section 3] | [Status] |
+| RUN-01 | ST-01, ST-04–ST-08 | As required | Section 3.1 | Passed |
+| RUN-01 | ST-02 | 136 protected, 12 admin operations refused | All | Passed |
+| RUN-01 | ST-03 | 1,188 correct | 1,188 | Passed |
+| [Audit](https://github.com/Ysk18/DuslerTiyatrosu/actions/runs/51666012834), [images](https://github.com/Ysk18/DuslerTiyatrosu/actions/runs/51666012860) of `25a66d73` | ST-09 | 0 found; 6 written exceptions | 0 | Passed |
+| Review of `160fb382` | ST-10 | 68 findings; both high ones fixed, 5 accepted | 0 high open | Passed |
+
+The review only read code. ST-09 leaves out development tools.
 
 #### 4.3.2 Performance
 
