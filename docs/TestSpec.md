@@ -680,8 +680,8 @@ Acceptance criteria are Gherkin scenarios run in the real apps with demo data.
 <!-- Owner: Ahmet Enes Çiğdem (totals and coverage filled from the PR descriptions after the blocks are merged) -->
 
 **Build:** `main` `25a66d73`; scenarios ran on the builds in the table.  
-**Test environment:** CI: Ubuntu, Rust 1.101, PostgreSQL 17, Flutter 3.47.9. Scenarios: Linux, Chrome 159, Android 14 emulator, freshly loaded demo data, no TMDB token.  
-**Execution period and tester(s):** 2026-12-24 to 2026-12-27; GitHub Actions (RUN-01), Ahmet Enes Çiğdem (RUN-02 to RUN-05), Mehmet Akif Dündar (RUN-06, RUN-07), Yavuz Selim Kara (RUN-08 to RUN-10).
+**Test environment:** CI: Ubuntu, Rust 1.101, PostgreSQL 17, Flutter 3.47.9. Scenarios: Linux, Chrome 159, Android 13 and 14 emulators, freshly loaded demo data, no TMDB token.  
+**Execution period and tester(s):** 2026-12-24 to 2026-12-27 (RUN-09: recorded on 2026-11-25); GitHub Actions (RUN-01), Ahmet Enes Çiğdem (RUN-02 to RUN-05), Mehmet Akif Dündar (RUN-06, RUN-07), Yavuz Selim Kara (RUN-08 to RUN-10).
 
 | Run ID | Build | Date | What ran | Result |
 |---|---|---|---|---|
@@ -825,8 +825,7 @@ Expected results are in Section 2.3.2, runs in Section 4.1. Unit and integration
 |---|---|---|---|---|---|
 | #515 | BB-01.10, UAT-03 | A message covered the Save button of the next screen for six seconds, so a second save of a username or password did nothing; no data was lost | #517 | `f3c4d361`, RUN-10 | Resolved |
 | #512 (pull request) | UAT-01 | The room scenario expected a choice that unverified accounts no longer have; the app was right | Scenario corrected | `cd36de6b`, RUN-04 | Resolved |
-
-| — | LT-06 | Over 400 users, 95% of requests take 615–704 ms; at 1,000 users 16% of searches are refused (`429`) | None; the request limit protects the server | — | Open |
+| — | LT-06 | At 500 users, 95% of requests take 615–704 ms; at 1,000 users 16% of requests, all of them searches, are refused (`429`) | None; the request limit protects the server | — | Open |
 | — (no issue yet) | PT-02, PT-04 | `scale_check` D and G stop on `main`: their synthetic users have no account | Create the accounts before the fit | — | Open |
 
 Open risks: iOS and `@pending` never ran; RUN-09 is an older build.
@@ -895,4 +894,4 @@ RUN-06 (2026-12-27, `main` `25a66d73`): each user opened a page about every five
 
 Web and Android meet their acceptance criteria after #517. Next: the `@pending` scenarios and iOS.
 
-All security tests passed. Measured response times are far under their limits, but PT-02 and PT-04 must be repeated on `main` once `scale_check` creates its users. One small server serves about 400 users at once within 300 ms; more need a larger server.
+All security tests passed. Measured recommender times are far under their limits, but PT-02 and PT-04 must be repeated on `main` once `scale_check` creates its users. On a test computer, requests stayed within 300 ms up to 400 users; the live server was not measured.
