@@ -157,9 +157,20 @@ Failed logins count per e-mail and client address.
 
 | Input (rule) | Valid classes | Invalid classes |
 |---|---|---|
-| [Input (FR-##.#)] | [EC-##.# values] | [EC-##.# values] |
+| Search text (FR-05.5) | EC-05.1: 3–100 characters, also a typo; EC-05.2: 1–2; EC-05.3: none | EC-05.4: 101 |
+| Filters (FR-05.6) | EC-05.5: genre, years 1870–2100, director, actor | EC-05.6: text or outside the range; EC-05.7: years reversed |
+| Page (FR-05.5, FR-06.2) | EC-05.8: 1–50 | EC-05.9: 0 or 51 |
+| Film or person (FR-05.3, FR-05.4) | EC-05.10: in the catalogue | EC-05.11: unknown, negative or text |
+| Country (FR-05.10) | EC-05.12: none (Turkey); EC-05.13: two capitals | EC-05.14: other forms |
+| Platforms (FR-05.7, FR-05.11) | EC-05.15: some; EC-05.16: none | — |
+| Details (FR-05.14) | EC-05.17: stored; EC-05.18: fetched on opening | EC-05.19: TMDB fails or is slow |
+| Release date (FR-06.2–FR-06.5) | EC-06.1: today or later; EC-06.2: worldwide only | EC-06.3: past |
+| Genre (FR-06.4) | EC-06.4: one | EC-06.5: 0, two or text |
+| Bookmark (FR-06.6) | EC-06.6: logged in | EC-06.7: guest |
+| Reminder (FR-06.7, FR-06.8) | EC-06.8: released today; EC-06.9: date moved | EC-06.10: already announced; EC-06.11: Turkish date still ahead |
+| Daily import (FR-06.1) | EC-06.12: first 50 films | EC-06.13: the 51st; EC-06.14: list unavailable |
 
-[Partition boundaries.]
+One character finds whole titles, two find word starts, more are found anywhere. "Today" is the day in Istanbul.
 
 ##### 2.3.1.4 T-07, T-08 — Cinema profile and watch diary
 
@@ -265,7 +276,25 @@ Use cases and flows (main, A1, E1) are those of Requirements Analysis Section 3.
 
 | Test ID | Use case / flow | Classes | Input | Expected result | Run by |
 |---|---|---|---|---|---|
-| [BB-##.#] | [UC-05.1, UC-06.1: main / A1 / E1] | [EC-##.#] | [Input] | [Expected response or state] | [Scenario, IT-## or UNIT-##.#] |
+| BB-05.1 | UC-05.1 main | EC-05.1, EC-05.10 | Search a film, open it, then its director | Both pages, TMDB credit | `search.feature`, `film-page.feature` |
+| BB-05.2 | UC-05.1 main | EC-05.12, EC-05.15, EC-05.17 | Platform in Turkey | Link searches the title there | IT-19, UNIT-01.53 |
+| BB-05.3 | UC-05.1 A1 | EC-05.13, EC-05.16 | Country without platforms | None listed; web says "Not streaming" | UNIT-07.4, UNIT-01.53 |
+| BB-05.4 | UC-05.1 E1 | EC-05.19 | TMDB answers `500`, or late | Stored film without details, "Try again" | UNIT-07.4, UNIT-01.53 |
+| BB-05.5 | FR-05.5 | EC-05.1 | "Incepton"; "zzqxv" | Inception; "no results" | `search.feature` |
+| BB-05.6 | FR-05.5 | EC-05.1–05.4 | "m"; "up"; no text; 100; 101 characters | "M"; word starts; most popular first; accepted; refused | UNIT-07.1, UNIT-07.4 |
+| BB-05.7 | FR-05.6 | EC-05.5–05.7 | Each filter; "action"; 1869; 2015–2010 | Matching films; others refused | UNIT-07.1, UNIT-07.4 |
+| BB-05.8 | FR-05.5 | EC-05.8, EC-05.9 | 45 films, pages 3, 0, 51 | 5 films; refused | UNIT-07.4 |
+| BB-05.9 | FR-05.3 | EC-05.11 | Unknown id, -1, "abc" | `404`, "Nothing here" | IT-19, `film-page.feature` |
+| BB-05.10 | FR-05.10 | EC-05.13, EC-05.14 | "DE"; "tr", "TUR", "1A" | German platforms; refused | UNIT-07.4 |
+| BB-05.11 | FR-05.14 | EC-05.18 | Open a film twice | Details, one TMDB request | UNIT-07.4 |
+| BB-05.12 | FR-05.9 | EC-05.15 | Tap each platform in the Android app | Its app or website opens | Manual |
+| BB-06.1 | UC-06.1 main | EC-06.1, EC-06.6, EC-06.8 | Bookmark a film; release day comes | On the watchlist; only that user reminded | `coming-soon.feature`, IT-04 |
+| BB-06.2 | UC-06.1 A1 | EC-06.9 | Date moves from the 10th to the 13th | Announced on the 13th | UNIT-07.10 |
+| BB-06.3 | UC-06.1 E1 | EC-06.7 | Guest bookmarks | Asked to log in | `coming-soon.feature` |
+| BB-06.4 | FR-06.2–FR-06.5 | EC-06.1–06.3 | Films of yesterday, today, next week; worldwide date | Today first, no past film; "Worldwide date" | IT-19, `coming-soon.feature` |
+| BB-06.5 | FR-06.4 | EC-06.4, EC-06.5, EC-05.9 | Genre 27; "28,27"; page 51 | Its films; refused | UNIT-07.14 |
+| BB-06.6 | FR-06.8 | EC-06.10, EC-06.11 | Job runs twice; Turkish date later | One announcement; none yet | UNIT-07.10 |
+| BB-06.7 | FR-06.1 | EC-06.12–06.14 | 100 films offered; list fails next day | 50 kept; old list stays | UNIT-07.16 |
 
 ##### 2.3.2.4 T-07, T-08 — Cinema profile and watch diary
 
@@ -373,7 +402,10 @@ The modules and functions under test, by component (`CMP-##`, Design Specificati
 
 | Component | Module | Main functions | Logic to verify |
 |---|---|---|---|
-| [CMP-##] | [File or folder] | [Functions] | [Branches, limits, states] |
+| CMP-03 | `services/api/src/limits.rs`, `ws.rs` | `apply`, `is_search`, `is_upload`, `pump_with` | Budgets, sizes, time limits, stalled clients |
+| CMP-07 | `crates/catalog/src/domain.rs` | `film_search`, `search_patterns`, `pick_turkish_release`, `platform_links` | Limits of Section 2.3.1.3, dates, platforms |
+| CMP-07 | `crates/catalog/src/service.rs` | `search_films`, `film_page`, `publish_release_reminders` | Three searches at once, TMDB outage, one announcement |
+| CMP-07 | `crates/catalog/src/jobs.rs` | `initial_import`, `upcoming_sync`, `upcoming_cleanup` | Failed films, what is kept or removed |
 
 ##### 2.4.1.4 CMP-01, CMP-09
 
@@ -445,9 +477,12 @@ The database is real, since locks and constraints are logic. E-mail, Google and 
 
 | Test IDs | Source artifact | What they verify | Mocks |
 |---|---|---|---|
-| [from UNIT-03.*, UNIT-07.*] | [Module] | [Behaviour] | [Mock, or none] |
+| UNIT-03.1–03.4 | `services/api` | Route kinds, script integrity, demo accounts, stalled client | `Stalled` socket (03.4) |
+| UNIT-07.1, 07.2 | `domain`, `tmdb` | Rules, waiting time, hidden token | None: pure functions |
+| UNIT-07.4–07.6, 07.16 | `service`, `jobs` | Search, pages, imports | Fake TMDB (WireMock) |
+| UNIT-07.3, 07.7–07.15 | `service`, `jobs` | Clean-up, data for other areas, reminders, lists | None: real database |
 
-[Why each dependency is replaced, and how the code under test is isolated.]
+TMDB is faked so that tests do not depend on it, and so that it can fail or answer late. The database is real, since search and clean-up are SQL.
 
 ##### 2.4.2.4 CMP-01, CMP-09
 
@@ -540,7 +575,14 @@ Service tests keep the real database, identity, moderation and hub, since SQL, a
 
 | Test ID | Requirement | Case | Tool and setup | Pass criterion |
 |---|---|---|---|---|
-| [LT-##] | [NFR-## / FR-##.#] | [What is tested] | [Tool, setup] | [Measurable criterion] |
+| LT-01 | NFR-10, NFR-40 | One address over its budget | IT-46; 3 requests, 2 searches | `429`; other addresses served |
+| LT-02 | NFR-40 | 20 slow searches at once | UNIT-07.11; 10 connections | 3 run, 17 refused, another query within 1 s |
+| LT-03 | NFR-41 | TMDB fetches over the budget | UNIT-07.4, IT-46 | No extra call; stored data shown |
+| LT-04 | NFR-07 | Too large or slow bodies | IT-46; simulated clock | `413` over 64 KiB; `503` after 30 s (photo 120 s) |
+| LT-05 | FR-05.1, NFR-07 | API and import share the database | IT-15, IT-20 | Under 15 connections; queries end at 30 s |
+| LT-06 | NFR-13 | Rising number of virtual users until errors | Node.js script; local copy, 100,000 made-up films | 95% within 300 ms |
+
+LT-01 to LT-05 use small numbers, so they run in CI. The real budgets: 1,200 requests and 600 searches a minute per address.
 
 ### 3.4 User Acceptance Testing
 
@@ -643,7 +685,13 @@ Expected results are those of Section 2.3.2; run IDs are those of Section 4.1. U
 
 | Run ID | Test ID | Actual result | Status | Evidence / defect ID |
 |---|---|---|---|---|
-| [RUN-##] | [BB-##.#] | [Observed response or state] | [Passed / Failed / Blocked / Not run] | [Test, screenshot or issue] |
+| RUN-01 | BB-05.2–05.4, BB-05.6–05.8, BB-05.10, BB-05.11, BB-06.2, BB-06.5–06.7 | As expected | Passed | Tests of Section 2.3.2.3 |
+| RUN-02, RUN-05 | BB-05.1, BB-05.5 | As expected on web and Android (typo and TMDB credit: web only) | Passed | `search.feature`, `film-page.feature` |
+| RUN-07 | BB-05.12 | Every platform's app opened | Passed | Manual check on Android, 2026-12-24 |
+| RUN-02 | BB-06.3 | Login asked | Passed | `coming-soon.feature` |
+| RUN-01, RUN-02 | BB-05.9, BB-06.1, BB-06.4 | As expected | Passed | IT-04, IT-19, scenarios |
+
+19 of 19 cases passed. iOS was not run (UAT-04).
 
 #### 4.2.4 T-07, T-08 — Cinema profile and watch diary
 
@@ -750,7 +798,15 @@ The review only read code. ST-09 leaves out development tools.
 
 | Run ID | Test ID | Measured or observed | Criterion | Status |
 |---|---|---|---|---|
-| [RUN-##] | [ID] | [Value] | [From Section 3] | [Status] |
+| RUN-01 | LT-01 | 4th request, 3rd search refused | `429` | Passed |
+| RUN-01 | LT-02 | 3 ran, 17 refused, other answered | 3, 17, 1 s | Passed |
+| RUN-01 | LT-03 | One call, stored title shown | No extra call | Passed |
+| RUN-01 | LT-04 | `413`; `503` at 30 s and 120 s | Same | Passed |
+| RUN-01 | LT-05 | 10 + 4 connections; 30 s | Under 15; 30 s | Passed |
+| RUN-06 | LT-06 | 100–400 users: 95% within 107 ms, no errors | 300 ms | Passed |
+| RUN-06 | LT-06 | 500 users: 615–704 ms, no errors; 1,000 users: 2,048 ms, 16% refused (`429`) | 300 ms | Failed |
+
+RUN-06 (2026-12-27, `main` `25a66d73`): each user opened a page about every five seconds; the API and the database had two processor cores each. Search is the bottleneck: up to 2,000 users only searches were refused, and 95% of film pages took at most 67 ms. The live server was not measured.
 
 #### 4.3.4 User Acceptance
 
